@@ -113,16 +113,37 @@ func TestCordonIsIdempotent(t *testing.T) {
 	}
 }
 
-// An unhealthy node must still be uncordonable, or a machine cordoned while down
-// could never be released without first coming back.
-func TestUnhealthyNodeCanBeUncordoned(t *testing.T) {
-	world := lifecycleWorld()
-	world.Nodes["node-a"].Healthy = false
-	world.Nodes["node-a"].Cordoned = true
-	if err := validateAction(spreadGoal(1, 0), world, Action{
-		ID: "uncordon", Kind: ActionUncordonNode, Target: "node-a",
-	}); err != nil {
-		t.Fatalf("uncordoning a down node was refused: %v", err)
+// An agent may lift the control plane's own cordon once the node is back and
+// clean, and never one an operator placed.
+func TestAgentsLiftOnlyTheirOwnCordon(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		change func(*World, *Node)
+		denied string
+	}{
+		{"back and clean", func(*World, *Node) {}, ""},
+		{"already in service", func(_ *World, n *Node) { n.Cordoned, n.CordonAutomatic = false, false }, ""},
+		{"an operator's", func(_ *World, n *Node) { n.CordonAutomatic = false }, "only an operator"},
+		{"still away", func(_ *World, n *Node) { n.Healthy = false }, "not answering"},
+		{"not cleaned up", func(w *World, _ *Node) {
+			w.Abandoned = map[string]*Allocation{
+				CopyKey("node-a", "web-0"): {ID: "web-0", Workload: "web", Node: "node-a"},
+			}
+		}, "abandoned copies of web-0"},
+	} {
+		world := lifecycleWorld()
+		node := world.Nodes["node-a"]
+		node.Healthy, node.Cordoned, node.CordonAutomatic = true, true, true
+		test.change(&world, node)
+		err := validateAction(spreadGoal(1, 0), world, Action{
+			ID: "uncordon", Kind: ActionUncordonNode, Target: "node-a",
+		})
+		if test.denied == "" && err != nil {
+			t.Errorf("%s: refused: %v", test.name, err)
+		}
+		if test.denied != "" && (err == nil || !strings.Contains(err.Error(), test.denied)) {
+			t.Errorf("%s: want a denial about %q, got %v", test.name, test.denied, err)
+		}
 	}
 }
 
@@ -140,7 +161,7 @@ func TestCordonIsControlPlaneLocal(t *testing.T) {
 		}
 	}
 
-	evidence, err := CordonEvidence(Action{
+	evidence, err := LocalEvidence(Action{
 		Kind: ActionCordonNode, Target: "node-a", Reason: "disk failing",
 	})
 	if err != nil {
@@ -152,7 +173,7 @@ func TestCordonIsControlPlaneLocal(t *testing.T) {
 	if evidence.Observed["reason"] != "disk failing" {
 		t.Fatal("the reason did not reach the evidence")
 	}
-	if _, err := CordonEvidence(Action{Kind: ActionCordonNode}); err == nil {
+	if _, err := LocalEvidence(Action{Kind: ActionCordonNode}); err == nil {
 		t.Fatal("cordon evidence without a node was accepted")
 	}
 }

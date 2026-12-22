@@ -100,7 +100,7 @@ func (e *RemoteExecutor) Execute(action control.Action) (control.Evidence, error
 	// it to attest to a scheduling decision it cannot observe would be asking
 	// for a signature on something it does not know.
 	if action.Kind.ControlPlaneLocal() {
-		return control.CordonEvidence(action)
+		return control.LocalEvidence(action)
 	}
 
 	now := e.now()

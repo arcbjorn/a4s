@@ -321,7 +321,7 @@ func (d *Dispatcher) narrowDesired(action control.Action) error {
 	switch action.Kind {
 	case control.ActionStopAllocation:
 		return d.Desired.SetRunning(action.Target, false)
-	case control.ActionDeleteAllocation:
+	case control.ActionDeleteAllocation, control.ActionRemoveAbandoned:
 		return d.Desired.Forget(action.Target)
 	default:
 		return nil

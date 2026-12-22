@@ -10,6 +10,7 @@ explain why a decision exists, its cost, and when it should be revisited.
 | [0003](0003-no-kubernetes-api-compatibility.md) | Accepted | Do not implement Kubernetes API compatibility |
 | [0004](0004-transport-after-action-contract.md) | Accepted | Stabilize signed action semantics before transport |
 | [0005](0005-single-server-event-log-first.md) | Accepted | Prove single-server event recovery before consensus |
+| [0006](0006-replace-stateless-work-of-a-lost-node.md) | Accepted | Replace the stateless work of a lost node after five minutes |
 
 ## Status values
 

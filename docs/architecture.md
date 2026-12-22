@@ -360,7 +360,7 @@ can explain or improve ranking but cannot place onto an infeasible node.
 |---|---|
 | Model/provider unavailable | Deterministic agents continue known reconciliation; novel decisions wait. |
 | a4s server unavailable | Existing allocations and last route snapshot continue; nodes reject expired new actions. |
-| Node disconnected | Mark observations stale; do not duplicate stateful workloads automatically. |
+| Node disconnected | Mark observations stale; replace stateless replicas after five minutes and remove the old copies when the node returns; never duplicate stateful workloads automatically. |
 | Action fails | Record evidence, stop dependent actions, run authorized compensation, then re-observe. |
 | Agent loops or thrashes | Action and round budgets trip; goal becomes blocked with evidence. |
 | Conflicting proposals | Target leases and revision checks reject the loser. |

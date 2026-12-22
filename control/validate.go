@@ -59,6 +59,9 @@ func (s *Scenario) NormalizeAndValidate() error {
 	if err := validateSchedule(w); err != nil {
 		return err
 	}
+	if err := validateNodeLoss(w); err != nil {
+		return err
+	}
 	if err := validateCanary(s.Goal); err != nil {
 		return err
 	}
@@ -93,6 +96,11 @@ func (s *Scenario) NormalizeAndValidate() error {
 	for id, node := range s.World.Nodes {
 		if node == nil || node.ID != id || !namePattern.MatchString(id) {
 			return fmt.Errorf("node map key %q must match a valid node id", id)
+		}
+		if node.Absent {
+			// Stood in for from history, and without capacity so that nothing is
+			// placed on it. Retiring a machine must not invalidate every goal.
+			continue
 		}
 		if node.Capacity.CPUMillis < 1 || node.Capacity.MemoryMB < 1 {
 			return fmt.Errorf("node %q capacity must be positive", id)

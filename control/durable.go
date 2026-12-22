@@ -69,7 +69,7 @@ func replay(world World, evidence []Evidence) (World, error) {
 		var unknown *unknownNodeError
 		for errors.As(err, &unknown) && unknown.node != "" && world.Nodes[unknown.node] == nil {
 			world.Nodes[unknown.node] = &Node{
-				ID: unknown.node, Cordoned: true, CordonReason: AbsentNodeReason,
+				ID: unknown.node, Cordoned: true, CordonReason: AbsentNodeReason, Absent: true,
 			}
 			next, err = Project(world, item)
 		}

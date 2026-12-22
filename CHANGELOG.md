@@ -80,6 +80,26 @@ stable version and no compatibility guarantee, so everything below is under
   node that only history mentions is kept, cordoned and without capacity, and
   reported at startup.
 
+### Lost nodes
+
+- Stateless replicas on a node that is out of contact for five minutes are
+  started on other nodes. They previously stayed assigned to it forever.
+- When the node returns, replaced copies are stopped and deleted once their
+  replacements are ready, and the automatic cordon is lifted.
+- Workloads with durable data are never replaced this way. `workload.node_loss`
+  set to `wait` asks for the same.
+- Nothing is replaced while no node answers, or while more than two and at least
+  55 percent of them are silent.
+- `a4s cordon` drains a healthy node. Its goals were met, so no agent was asked to
+  move anything and the node was never drained.
+- A route is published again when its node no longer holds a replica.
+- A node removed from the inventory no longer causes every goal to be suspended at
+  the next start, and new goals to be refused.
+- A restart while a node is cordoned or unreachable no longer suspends goals whose
+  spread needs that node.
+- The event log schema is now version 3, and an older build refuses to open it.
+- `a4s status` and `a4s_abandoned_copies` count copies a lost node may still run.
+
 ### Anchor
 
 - An anchor append cut short by a crash no longer stops the server from

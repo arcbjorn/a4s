@@ -336,7 +336,7 @@ func (e *RegistryExecutor) Execute(action control.Action) (control.Evidence, err
 	// Settled here rather than by a node, and usually about one that has
 	// stopped answering, so it must not depend on finding a session.
 	if action.Kind.ControlPlaneLocal() {
-		return control.CordonEvidence(action)
+		return control.LocalEvidence(action)
 	}
 	nodeID := action.Node
 	if nodeID == "" {

@@ -192,6 +192,21 @@ func (c *CompositeRuntime) Execute(ctx context.Context, action control.Action) (
 			return control.Evidence{}, fmt.Errorf("node has no agent capability")
 		}
 		return c.Agents.Execute(ctx, action)
+	case control.ActionRemoveAbandoned:
+		// The same stop and delete as for any allocation, so a copy that was
+		// replaced while this node was away leaves nothing behind either. Both
+		// succeed on what is already gone, which is what a rebooted node has and
+		// what a retry finds.
+		for _, kind := range []control.ActionKind{
+			control.ActionStopAllocation, control.ActionDeleteAllocation,
+		} {
+			step := action
+			step.Kind = kind
+			if _, err := c.Execute(ctx, step); err != nil {
+				return control.Evidence{}, err
+			}
+		}
+		return control.Evidence{Kind: control.EvidenceAbandonedRemoved, Target: action.Target}, nil
 	case control.ActionDeleteAllocation:
 		if c.Containers == nil {
 			return control.Evidence{}, fmt.Errorf("node has no container capability")

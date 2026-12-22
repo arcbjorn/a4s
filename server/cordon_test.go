@@ -127,7 +127,7 @@ func TestMetricsExposeTheSafeguards(t *testing.T) {
 	body := recorder.Body.String()
 	for _, want := range []string{
 		"a4s_nodes_schedulable", "a4s_nodes_cordoned",
-		"a4s_recent_disruptions", "a4s_targets_backing_off",
+		"a4s_recent_disruptions", "a4s_targets_backing_off", "a4s_abandoned_copies",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("metrics missing %q:\n%s", want, body)

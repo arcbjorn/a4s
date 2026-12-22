@@ -62,7 +62,8 @@ containerd, networking implementations, model SDKs, and transport libraries.
 | `clusterbudget.go` | Cluster-wide compute, allocation, and agent spend ceilings |
 | `run_history.go` | Leaving out of history a run that repeats the last one |
 | `node_lifecycle.go` | Cordon, evacuation planning, and schedulability |
-| `remediation.go` | The repair ladder: cordon, retire, evacuate |
+| `node_loss.go` | Replacing the work of a lost node and cleaning up when it returns |
+| `remediation.go` | The repair ladder: cordon, abandon, reclaim, uncordon, retire, evacuate |
 | `provenance.go` | Image build attestations and trusted signers |
 | `storage_agent.go` | Volume backup, restore verification, and handoff proposals |
 | `plan.go` / `explain.go` / `diagnose.go` | Dry run, causal history, and deterministic diagnosis |
@@ -109,6 +110,7 @@ serves the authenticated operator API.
 | `apibody.go` | Carries the pre-read body to handlers, since the signature covers its digest |
 | `standby.go` | Follower log ingestion and the anchored promotion gate |
 | `cordon_test.go` | Operator cordon durability, attribution, and safeguard counts |
+| `node_loss_test.go` | Lost and retired nodes across restarts, and upkeep of met goals |
 | `approval_test.go` | Durable approval admission and restart survival |
 
 ```text

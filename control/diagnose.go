@@ -60,6 +60,9 @@ func (LogDiagnoser) Diagnose(goalID string, events []Event, world World) Diagnos
 		// footprint a diagnosis would report another goal's backoff as if it
 		// were this one's.
 		touched = make(map[string]bool)
+		// outdated counts the denials from before the run last changed
+		// something, which may no longer hold.
+		outdated int
 	)
 	for _, event := range events {
 		if event.GoalID != goalID {
@@ -76,7 +79,7 @@ func (LogDiagnoser) Diagnose(goalID string, events []Event, world World) Diagnos
 			// A re-accepted goal starts a fresh attempt, so earlier failures
 			// describe a run that is no longer in progress.
 			diagnosis.Converged = false
-			blockages, denials, unreadyProbe = nil, nil, nil
+			blockages, denials, unreadyProbe, outdated = nil, nil, nil, 0
 			dispatched = make(map[string]Event)
 			completed = make(map[string]bool)
 			touched = make(map[string]bool)
@@ -92,6 +95,7 @@ func (LogDiagnoser) Diagnose(goalID string, events []Event, world World) Diagnos
 			}
 		case EventActionCompleted:
 			completed[event.ActionID] = true
+			outdated = len(denials)
 		case EventObservationRecorded:
 			if event.Evidence != nil && event.Evidence.Kind == EvidenceAllocationReady &&
 				event.Evidence.Observed["ready"] != "true" {
@@ -116,6 +120,16 @@ func (LogDiagnoser) Diagnose(goalID string, events []Event, world World) Diagnos
 			Cause:  "converged",
 			Detail: "the goal was verified from evidence and no later blockage was recorded",
 		})
+		// A met goal can still have something an operator is waiting for, such
+		// as a node that will not finish draining.
+		for _, denial := range denials[outdated:] {
+			diagnosis.Findings = append(diagnosis.Findings, Finding{
+				Cause: "upkeep is held back", Detail: denial.Message, Sequence: denial.Sequence,
+			})
+			if suggestion := suggestFor(denial.Message, world); suggestion != "" {
+				diagnosis.Suggestion = suggestion
+			}
+		}
 		return diagnosis
 	}
 
@@ -287,6 +301,14 @@ func governorFindings(world World, touched map[string]bool) []Finding {
 		})
 	}
 
+	if down, total, tooMany := massOutage(world); down > 0 && tooMany {
+		findings = append(findings, Finding{
+			Cause: "most nodes are out of contact",
+			Detail: fmt.Sprintf("%d of %d nodes are not answering, so nothing is being replaced; "+
+				"check this control plane's own network before the nodes", down, total),
+		})
+	}
+
 	// Recent disruption is context rather than a cause on its own: it explains
 	// a refusal an operator has already seen, and explains slowness they have
 	// not.
@@ -320,6 +342,16 @@ func suggestFor(message string, world World) string {
 		return "wait for the holding proposal to finish or expire, then retry"
 	case strings.Contains(message, "public-route approval"):
 		return "record a granted public-route approval for this goal"
+	case strings.Contains(message, "control plane's own network"):
+		return "check the network between this control plane and its nodes before the nodes themselves"
+	case strings.Contains(message, "out of contact for less than"):
+		return "nothing yet; the replica is replaced if its node stays away"
+	case strings.Contains(message, "a second writer could corrupt it"):
+		return "bring the node back; its data is not started anywhere else while the node may be running it"
+	case strings.Contains(message, "its goal sets node_loss"):
+		return "bring the node back, or submit the goal with node_loss set to replace"
+	case strings.Contains(message, "stays on cordoned node"):
+		return "add a node with room for it, or relax the goal's placement; the drain continues by itself"
 	case strings.Contains(message, "no healthy node"):
 		return "restore a healthy node that satisfies the placement constraints, or relax them"
 	case strings.Contains(message, "lacks capacity"):
@@ -371,9 +403,16 @@ func (d Diagnosis) String() string {
 	var out strings.Builder
 	if d.Converged {
 		fmt.Fprintf(&out, "goal %s converged\n", d.GoalID)
-		return out.String()
+		// The first finding says the same again. Anything after it is something
+		// the goal does not depend on and an operator may be waiting for.
+		if len(d.Findings) < 2 {
+			return out.String()
+		}
+		out.WriteString("\n")
+		d.Findings = d.Findings[1:]
+	} else {
+		fmt.Fprintf(&out, "goal %s did not converge\n\n", d.GoalID)
 	}
-	fmt.Fprintf(&out, "goal %s did not converge\n\n", d.GoalID)
 	for _, finding := range d.Findings {
 		fmt.Fprintf(&out, "  %s\n", finding.Cause)
 		if finding.Detail != "" {

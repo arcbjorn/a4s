@@ -151,7 +151,25 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 		if _, ok := e.world.Nodes[action.Target]; !ok {
 			return Evidence{}, fmt.Errorf("node %q does not exist", action.Target)
 		}
-		return CordonEvidence(action)
+		return LocalEvidence(action)
+
+	case ActionAbandonAllocation:
+		if _, ok := e.world.Allocations[action.Target]; !ok {
+			return Evidence{}, fmt.Errorf("allocation %q does not exist", action.Target)
+		}
+		return LocalEvidence(action)
+
+	case ActionReclaimAllocation:
+		if _, ok := e.world.Abandoned[CopyKey(action.Node, action.Target)]; !ok {
+			return Evidence{}, fmt.Errorf("node %q holds no abandoned copy of %q", action.Node, action.Target)
+		}
+		return LocalEvidence(action)
+
+	case ActionRemoveAbandoned:
+		return Evidence{
+			Kind: EvidenceAbandonedRemoved, Target: action.Target,
+			Observed: map[string]string{"node": action.Node},
+		}, nil
 
 	case ActionDetachVolume:
 		if action.Volume == nil {
@@ -398,7 +416,7 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 			Kind: EvidenceRouteReachable, Target: action.Target,
 			Observed: map[string]string{
 				"workload": action.Workload, "exposure": action.Exposure,
-				"port": fmt.Sprint(action.Port),
+				"port": fmt.Sprint(action.Port), "node": action.Node,
 			},
 		}, nil
 
@@ -471,16 +489,14 @@ func simulateAction(world *World, action Action) error {
 		if !ok {
 			return fmt.Errorf("node %q does not exist", action.Target)
 		}
-		node.Cordoned = true
-		node.CordonReason = action.Reason
+		node.cordon(action.Reason, true)
 
 	case ActionUncordonNode:
 		node, ok := world.Nodes[action.Target]
 		if !ok {
 			return fmt.Errorf("node %q does not exist", action.Target)
 		}
-		node.Cordoned = false
-		node.CordonReason = ""
+		node.uncordon(true)
 
 	case ActionDetachVolume:
 		if action.Volume == nil {
@@ -669,8 +685,17 @@ func simulateAction(world *World, action Action) error {
 	case ActionPublishRoute:
 		world.Routes[action.Target] = &Route{
 			Host: action.Target, Workload: action.Workload,
-			Port: action.Port, Exposure: action.Exposure,
+			Port: action.Port, Exposure: action.Exposure, Node: action.Node,
 		}
+
+	case ActionAbandonAllocation:
+		return abandonAllocation(world, action.Node, action.Target)
+
+	case ActionReclaimAllocation:
+		return reclaimAllocation(world, action.Node, action.Target)
+
+	case ActionRemoveAbandoned:
+		removeAbandoned(world, action.Node, action.Target)
 
 	default:
 		return fmt.Errorf("unsupported action %q", action.Kind)

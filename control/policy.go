@@ -3,6 +3,8 @@ package control
 import (
 	"crypto/ed25519"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -83,6 +85,17 @@ func DefaultPolicy() Policy {
 				ActionCordonNode:       true,
 				ActionStopAllocation:   true,
 				ActionDeleteAllocation: true,
+				// Following a lost node through to its return. None of these
+				// starts anything: the kernel limits the uncordon to a cordon
+				// the control plane placed itself.
+				ActionUncordonNode:      true,
+				ActionAbandonAllocation: true,
+				ActionReclaimAllocation: true,
+			},
+			// Destroying what a returned node still runs is a grant of its own,
+			// so nothing else can remove a copy the world no longer counts.
+			"cleanup-agent": {
+				ActionRemoveAbandoned: true,
 			},
 			// The rollout agent may retire an allocation but may not create
 			// one. Replacement is placement's job, which keeps destruction and
@@ -278,6 +291,10 @@ var actionValidators = map[ActionKind]func(Goal, World, Action) error{
 	ActionPublishRoute:     validatePublishRoute,
 	ActionCordonNode:       validateCordonNode,
 	ActionUncordonNode:     validateUncordonNode,
+
+	ActionAbandonAllocation: validateAbandonAllocation,
+	ActionReclaimAllocation: validateReclaimAllocation,
+	ActionRemoveAbandoned:   validateRemoveAbandoned,
 }
 
 func validateAction(goal Goal, world World, action Action) error {
@@ -302,6 +319,8 @@ var allocationScoped = map[ActionKind]bool{
 	ActionDrainAllocation:  true,
 	ActionAttachVolume:     true,
 	ActionDetachVolume:     true,
+
+	ActionAbandonAllocation: true,
 }
 
 // volumeScoped are the actions that read or write one named volume.
@@ -380,6 +399,9 @@ func validatePullImage(goal Goal, world World, action Action) error {
 func validateCreateAllocation(goal Goal, world World, action Action) error {
 	if _, exists := world.Allocations[action.Target]; exists {
 		return fmt.Errorf("allocation %q already exists", action.Target)
+	}
+	if _, held := world.Abandoned[CopyKey(action.Node, action.Target)]; held {
+		return fmt.Errorf("node %q still holds an abandoned copy of %q", action.Node, action.Target)
 	}
 	node, ok := world.Nodes[action.Node]
 	if !ok || !node.Healthy {
@@ -819,6 +841,12 @@ func (w World) ProtectedImages() []string {
 			protected[allocation.Image] = true
 		}
 	}
+	// An abandoned copy may still be running, and may yet be taken back.
+	for _, left := range w.Abandoned {
+		if left.Image != "" {
+			protected[left.Image] = true
+		}
+	}
 	images := make([]string, 0, len(protected))
 	for image := range protected {
 		images = append(images, image)
@@ -1185,23 +1213,13 @@ func cloneWorld(world World) World {
 		clone.Queues[name] = &copyQueue
 	}
 	for id, allocation := range world.Allocations {
-		copyAllocation := *allocation
-		if allocation.Volumes != nil {
-			copyAllocation.Volumes = make(map[string]uint64, len(allocation.Volumes))
-			for name, generation := range allocation.Volumes {
-				copyAllocation.Volumes[name] = generation
-			}
+		clone.Allocations[id] = cloneAllocation(allocation)
+	}
+	if world.Abandoned != nil {
+		clone.Abandoned = make(map[string]*Allocation, len(world.Abandoned))
+		for key, left := range world.Abandoned {
+			clone.Abandoned[key] = cloneAllocation(left)
 		}
-		if allocation.Secrets != nil {
-			copyAllocation.Secrets = make(map[string]string, len(allocation.Secrets))
-			for name, version := range allocation.Secrets {
-				copyAllocation.Secrets[name] = version
-			}
-		}
-		if allocation.Tools != nil {
-			copyAllocation.Tools = append([]ToolGrant(nil), allocation.Tools...)
-		}
-		clone.Allocations[id] = &copyAllocation
 	}
 	for host, route := range world.Routes {
 		copyRoute := *route
@@ -1235,6 +1253,14 @@ func cloneWorld(world World) World {
 		clone.Approvals[id] = &copyApproval
 	}
 	return clone
+}
+
+func cloneAllocation(allocation *Allocation) *Allocation {
+	clone := *allocation
+	clone.Volumes = maps.Clone(allocation.Volumes)
+	clone.Secrets = maps.Clone(allocation.Secrets)
+	clone.Tools = slices.Clone(allocation.Tools)
+	return &clone
 }
 
 // disruptionFloor is the number of ready replicas that must survive any single

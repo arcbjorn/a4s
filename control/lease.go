@@ -134,7 +134,8 @@ func LeaseTargets(proposal Proposal) []string {
 	for _, action := range proposal.Actions {
 		switch action.Kind {
 		case ActionCreateAllocation, ActionStartAllocation,
-			ActionStopAllocation, ActionDeleteAllocation, ActionPublishRoute:
+			ActionStopAllocation, ActionDeleteAllocation, ActionPublishRoute,
+			ActionAbandonAllocation, ActionReclaimAllocation, ActionRemoveAbandoned:
 		default:
 			// Pulling an image mutates a node's content store, not a target
 			// another proposal could conflict with.

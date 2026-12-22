@@ -301,7 +301,7 @@ func (NetworkAgent) Propose(goal Goal, world World) (Proposal, error) {
 		return proposal, nil
 	}
 
-	if goal.Route == nil || world.Routes[goal.Route.Host] != nil {
+	if goal.Route == nil || routeServed(goal, world) {
 		if len(zones) > 0 {
 			proposal.Reasoning = "publish service names to nodes whose resolver is out of date"
 			proposal.Actions = zones
@@ -421,9 +421,10 @@ func staleZones(goal Goal, world World) []Action {
 // gateway on a node already running the workload, so traffic does not depend on
 // a node that holds no replica.
 func routeNode(goal Goal, world World) string {
+	now := world.Now()
 	nodes := make([]string, 0, len(world.Allocations))
 	for _, allocation := range world.Allocations {
-		if allocation.Workload == goal.Workload.Name && allocation.Ready {
+		if allocation.Workload == goal.Workload.Name && allocation.ReadyAt(now) {
 			nodes = append(nodes, allocation.Node)
 		}
 	}

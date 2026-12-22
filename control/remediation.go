@@ -2,6 +2,8 @@ package control
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 )
 
@@ -43,10 +45,12 @@ type RemediationAgent struct{}
 func (RemediationAgent) Descriptor() AgentDescriptor {
 	return AgentDescriptor{
 		ID:   "remediation-agent",
-		Role: "take failed nodes out of service and retire allocations that cannot recover",
+		Role: "follow failed nodes out of service and back, and retire allocations that cannot recover",
 		Capabilities: []ActionKind{
-			ActionCordonNode, ActionStopAllocation, ActionDeleteAllocation,
+			ActionCordonNode, ActionUncordonNode, ActionAbandonAllocation, ActionReclaimAllocation,
+			ActionStopAllocation, ActionDeleteAllocation,
 		},
+		Upkeep: true,
 	}
 }
 
@@ -64,10 +68,9 @@ func (RemediationAgent) Propose(goal Goal, world World) (Proposal, error) {
 		GoalID: goal.ID, BasedOnRevision: world.Revision,
 	}
 
-	// Rung one: take a failed node out of service. The cordon itself destroys
-	// nothing, but it stands until an operator lifts it and rung three then
-	// moves the node's work away, so it waits until the node has been out of
-	// contact for longer than a restart takes.
+	// First take a failed node out of service. The cordon itself destroys
+	// nothing, but what the node holds is replaced after it, so it waits until
+	// the node has been out of contact for longer than a restart takes.
 	if node := failedNodeHolding(world, goal.Workload.Name); node != "" {
 		proposal.Reasoning = fmt.Sprintf(
 			"node %q is unhealthy and still holds %q; stop placing work on it", node, goal.Workload.Name)
@@ -78,7 +81,44 @@ func (RemediationAgent) Propose(goal Goal, world World) (Proposal, error) {
 		return proposal, nil
 	}
 
-	// Rung two: clear an allocation that has stopped and will not come back.
+	// Then stop counting on a replica such a node held, so that placement may
+	// start another. Nothing is known about the original, and nothing is done to
+	// it: it is remembered until its node can be asked.
+	lost, waiting := lostAllocation(goal, world)
+	if lost != nil {
+		proposal.Reasoning = fmt.Sprintf(
+			"node %q has been out of contact too long; replace %q elsewhere", lost.Node, lost.ID)
+		proposal.Actions = append(proposal.Actions, Action{
+			ID: "abandon-" + lost.ID, Kind: ActionAbandonAllocation,
+			Target: lost.ID, Workload: lost.Workload, Node: lost.Node,
+			Reason: "node out of contact",
+		})
+		return proposal, nil
+	}
+
+	// When the node returns, take back what was not replaced in the meantime.
+	if left := reclaimableCopy(goal, world); left != nil {
+		proposal.Reasoning = fmt.Sprintf(
+			"node %q is back and %q was never replaced; count on it again", left.Node, left.ID)
+		proposal.Actions = append(proposal.Actions, Action{
+			ID: "reclaim-" + left.ID, Kind: ActionReclaimAllocation,
+			Target: left.ID, Workload: left.Workload, Node: left.Node,
+			Reason: "node returned",
+		})
+		return proposal, nil
+	}
+
+	// And return the node to service once nothing abandoned is left on it.
+	if node := recoveredNode(world); node != "" {
+		proposal.Reasoning = fmt.Sprintf("node %q is answering again and holds nothing abandoned", node)
+		proposal.Actions = append(proposal.Actions, Action{
+			ID: "uncordon-" + node, Kind: ActionUncordonNode, Target: node,
+			Reason: "node returned",
+		})
+		return proposal, nil
+	}
+
+	// Clear an allocation that has stopped and will not come back.
 	// Nothing is running, so this takes no capacity away; it releases the
 	// replica slot that placement is otherwise refused because the id is taken.
 	if target := retirableAllocation(world, goal.Workload.Name); target != "" {
@@ -92,10 +132,11 @@ func (RemediationAgent) Propose(goal Goal, world World) (Proposal, error) {
 		return proposal, nil
 	}
 
-	// Rung three: evacuate a live allocation from a cordoned node. This is the
-	// only rung that removes something that is working, which is why it is last
-	// and why it moves one allocation at a time.
-	if target := evacuableAllocation(world, goal.Workload.Name); target != "" {
+	// Last, evacuate a live allocation from a node an operator cordoned. This is
+	// the only rung that removes something that is working, which is why it is
+	// last and why it moves one allocation at a time.
+	target, staying := evacuableAllocation(goal, world)
+	if target != "" {
 		stopID := "stop-" + target
 		node := world.Allocations[target].Node
 		proposal.Reasoning = fmt.Sprintf(
@@ -113,10 +154,14 @@ func (RemediationAgent) Propose(goal Goal, world World) (Proposal, error) {
 		return proposal, nil
 	}
 
-	// Nothing to repair. An empty proposal is how an agent says it has no
-	// opinion this round; the kernel refuses an empty one, so it is never
-	// submitted.
-	return proposal, nil
+	// Nothing to do, which is either because nothing is wrong or because of
+	// something an operator should be told. An empty proposal is how an agent
+	// says it has no opinion this round; the kernel refuses an empty one, so it
+	// is never submitted.
+	if waiting != nil {
+		return proposal, waiting
+	}
+	return proposal, staying
 }
 
 // failedNodeHolding returns a failed, uncordoned node holding this workload.
@@ -149,6 +194,11 @@ func retirableAllocation(world World, workload string) string {
 		if allocation.Workload != workload || allocation.Phase != AllocationStopped {
 			continue
 		}
+		if node := world.Nodes[allocation.Node]; node != nil && !node.Healthy {
+			// Deleting it takes the node, and an action that cannot be sent ends
+			// the run for everything else in the goal.
+			continue
+		}
 		if state := world.Backoff[id]; state != nil && state.Failures >= MaxRemediationAttempts {
 			// Repeatedly repaired and repeatedly failed. Leave it in place so
 			// the goal stays visibly unconverged and someone looks at it.
@@ -163,27 +213,39 @@ func retirableAllocation(world World, workload string) string {
 	return candidates[0]
 }
 
-// evacuableAllocation returns a live allocation of this workload sitting on a
-// cordoned node.
+// evacuableAllocation returns a live allocation of this workload on a node an
+// operator cordoned, or why the first of them has to stay where it is.
 //
-// This is what turns a cordon into a drain. A stateful allocation is included:
-// it is not skipped here, because the decision of whether its data may be
-// destroyed belongs to the operator approval the kernel already requires on
-// deletion, not to this agent's judgement. Proposing it and being refused is the
-// correct outcome, and it puts the reason in the event log.
-func evacuableAllocation(world World, workload string) string {
-	var candidates []string
-	for id, allocation := range world.Allocations {
-		if allocation.Workload != workload || allocation.Phase == AllocationStopped {
+// This is what turns a cordon into a drain. Only a node that answers can be
+// drained, and one the control plane cordoned itself is not being emptied: its
+// work was replaced while it was away, and it returns to service.
+//
+// The allocation moves only when there is somewhere for it to go. Draining the
+// one node a workload fits on would otherwise be an outage.
+//
+// A stateful allocation is included: it is not skipped here, because the
+// decision of whether its data may be destroyed belongs to the operator approval
+// the kernel already requires on deletion, not to this agent's judgement.
+// Proposing it and being refused is the correct outcome, and it puts the reason
+// in the event log.
+func evacuableAllocation(goal Goal, world World) (string, error) {
+	var staying error
+	for _, id := range slices.Sorted(maps.Keys(world.Allocations)) {
+		allocation := world.Allocations[id]
+		if allocation.Workload != goal.Workload.Name || allocation.Phase == AllocationStopped {
 			continue
 		}
-		if node := world.Nodes[allocation.Node]; node != nil && node.Cordoned {
-			candidates = append(candidates, id)
+		node := world.Nodes[allocation.Node]
+		if node == nil || !node.Healthy || !node.Cordoned || node.CordonAutomatic {
+			continue
+		}
+		err := checkRoomElsewhere(goal, world, allocation)
+		if err == nil {
+			return id, nil
+		}
+		if staying == nil {
+			staying = fmt.Errorf("allocation %q stays on cordoned node %q: %w", id, allocation.Node, err)
 		}
 	}
-	sort.Strings(candidates)
-	if len(candidates) == 0 {
-		return ""
-	}
-	return candidates[0]
+	return "", staying
 }

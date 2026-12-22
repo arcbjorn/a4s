@@ -148,7 +148,7 @@ func (c *cli) runServer(args []string) error {
 			Tokens: *maxTokens, CostMillis: *maxCost,
 		},
 	}, control.RemediationAgent{}, control.RolloutAgent{},
-		control.PlacementAgent{}, control.NetworkAgent{})
+		control.PlacementAgent{}, control.NetworkAgent{}, control.CleanupAgent{})
 	if openErr != nil {
 		return openErr
 	}
@@ -381,8 +381,8 @@ func absentNodes(recovered, inventory control.World) []string {
 //
 // While the server was down nobody was watching, so an outage recorded before it
 // stopped has aged without being observed. Acting on that age at the first tick
-// would cordon, permanently, a node that was seconds from reconnecting.
-func settling(sinceStart time.Duration, known map[string]*control.Node, connected []string) bool {
+// would replace the work of a node that was seconds from reconnecting.
+func settling(sinceStart time.Duration, world control.World, connected []string) bool {
 	if sinceStart >= nodeSettlePeriod {
 		return false
 	}
@@ -390,10 +390,14 @@ func settling(sinceStart time.Duration, known map[string]*control.Node, connecte
 	for _, id := range connected {
 		present[id] = true
 	}
-	for id, node := range known {
-		// A cordoned node is out of service already, so there is nothing about
-		// it left to misjudge.
-		if !present[id] && !node.Cordoned {
+	occupied := make(map[string]bool)
+	for _, allocation := range world.Allocations {
+		occupied[allocation.Node] = true
+	}
+	for id, node := range world.Nodes {
+		// A cordoned node that holds nothing is out of service already, so there
+		// is nothing about it left to misjudge.
+		if !present[id] && (!node.Cordoned || occupied[id]) {
 			return true
 		}
 	}
@@ -453,7 +457,7 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 			}
 			connected := registry.Nodes()
 			metrics.SetGauge("a4s_connected_nodes", int64(len(connected)))
-			if !settled && settling(time.Since(started), instance.World().Nodes, connected) {
+			if !settled && settling(time.Since(started), instance.World(), connected) {
 				continue
 			}
 			// Reachability is recorded before reconciling, so this round's

@@ -146,10 +146,9 @@ tunnel. See [security](security.md) for the remaining production blockers.
   updated: it came from the scenario file and stayed there, so a node that died
   kept attracting placements and the remediation agent's first rung could never
   fire. The server records reachability from the connections it holds, only when
-  it changes. Unreachable stops new placement and nothing more: a partitioned
-  node keeps running what it was told to run, and relocating on silence is how
-  one workload becomes two. The projection dates the outage from its first
-  observation, and a node out of contact for five minutes counts as failed. A
+  it changes. Unreachable stops new placement at once. The projection dates the
+  outage from its first observation, and a node out of contact for five minutes
+  counts as failed. A
   starting server waits up to 45 seconds for the nodes it knows before judging
   any of them.
 - Pacing distinguished from failure. A goal held back by a safeguard returns a
@@ -185,12 +184,21 @@ tunnel. See [security](security.md) for the remaining production blockers.
   delete, so evacuation passes through the same authorization, disruption
   budget, and stateful-data approval as any other removal. Cordon settles in
   the control plane rather than on the node, since the usual reason to cordon
-  is that the node has stopped answering. Evacuating a node that is still
-  unreachable waits for it to return, because stopping its workloads needs it.
+  is that the node has stopped answering.
+- Replacement of the stateless work of a lost node, following
+  [ADR 0006](decisions/0006-replace-stateless-work-of-a-lost-node.md). After five
+  minutes out of contact the replicas start elsewhere, and the originals are
+  remembered as abandoned copies. When the node returns, a copy that was replaced
+  is removed once its replacement is ready, one that was not is counted again,
+  and the automatic cordon is lifted. The kernel refuses this for a workload with
+  durable data, one that sets `node_loss` to `wait`, and while most of the
+  cluster is out of contact.
 - A remediation agent that closes the loop diagnosis opened. It walks a fixed
-  ladder cheapest-first: cordon a failed node, retire an allocation that
-  stopped and is holding its replica slot, then evacuate a cordoned node one
-  allocation at a time. It may subtract but never add, so a remediation loop
+  ladder cheapest-first: cordon a failed node, give up on a replica it held, take
+  back one that returned unreplaced, return a recovered node to service, retire an
+  allocation that stopped and is holding its replica slot, then evacuate a node an
+  operator cordoned one allocation at a time. It is asked even when a goal is met,
+  so a healthy node drains. It may subtract but never add, so a remediation loop
   that went wrong cannot conjure capacity, and it stops after a bounded number
   of attempts so a goal that cannot be repaired stays visibly unconverged.
 - Image provenance as kernel policy. A build signer's attestation names the
@@ -521,11 +529,8 @@ The following defects remain open after December maintenance. See the
   round, and a rule naming another workload never resolves.
 - Default-drop chains on the host's input and output hooks need verification
   on a real host.
-
-- A replica on a node that never comes back is never replaced. Its allocation
-  can only be stopped through that node, so its goal stays blocked even when
-  other nodes have room. Releasing it needs an operator to declare the node
-  lost, and a rule for what a node declared lost may do if it returns.
+- Abandoned copies of a withdrawn goal are not removed when their node returns,
+  and they keep its automatic cordon in place until an operator lifts it.
 
 ### Server and event log
 

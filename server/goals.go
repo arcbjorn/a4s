@@ -80,7 +80,7 @@ func (s *Server) SubmitFile(goal control.Goal) (bool, error) {
 
 // admitGoal validates a goal and returns it as it will be stored.
 func (s *Server) admitGoal(goal *control.Goal) ([]byte, error) {
-	if err := s.validateGoal(*goal); err != nil {
+	if err := validateGoal(*goal, s.projector.World()); err != nil {
 		return nil, fmt.Errorf("reject goal %q: %w", goal.ID, err)
 	}
 	document, err := json.Marshal(goal)
@@ -94,8 +94,8 @@ func (s *Server) admitGoal(goal *control.Goal) ([]byte, error) {
 	return document, nil
 }
 
-func (s *Server) validateGoal(goal control.Goal) error {
-	scenario := control.Scenario{Goal: goal, World: s.projector.World()}
+func validateGoal(goal control.Goal, world control.World) error {
+	scenario := control.Scenario{Goal: goal, World: world}
 	return scenario.NormalizeAndValidate()
 }
 
@@ -194,7 +194,17 @@ func (s *Server) appendDecision(event control.Event) error {
 // changed: the build, or the nodes this server was started with. One that no
 // longer passes is suspended rather than fatal, since refusing to start would
 // stop every other goal with it. Its workloads are left as they are.
+//
+// It is measured against the nodes there are, not the ones that are up. A goal
+// accepted when every node was there is not made invalid by one being away, and
+// suspending it would last after that node had returned.
 func (s *Server) recoverGoals(events []control.Event) {
+	world := s.projector.World()
+	for _, node := range world.Nodes {
+		if !node.Absent {
+			node.Healthy, node.Cordoned = true, false
+		}
+	}
 	current := make(map[string]control.Goal)
 	for _, event := range events {
 		switch event.Type {
@@ -213,7 +223,7 @@ func (s *Server) recoverGoals(events []control.Event) {
 		}
 	}
 	for id, goal := range current {
-		if err := s.validateGoal(goal); err != nil {
+		if err := validateGoal(goal, world); err != nil {
 			s.suspended[id] = err.Error()
 			continue
 		}

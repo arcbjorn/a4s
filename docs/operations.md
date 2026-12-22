@@ -362,12 +362,15 @@ and disruptions inside the governor's window.
 These states stop work on purpose, so none of them logs an error:
 
 - **Nodes out of contact.** A node with no session takes no new allocations
-  until it reconnects. After five minutes it counts as failed and is cordoned
-  if it holds a workload.
+  until it reconnects. After five minutes it counts as failed: it is cordoned if
+  it holds a workload, and its stateless replicas are replaced on other nodes.
+- **Most nodes out of contact.** When no node is answering, or more than two are
+  silent and they are at least 55 percent of the inventory, nothing is replaced.
+  Check the control plane's own network before the nodes.
 - **Nodes cordoned.** New allocations will not land there. `a4s cordon --node ID
   --undo` returns one to service. If no node is schedulable, nothing can be
-  placed anywhere. An automatic cordon also stays until it is lifted, even
-  after the node returns, and the node's stateless work is moved off it.
+  placed anywhere. An automatic cordon is lifted once the node is back and its
+  replaced copies are gone. A cordon an operator placed stays until it is lifted.
 - **Targets in backoff.** A target that failed repeatedly may not be recreated
   until its delay passes. The delay grows with consecutive failures and clears
   when the target is observed ready, so fix the cause rather than waiting it
@@ -393,7 +396,8 @@ a4s cordon --node base --reason "replacing a disk" \
 
 The command reports what is still running and names anything holding durable
 data separately. Stateless allocations are moved automatically, one at a time,
-subject to the availability floor and the disruption budget. A stateful
+subject to the availability floor and the disruption budget. One that fits on no
+other node stays where it is, and `a4s diagnose` says so. A stateful
 allocation is not: destroying it requires a `destroy-stateful` approval, because
 recreating it elsewhere is a data move rather than a reschedule. Uncordon with
 `--undo` when the work is done.
@@ -409,8 +413,10 @@ daemon, remove its key from the server's `--node-keys` directory and its entry
 from the scenario file, and restart the server.
 
 History still mentions the node, so the server keeps it in the world without
-capacity and logs a warning naming it. Anything still assigned to it stays
-assigned and is not started elsewhere, which is why it has to be drained first.
+capacity and logs a warning naming it. Stateless work still assigned to it is
+replaced elsewhere, as for any lost node. Work with durable data stays assigned,
+which is why the node has to be drained first. Copies that were given up on stop
+counting toward the cluster ceilings.
 
 ### Running a standby
 
@@ -491,16 +497,40 @@ unauthorized work. Restart the server; recovery is the normal startup path.
 
 ### Node unavailable
 
-Nothing that was running on the node is replaced while it is out of contact,
-because silence does not show that it stopped. New replicas are placed on other
-nodes, but a replica already assigned to the missing node stays assigned to it,
-and its goal reports `not connected`. Bring the node back, under the same
-identity key, to recover. There is no command yet for declaring a node lost for
-good; see the open defects in [project status](project-status.md).
+A node out of contact for five minutes is cordoned, and its stateless replicas
+are started on other nodes that have room. No command is needed, whether the
+node comes back or not. [ADR 0006](decisions/0006-replace-stateless-work-of-a-lost-node.md)
+explains the rule.
 
-A stateful workload is pinned to the node holding its data and is never
-relocated on a missing heartbeat alone, because a duplicate writer is worse than
-an outage. Recover it through volume backup and an explicit ownership handoff.
+The old copies may still be running, because silence does not show that they
+stopped. `a4s status` counts them in an `abandoned:` line, and
+`a4s_abandoned_copies` exposes the same number. When the node returns under the
+same identity key:
+
+1. A copy that was replaced is stopped and deleted once its replacement has been
+   measured ready. One that was never replaced is counted again as it is.
+2. The automatic cordon is lifted when no abandoned copy is left.
+
+These cases need an operator:
+
+- **Durable data.** A workload with a volume or a database engine is pinned to
+  the node holding its data and is never relocated on a missing heartbeat,
+  because a duplicate writer is worse than an outage. Bring the node back, or
+  recover through volume backup and an explicit ownership handoff.
+- **`node_loss: "wait"`.** The replica stays assigned until its node returns. Use
+  it for work that must never run twice at once.
+- **A public route.** It moves to the replacement's node only while a
+  `public-route` approval is live. Approve it again and point DNS at the new node.
+- **A withdrawn goal.** Its abandoned copies are not removed, and they keep the
+  automatic cordon in place. Submit the goal again, or stop the containers on the
+  node and lift the cordon.
+- **A full cluster.** Without room elsewhere, or under a cluster ceiling that the
+  old copies already fill, no replacement starts. The replica is counted again
+  when its node returns.
+- **A machine that is gone for good.** Its copies count toward the cluster ceilings
+  until it is [retired](#retiring-a-node).
+
+`a4s diagnose --goal ID` names the reason a replica is not being replaced.
 
 ## Productionization sequence
 

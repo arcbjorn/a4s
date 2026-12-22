@@ -230,11 +230,17 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 		if err := e.refreshReadiness(effective); err != nil {
 			return err
 		}
-		if goalAchieved(effective, e.observedWorld()) {
-			return e.record(Event{Type: EventGoalAchieved, Actor: "verifier", GoalID: goal.ID, Message: "goal conditions verified from current world evidence"})
-		}
+		// A goal that is met still needs looking after: nothing about a node
+		// being drained, or one that came back with superseded copies, makes
+		// any goal unmet. So the agents that do upkeep are asked first, and the
+		// rest only once that has changed something. Asking all of them would
+		// have goals that share a node take turns overwriting its names.
+		achieved := goalAchieved(effective, e.observedWorld())
 		progress := false
 		for _, agent := range e.Agents {
+			if achieved && !progress && !agent.Descriptor().Upkeep {
+				continue
+			}
 			world := e.observedWorld()
 			proposal, err := agent.Propose(effective, world)
 			if err != nil {
@@ -290,6 +296,9 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 			if err != nil {
 				return err
 			}
+		}
+		if !progress && achieved {
+			return e.record(Event{Type: EventGoalAchieved, Actor: "verifier", GoalID: goal.ID, Message: "goal conditions verified from current world evidence"})
 		}
 		if !progress {
 			// A safeguard that is merely waiting is reported as pacing rather
@@ -358,9 +367,6 @@ func (e *Engine) executeProposal(goal Goal, proposal Proposal, leaseID string) (
 			}
 			return progress, fmt.Errorf("refuse evidence for action %q: %w", action.ID, err)
 		}
-		// Declare what readiness means for a new allocation before any
-		// probe runs, so readiness is measured rather than assumed.
-		e.registerProbeTarget(goal, action)
 		// A node stamps its own observation time onto everything it reports, and
 		// that stamp is never overwritten here. An in-memory executor has no
 		// node to do it, so the engine fills the gap: evidence with no time is
@@ -377,6 +383,11 @@ func (e *Engine) executeProposal(goal Goal, proposal Proposal, leaseID string) (
 			}
 			return progress, fmt.Errorf("project evidence for action %q: %w", action.ID, err)
 		}
+		// Declare what readiness means for a new allocation before any probe
+		// runs, so readiness is measured rather than assumed. It has to follow
+		// the projection: where to measure is read from the world, and until
+		// then the world still names the node of the copy being replaced.
+		e.registerProbeTarget(goal, action)
 		if err := e.record(Event{Type: EventActionCompleted, Actor: "node-executor", GoalID: goal.ID, ProposalID: proposal.ID, ActionID: action.ID, Target: action.Target, Kind: string(action.Kind), Message: string(action.Kind), Evidence: &evidence}); err != nil {
 			return progress, err
 		}
@@ -497,7 +508,7 @@ func (e *Engine) refreshReadiness(goal Goal) error {
 			if !ok {
 				continue
 			}
-			if err := AdmitProbeEvidence(probe, evidence); err != nil {
+			if err := admitProbe(before, probe, evidence); err != nil {
 				return fmt.Errorf("refuse readiness for %q: %w", id, err)
 			}
 			// Decided before touching anything, so an observation that changes
@@ -562,7 +573,7 @@ func (e *Engine) observe(goal Goal, proposal Proposal) error {
 			if !ok {
 				continue
 			}
-			if err := AdmitProbeEvidence(check, evidence); err != nil {
+			if err := admitProbe(e.observedWorld(), check, evidence); err != nil {
 				return fmt.Errorf("refuse probe evidence for %q: %w", check.Target, err)
 			}
 			if err := e.World.Project(evidence); err != nil {
@@ -674,6 +685,29 @@ func goalAchieved(goal Goal, world World) bool {
 	if goal.Route == nil {
 		return true
 	}
+	return routeServed(goal, world)
+}
+
+// routeServed reports whether a goal's route is published as declared, from a
+// node that has something to serve it with.
+//
+// A gateway only forwards to replicas on its own node. A route left on a node
+// that no longer holds one answers nothing, however ready the workload is
+// elsewhere, so it has to be published again from where the workload went.
+func routeServed(goal Goal, world World) bool {
 	route := world.Routes[goal.Route.Host]
-	return route != nil && route.Workload == goal.Workload.Name && route.Port == goal.Route.Port && route.Exposure == goal.Route.Exposure
+	if route == nil || route.Workload != goal.Workload.Name ||
+		route.Port != goal.Route.Port || route.Exposure != goal.Route.Exposure {
+		return false
+	}
+	if route.Node == "" {
+		return true
+	}
+	for _, allocation := range world.Allocations {
+		if allocation.Workload == route.Workload && allocation.Node == route.Node &&
+			allocation.Phase != AllocationStopped {
+			return true
+		}
+	}
+	return false
 }

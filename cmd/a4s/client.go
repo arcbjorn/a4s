@@ -267,6 +267,10 @@ func (c *cli) status(args []string) error {
 		fmt.Fprintf(c.stdout, "holding back: %d/%d nodes schedulable, %d targets in backoff, %d recent disruptions\n",
 			reported.Schedulable, reported.Nodes, reported.BackingOff, reported.Disruptions)
 	}
+	if reported.Abandoned > 0 {
+		fmt.Fprintf(c.stdout, "abandoned: %d replaced copies may still run on nodes that were lost; "+
+			"they are removed when their node returns\n", reported.Abandoned)
+	}
 	return nil
 }
 
