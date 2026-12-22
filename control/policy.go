@@ -335,10 +335,19 @@ func checkActionScope(goal Goal, world World, action Action) error {
 			action.ID, action.Workload, goal.ID, goal.Workload.Name)
 	}
 	if allocationScoped[action.Kind] {
-		if allocation, ok := world.Allocations[action.Target]; ok &&
-			allocation.Workload != goal.Workload.Name {
-			return fmt.Errorf("allocation %q belongs to workload %q, not to goal %q",
-				action.Target, allocation.Workload, goal.ID)
+		if allocation, ok := world.Allocations[action.Target]; ok {
+			if allocation.Workload != goal.Workload.Name {
+				return fmt.Errorf("allocation %q belongs to workload %q, not to goal %q",
+					action.Target, allocation.Workload, goal.ID)
+			}
+			// The node is where the action will be sent. Omitting it leaves
+			// nowhere to send it, and naming another is worse: a node that
+			// never held the allocation can truthfully report it stopped
+			// while it keeps running where it is.
+			if action.Node != allocation.Node {
+				return fmt.Errorf("allocation %q is on node %q, but action %q names node %q",
+					action.Target, allocation.Node, action.ID, action.Node)
+			}
 		}
 	}
 	if volumeScoped[action.Kind] && action.Volume != nil &&

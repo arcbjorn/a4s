@@ -47,6 +47,11 @@ stable version and no compatibility guarantee, so everything below is under
   which `Restart=on-failure` does not restart.
 - A node is cordoned automatically only after five minutes out of contact. New
   placement still stops at once and resumes when the node returns.
+- The remediation agent names the node each action is for, and a cordon is
+  settled by the server without reaching the node. Its repairs passed in
+  simulation, but a server refused every one of them for naming no node.
+- The kernel refuses an action on an allocation unless it names the node
+  holding that allocation.
 
 ### Control kernel
 
