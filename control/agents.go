@@ -2,17 +2,22 @@ package control
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 )
 
 // MaxReplicasPerProposal bounds how many replicas one authorization may create.
 //
-// Each replica costs several actions, so this also keeps a proposal within the
-// kernel's action limit. More importantly it bounds blast radius: a proposal
-// that placed every replica at once would commit the whole workload to an image
-// before any of it had been observed running.
+// It bounds blast radius: a proposal that placed every replica at once would
+// commit the whole workload to an image before any of it had been observed
+// running.
 const MaxReplicasPerProposal = 2
+
+// DefaultMaxActions is how many actions the default policy accepts in one
+// proposal. Placement plans within it, because the kernel refuses the whole of a
+// proposal that is over.
+const DefaultMaxActions = 8
 
 // PlacementAgent is a deterministic reference agent. A future model-backed
 // agent implements the same interface and receives no additional authority.
@@ -32,21 +37,6 @@ func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
 		GoalID: goal.ID, BasedOnRevision: world.Revision,
 		Reasoning: "place missing replicas on healthy nodes that satisfy hard constraints and capacity",
 	}
-	existing := make(map[int]bool)
-	for _, allocation := range world.Allocations {
-		if allocation.Workload != goal.Workload.Name || allocation.Phase == AllocationStopped {
-			continue
-		}
-		node := world.Nodes[allocation.Node]
-		if node == nil || allocation.Image != goal.Workload.Image ||
-			allocation.Resources != goal.Workload.Resources || !nodeAllowed(goal.Constraints, *node) {
-			// A drifted allocation is the rollout agent's business. Placement
-			// must not treat the replica slot as filled, or the replacement
-			// would never be created after the rollout retires it.
-			continue
-		}
-		existing[allocation.Replica] = true
-	}
 	reserved := make(map[string]Resources)
 	reservedBudget := make(map[string]Budget)
 	// Domain occupancy is carried across the loop so replicas placed within one
@@ -59,17 +49,31 @@ func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
 	// fixed replica count, bounded by the queue's own worker ceiling.
 	desiredReplicas := desiredReplicas(goal, world)
 	for replica := 0; replica < desiredReplicas; replica++ {
-		if existing[replica] {
-			continue
-		}
+		allocationID := AllocationID(goal.Workload.Name, replica)
+		held := world.Allocations[allocationID]
 		// A slot is free only once what held it is gone. Proposing one the
 		// rollout has yet to retire would have the kernel refuse the whole
 		// proposal, and with it the replica that can be created now.
-		if _, taken := world.Allocations[AllocationID(goal.Workload.Name, replica)]; taken {
+		if held != nil && !unfinished(goal, world, held) {
+			continue
+		}
+		// One that was created and never started is finished where it is. Its
+		// node may have dropped the connection, or a later step have failed.
+		first := len(proposal.Actions)
+		if held != nil {
+			prepareAndStart(&proposal, goal, world, allocationID, held.Node, held, nil)
+			if placed++; trimToLimit(&proposal, first) || placed >= MaxReplicasPerProposal {
+				break
+			}
 			continue
 		}
 		node, err := selectNode(goal, world, reserved, reservedBudget, occupancy)
 		if err != nil {
+			if placed > 0 {
+				// The rest can go ahead. What does not fit is reported once it
+				// is all that is left.
+				break
+			}
 			return proposal, err
 		}
 		// Durable data does not move. A workload whose volume already exists is
@@ -95,7 +99,6 @@ func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
 			}
 			node = pinned
 		}
-		allocationID := AllocationID(goal.Workload.Name, replica)
 		var pullID string
 		if !node.Images[goal.Workload.Image] {
 			pullID = "pull-" + allocationID
@@ -117,79 +120,10 @@ func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
 			create.DependsOn = []string{pullID}
 		}
 		proposal.Actions = append(proposal.Actions, create)
-
-		startDeps := []string{createID}
-		// An agent's tool envelope is installed before it runs, for the same
-		// reason its secrets are: an agent that started first would be deciding
-		// its own capabilities during the window before the grant landed.
-		if runtime := goal.Workload.Runtime; runtime != nil && len(runtime.Tools) > 0 {
-			grantID := "grant-tools-" + allocationID
-			proposal.Actions = append(proposal.Actions, Action{
-				ID: grantID, Kind: ActionGrantTools, Target: allocationID,
-				Workload: goal.Workload.Name, Node: node.ID,
-				Tools:     append([]ToolGrant(nil), runtime.Tools...),
-				DependsOn: []string{createID},
-			})
-			startDeps = append(startDeps, grantID)
+		prepareAndStart(&proposal, goal, world, allocationID, node.ID, nil, []string{createID})
+		if trimToLimit(&proposal, first) {
+			break
 		}
-		// Storage must be in place before the process starts, or the workload
-		// comes up and writes to an empty directory that is not its volume.
-		for _, ref := range goal.Workload.Volumes {
-			volume := ref
-			attachDeps := []string{createID}
-			if _, exists := world.Volumes[ref.Name]; !exists {
-				createVolumeID := "create-volume-" + ref.Name
-				proposal.Actions = append(proposal.Actions, Action{
-					ID: createVolumeID, Kind: ActionCreateVolume, Target: ref.Name,
-					Workload: goal.Workload.Name, Node: node.ID, Volume: &volume,
-				})
-				attachDeps = append(attachDeps, createVolumeID)
-			}
-			attachID := "attach-volume-" + ref.Name + "-" + allocationID
-			proposal.Actions = append(proposal.Actions, Action{
-				ID: attachID, Kind: ActionAttachVolume, Target: allocationID,
-				Workload: goal.Workload.Name, Node: node.ID, Volume: &volume,
-				DependsOn: attachDeps,
-			})
-			startDeps = append(startDeps, attachID)
-		}
-		// Credentials must be in place before the process starts, or the
-		// workload comes up without them and fails in a way that looks like an
-		// application bug rather than a missing mount.
-		for _, ref := range goal.Workload.Secrets {
-			mountID := "mount-" + ref.Name + "-" + allocationID
-			secret := ref
-			proposal.Actions = append(proposal.Actions, Action{
-				ID: mountID, Kind: ActionMountSecret, Target: allocationID,
-				Workload: goal.Workload.Name, Node: node.ID, Secret: &secret,
-				DependsOn: []string{createID},
-			})
-			startDeps = append(startDeps, mountID)
-		}
-		// A workload that serves a port needs its own address before it starts,
-		// so replicas on one node do not contend for a host port.
-		if goal.Workload.Port > 0 {
-			attachID := "attach-" + allocationID
-			proposal.Actions = append(proposal.Actions, Action{
-				ID: attachID, Kind: ActionAttachNetwork, Target: allocationID,
-				Workload: goal.Workload.Name, Node: node.ID, Port: goal.Workload.Port,
-				DependsOn: []string{createID},
-			})
-			startDeps = append(startDeps, attachID)
-		}
-		proposal.Actions = append(proposal.Actions, Action{
-			ID: "start-" + allocationID, Kind: ActionStartAllocation,
-			Target: allocationID, Workload: goal.Workload.Name, Node: node.ID,
-			DependsOn: startDeps,
-		})
-		// An agent declares agent readiness, which means provider reachable with
-		// budget remaining, rather than the process-level readiness an ordinary
-		// workload declares.
-		readyKind := CheckAllocationReady
-		if goal.Workload.Runtime != nil {
-			readyKind = CheckAgentReady
-		}
-		proposal.ExpectedEvidence = append(proposal.ExpectedEvidence, Check{Kind: readyKind, Target: allocationID, Want: "true"})
 		reserved[node.ID] = reserved[node.ID].Add(goal.Workload.Resources)
 		if runtime := goal.Workload.Runtime; runtime != nil {
 			reservedBudget[node.ID] = reservedBudget[node.ID].Add(runtime.Budget)
@@ -206,6 +140,124 @@ func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
 		}
 	}
 	return proposal, nil
+}
+
+// trimToLimit cuts a proposal down to what the kernel accepts, and reports
+// whether it had to. The actions of the last replica begin at first.
+//
+// A replica that does not fit beside an earlier one waits for the next round.
+// One that needs more steps than fit in any proposal is begun, and the next
+// round goes on from there.
+func trimToLimit(proposal *Proposal, first int) bool {
+	if len(proposal.Actions) <= DefaultMaxActions {
+		return false
+	}
+	if first == 0 {
+		first = DefaultMaxActions
+	}
+	proposal.Actions = proposal.Actions[:first]
+	proposal.ExpectedEvidence = proposal.ExpectedEvidence[:len(proposal.ExpectedEvidence)-1]
+	return true
+}
+
+// unfinished reports whether an allocation was created as the goal wants it and
+// never started, on a node that can be asked to go on.
+func unfinished(goal Goal, world World, allocation *Allocation) bool {
+	node := world.Nodes[allocation.Node]
+	return allocation.Phase == AllocationCreated && node != nil && node.Healthy &&
+		allocation.Workload == goal.Workload.Name && allocation.Image == goal.Workload.Image &&
+		allocation.Resources == goal.Workload.Resources && nodeAllowed(goal.Constraints, *node)
+}
+
+// prepareAndStart appends every step between creating an allocation and it
+// serving, leaving out what a held one already has.
+func prepareAndStart(proposal *Proposal, goal Goal, world World, allocationID, node string,
+	held *Allocation, created []string) {
+
+	if held == nil {
+		held = &Allocation{}
+	}
+	startDeps := slices.Clone(created)
+	// An agent's tool envelope is installed before it runs, for the same
+	// reason its secrets are: an agent that started first would be deciding
+	// its own capabilities during the window before the grant landed.
+	if runtime := goal.Workload.Runtime; runtime != nil && len(runtime.Tools) > 0 && len(held.Tools) == 0 {
+		grantID := "grant-tools-" + allocationID
+		proposal.Actions = append(proposal.Actions, Action{
+			ID: grantID, Kind: ActionGrantTools, Target: allocationID,
+			Workload: goal.Workload.Name, Node: node,
+			Tools:     append([]ToolGrant(nil), runtime.Tools...),
+			DependsOn: slices.Clone(created),
+		})
+		startDeps = append(startDeps, grantID)
+	}
+	// Storage must be in place before the process starts, or the workload
+	// comes up and writes to an empty directory that is not its volume.
+	for _, ref := range goal.Workload.Volumes {
+		existing := world.Volumes[ref.Name]
+		if generation, attached := held.Volumes[ref.Name]; attached && existing != nil &&
+			existing.Owner == allocationID && existing.Generation == generation {
+			continue
+		}
+		volume := ref
+		attachDeps := slices.Clone(created)
+		if existing == nil {
+			createVolumeID := "create-volume-" + ref.Name
+			proposal.Actions = append(proposal.Actions, Action{
+				ID: createVolumeID, Kind: ActionCreateVolume, Target: ref.Name,
+				Workload: goal.Workload.Name, Node: node, Volume: &volume,
+			})
+			attachDeps = append(attachDeps, createVolumeID)
+		}
+		attachID := "attach-volume-" + ref.Name + "-" + allocationID
+		proposal.Actions = append(proposal.Actions, Action{
+			ID: attachID, Kind: ActionAttachVolume, Target: allocationID,
+			Workload: goal.Workload.Name, Node: node, Volume: &volume,
+			DependsOn: attachDeps,
+		})
+		startDeps = append(startDeps, attachID)
+	}
+	// Credentials must be in place before the process starts, or the
+	// workload comes up without them and fails in a way that looks like an
+	// application bug rather than a missing mount.
+	for _, ref := range goal.Workload.Secrets {
+		if held.Secrets[ref.Name] == ref.Version {
+			continue
+		}
+		mountID := "mount-" + ref.Name + "-" + allocationID
+		secret := ref
+		proposal.Actions = append(proposal.Actions, Action{
+			ID: mountID, Kind: ActionMountSecret, Target: allocationID,
+			Workload: goal.Workload.Name, Node: node, Secret: &secret,
+			DependsOn: slices.Clone(created),
+		})
+		startDeps = append(startDeps, mountID)
+	}
+	// A workload that serves a port needs its own address before it starts,
+	// so replicas on one node do not contend for a host port.
+	if goal.Workload.Port > 0 && held.Address == "" {
+		attachID := "attach-" + allocationID
+		proposal.Actions = append(proposal.Actions, Action{
+			ID: attachID, Kind: ActionAttachNetwork, Target: allocationID,
+			Workload: goal.Workload.Name, Node: node, Port: goal.Workload.Port,
+			DependsOn: slices.Clone(created),
+		})
+		startDeps = append(startDeps, attachID)
+	}
+	proposal.Actions = append(proposal.Actions, Action{
+		ID: "start-" + allocationID, Kind: ActionStartAllocation,
+		Target: allocationID, Workload: goal.Workload.Name, Node: node,
+		DependsOn: startDeps,
+	})
+	// An agent declares agent readiness, which means provider reachable with
+	// budget remaining, rather than the process-level readiness an ordinary
+	// workload declares.
+	readyKind := CheckAllocationReady
+	if goal.Workload.Runtime != nil {
+		readyKind = CheckAgentReady
+	}
+	proposal.ExpectedEvidence = append(proposal.ExpectedEvidence,
+		Check{Kind: readyKind, Target: allocationID, Want: "true"})
 }
 
 func selectNode(goal Goal, world World, reserved map[string]Resources,

@@ -48,7 +48,7 @@ type Policy struct {
 
 func DefaultPolicy() Policy {
 	return Policy{
-		MaxActionsPerProposal: 8,
+		MaxActionsPerProposal: DefaultMaxActions,
 		// A budget that is on by default, because a governor nobody enabled
 		// governs nothing, and the failure it prevents only happens when
 		// nobody is looking.

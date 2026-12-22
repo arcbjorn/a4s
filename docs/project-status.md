@@ -151,6 +151,8 @@ tunnel. See [security](security.md) for the remaining production blockers.
   counts as failed. A
   starting server waits up to 45 seconds for the nodes it knows before judging
   any of them.
+- Placement that survives interruption. A replica that was created and never
+  started, because its node dropped out or a step failed, is finished where it is.
 - Pacing distinguished from failure. A goal held back by a safeguard returns a
   typed result naming the constraint and when it lifts, counted and logged
   separately from a reconciliation that actually failed. Without it a working

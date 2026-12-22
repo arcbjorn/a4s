@@ -96,10 +96,9 @@ issue actions an older node cannot execute.
 
 A node is upgraded by replacing its binary and restarting it. Keep it out of
 contact for less than five minutes, or its stateless work is replaced on other
-nodes and it is cordoned until its old copies are removed. Actions the
-server already dispatched are replayed on reconnect; the durable idempotency
-ledger makes that safe, and replay after a node restart is covered by the
-acceptance suite.
+nodes and it is cordoned until its old copies are removed. An action whose
+answer was lost is not replayed. The server proposes what is still missing, and
+actions are safe to repeat.
 
 ## Rotating the controller signing key
 
