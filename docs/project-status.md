@@ -148,7 +148,10 @@ tunnel. See [security](security.md) for the remaining production blockers.
   fire. The server records reachability from the connections it holds, only when
   it changes. Unreachable stops new placement and nothing more: a partitioned
   node keeps running what it was told to run, and relocating on silence is how
-  one workload becomes two.
+  one workload becomes two. The projection dates the outage from its first
+  observation, and a node out of contact for five minutes counts as failed. A
+  starting server waits up to 45 seconds for the nodes it knows before judging
+  any of them.
 - Pacing distinguished from failure. A goal held back by a safeguard returns a
   typed result naming the constraint and when it lifts, counted and logged
   separately from a reconciliation that actually failed. Without it a working
@@ -184,7 +187,7 @@ tunnel. See [security](security.md) for the remaining production blockers.
   the control plane rather than on the node, since the usual reason to cordon
   is that the node has stopped answering.
 - A remediation agent that closes the loop diagnosis opened. It walks a fixed
-  ladder cheapest-first: cordon an unhealthy node, retire an allocation that
+  ladder cheapest-first: cordon a failed node, retire an allocation that
   stopped and is holding its replica slot, then evacuate a cordoned node one
   allocation at a time. It may subtract but never add, so a remediation loop
   that went wrong cannot conjure capacity, and it stops after a bounded number

@@ -452,6 +452,10 @@ type Node struct {
 	Used     Resources         `json:"used"`
 	Images   map[string]bool   `json:"images,omitempty"`
 	Healthy  bool              `json:"healthy"`
+	// UnhealthySince is when the control plane observed this node stop
+	// answering. It is zero for a healthy node, and for one that was declared
+	// unhealthy rather than observed to become so.
+	UnhealthySince time.Time `json:"unhealthy_since,omitzero"`
 	// Domain names the failure domain this node shares with others: a rack, a
 	// hypervisor, an availability zone, whatever fails together in this
 	// deployment. Empty means the node is its own domain, so spreading works

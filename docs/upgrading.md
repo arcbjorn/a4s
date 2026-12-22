@@ -64,7 +64,8 @@ issue actions an older node cannot execute.
 4. Upgrade one node and confirm it re-enrolls and its workloads stay running.
    Then continue with the rest.
 
-A node is upgraded by replacing its binary and restarting it. Actions the
+A node is upgraded by replacing its binary and restarting it. Keep it out of
+contact for less than five minutes, or it is cordoned as failed. Actions the
 server already dispatched are replayed on reconnect; the durable idempotency
 ledger makes that safe, and replay after a node restart is covered by the
 acceptance suite.

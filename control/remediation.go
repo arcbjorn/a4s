@@ -64,9 +64,10 @@ func (RemediationAgent) Propose(goal Goal, world World) (Proposal, error) {
 		GoalID: goal.ID, BasedOnRevision: world.Revision,
 	}
 
-	// Rung one: take an unhealthy node out of service. It is fully reversible,
-	// destroys nothing, and stops the cluster placing more work somewhere that
-	// has already failed once.
+	// Rung one: take a failed node out of service. The cordon itself destroys
+	// nothing, but it stands until an operator lifts it and rung three then
+	// moves the node's work away, so it waits until the node has been out of
+	// contact for longer than a restart takes.
 	if node := failedNodeHolding(world, goal.Workload.Name); node != "" {
 		proposal.Reasoning = fmt.Sprintf(
 			"node %q is unhealthy and still holds %q; stop placing work on it", node, goal.Workload.Name)
@@ -116,10 +117,10 @@ func (RemediationAgent) Propose(goal Goal, world World) (Proposal, error) {
 	return proposal, nil
 }
 
-// failedNodeHolding returns an unhealthy, uncordoned node holding this workload.
+// failedNodeHolding returns a failed, uncordoned node holding this workload.
 func failedNodeHolding(world World, workload string) string {
 	var candidates []string
-	for _, id := range UnhealthyNodes(world) {
+	for _, id := range FailedNodes(world) {
 		for _, allocation := range world.Allocations {
 			if allocation.Workload == workload && allocation.Node == id {
 				candidates = append(candidates, id)

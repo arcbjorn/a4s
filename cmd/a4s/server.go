@@ -327,6 +327,32 @@ func watchGitSource(ctx context.Context, logger *slog.Logger,
 	})
 }
 
+// nodeSettlePeriod is how long a starting server waits for the nodes it already
+// knows to come back. It is longer than a node's longest reconnect delay.
+const nodeSettlePeriod = 45 * time.Second
+
+// settling reports whether a server that has just started should keep waiting
+// for its nodes rather than judge the ones that are missing.
+//
+// While the server was down nobody was watching, so an outage recorded before it
+// stopped has aged without being observed. Acting on that age at the first tick
+// would cordon, permanently, a node that was seconds from reconnecting.
+func settling(sinceStart time.Duration, known map[string]*control.Node, connected []string) bool {
+	if sinceStart >= nodeSettlePeriod {
+		return false
+	}
+	present := make(map[string]bool, len(connected))
+	for _, id := range connected {
+		present[id] = true
+	}
+	for id := range known {
+		if !present[id] {
+			return true
+		}
+	}
+	return false
+}
+
 // reconcileLoop drives accepted goals whenever nodes are connected. A goal that
 // cannot converge is reported and retried rather than terminating the server,
 // because the cause is usually a node that has not connected yet.
@@ -335,14 +361,27 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 	registry *a4snode.Registry, metrics *obs.Metrics) error {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
+	started, settled := time.Now(), false
 	for {
 		select {
 		case <-ctx.Done():
 			logger.Info("shutting down")
 			return nil
 		case <-ticker.C:
+			// A tick and a shutdown can be ready together. The sessions are
+			// being closed by then, and recording that as every node having
+			// stopped answering would date an outage that never happened.
+			if ctx.Err() != nil {
+				continue
+			}
 			connected := registry.Nodes()
 			metrics.SetGauge("a4s_connected_nodes", int64(len(connected)))
+			if !settled {
+				if settling(time.Since(started), instance.World().Nodes, connected) {
+					continue
+				}
+				settled = true
+			}
 			// Reachability is recorded before reconciling, so this round's
 			// placement decisions are made against what the control plane can
 			// actually talk to rather than against last tick's belief.

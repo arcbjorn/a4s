@@ -3,6 +3,7 @@ package control
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func lifecycleWorld() World {
@@ -210,14 +211,65 @@ func TestEvacuationSeparatesStatefulWork(t *testing.T) {
 
 // Automatic cordoning must consider each unhealthy node once, or it would
 // re-propose the same decision every round.
-func TestUnhealthyNodesExcludesAlreadyCordoned(t *testing.T) {
+func TestFailedNodesExcludesAlreadyCordoned(t *testing.T) {
 	world := lifecycleWorld()
 	world.Nodes["node-a"].Healthy = false
-	if got := UnhealthyNodes(world); len(got) != 1 || got[0] != "node-a" {
-		t.Fatalf("UnhealthyNodes = %v, want [node-a]", got)
+	if got := FailedNodes(world); len(got) != 1 || got[0] != "node-a" {
+		t.Fatalf("FailedNodes = %v, want [node-a]", got)
 	}
 	world.Nodes["node-a"].Cordoned = true
-	if got := UnhealthyNodes(world); len(got) != 0 {
+	if got := FailedNodes(world); len(got) != 0 {
 		t.Fatalf("an already-cordoned node was reported again: %v", got)
+	}
+}
+
+// Losing contact with a node is ordinary: its daemon is upgraded, the machine
+// reboots, or the server itself restarts. Only a node that stays away has
+// failed, because the cordon that follows outlives the outage and drains it.
+func TestNodeIsNotFailedUntilTheGraceHasPassed(t *testing.T) {
+	start := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	observe := func(world World, kind string, at time.Time) World {
+		t.Helper()
+		next, err := Project(world, Evidence{
+			Kind: kind, Target: "node-a", Source: "controller", ObservedAt: at,
+			Observed: map[string]string{"node": "node-a"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return next
+	}
+	world := observe(lifecycleWorld(), EvidenceNodeUnreachable, start)
+	if node := world.Nodes["node-a"]; node.Schedulable() || !node.UnhealthySince.Equal(start) {
+		t.Fatalf("losing contact must stop placement at once and date the outage: %+v", node)
+	}
+
+	at := func(world World, now time.Time) []string {
+		world.ObservedAt = now
+		return FailedNodes(world)
+	}
+	if got := at(world, start.Add(NodeFailureGrace-time.Second)); len(got) != 0 {
+		t.Fatalf("the node failed inside its grace: %v", got)
+	}
+	if got := at(world, start.Add(NodeFailureGrace)); len(got) != 1 || got[0] != "node-a" {
+		t.Fatalf("the node never failed: %v", got)
+	}
+
+	// Repeating the observation must not restart the clock, or a node observed
+	// often enough would never be declared failed.
+	repeated := observe(world, EvidenceNodeUnreachable, start.Add(time.Minute))
+	if got := repeated.Nodes["node-a"].UnhealthySince; !got.Equal(start) {
+		t.Fatalf("a repeated observation moved the outage to %s", got)
+	}
+
+	// Coming back clears it, so the next outage is measured from its own start.
+	back := observe(world, EvidenceNodeReachable, start.Add(2*time.Minute))
+	if node := back.Nodes["node-a"]; !node.Schedulable() || !node.UnhealthySince.IsZero() {
+		t.Fatalf("the node did not return to service: %+v", node)
+	}
+	later := start.Add(time.Hour)
+	again := observe(back, EvidenceNodeUnreachable, later)
+	if got := at(again, later.Add(time.Minute)); len(got) != 0 {
+		t.Fatalf("a new outage inherited the age of the last one: %v", got)
 	}
 }
