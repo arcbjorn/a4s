@@ -9,7 +9,9 @@ This directory is the project handbook for a4s.
    the exact next milestone.
 3. [Getting started](getting-started.md) to build, test, and run the current
    implementation.
-4. [Architecture](architecture.md) for the intended K3s replacement design.
+4. [Architecture](architecture.md) for the intended K3s replacement design
+   and [architecture verification](architecture-verification.md) for tested
+   behavior, open failures and migration gates.
 5. [Control protocol](control-protocol.md) for objects, state transitions,
    actions, events, signatures, and versioning.
 6. [Agent workloads](agent-workloads.md) for the workload kind whose cost is

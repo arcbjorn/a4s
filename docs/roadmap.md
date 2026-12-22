@@ -4,6 +4,11 @@ The roadmap is ordered by risk reduction. A later phase must not compensate for
 an unproven earlier trust boundary. Each milestone has an observable exit
 criterion.
 
+The [2026-12-22 architecture verification](architecture-verification.md)
+reopens several exit criteria for the current build. Earlier hardware results
+remain historical evidence. The immediate milestone is a repeatable first
+service on a disposable Linux node.
+
 ## Product direction
 
 a4s aims to replace the Kubernetes/K3s control plane for a small multi-node
@@ -17,7 +22,7 @@ verification.
 
 ## M0 control and node boundary
 
-Status: complete.
+The control and node contract has test coverage.
 
 Complete:
 
@@ -39,9 +44,9 @@ Also complete since the original plan:
 - Action replay across node-process restart, proven in test.
 - Validation against live containerd on linux/amd64 and linux/arm64.
 
-Exit criterion met: a real digest-pinned stateless container reaches
-independently verified readiness, and duplicate signed actions after node
-restart do not duplicate runtime state.
+Recheck the exit criterion on this build. A digest-pinned stateless
+container must reach independently verified readiness. Repeating signed
+actions after a node restart must preserve a single running instance.
 
 ## M1 server-to-node round trip
 
@@ -57,17 +62,13 @@ Build:
 - Per-message result/error protocol.
 - Recovery for dispatched actions without completion events.
 
-Status: complete. The event log is a SQLite database in WAL mode with a hash
-chain retained on top of it, so the milestone's storage requirement is met and
-tamper detection is kept. Durability is verified by killing a writer mid-append
-rather than asserted. Enrollment agrees session keys inside the signed handshake,
-so the transport is encrypted rather than assuming a private tailnet beneath it.
-Controller keys rotate through an active/accepted/retired keyset without a fleet
-restart.
+SQLite WAL, durable goal replay and signed actions are implemented. The
+controller still needs to authenticate itself during enrollment. A fresh
+installation needs an explicit base inventory.
 
-Exit criterion met: from an empty server projection and a joined node, one
-submitted goal converges to independently verified container readiness; server
-and node can each restart without duplication or loss of authoritative history.
+The exit test starts from a blank cell, enrolls a node, reaches measured
+readiness and restarts either daemon at each dispatch boundary without
+losing history or duplicating effects.
 
 ## M2 complete stateless lifecycle
 
@@ -81,14 +82,12 @@ Build:
 - Rolling replacement agent with availability and disruption limits.
 - Garbage-collection policy with dry-run evidence.
 
-Status: complete. Rollback is executed rather than only detected, gated on an
-operator approval that records both the failed and known-good versions. Garbage
-collection reclaims unreferenced image storage with a protected set the kernel
-computes and checks. Canary traffic shifting arrived with M4.
+Rollout policy and operator-approved rollback are implemented. First
+launch can miss prepared resources, stopped tasks can block restart and
+image collection has no registered proposer.
 
-Exit criterion met: deploy, update, fail, restart, roll back, and delete a
-stateless service without manual containerd mutation, including recovery from
-server and node crash points.
+The exit test deploys, updates, fails, restarts, rolls back and deletes a
+service across server and node crashes without manual runtime changes.
 
 ## M3 node-local network and gateway
 
@@ -106,14 +105,12 @@ Build:
 Avoid transparent cross-node allocation IP routing initially. Route named
 services through node gateways over Tailscale.
 
-Status: complete. A service resolves under `a4s.internal` from any node, locally
-to its allocation address and elsewhere through the owning node's gateway. Typed
-network intent compiles to nftables, and the compiler's own output is verified by
-applying it to a real Linux kernel. TLS issuance is delegated to Caddy.
+Adapters exist. Namespace creation, multi-goal composition, policy
+enforcement and independent route measurement remain open.
 
-Exit criterion met: a stateless service is reachable by stable internal name and
-an approved alternate public domain, with route removal and certificate recovery
-tested.
+The exit test uses two services on two nodes. Resolve both names, verify
+allowed and denied traffic, remove a route and recover certificates after
+restart. An empty upstream must fail the reachability check.
 
 ## M4 sources, schedules, secrets, and observability
 
@@ -125,21 +122,17 @@ Build:
 - Secret broker with opaque node-scoped mounts and version-only evidence.
 - Metrics, traces, structured node logs, and event-log query API.
 - Operator approval UI or CLI with strong authentication.
-- Canary and automatic rollback agents.
+- Canary rollout and operator-approved rollback.
 
-Status: complete except for deliberate omissions. The git source adapter,
-schedule and batch workloads, canary rollout with weighted traffic, the secret
-broker with node-scoped mounts and version-only evidence, structured daemon
-logs, metrics, an authenticated event-log query API, and a strongly
-authenticated operator CLI are all built.
+Git ingestion, schedule validation, secret staging, canary calculations,
+logs, metrics and operator tools exist. Due-time gating, job completion,
+mount verification and live traffic weighting remain open.
 
-Deliberately not built: automatic rollback stays operator-approved, because
-reverting to a version the operator did not ask for is a decision an agent
-should not make. The recipe format and Kubernetes importer are deprioritized
-per [ADR 0003](decisions/0003-no-kubernetes-api-compatibility.md). Tracing
-remains open.
+Rollback requires operator approval. The recipe format and Kubernetes
+importer are deprioritized per [ADR 0003](decisions/0003-no-kubernetes-api-compatibility.md).
+Tracing remains open.
 
-Exit criterion met: a stateless service deploys from a versioned repository with
+The exit test deploys a stateless service from a versioned repository with
 secret handling, monitoring, TLS, health checks, canary traffic shifting, and
 operator-approved rollback.
 
@@ -154,20 +147,14 @@ Build:
 - No-duplicate fencing under network partition.
 - Database-specific agent only after generic volume recovery works.
 
-Status: complete. Volumes are generation-fenced to a single writer durably on the
-node, snapshots are checksummed and restore verifies before overwriting, off-host
-backup provides a fallback when the owning node is lost, and scheduled restore
-verification proves a backup recoverable without touching live data. Cross-node
-handoff is gated step by step on evidence, with the origin authoritative until the
-target proves it holds the data. A stateful workload is never relocated on a
-missing heartbeat alone. Database workloads have engine-consistent backup and
-connection-based readiness. The node moves bytes through the shared backup store;
-a dedicated transfer transport is not implemented.
+Ownership generations, handoff checks and snapshot verification exist.
+Backup and detach proposals are missing from the production loop. Database
+managers and observers are absent from node startup.
 
-Exit criterion met: a low-risk stateful service survives tested backup, host
-loss, restore, and ownership handoff without duplicate writers.
+The exit test restores an application-consistent backup on a second node,
+checks the data and proves the former writer stays fenced through reconnect.
 
-## Current milestone: M6 platform migration
+## M6 platform migration (on hold)
 
 Migrate in reversible order:
 

@@ -3,7 +3,9 @@
 This document describes the implemented `a4s.io/v1alpha1` control vocabulary
 and the current node envelope. It is a behavioral reference, not a generated
 schema. The Go types in `control/types.go` and `node/envelope.go` remain the
-executable source of truth.
+executable source of truth. Some capabilities are library-only. The
+[architecture verification](architecture-verification.md) maps them to
+the server and node commands and identifies unverified outcomes.
 
 ## Design rules
 
@@ -28,10 +30,11 @@ The current CLI accepts a `Scenario` JSON document:
 }
 ```
 
-The decoder rejects unknown fields. The scenario wrapper is a simulation and
-validation input, not the external API. A running server ingests goals and
-approvals as separately authenticated events through the operator API; the
-server accepts a scenario only to supply starting node inventory.
+The decoder rejects unknown fields. The operator API receives goals and
+approvals separately. The trusted local `server --file` option imports the
+scenario's base world, including inventory and any approvals. It also
+submits the file goal on first use and when that goal changes. With
+`--status` it only inspects recovered state.
 
 ## Goal
 
@@ -94,7 +97,11 @@ hard authorization derives from structured fields and policy.
 
 ### Scheduled workloads
 
-The five cron fields are evaluated in UTC. If the day of month or day of
+The following rules describe the parser. The reconciliation loop currently
+ignores due times and job completion. A plan may start a scheduled workload
+immediately. See the [schedule check](../verification/architecture_test.go).
+
+The parser evaluates five cron fields in UTC. If the day of month or day of
 week begins with `*`, both must match, including any step. Otherwise either
 day field can match. For example, `0 0 */2 * 1` runs on Mondays with an odd
 day of month and `0 0 1-31 * 1` runs every day at midnight.
@@ -127,7 +134,8 @@ events and expiring observations.
 
 An approval contains `id`, `goal_id`, `scope`, `issued_by`, and `granted`.
 Public exposure currently requires a granted approval with scope
-`public-route` for the exact goal.
+`public-route` for the exact goal ID. The grant does not bind the hostname
+or a particular generation of that goal.
 
 The fact that simulation JSON contains both the goal and approval does not mean
 a caller may self-approve in production. Against a running control plane an
@@ -222,6 +230,11 @@ Node behavior:
   workload, and image labels.
 - Create an OCI container and snapshot with hardened defaults.
 - Return `allocation.created` evidence.
+
+The current adapter fixes the spec at creation. Resources staged in later
+actions can be missing from the task even when their individual actions
+succeed. Check the [first launch finding](architecture-verification.md#1-assemble-the-workload-before-starting-it)
+before relying on mounts or network attachment.
 
 ### `create_volume`, `attach_volume`, `detach_volume`
 
@@ -436,7 +449,8 @@ Kernel rules:
 Node behavior:
 
 - Return the existing running task as an idempotent repeat.
-- Otherwise create and start a containerd task.
+- Create and start a task when none exists. An existing non-running task
+  currently returns an error.
 - Return `allocation.running`, which is not readiness evidence.
 
 No executor returns readiness. The memory executor reports `allocation.running`
@@ -560,18 +574,24 @@ The node's router owns this action, separately from the container runtime, so
 publishing a route and starting a container are distinct capabilities with
 distinct blast radius. The router hands the gateway a complete route snapshot
 rather than an incremental edit, and restores the previous snapshot if the
-gateway refuses the new one. No concrete gateway backend is implemented yet.
+gateway refuses the new one. A Caddy backend is available through
+`--gateway-admin`. The current `route_reachable` check tests for a projected
+route. It can succeed with a static HTTP 503 response. Independent TLS and
+service validation remain open.
 
 ## Current capability grants
 
 | Agent ID | Granted actions |
 |---|---|
 | `placement-agent` | `pull_image`, `create_allocation`, `create_volume`, `attach_volume`, `mount_secret`, `attach_network`, `grant_tools`, `start_allocation` |
-| `network-agent` | `publish_route` |
+| `network-agent` | `publish_route`, `apply_policy`, `publish_zone` |
 | `rollout-agent` | `stop_allocation`, `delete_allocation`, `detach_volume`, `drain_allocation` |
 | `remediation-agent` | `cordon_node`, `uncordon_node`, `abandon_allocation`, `reclaim_allocation`, `stop_allocation`, `delete_allocation` |
 | `cleanup-agent` | `remove_abandoned` |
-| `storage-agent` | `snapshot_volume`, `database_backup`, `backup_snapshot`, `restore_snapshot`, `quiesce_volume`, `transfer_volume`, `adopt_volume`, `prune_snapshots`, `verify_backup` |
+| `storage-agent` | `snapshot_volume`, `database_backup`, `backup_snapshot`, `restore_snapshot`, `quiesce_volume`, `transfer_volume`, `adopt_volume`, `prune_snapshots`, `verify_backup`, `collect_images` |
+
+These are kernel grants. The server does not register the storage agent.
+The rollout agent does not currently propose a volume detach.
 
 An agent cannot acquire another action by returning it in its descriptor or
 proposal.
@@ -945,8 +965,10 @@ Rules:
 - Refusals are generic on the wire. An unenrolled prober cannot distinguish
   "unknown node" from "bad signature" and so cannot enumerate node identities.
   The server log records the specific cause.
-- The node refuses a server that names a signing key the node does not already
-  trust, so a reachable impostor cannot nominate its own key.
+- The node checks the announced key ID against its trusted keys. The
+  handshake provides no proof that the server holds that private key.
+  Individual actions still require a trusted signature. Use an authenticated
+  network path as described in [security](security.md).
 - A reconnecting node replaces its prior session, and the stale connection is
   closed rather than left able to receive capabilities.
 - A session carries one exchange at a time. It ends if the node does not answer
@@ -1018,6 +1040,11 @@ mutation. A wrong diagnosis misleads an operator; it cannot break anything.
 
 ## Service discovery
 
+The directory evaluates readiness at the supplied world's timestamp.
+The live directory and plan can therefore retain expired observations
+when no new events arrive. A published zone can omit another goal's
+services, and a node can report publication with no resolver enabled.
+
 A directory maps each workload to the endpoints currently serving it. Three
 conditions must all hold for an allocation to appear:
 
@@ -1036,18 +1063,15 @@ what the gateway listens on.
 
 ## Gateway snapshots
 
-The gateway receives a complete configuration and replaces its own with it. It
-never merges, never decides, and never learns endpoints on its own, so routing
-stays exactly as authorized and cannot drift incrementally.
+The server can build weighted snapshots from the directory. The running
+node instead builds a separate snapshot from its in-memory routes, desired
+running allocations and network attachments. It does not pass canary
+weights to Caddy. A successful load replaces the gateway configuration.
 
-A route whose workload has no healthy endpoint is still included, carrying an
-empty endpoint list, and the gateway answers 503 for it. Dropping the route
-would make the hostname fall through to an unrelated site, turning a transient
-outage into a wrong answer.
-
-Public routes get ACME certificate automation. A tailnet route has no public
-DNS, so ACME cannot issue for it; internal issuance is used instead of silently
-serving no TLS.
+A route with no endpoints gets a static 503 response. Public hosts can use
+ACME. Internal issuance is controlled by node configuration. Public and
+tailnet routes share a listener on port 443. Validate access from both sides
+of the intended network boundary before relying on the exposure setting.
 
 ## Cross-node volume handoff
 

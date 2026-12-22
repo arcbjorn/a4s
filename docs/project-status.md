@@ -4,18 +4,24 @@ Status date: 2026-12-22
 
 Version: `0.2.0-dev`
 
-This development build has passed local tests and cross-compilation.
+The standard suite and cross-builds pass. Migration checks still fail.
 Earlier revisions ran on real hardware. See
 [verification results](#verification-results) for coverage of this build
 and [security](security.md) for production blockers.
 
 ## Executive status
 
-a4s currently proves two boundaries:
+**Keep migration on hold.** The [architecture verification](architecture-verification.md)
+traces the ten design invariants, the production agent roster and the launch
+path. Start with one service on disposable Linux hosts. Neither an accepted
+proposal nor a simulated `goal.achieved` establishes that the service is
+serving the requested configuration.
+
+The standard tests exercise two boundaries.
 
 1. A deterministic agentic control loop can turn an outcome-oriented goal into
    bounded proposals, authorize the complete proposal against observed state,
-   execute typed actions in a simulated world, and verify convergence.
+   execute typed actions in a simulated world and evaluate readiness.
 2. A Linux node can accept a short-lived signed action envelope, deduplicate it
    durably, and translate the container actions into containerd API calls
    through a narrow runtime contract.
@@ -24,7 +30,7 @@ Those boundaries are connected. A `RemoteExecutor` issues signed capabilities fo
 an authorized proposal, a node dispatches them, and the returned evidence
 advances a world projection rebuilt from the durable event log. The end-to-end
 acceptance suite drives a real control engine against a real node dispatcher over
-the real protocol, with only containerd faked.
+the real protocol with test doubles for containerd, networking and the gateway.
 
 Operator observations are projected on a copy before being written. The
 server publishes that copy after recording and witnessing the observation.
@@ -34,9 +40,9 @@ Standby batches respect both record count and encoded response bytes. API
 read errors are distinct from an empty history.
 
 The server reconstructs the world from the base inventory and durable
-history. The operator API accepts goals, approvals and queries. Keep a
-separate copy of submitted goals because API submissions are lost on
-restart or promotion.
+history. Submitted goals and withdrawals survive restart and replicate
+with history. Preserve the trusted base inventory and keys separately.
+A goal that no longer validates against the inventory can be suspended.
 
 Nodes prove possession of their enrolled key and can negotiate encrypted
 sessions. The server does not prove its identity during enrollment and
@@ -44,6 +50,11 @@ replication responses are unsigned. Use a protected network or authenticated
 tunnel. See [security](security.md) for the remaining production blockers.
 
 ## Implemented
+
+This inventory includes library capabilities. The running server omits
+the storage agent, and the node command leaves the database and agent
+workload managers, specialized observers, queues and runtime API unset.
+See [production wiring](architecture-verification.md#5-separate-available-actions-from-working-control-loops).
 
 ### Control kernel
 
@@ -269,11 +280,9 @@ tunnel. See [security](security.md) for the remaining production blockers.
 - Evidence-backed garbage collection of unreferenced images, with the protected
   set computed by the kernel from the world and checked against it, and a
   dry-run mode that reports exactly what a real run would reclaim.
-- Cluster-wide service names. A workload resolves under `a4s.internal` from any
-  node: locally to its allocation address, and elsewhere through the owning
-  node's gateway, because an allocation address is only routable where it was
-  assigned. Names are published as complete zones with a fingerprint, so an
-  unchanged cluster stops republishing.
+- Service directory and zone compilation for local allocation addresses
+  and remote gateway addresses. Publication across multiple goals and
+  nodes remains incomplete.
 - A node-local DNS resolver serving only that zone. It never forwards, so a
   name it does not know fails rather than escaping to public DNS. Oversized
   answers set the truncation flag and count only complete A records.
@@ -281,23 +290,13 @@ tunnel. See [security](security.md) for the remaining production blockers.
   egress rules naming workloads or CIDRs; the compiler expands names to
   observed endpoints and fails closed when nothing is serving. Ingress
   defaults to the workload port. Only private CIDRs permit unrestricted
-  egress. a4s owns one
-  table and replaces it wholesale, so applied state equals authorized state.
-- Canary rollout with weighted traffic. A goal declares traffic steps and an
-  optional hold; the kernel derives the authorized share from the proportion of
-  ready allocations running the target image, capped by how long the target side
-  has been continuously healthy, and the gateway applies per-endpoint weights.
-  Because the share is derived rather than latched, a new version that stops
-  being measured ready loses its traffic automatically instead of holding it on
-  the strength of an earlier advance. The hold is measured from the target's
-  least-established replica, so scaling the target side up starts the new step's
-  hold rather than inheriting the previous step's.
-- Scheduled and batch workloads. A workload declares a cron schedule, a run
-  deadline, required completions, retries, and a concurrency policy. Schedules
-  are evaluated as a pure function of the observed world's time and always in
-  UTC, so placement stays deterministic and a daylight-saving transition cannot
-  make a job run twice or not at all. When either day field begins with
-  `*`, both must match. Otherwise either field can match.
+  egress. The table is replaced per node, but the agent compiles one
+  goal at a time. A dry run can count as installed.
+- Canary weights are computed from measured readiness and hold time.
+  The node router does not pass them to the gateway.
+- UTC cron parsing and schedule validation cover deadline, completions,
+  retries and concurrency. The production loop ignores due times and
+  lacks job completion tracking.
 - Goals from a versioned repository. A git source mirrors a tracked ref into a
   bare repository and submits every goal document it finds through the same
   admission path as the operator API. Nothing is checked out, so a repository
@@ -487,8 +486,9 @@ pair.
 
 ## Simulated in `a4s simulate`
 
-These are supplied by the in-memory executor when running a scenario without a
-node. Against a real node each one is a measurement instead.
+The simulator uses placement and network agents with in-memory execution.
+These results do not establish that the node installed the configuration
+or that an application answered a request.
 
 - World materialization and revision changes.
 - Allocation readiness.
@@ -496,10 +496,10 @@ node. Against a real node each one is a measurement instead.
 - Placement across multiple observed nodes.
 - Public-route approval ingestion.
 
-No executor asserts readiness. Readiness is measured by a prober and carries an
-expiry, so a stale observation stops satisfying a goal. The remaining assumption
-is that the in-memory simulation's observer reports a running task as ready; the
-node's `RuntimeObserver` performs real process, TCP, and HTTP measurements.
+The simulator can treat a running task as ready. The node's
+`RuntimeObserver` supports process, TCP and HTTP measurements. A gateway
+configuration receipt currently suffices for `route.reachable`, even for
+a route configured to return 503.
 
 ## Not implemented
 
@@ -514,8 +514,8 @@ node's `RuntimeObserver` performs real process, TCP, and HTTP measurements.
 - Model-backed storage scheduling. The storage agent is deterministic, and its
   cadence would come from reconciliation frequency rather than an internal timer.
 - Secret rotation without a workload restart, and a Vault-backed broker. The
-  file broker and mount path are implemented; rotation currently means changing
-  the goal's version, which replaces the allocation.
+  file broker and staging path exist. Changing only a secret version can
+  leave the old allocation running while the engine reports success.
 - Kubernetes manifest importer.
 - Distributed tracing. Structured logs and metrics exist; spans do not.
 - IPv6 allocation addressing. The CNI configuration and the policy compiler
@@ -598,9 +598,8 @@ The following defects remain open after December maintenance. See the
   desynchronizes the stream.
 - One dispatcher serializes all actions. There are no per-target concurrent
   leases yet.
-- The file ledger records success after host mutation. Repeated execution is
-  therefore safe because each implemented container action is idempotent and
-  the world projection is idempotent for replayed evidence.
+- The file ledger records success after host mutation. Recovery in that
+  interval depends on how each adapter detects a prior effect.
 - A workload without a port is never attached to a network, so a network
   policy it declares is admitted but never applied. The container gets an
   empty network namespace rather than the host's.
@@ -660,7 +659,9 @@ hardware results apply to the revisions tested at that time.
 
 ## Next milestone
 
-Verify this build on disposable Linux nodes. Resolve the [open defects](#open-defects-from-the-november-2026-review)
+First close the [migration checks](#migration-checks) and verify the
+[release gates](architecture-verification.md#release-gates-in-dependency-order)
+on disposable Linux nodes. Resolve the [open defects](#open-defects-from-the-november-2026-review)
 and the remaining [security requirements](security.md#required-before-production)
 before production use. Operational priorities include the following.
 

@@ -176,7 +176,8 @@ schemas. Each a4s adapter exposes a smaller contract.
 - Goal equality for image, workload, resources, route, and exposure.
 - Node health, label, allowed-node, capacity, and replica-index checks.
 - Explicit public-route approval.
-- Privileged and stateful workload rejection.
+- Privileged workload rejection. Deleting a stateful allocation requires
+  a `destroy-stateful` grant.
 - Failure-domain ceilings, so an agent cannot satisfy a replica count while
   leaving the workload one reboot from an outage.
 - A cluster-wide disruption budget and a one-domain-at-a-time rule, so many
@@ -203,7 +204,8 @@ schemas. Each a4s adapter exposes a smaller contract.
 - SHA-256 digest of the authorized work used for idempotency conflict detection,
   so a retry with fresh timestamps is recognized while a key reused for
   different work is refused.
-- Target leases, so two proposals cannot mutate one allocation concurrently.
+- A local lease check rejects a different lease on a held target until
+  envelope expiry. The table is process-local.
 
 ### Node enrollment
 
@@ -514,7 +516,10 @@ Still to add before production:
 
 ## Required before production
 
-Closed:
+The [architecture verification](architecture-verification.md) distinguishes
+mechanisms exercised in isolation from the remaining production checks.
+
+### Implemented controls and their limits
 
 - Authenticated server API and separately authenticated approvals. Operator
   requests carry a signed envelope bound to method, path, and body, made
@@ -538,14 +543,13 @@ Closed:
   are authorized only when their content matches what the kernel itself
   compiles from the goal, and node-reported addresses must be IPv4 addresses
   before they reach any rule.
-- Goal scoping. Every action's workload, allocation, and volume must belong to
-  the goal it was proposed under, so one goal's approvals and floors cannot act
-  on another's state.
+- Scope checks compare action targets with the workload and resources of
+  the supplied goal. Multiple goal IDs can still claim the same workload.
 - Controller key rotation, through an active/accepted/retired keyset that
   rotates without a coordinated fleet restart.
-- Node-attributed, expiring observations. Evidence carries the reporting node's
-  identity and observation time, and stale readiness stops satisfying a goal.
-- Enforced target leases and conflict recovery.
+- Node-attributed observations carry a measurement time. The engine
+  refreshes readiness, but live reads can use an old evaluation time.
+- The controller leases selected allocation and route targets.
 - Exclusive event-log writer ownership through a local advisory lock.
   Introspection uses read-only WAL snapshots. Direct file approvals and
   restores cannot take over a running server's log.
@@ -554,20 +558,18 @@ Closed:
 - Rollback grants name two pinned images. The recovery image must be
   known-good for the workload at approval time. If signatures are required,
   the replacement needs its own valid attestation before retirement begins.
-- Independent readiness and liveness probes.
-- CNI and network-policy enforcement compiled from typed intent, verified
-  against a real kernel.
+- Process, TCP and HTTP readiness observers.
+- CNI and typed network policy adapters. Earlier kernel tests covered
+  ruleset application. Traffic isolation still requires verification.
 - Single-writer stateful ownership: volumes are generation-fenced durably on the
   node, and handoff is gated step by step on evidence.
 - Fuzzing of scenario validation, model output decoding, approval verification,
   evidence projection, and event-store opening.
-- Validation against live containerd on linux/amd64 and linux/arm64.
-
-- Per-node evidence signing. Every observation carries a detached signature made
-  with the reporting node's enrollment identity key, verified before the evidence
-  reaches the world projection. The signature covers the node id and observation
-  time, and the signer is checked against the node the evidence claims made the
-  measurement, so one enrolled node cannot attest for another.
+- Earlier builds ran against live containerd on linux/amd64 and linux/arm64.
+- Per-node evidence signing. With `--require-attestation`, the server
+  requires a signature from the enrolled node before accepting its result.
+  The signature covers the node ID and observation time. The verifier
+  checks the signer against the node that should have made the measurement.
 - External audit-hash anchoring. Chain heads are witnessed in an append-only file
   outside the store and checked before the projection is rebuilt, which detects
   wholesale replacement of a log whose own chain verifies.
@@ -577,8 +579,15 @@ Closed:
   confinement.
 - Least-privilege service units with signal handling and graceful shutdown.
 
-Still required:
+### Still required
 
+- Recheck conflicting decisions before dispatch and establish unique
+  workload ownership across active goals.
+- Require fresh evidence for the requested resource versions, real network
+  policy enforcement and service reachability. Refuse silent success from
+  absent adapters, dry runs or a gateway configured to return 503.
+- Verify restart and recovery after effects that precede ledger writes,
+  including a lost reply older than the attestation limit.
 - Server authentication during the node handshake. The server signs nothing
   while enrolling a node, so a peer able to intercept the connection can
   complete enrollment, read what the node sends, and hold it captive. It still

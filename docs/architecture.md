@@ -1,5 +1,9 @@
 # a4s: an agentic replacement for K3s
 
+This document describes the target architecture. The
+[architecture verification](architecture-verification.md) evaluates each
+invariant against the running paths and records what still blocks migration.
+
 ## Scope correction
 
 a4s is not an orchestrator specialized for AI-agent workloads. It is a general
