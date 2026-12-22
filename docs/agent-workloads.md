@@ -346,6 +346,10 @@ is the floor; `MaxWorkers` is the ceiling. The kernel recomputes that bound
 itself in `authorizedReplicas` rather than trusting the placement agent's
 arithmetic.
 
+Demand counts waiting tasks and held tasks from the same observation. A
+worker started since that measurement does not add another task to demand.
+Ready workers within the ceiling can satisfy the goal after demand falls.
+
 A queue serves exactly one workload, so a scaling decision has an unambiguous
 subject and one workload's demand cannot scale another's replicas.
 
