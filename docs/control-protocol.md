@@ -760,9 +760,10 @@ Failure:
 `envelope_id` on a failure response is read from unauthenticated input and is
 reported only to correlate the failure. It must not be treated as trustworthy.
 
-The only condition that still terminates the reader is an undecodable frame,
-because a malformed frame desynchronizes the stream and the reader cannot
-determine where the next envelope begins.
+Each direction carries one JSON value per line, up to 4 MiB excluding the
+line terminator. This limit applies to a whole message across encrypted
+records and to the stdin harness. Malformed, oversized or multi-value frames
+end the exchange. A rejected action inside a valid frame gets an error reply.
 
 Repeating the same idempotency key for the same work returns the stored result
 without invoking the runtime. Reusing the key for different work is rejected.

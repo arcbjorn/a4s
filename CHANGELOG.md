@@ -12,6 +12,8 @@ stable version and no compatibility guarantee, so everything below is under
   x/crypto and SQLite driver. CI exercises all example scenarios.
 - Opening a second writer now fails immediately. Offline approvals require
   a stopped server. Introspection and backup can still use a live log.
+- Node sessions require a single JSON value per line, up to 4 MiB in each
+  direction. Larger or malformed frames terminate the exchange.
 - Recovery steps require recorded checksums. Transfer and adoption recheck
   move approval. Volume attachment arms the stateful deletion gate.
 - The kernel rejects invalid evidence checks and a stop following a drain in

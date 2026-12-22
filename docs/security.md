@@ -214,7 +214,9 @@ schemas. Each a4s adapter exposes a smaller contract.
   node identities by probing.
 - The node refuses a server that names a signing key the node does not already
   trust, so a reachable impostor cannot nominate its own key.
-- Handshakes are deadline-bounded, so a stalled peer cannot hold resources.
+- Handshakes are deadline-bounded and limited to 16 KiB per direction.
+- Post-enrollment JSON requests and replies are each bounded to 4 MiB across
+  transport records, before decoding.
 
 Enrollment also agrees a session key. Both peers offer an ephemeral X25519
 share inside the payload they sign, so the key agreement is authenticated by
@@ -580,8 +582,6 @@ Still required:
   responses it pulls over the operator API are not signed by the primary, so on
   an untrusted network a forged suffix beyond the anchored head can reach a
   promoted replica.
-- Byte budgets on the node session stream. The handshake is bounded; framed
-  session messages are not.
 - Gateway snapshot authenticity. The node applies whole snapshots, but the
   gateway does not verify their provenance independently.
 - Secret rotation without workload restart.

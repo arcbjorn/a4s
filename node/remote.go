@@ -2,6 +2,7 @@ package node
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -199,21 +200,73 @@ func (e *RemoteExecutor) now() time.Time {
 	return e.Now().UTC()
 }
 
+// Encrypted records can be split or coalesced. Bound the JSON message
+// independently on both sides, including the plaintext stream harness.
+const maxSessionBytes = 4 << 20
+
+func sessionFrames(reader io.Reader) *bufio.Scanner {
+	frames := bufio.NewScanner(reader)
+	// Allow a full payload followed by CRLF. ScanLines removes the delimiter.
+	frames.Buffer(nil, maxSessionBytes+2)
+	return frames
+}
+
+func readFrame(frames *bufio.Scanner, value any) error {
+	if !frames.Scan() {
+		if err := frames.Err(); err != nil {
+			return err
+		}
+		return io.EOF
+	}
+	frame := frames.Bytes()
+	if len(frame) > maxSessionBytes {
+		return fmt.Errorf("session message exceeds %d bytes", maxSessionBytes)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(frame))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(value); err != nil {
+		return fmt.Errorf("decode JSON frame: %w", err)
+	}
+	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
+		return fmt.Errorf("trailing content in session frame")
+	}
+	return nil
+}
+
+func writeFrame(writer io.Writer, value any) error {
+	payload, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	if len(payload) > maxSessionBytes {
+		return fmt.Errorf("session message exceeds %d bytes", maxSessionBytes)
+	}
+	n, err := writer.Write(append(payload, '\n'))
+	if err != nil {
+		return err
+	}
+	if n != len(payload)+1 {
+		return io.ErrShortWrite
+	}
+	if flusher, ok := writer.(interface{ Flush() error }); ok {
+		return flusher.Flush()
+	}
+	return nil
+}
+
 // StreamTransport speaks the node's newline-delimited JSON protocol over any
 // reader/writer pair. The same framing works across a pipe to a subprocess and
 // a connection over the tailnet, so the transport can change without the
 // control plane noticing.
 type StreamTransport struct {
-	mu      sync.Mutex
-	writer  io.Writer
-	decoder *json.Decoder
-	closer  io.Closer
+	mu     sync.Mutex
+	writer io.Writer
+	frames *bufio.Scanner
+	closer io.Closer
 }
 
 func NewStreamTransport(writer io.Writer, reader io.Reader, closer io.Closer) *StreamTransport {
-	decoder := json.NewDecoder(bufio.NewReader(reader))
-	decoder.DisallowUnknownFields()
-	return &StreamTransport{writer: writer, decoder: decoder, closer: closer}
+	return &StreamTransport{writer: writer, frames: sessionFrames(reader), closer: closer}
 }
 
 func (t *StreamTransport) Send(signed SignedAction) (DispatchResponse, error) {
@@ -221,20 +274,11 @@ func (t *StreamTransport) Send(signed SignedAction) (DispatchResponse, error) {
 	// so concurrent senders would interleave and mismatch replies.
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	payload, err := json.Marshal(signed)
-	if err != nil {
-		return DispatchResponse{}, fmt.Errorf("encode signed action: %w", err)
-	}
-	if _, err := t.writer.Write(append(payload, '\n')); err != nil {
+	if err := writeFrame(t.writer, signed); err != nil {
 		return DispatchResponse{}, fmt.Errorf("write signed action: %w", err)
 	}
-	if flusher, ok := t.writer.(interface{ Flush() error }); ok {
-		if err := flusher.Flush(); err != nil {
-			return DispatchResponse{}, fmt.Errorf("flush signed action: %w", err)
-		}
-	}
 	var response DispatchResponse
-	if err := t.decoder.Decode(&response); err != nil {
+	if err := readFrame(t.frames, &response); err != nil {
 		return DispatchResponse{}, fmt.Errorf("read dispatch response: %w", err)
 	}
 	return response, nil
@@ -251,12 +295,10 @@ func (t *StreamTransport) Close() error {
 // It is the node side of the same protocol and never terminates because of a
 // rejected or failed action.
 func Serve(ctx context.Context, dispatcher *Dispatcher, reader io.Reader, writer io.Writer) error {
-	decoder := json.NewDecoder(bufio.NewReader(reader))
-	decoder.DisallowUnknownFields()
-	encoder := json.NewEncoder(writer)
+	frames := sessionFrames(reader)
 	for {
 		var signed SignedAction
-		if err := decoder.Decode(&signed); err != nil {
+		if err := readFrame(frames, &signed); err != nil {
 			if err == io.EOF {
 				return nil
 			}
@@ -271,7 +313,7 @@ func Serve(ctx context.Context, dispatcher *Dispatcher, reader io.Reader, writer
 		} else {
 			response.Result = &result
 		}
-		if err := encoder.Encode(response); err != nil {
+		if err := writeFrame(writer, response); err != nil {
 			return fmt.Errorf("encode dispatch response: %w", err)
 		}
 	}
