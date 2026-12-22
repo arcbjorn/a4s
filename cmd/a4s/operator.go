@@ -259,7 +259,7 @@ func (c *cli) approveOffline(eventLog string, request approvalRequest, revoke bo
 func recordOperatorDecision(store *eventlog.File, projector *control.DurableProjector,
 	grant control.ApprovalGrant, evidence control.Evidence, message string) error {
 
-	return projector.ProjectWithRecord(evidence, func() error {
+	return projector.ProjectWithRecord(evidence, func(uint64) error {
 		if err := store.Append(control.Event{
 			Sequence: store.NextSequence(), At: evidence.ObservedAt,
 			Type: control.EventObservationRecorded, Actor: "operator:" + grant.IssuedBy,

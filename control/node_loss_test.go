@@ -935,3 +935,34 @@ func TestUpdateWhileANodeIsAway(t *testing.T) {
 		}
 	}
 }
+
+// A completion that cannot be written must not take effect. The world would
+// otherwise hold something a restart does not know about.
+func TestUnrecordedEvidenceDoesNotTakeEffect(t *testing.T) {
+	h := newLossHarness(t, recoveryGoal(1, 0), lossWorld())
+	projector, err := NewDurableProjector(h.base, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.engine.WithWorld(projector).WithEventSink(&fullDisk{refuse: EventActionCompleted})
+	if err := h.run(t); err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Fatalf("got %v", err)
+	}
+	if world := projector.World(); world.Revision != h.base.Revision {
+		t.Fatalf("the world moved to revision %d without a record of it", world.Revision)
+	}
+}
+
+type fullDisk struct {
+	next   uint64
+	refuse EventType
+}
+
+func (f *fullDisk) NextSequence() uint64 { return f.next + 1 }
+func (f *fullDisk) Append(event Event) error {
+	if event.Type == f.refuse {
+		return fmt.Errorf("disk full")
+	}
+	f.next = event.Sequence
+	return nil
+}

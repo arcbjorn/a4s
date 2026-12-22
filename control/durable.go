@@ -92,9 +92,9 @@ func (p *DurableProjector) Project(evidence Evidence) error {
 }
 
 // ProjectWithRecord validates an observation, records it, then publishes the
-// validated world. The callback runs under the projection lock and must not
-// call back into the projector.
-func (p *DurableProjector) ProjectWithRecord(evidence Evidence, record func() error) error {
+// validated world. The callback is given the revision the world will have. It
+// runs under the projection lock and must not call back into the projector.
+func (p *DurableProjector) ProjectWithRecord(evidence Evidence, record func(revision uint64) error) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	next, err := Project(p.world, evidence)
@@ -102,7 +102,7 @@ func (p *DurableProjector) ProjectWithRecord(evidence Evidence, record func() er
 		return err
 	}
 	if record != nil {
-		if err := record(); err != nil {
+		if err := record(next.Revision); err != nil {
 			return err
 		}
 	}
