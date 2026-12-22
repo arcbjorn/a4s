@@ -8,8 +8,9 @@ stable version and no compatibility guarantee, so everything below is under
 
 ### December maintenance
 
-- Build with Go 1.26.12 or later. Updated the containerd 2.3 client,
-  x/crypto and SQLite driver. CI exercises all example scenarios.
+- Build with Go 1.26.12 or later. CI and releases use Go 1.27.5. Updated the
+  containerd 2.3 client, x/crypto and SQLite driver. CI exercises all example
+  scenarios.
 - Event records are hashed in their decoded form. An event holding invalid
   UTF-8 was previously acknowledged and then made the log fail verification
   on every later open. Hashes of existing valid records are unchanged.

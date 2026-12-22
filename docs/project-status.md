@@ -537,10 +537,11 @@ The following defects remain open after December maintenance. See the
 
 ## Known implementation constraints
 
-- Go 1.26.12 is the minimum and CI pin. The containerd client is v2.3.8,
-  x/crypto is v0.62.0 and modernc.org/sqlite is v1.64.0 (SQLite 3.54.1).
-  The dependency update grew the unstripped linux/amd64 binary built with
-  `-trimpath` from 34,229,988 to 35,091,008 bytes. The new indirect
+- Go 1.26.12 is the minimum and Go 1.27.5 is the CI and release pin. The
+  containerd client is v2.3.8, x/crypto is v0.62.0 and modernc.org/sqlite is
+  v1.64.0 (SQLite 3.54.1). The dependency and Go updates grew the unstripped
+  linux/amd64 binary built with `-trimpath` from 34,229,988 to 36,323,795
+  bytes. The new indirect
   OpenTelemetry log module belongs to the existing telemetry stack.
 - The example image digest is all zeroes and exists only for simulation. It
   cannot be pulled on a real node.
@@ -553,6 +554,9 @@ The following defects remain open after December maintenance. See the
 - The file ledger records success after host mutation. Repeated execution is
   therefore safe because each implemented container action is idempotent and
   the world projection is idempotent for replayed evidence.
+- A workload without a port is never attached to a network, so a network
+  policy it declares is admitted but never applied. The container gets an
+  empty network namespace rather than the host's.
 - Existing stopped containerd tasks are reported as an error; lifecycle repair
   is not implemented.
 - The container is hardened relative to image defaults, but it may still run as
