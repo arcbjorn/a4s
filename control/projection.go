@@ -582,7 +582,17 @@ func projectInto(world *World, evidence Evidence) error {
 		// Only health changes. A cordon is a separate decision and must survive
 		// a node going away and coming back, or a machine an operator took out
 		// of service would return to the scheduler the moment it reconnected.
-		node.Healthy = evidence.Kind == EvidenceNodeReachable
+		if evidence.Kind == EvidenceNodeReachable {
+			node.Healthy = true
+			node.UnhealthySince = time.Time{}
+			break
+		}
+		// The first observation of an outage is the one that dates it. A repeat
+		// must not restart the clock that decides when the node has failed.
+		if node.Healthy || node.UnhealthySince.IsZero() {
+			node.UnhealthySince = evidence.ObservedAt
+		}
+		node.Healthy = false
 
 	case EvidenceAllocationStopped:
 		allocation, ok := world.Allocations[evidence.Target]

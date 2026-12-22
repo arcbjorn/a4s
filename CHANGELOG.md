@@ -45,6 +45,8 @@ stable version and no compatibility guarantee, so everything below is under
 - The node daemon reconnects by itself, with backoff, when its session ends or
   enrollment is refused. It previously exited cleanly when the server stopped,
   which `Restart=on-failure` does not restart.
+- A node is cordoned automatically only after five minutes out of contact. New
+  placement still stops at once and resumes when the node returns.
 
 ### Control kernel
 

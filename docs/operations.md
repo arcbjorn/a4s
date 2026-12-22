@@ -339,9 +339,13 @@ and disruptions inside the governor's window.
 
 These states stop work on purpose, so none of them logs an error:
 
+- **Nodes out of contact.** A node with no session takes no new allocations
+  until it reconnects. After five minutes it counts as failed and is cordoned
+  if it holds a workload.
 - **Nodes cordoned.** New allocations will not land there. `a4s cordon --node ID
   --undo` returns one to service. If no node is schedulable, nothing can be
-  placed anywhere.
+  placed anywhere. An automatic cordon also stays until it is lifted, even
+  after the node returns, and the node's stateless work is moved off it.
 - **Targets in backoff.** A target that failed repeatedly may not be recreated
   until its delay passes. The delay grows with consecutive failures and clears
   when the target is observed ready, so fix the cause rather than waiting it
@@ -356,7 +360,9 @@ than it can observe the results.
 
 ### Planned node maintenance
 
-Cordon the node, then let the remediation agent drain it:
+Work that keeps a node out of contact for less than five minutes, such as
+upgrading its daemon or a quick reboot, needs no cordon. For anything longer,
+cordon the node, then let the remediation agent drain it:
 
 ```bash
 a4s cordon --node base --reason "replacing a disk" \

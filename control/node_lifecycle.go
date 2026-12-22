@@ -3,6 +3,7 @@ package control
 import (
 	"fmt"
 	"sort"
+	"time"
 )
 
 // Node lifecycle: taking a machine out of service without a human.
@@ -130,18 +131,34 @@ func PlanEvacuation(world World, nodeID string) NodeEvacuation {
 	return evacuation
 }
 
-// UnhealthyNodes lists nodes that are not healthy and not yet cordoned, in a
-// stable order.
+// NodeFailureGrace is how long a node may be out of contact before the control
+// plane treats it as failed rather than away.
+//
+// Losing contact stops new placement at once, and that reverses itself when the
+// node answers again. A cordon does not: it stands until an operator lifts it,
+// and it drains whatever the node was running. The grace keeps that second step
+// for machines that have a problem, so a daemon upgrade, a reboot, or a restart
+// of the server itself does not empty a node that was about to come back.
+const NodeFailureGrace = 5 * time.Minute
+
+// FailedNodes lists nodes that have been unhealthy for longer than
+// NodeFailureGrace and are not yet cordoned, in a stable order. A node declared
+// unhealthy, with no time attached, has no outage to wait out and is included.
 //
 // This is the input to automatic cordoning. A node already cordoned is excluded
 // so the decision is made once rather than re-proposed every round.
-func UnhealthyNodes(world World) []string {
-	var unhealthy []string
+func FailedNodes(world World) []string {
+	now := world.Now()
+	var failed []string
 	for id, node := range world.Nodes {
-		if !node.Healthy && !node.Cordoned {
-			unhealthy = append(unhealthy, id)
+		if node.Healthy || node.Cordoned {
+			continue
 		}
+		if !node.UnhealthySince.IsZero() && now.Sub(node.UnhealthySince) < NodeFailureGrace {
+			continue
+		}
+		failed = append(failed, id)
 	}
-	sort.Strings(unhealthy)
-	return unhealthy
+	sort.Strings(failed)
+	return failed
 }

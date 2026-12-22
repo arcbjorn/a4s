@@ -225,3 +225,17 @@ func TestRetiringADeadAllocationCostsNoBudget(t *testing.T) {
 		t.Fatalf("stopping live work was not charged: %v", stopped.Disruptions)
 	}
 }
+
+// A node that has only just stopped answering is left alone.
+func TestRemediationWaitsOutABriefOutage(t *testing.T) {
+	world := remediationWorld()
+	world.Nodes["node-a"].Healthy = false
+	world.Nodes["node-a"].UnhealthySince = world.ObservedAt.Add(-time.Minute)
+	if actions := remediate(t, world).Actions; len(actions) != 0 {
+		t.Fatalf("a node out of contact for a minute was acted on: %v", actions)
+	}
+	world.Nodes["node-a"].UnhealthySince = world.ObservedAt.Add(-NodeFailureGrace)
+	if actions := remediate(t, world).Actions; len(actions) != 1 || actions[0].Kind != ActionCordonNode {
+		t.Fatalf("a node out of contact past the grace was not cordoned: %v", actions)
+	}
+}
