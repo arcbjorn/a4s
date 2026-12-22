@@ -34,7 +34,7 @@ func (c *cli) approve(args []string) error {
 	listScopes := flags.Bool("scopes", false, "list the decisions that can be approved")
 	workload := flags.String("workload", "", "workload a rollback approval applies to")
 	from := flags.String("from", "", "image being rolled back from (defaults to the failing one)")
-	to := flags.String("to", "", "image to roll back to (defaults to the last known-good one)")
+	to := flags.String("to", "", "expected known-good image to roll back to")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -132,7 +132,11 @@ func (c *cli) approve(args []string) error {
 	if err := control.CheckRegrant(projector.World().Approvals[verified.ID], verified); err != nil {
 		return err
 	}
-	if err := recordOperatorDecision(store, projector, verified, verified.Evidence(),
+	evidence := verified.Evidence()
+	if verified.Scope == "rollback" {
+		evidence.Observed["rollback_workload"] = *workload
+	}
+	if err := recordOperatorDecision(store, projector, verified, evidence,
 		"approval granted"); err != nil {
 		return err
 	}
@@ -152,15 +156,17 @@ func (c *cli) approve(args []string) error {
 func recordOperatorDecision(store *eventlog.File, projector *control.DurableProjector,
 	grant control.ApprovalGrant, evidence control.Evidence, message string) error {
 
-	if err := store.Append(control.Event{
-		Sequence: store.NextSequence(), At: evidence.ObservedAt,
-		Type: control.EventObservationRecorded, Actor: "operator:" + grant.IssuedBy,
-		GoalID: grant.GoalID, Target: grant.ID, Kind: evidence.Kind,
-		Message: message + ": " + grant.Scope, Evidence: &evidence,
-	}); err != nil {
-		return fmt.Errorf("record operator decision: %w", err)
-	}
-	return projector.Project(evidence)
+	return projector.ProjectWithRecord(evidence, func() error {
+		if err := store.Append(control.Event{
+			Sequence: store.NextSequence(), At: evidence.ObservedAt,
+			Type: control.EventObservationRecorded, Actor: "operator:" + grant.IssuedBy,
+			GoalID: grant.GoalID, Target: grant.ID, Kind: evidence.Kind,
+			Message: message + ": " + grant.Scope, Evidence: &evidence,
+		}); err != nil {
+			return fmt.Errorf("record operator decision: %w", err)
+		}
+		return nil
+	})
 }
 
 func (c *cli) printScopes() error {
@@ -241,8 +247,7 @@ func (c *cli) history(args []string) error {
 // Reading them from the world is what makes the approval trustworthy: an
 // operator authorizes the revert the cluster actually observed needing, and a
 // typo becomes a refusal rather than a workload pinned to an image nobody
-// checked. Explicit flags override, for the case where the operator genuinely
-// knows better than the recorded observation.
+// checked. An explicit target must agree with the recorded observation.
 func rollbackVersions(world control.World, workload, from, to string) (string, string, error) {
 	if workload == "" {
 		return "", "", fmt.Errorf("workload is required to approve a rollback")
@@ -277,10 +282,13 @@ func rollbackVersions(world control.World, workload, from, to string) (string, s
 	}
 	if target == "" {
 		return "", "", fmt.Errorf(
-			"no known-good image is recorded for %q; pass --to to name one explicitly", workload)
+			"no known-good image is recorded for %q", workload)
 	}
 	if target == failed {
 		return "", "", fmt.Errorf("refusing to roll %q back to the version that failed", workload)
+	}
+	if target != world.KnownGood[workload] {
+		return "", "", fmt.Errorf("target does not match the known-good image for %q", workload)
 	}
 	return failed, target, nil
 }

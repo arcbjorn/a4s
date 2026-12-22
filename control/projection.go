@@ -771,6 +771,14 @@ func projectInto(world *World, evidence Evidence) error {
 		if world.Approvals == nil {
 			world.Approvals = make(map[string]*Approval)
 		}
+		workload := evidence.Observed["rollback_workload"]
+		if scope == "rollback" && workload != "" {
+			target, subject := evidence.Observed["rollback"], evidence.Observed["subject"]
+			if !digestPattern.MatchString(subject) || !digestPattern.MatchString(target) ||
+				subject == target || world.KnownGood[workload] != target {
+				return fmt.Errorf("rollback must name distinct pinned images and the known-good target for %q", workload)
+			}
+		}
 		world.Approvals[evidence.Target] = &Approval{
 			ID: evidence.Target, GoalID: goalID, Scope: scope,
 			IssuedBy: evidence.Observed["issued_by"], Granted: true,
@@ -780,8 +788,9 @@ func projectInto(world *World, evidence Evidence) error {
 			// A rollback grant carries the two versions it was issued about, so
 			// a restarted server resumes the same compensation rather than
 			// re-deriving it from a world that has since moved.
-			Subject:  evidence.Observed["subject"],
-			Rollback: evidence.Observed["rollback"],
+			Subject:          evidence.Observed["subject"],
+			Rollback:         evidence.Observed["rollback"],
+			rollbackWorkload: workload,
 		}
 
 	case EvidenceApprovalRevoked:

@@ -165,8 +165,16 @@ func (e *Engine) Run(goal Goal, maxRounds int) error {
 		// An operator-approved rollback changes which image the goal means. It
 		// is resolved once per round, before anything reads the goal, so every
 		// agent and validator in the round works from the same version.
-		effective, rolledBackFrom, compensating := CompensatedGoal(goal, e.observedWorld())
+		observed := e.observedWorld()
+		effective, rolledBackFrom, compensating := CompensatedGoal(goal, observed)
 		if compensating {
+			// A replacement must pass provenance before retiring any replica.
+			if err := e.Kernel.verifyWorkloadImage(effective, observed); err != nil {
+				if recordErr := e.record(Event{Type: EventGoalBlocked, Actor: "kernel", GoalID: goal.ID, Message: err.Error()}); recordErr != nil {
+					return recordErr
+				}
+				return err
+			}
 			if err := e.record(Event{
 				Type: EventGoalCompensating, Actor: "coordinator", GoalID: goal.ID,
 				Kind: string(ActionCreateAllocation), Target: goal.Workload.Name,

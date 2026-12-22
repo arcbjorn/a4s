@@ -254,7 +254,9 @@ and nothing has been through sustained-failure or penetration testing. See
   and names the known-good digest; once an operator approves, the approval
   records both versions and the effective goal resolves to the known-good
   image for every agent in the round. Binding the decision to specific versions
-  is what stops the rollback oscillating as observations arrive.
+  is what stops the rollback oscillating as observations arrive. Approval checks the recorded
+  known-good target. Plans and execution verify the rollback image's own
+  attestation before retirement.
 - Evidence-backed garbage collection of unreferenced images, with the protected
   set computed by the kernel from the world and checked against it, and a
   dry-run mode that reports exactly what a real run would reclaim.
@@ -512,9 +514,6 @@ Kernel:
   round, and a rule naming another workload never resolves.
 - Default-drop chains on the host's input and output hooks need verification
   on a real host.
-- A rollback approval's target is not checked against the known-good image,
-  provenance is checked for the original image rather than the rolled-back one,
-  `DryRun` does not mirror `Run`'s compensation.
 
 Server and event log:
 

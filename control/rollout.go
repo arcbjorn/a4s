@@ -97,24 +97,24 @@ func CompensatedGoal(goal Goal, world World) (Goal, string, bool) {
 		return goal, "", false
 	}
 
-	// The target is read from the approval rather than recomputed, because
-	// KnownGood moves as the rolled-back version is observed serving. Deriving
-	// it live would make the compensation switch itself off mid-rollback and
-	// rebuild the very version that failed.
 	target := approval.Rollback
-	if target == "" {
-		known, failed := RollbackTarget(goal, world)
-		if !failed {
+	if target == goal.Workload.Image || !digestPattern.MatchString(target) {
+		return goal, "", false
+	}
+	// Projected grants are bound when recorded, so subsequent readiness
+	// cannot undo an approved rollback. For legacy grants and scenarios we
+	// have only the current observation to establish that binding.
+	if approval.rollbackWorkload != "" {
+		if approval.rollbackWorkload != goal.Workload.Name {
 			return goal, "", false
 		}
-		target = known
-	}
-	if target == goal.Workload.Image {
+	} else if target != world.KnownGood[goal.Workload.Name] {
 		return goal, "", false
 	}
 
 	failedImage := goal.Workload.Image
 	goal.Workload.Image = target
+	goal.Workload.Attestation = goal.Workload.RollbackAttestation
 	return goal, failedImage, true
 }
 
@@ -135,7 +135,7 @@ func rollbackApproval(world World, goal Goal) *Approval {
 		if approval.GoalID != goal.ID || approval.Scope != "rollback" || !approval.Valid(now) {
 			continue
 		}
-		if approval.Subject != "" && approval.Subject != goal.Workload.Image {
+		if approval.Subject == "" || approval.Subject != goal.Workload.Image {
 			continue
 		}
 		if chosen == nil || approval.IssuedAt.After(chosen.IssuedAt) ||

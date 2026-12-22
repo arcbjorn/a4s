@@ -42,6 +42,31 @@ func signedGrant(t *testing.T, key ed25519.PrivateKey, scope string) control.Sig
 	return signed
 }
 
+func TestRollbackRejectsUnboundGrantBeforeAppend(t *testing.T) {
+	server, _, key := operatorServer(t)
+	if err := server.Submit(testGoal()); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	before := server.Status().Events
+	for _, subject := range []string{"", testImage} {
+		signed, err := control.SignApproval(control.ApprovalGrant{
+			ID: "rollback", Scope: "rollback", GoalID: testGoal().ID, IssuedBy: "operator",
+			IssuedAt: now, ExpiresAt: now.Add(time.Hour), Subject: subject,
+			Rollback: "registry.example/app@sha256:" + strings.Repeat("3", 64),
+		}, "operator-arc", key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := server.Approve(signed); err == nil {
+			t.Fatal("approved an unobserved rollback target")
+		}
+	}
+	if server.Status().Events != before || server.World().Approvals["rollback"] != nil {
+		t.Fatal("failed grants changed history")
+	}
+}
+
 // This is the only path by which authority enters the system from outside.
 func TestApproveRecordsAVerifiedGrant(t *testing.T) {
 	server, _, key := operatorServer(t)

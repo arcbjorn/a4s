@@ -184,6 +184,10 @@ func (k Kernel) checkImageProvenance(goal Goal, world World, proposal Proposal) 
 		return nil
 	}
 
+	return k.verifyWorkloadImage(goal, world)
+}
+
+func (k Kernel) verifyWorkloadImage(goal Goal, world World) error {
 	attestation := goal.Workload.Attestation
 	if attestation == nil {
 		if k.Policy.RequireSignedImages {
