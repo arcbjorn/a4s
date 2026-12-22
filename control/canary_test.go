@@ -336,3 +336,55 @@ func TestScenarioRejectsUnusableCanary(t *testing.T) {
 		t.Fatalf("a valid canary goal was refused: %v", err)
 	}
 }
+
+func TestCanaryHoldSurvivesReadinessRenewals(t *testing.T) {
+	goal := canaryGoal(10, 50, 100)
+	goal.Canary.HoldFor = Duration(time.Minute)
+	world := canaryWorld(2, 2)
+	start := world.Now()
+	for _, a := range world.Allocations {
+		a.ReadySince = start
+		a.ReadyExpiresAt = start.Add(DefaultReadinessTTL)
+	}
+	engine := NewEngine(NewMemoryExecutor(world))
+	now := start
+	engine.now = func() time.Time { return now }
+	for i := 1; i <= 12; i++ {
+		now = now.Add(5 * time.Second)
+		if err := engine.refreshReadiness(goal); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(engine.Events) != 16 {
+		t.Fatalf("got %d renewals for four replicas in a minute", len(engine.Events))
+	}
+	if state := EvaluateCanary(goal, engine.observedWorld()); state.Step != 50 {
+		t.Fatalf("hold did not advance: %+v", state)
+	}
+	now = now.Add(DefaultReadinessTTL)
+	if err := engine.refreshReadiness(goal); err != nil {
+		t.Fatal(err)
+	}
+	if state := EvaluateCanary(goal, engine.observedWorld()); state.Step != 10 || state.HeldFor != 0 {
+		t.Fatalf("gap preserved hold: %+v", state)
+	}
+}
+
+func TestSmallCanaryShareAcrossManyEndpoints(t *testing.T) {
+	goal, world := canaryGoal(1, 100), canaryWorld(3, 1)
+	endpoints := BuildDirectory(world, map[string]int{"web": 8080})["web"].Endpoints
+	weighted := WeightEndpoints(goal, world, endpoints)
+	total, target := 0, 0
+	for _, endpoint := range weighted {
+		if endpoint.Weight <= 0 {
+			t.Fatalf("nonpositive weight: %+v", endpoint)
+		}
+		total += endpoint.Weight
+		if endpoint.Version == newImage {
+			target += endpoint.Weight
+		}
+	}
+	if len(weighted) != 4 || target*100 != total {
+		t.Fatalf("wanted 1 percent on three new endpoints: %+v", weighted)
+	}
+}

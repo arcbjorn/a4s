@@ -622,6 +622,12 @@ The separation between `allocation.running` and `allocation.ready` is a
 security boundary, not a naming detail. The component that started a container
 is not permitted to declare that container healthy.
 
+When a fresh positive measurement extends readiness and at most half its
+TTL remains, reconciliation records a renewal. This keeps `ReadySince`
+continuous across long canary holds. A gap through expiry resets the hold.
+Canary endpoint weights are relative integers. Both version groups scale by
+the same factor when a share is smaller than its endpoint count.
+
 Readiness is supplied by a `MeasuredProber` over a `ReadinessObserver`. On a
 node that observer performs a real process, TCP, or HTTP measurement, and it
 reports readiness only from a measurement that actually succeeded. A probe that

@@ -173,9 +173,8 @@ func EvaluateCanary(goal Goal, world World) CanaryState {
 // WeightEndpoints distributes traffic across endpoints according to a canary.
 //
 // Endpoints on the target version share the authorized step between them, and
-// the rest share the remainder. Both sides are given whole-number weights that
-// sum to 100, so a gateway needs no floating point and an operator reading the
-// snapshot sees percentages.
+// the rest share the remainder. The weights sum to 100 or a multiple of
+// 100 when a group has more endpoints than percentage points.
 func WeightEndpoints(goal Goal, world World, endpoints []Endpoint) []WeightedEndpoint {
 	weighted := make([]WeightedEndpoint, 0, len(endpoints))
 	if len(endpoints) == 0 {
@@ -216,8 +215,14 @@ func WeightEndpoints(goal Goal, world World, endpoints []Endpoint) []WeightedEnd
 		return equalWeights(target, versions)
 	}
 
-	weighted = append(weighted, shareAcross(target, state.Step, versions)...)
-	weighted = append(weighted, shareAcross(previous, 100-state.Step, versions)...)
+	// Scale both groups together so no positive share rounds down to zero
+	// and no minimum weight changes the authorized ratio.
+	scale := 1
+	if state.Step > 0 && state.Step < 100 {
+		scale = max(1+(len(target)-1)/state.Step, 1+(len(previous)-1)/(100-state.Step))
+	}
+	weighted = append(weighted, shareAcross(target, scale*state.Step, versions)...)
+	weighted = append(weighted, shareAcross(previous, scale*(100-state.Step), versions)...)
 	sort.Slice(weighted, func(i, j int) bool {
 		return weighted[i].Allocation < weighted[j].Allocation
 	})
@@ -237,11 +242,6 @@ func shareAcross(endpoints []Endpoint, share int, versions map[string]string) []
 		weight := each
 		if index < remainder {
 			weight++
-		}
-		if weight <= 0 {
-			// A share too small to divide still needs somewhere to go, or the
-			// endpoint would silently receive nothing.
-			weight = 1
 		}
 		weighted = append(weighted, WeightedEndpoint{
 			Endpoint: endpoint, Weight: weight, Version: versions[endpoint.Allocation],
