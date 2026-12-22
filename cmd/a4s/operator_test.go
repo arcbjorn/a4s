@@ -30,8 +30,10 @@ func TestRollbackVersions(t *testing.T) {
 	}{
 		{name: "derived from the world", workload: "web", world: rollbackWorld(),
 			wantFailed: "img@sha256:bad", wantTo: "img@sha256:good"},
-		{name: "explicit flags win", workload: "web", from: "img@sha256:x", to: "img@sha256:y",
-			world: rollbackWorld(), wantFailed: "img@sha256:x", wantTo: "img@sha256:y"},
+		{name: "explicit known-good target", workload: "web", from: "img@sha256:x", to: "img@sha256:good",
+			world: rollbackWorld(), wantFailed: "img@sha256:x", wantTo: "img@sha256:good"},
+		{name: "unknown target", workload: "web", to: "img@sha256:y",
+			world: rollbackWorld(), wantErr: "does not match"},
 		{name: "workload required", world: rollbackWorld(), wantErr: "workload is required"},
 		{name: "nothing failing", workload: "db", world: rollbackWorld(), wantErr: "no failing allocation"},
 		{name: "no known good", workload: "api", world: rollbackWorld(), wantErr: "no known-good image"},

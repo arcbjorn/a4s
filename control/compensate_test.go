@@ -41,6 +41,62 @@ func approveRollback(world *World, goalID, failed, target string) {
 	}
 }
 
+func TestCompensationRequiresExactSubjectAndKnownGoodTarget(t *testing.T) {
+	goal, world := failedRolloutWorld(t)
+	for _, images := range [][2]string{{nextImage, otherImage}, {"", testImage}, {nextImage, ""}, {otherImage, testImage}} {
+		approveRollback(&world, goal.ID, images[0], images[1])
+		if _, _, ok := CompensatedGoal(goal, world); ok {
+			t.Fatalf("accepted rollback %q -> %q", images[0], images[1])
+		}
+	}
+}
+
+func TestRollbackVerifiesTargetBeforeDisruptionAndInPlan(t *testing.T) {
+	goal, world := failedRolloutWorld(t)
+	approveRollback(&world, goal.ID, nextImage, testImage)
+	signers, key := signerKey(t)
+	original := attestationFor(t, key, nextImage, time.Time{})
+	target := attestationFor(t, key, testImage, time.Time{})
+	goal.Workload.Attestation = &original
+	kernel := Kernel{Policy: DefaultPolicy()}
+	kernel.Policy.RequireSignedImages = true
+	kernel.Policy.ImageSigners = signers
+	for _, wrong := range []*SignedAttestation{nil, &original} {
+		goal.Workload.RollbackAttestation = wrong
+		plan := DryRun(kernel, world, goal, RolloutAgent{}, PlacementAgent{})
+		if len(plan.Steps) != 0 || len(plan.Blocked) != 1 || !strings.Contains(plan.Blocked[0].Reason, "provenance") {
+			t.Fatalf("missing provenance should block before retirement: %+v", plan)
+		}
+		engine := NewEngine(NewMemoryExecutor(world), RolloutAgent{}, PlacementAgent{})
+		engine.Kernel = kernel
+		if err := engine.Run(goal, 4); err == nil || !strings.Contains(err.Error(), "provenance") {
+			t.Fatalf("expected provenance refusal, got %v", err)
+		}
+		if engine.World.World().Allocations["app-0"] == nil {
+			t.Fatal("removed the failed replica before verifying its replacement")
+		}
+	}
+	goal.Workload.RollbackAttestation = &target
+	plan := DryRun(kernel, world, goal, RolloutAgent{}, PlacementAgent{})
+	foundTarget := false
+	for _, step := range plan.Steps {
+		if step.Kind == ActionCreateAllocation && step.Image == testImage {
+			foundTarget = true
+		}
+	}
+	if !foundTarget || len(plan.Blocked) > 0 {
+		t.Fatalf("plan did not restore the attested image: %+v", plan)
+	}
+	engine := NewEngine(NewMemoryExecutor(world), RolloutAgent{}, PlacementAgent{})
+	engine.Kernel = kernel
+	if err := engine.Run(goal, 12); err != nil {
+		t.Fatal(err)
+	}
+	if got := engine.World.World().Allocations["app-0"].Image; got != testImage {
+		t.Fatalf("restored %s", got)
+	}
+}
+
 // Without an approval the rollback stays a reported obstacle. This is the
 // existing behaviour and must not regress: an agent may not redefine a goal.
 func TestCompensationRequiresApproval(t *testing.T) {
@@ -218,10 +274,16 @@ func TestRollbackScopeIsApprovable(t *testing.T) {
 // exactly this reason.
 func TestCompensationSurvivesKnownGoodMoving(t *testing.T) {
 	goal, world := failedRolloutWorld(t)
-	approveRollback(&world, goal.ID, nextImage, testImage)
+	grant := ApprovalGrant{ID: "rollback", Scope: "rollback", GoalID: goal.ID, Subject: nextImage,
+		Rollback: testImage, IssuedAt: world.Now(), ExpiresAt: world.Now().Add(time.Hour)}
+	evidence := grant.Evidence()
+	evidence.Observed["rollback_workload"] = goal.Workload.Name
+	world, err := Project(world, evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	// Simulate the restored version having been observed serving, which is what
-	// updates KnownGood to the image the rollback returned to.
+	// A newer readiness measurement must not retarget an existing approval.
 	world.KnownGood = map[string]string{"app": nextImage}
 
 	effective, _, compensating := CompensatedGoal(goal, world)

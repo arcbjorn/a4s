@@ -79,6 +79,13 @@ func DryRun(kernel Kernel, world World, goal Goal, agents ...Agent) Plan {
 	// The plan is computed against a clone. Even a bug in an agent or in
 	// simulation cannot reach the caller's world.
 	sim := cloneWorld(world)
+	goal, _, compensating := CompensatedGoal(goal, sim)
+	if compensating {
+		if err := kernel.verifyWorkloadImage(goal, sim); err != nil {
+			plan.Blocked = append(plan.Blocked, Obstacle{AgentID: "kernel", Stage: "authorize", Reason: err.Error()})
+			return plan
+		}
+	}
 	if goalAchieved(goal, sim) {
 		plan.Achieved = true
 		plan.Consequences = diffWorlds(world, sim)

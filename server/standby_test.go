@@ -329,7 +329,7 @@ func TestPromotionRereadsTheAnchorAndSurvivesRefusal(t *testing.T) {
 
 	// The primary records another operator decision after the standby opened
 	// its anchor handle; approving witnesses the new head inline.
-	if _, err := primary.Approve(signedGrant(t, private, "rollback")); err != nil {
+	if _, err := primary.Approve(signedGrant(t, private, "move-volume")); err != nil {
 		t.Fatal(err)
 	}
 

@@ -8,6 +8,14 @@ The round trip described here has been verified against live containerd, but the
 deployment surface around it has not been hardened. See
 [project status](project-status.md) for what remains open.
 
+## Approving rollback
+
+Use the failing image as the grant subject and the workload's recorded
+known-good digest as the target. An explicit `--to` on `a4s approve` must
+match that digest. Supply `workload.rollback_attestation` in the goal
+when signed images are required. Reissue older grants that lack either
+image. Replaying a grant needs the same base world as its original log.
+
 ## Current process model
 
 One binary provides both daemons and the operator CLI:

@@ -76,6 +76,8 @@ type WorkloadSpec struct {
 	// because a control plane that resolved provenance over the network would
 	// have made image trust depend on a service being reachable.
 	Attestation *SignedAttestation `json:"attestation,omitempty"`
+	// RollbackAttestation covers the approved recovery image independently.
+	RollbackAttestation *SignedAttestation `json:"rollback_attestation,omitempty"`
 }
 
 // Scheduled reports whether this workload runs on a schedule rather than being
@@ -419,6 +421,9 @@ type Approval struct {
 	// serving. Deriving the target live would make a rollback switch itself off
 	// halfway through and rebuild the version that failed.
 	Rollback string `json:"rollback,omitempty"`
+	// Only projection can certify a target against the known-good image at
+	// grant time. JSON input must prove it against the current observation.
+	rollbackWorkload string
 	// Reason is the operator's own words. It is the only field here a human
 	// writes freely, and it is what a later reviewer actually wants to read.
 	Reason string `json:"reason,omitempty"`

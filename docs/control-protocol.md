@@ -658,6 +658,18 @@ target, so a rollback always names a version this cluster actually saw working.
 Applying it changes what the operator asked for, so the goal blocks with the
 evidence rather than an agent quietly running a different version.
 
+Rollback grants must name both pinned images. The server checks the signed
+subject against the submitted goal. The operator CLI and server record the
+workload with the grant and validate the target against its known-good
+image before append. Replay checks that same observation in event order.
+Older approvals and scenario inputs require the target to match the current
+known-good image. A grant missing either version cannot trigger a rollback.
+
+Planning and execution use the same approved image. A goal can include
+`workload.rollback_attestation` for that image. If image signatures are
+required, the kernel checks this attestation before retiring any replica.
+A supplied rollback attestation is verified even when signatures are optional.
+
 ## Events
 
 Every event contains `sequence`, UTC `at`, `type`, `actor`, `goal_id`, current

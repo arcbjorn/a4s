@@ -307,14 +307,22 @@ func (s *Server) Approve(signed control.SignedApproval) (control.ApprovalGrant, 
 	}
 	// The goal must already exist. Approving something not yet submitted would
 	// let an operator pre-authorize a goal whose contents they have not seen.
-	if _, known := s.goals[grant.GoalID]; !known {
+	goal, known := s.goals[grant.GoalID]
+	if !known {
 		return control.ApprovalGrant{}, fmt.Errorf(
 			"goal %q has not been submitted; approve it after submitting", grant.GoalID)
 	}
 	if err := control.CheckRegrant(s.projector.World().Approvals[grant.ID], grant); err != nil {
 		return control.ApprovalGrant{}, err
 	}
-	if err := s.recordDecision(grant, grant.Evidence(), "approval granted"); err != nil {
+	evidence := grant.Evidence()
+	if grant.Scope == "rollback" {
+		if grant.Subject != goal.Workload.Image {
+			return control.ApprovalGrant{}, fmt.Errorf("rollback subject must match the submitted image")
+		}
+		evidence.Observed["rollback_workload"] = goal.Workload.Name
+	}
+	if err := s.recordDecision(grant, evidence, "approval granted"); err != nil {
 		return control.ApprovalGrant{}, err
 	}
 	return grant, nil
