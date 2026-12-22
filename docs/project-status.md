@@ -529,8 +529,7 @@ The following defects remain open after December maintenance. See the
 ### Server and event log
 
 - Replication responses are unsigned; see [security](security.md).
-- Two processes witnessing one anchor can fork it undetected, and a torn final
-  anchor line prevents startup.
+- Two processes witnessing one anchor can fork it undetected.
 - The best-effort Go history helpers omit read errors. The operator API uses
   checked reads.
 - The git source accepts a ref that moved backward. Deleting a goal file does

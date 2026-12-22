@@ -80,6 +80,11 @@ stable version and no compatibility guarantee, so everything below is under
   node that only history mentions is kept, cordoned and without capacity, and
   reported at startup.
 
+### Anchor
+
+- An anchor append cut short by a crash no longer stops the server from
+  starting. Damage anywhere else in the file is still fatal.
+
 ### Event log growth
 
 - A goal at rest no longer fills the event log. It previously recorded about

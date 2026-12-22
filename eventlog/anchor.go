@@ -1,13 +1,12 @@
 package eventlog
 
 import (
-	"bufio"
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 	"sync"
 	"time"
 )
@@ -27,6 +26,19 @@ type Anchor struct {
 	mu   sync.Mutex
 	path string
 	last AnchorRecord
+	// tail is how the file ended when this process last looked at it.
+	tail anchorTail
+}
+
+// anchorTail describes the end of an anchor file.
+type anchorTail struct {
+	// size is the length of the file.
+	size int64
+	// end is where the last complete record stops. It is less than size when an
+	// append was cut short.
+	end int64
+	// terminated reports whether that record is followed by a newline.
+	terminated bool
 }
 
 // AnchorRecord is one witnessed chain head.
@@ -42,6 +54,11 @@ type AnchorRecord struct {
 // is checked against it. A malformed line is fatal: an anchor that cannot be
 // read is not evidence of anything, and treating it as empty would silently
 // discard the protection it exists to provide.
+//
+// The one exception is a last line with no newline, which is an append that a
+// crash cut short, or one the primary is in the middle of making while a standby
+// reads. It witnessed nothing yet, and every head before it still stands.
+// Opening never repairs it, because a reader must not write to the anchor.
 func OpenAnchor(path string) (*Anchor, error) {
 	if !filepath.IsAbs(path) {
 		return nil, fmt.Errorf("anchor path must be absolute")
@@ -55,42 +72,58 @@ func OpenAnchor(path string) (*Anchor, error) {
 		return nil, fmt.Errorf("anchor directory %s does not exist; create it, or mount the storage it lives on",
 			filepath.Dir(path))
 	}
-	anchor := &Anchor{path: path}
-	handle, err := os.Open(path)
-	if os.IsNotExist(err) {
-		return anchor, nil
+	last, tail, err := readAnchor(path)
+	if err != nil {
+		return nil, err
+	}
+	return &Anchor{path: path, last: last, tail: tail}, nil
+}
+
+// readAnchor returns the highest witnessed head in a file and how it ends.
+func readAnchor(path string) (AnchorRecord, anchorTail, error) {
+	var last AnchorRecord
+	content, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return last, anchorTail{terminated: true}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("open anchor: %w", err)
+		return last, anchorTail{}, fmt.Errorf("read anchor: %w", err)
 	}
-	defer handle.Close()
+	tail := anchorTail{size: int64(len(content)), terminated: true}
+	for line := 1; len(content) > 0; line++ {
+		text, rest, terminated := bytes.Cut(content, []byte{'\n'})
+		record, err := decodeAnchorRecord(text)
+		if err != nil {
+			if !terminated {
+				return last, tail, nil
+			}
+			return AnchorRecord{}, anchorTail{}, fmt.Errorf("anchor line %d %w", line, err)
+		}
+		// The highest sequence is the witness that matters, whatever order the
+		// file happens to be in.
+		if record.Sequence >= last.Sequence && record.Hash != "" {
+			last = record
+		}
+		tail.end = tail.size - int64(len(rest))
+		tail.terminated = terminated
+		content = rest
+	}
+	return last, tail, nil
+}
 
-	var records []AnchorRecord
-	scanner := bufio.NewScanner(handle)
-	for line := 1; scanner.Scan(); line++ {
-		text := strings.TrimSpace(scanner.Text())
-		if text == "" {
-			continue
-		}
-		var record AnchorRecord
-		if err := json.Unmarshal([]byte(text), &record); err != nil {
-			return nil, fmt.Errorf("anchor line %d is malformed: %w", line, err)
-		}
-		if record.Hash == "" {
-			return nil, fmt.Errorf("anchor line %d has no hash", line)
-		}
-		records = append(records, record)
+// decodeAnchorRecord reads one line. A blank line is a record of nothing.
+func decodeAnchorRecord(text []byte) (AnchorRecord, error) {
+	var record AnchorRecord
+	if len(bytes.TrimSpace(text)) == 0 {
+		return record, nil
 	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("read anchor: %w", err)
+	if err := json.Unmarshal(text, &record); err != nil {
+		return record, fmt.Errorf("is malformed: %w", err)
 	}
-	// The highest sequence is the witness that matters, whatever order the file
-	// happens to be in.
-	sort.Slice(records, func(i, j int) bool { return records[i].Sequence < records[j].Sequence })
-	if len(records) > 0 {
-		anchor.last = records[len(records)-1]
+	if record.Hash == "" {
+		return record, errors.New("has no hash")
 	}
-	return anchor, nil
+	return record, nil
 }
 
 // Last reports the highest witnessed head, or a zero record when none exists.
@@ -128,12 +161,24 @@ func (a *Anchor) Witness(sequence uint64, hash string) error {
 	if err != nil {
 		return fmt.Errorf("encode anchor record: %w", err)
 	}
+	line := append(payload, '\n')
+	if !a.tail.terminated {
+		line = append([]byte{'\n'}, line...)
+	}
 	handle, err := os.OpenFile(a.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("open anchor for append: %w", err)
 	}
 	defer handle.Close()
-	if _, err := handle.Write(append(payload, '\n')); err != nil {
+	if a.tail.end < a.tail.size {
+		// Left in place, the remains of a cut-short append would become a
+		// malformed line in the middle of the file.
+		if err := handle.Truncate(a.tail.end); err != nil {
+			return fmt.Errorf("remove an unfinished anchor record: %w", err)
+		}
+		a.tail.size = a.tail.end
+	}
+	if _, err := handle.Write(line); err != nil {
 		return fmt.Errorf("append anchor record: %w", err)
 	}
 	// Synced before returning: an anchor that is still in the page cache when the
@@ -141,6 +186,8 @@ func (a *Anchor) Witness(sequence uint64, hash string) error {
 	if err := handle.Sync(); err != nil {
 		return fmt.Errorf("sync anchor: %w", err)
 	}
+	written := a.tail.end + int64(len(line))
+	a.tail = anchorTail{size: written, end: written, terminated: true}
 	a.last = record
 	return nil
 }
