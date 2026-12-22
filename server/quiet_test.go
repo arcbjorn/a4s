@@ -2,6 +2,7 @@ package server
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/arcbjorn/a4s/control"
@@ -63,5 +64,26 @@ func TestIdleServerStopsWritingHistory(t *testing.T) {
 	diagnosis := restarted.Diagnose("web-public", control.LogDiagnoser{})
 	if !diagnosis.Converged {
 		t.Fatalf("the shortened history no longer reads as converged: %+v", diagnosis)
+	}
+}
+
+func TestGoalsAreDrivenInAStableOrder(t *testing.T) {
+	server := openServer(t, filepath.Join(t.TempDir(), "events.jsonl"))
+	defer server.Close()
+	for _, id := range []string{"c", "a", "d", "b"} {
+		goal := testGoal()
+		goal.ID, goal.Workload.Name = "goal-"+id, "web-"+id
+		if err := server.Submit(goal); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 20 {
+		var ids []string
+		for _, goal := range server.Goals() {
+			ids = append(ids, goal.ID)
+		}
+		if got := strings.Join(ids, " "); got != "goal-a goal-b goal-c goal-d" {
+			t.Fatalf("goals came back as %s", got)
+		}
 	}
 }
