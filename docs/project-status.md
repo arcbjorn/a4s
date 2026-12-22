@@ -575,7 +575,7 @@ Go 1.26.12. The development binaries were built from `99be574` with Go
 | Tests | `go test -race -count=1 ./...` passed on both Go versions |
 | Static checks | `go vet ./...` for macOS arm64, Linux amd64 and Linux arm64, pinned `gofmt -l .`, documentation links and `git diff --check` passed |
 | Fuzzing | Four control targets for 60 seconds each and event-log open for 300 seconds passed during maintenance |
-| Vulnerability scan | `govulncheck` v1.9.0 reported four reachable findings in the original native build and none for the updated native, Linux amd64 or Linux arm64 builds |
+| Vulnerability scan | `govulncheck` v1.11.0 reported no findings for the native, Linux amd64 or Linux arm64 builds. The build before the December update had four |
 | Cross-compilation | Linux node test binaries compiled for amd64 and arm64 with CGO disabled |
 | Distribution | `scripts/build-release.sh 0.2.0-dev` built Linux and macOS binaries for amd64 and arm64. All four SHA-256 checksums verified |
 | Examples | All five validated, produced plans without blockers and simulated through `goal.achieved` |
@@ -585,9 +585,8 @@ Go 1.26.12. The development binaries were built from `99be574` with Go
 
 The firewall script rendered the compiler output. Test doubles confirmed
 that failure to create a namespace prevents rule application and that
-`nft` failures propagate. Docker was unavailable and the local VM service
-failed certificate verification. The new CI job for live nftables
-verification has yet to run.
+`nft` failures propagate. The CI job that applies the rules to a live kernel
+passed on `0912d8e`.
 This run did not exercise a live Linux node, containerd or CNI. Earlier
 hardware results apply to the revisions tested at that time.
 
