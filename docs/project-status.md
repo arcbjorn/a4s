@@ -610,6 +610,16 @@ The following defects remain open after December maintenance. See the
   root inside its namespace. Do not treat the current OCI profile as a complete
   production sandbox.
 
+## Migration checks
+
+Run `go test -race -tags=architecture -count=1 -v ./verification` to check
+cross-package behavior against the K3s replacement criteria. These opt-in
+tests assert the desired behavior and return a failure while gaps remain.
+Against `acd6926`, 3 cases passed and 13 failed in each of 10 runs, counting
+the three intent changes separately. The normal Go suite excludes this tag.
+The checks use temporary files, in-process executors, and test doubles for
+privileged host operations.
+
 ## Verification results
 
 Local verification on macOS arm64 used Go 1.27.5, with the tests repeated on
