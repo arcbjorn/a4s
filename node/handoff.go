@@ -69,8 +69,7 @@ func (v *Volumes) transfer(ctx context.Context, action control.Action) (control.
 			v.mu.Unlock()
 			return control.Evidence{}, fmt.Errorf("prepare target volume %q: %w", name, err)
 		}
-		v.volumes[name] = record
-		if err := v.persist(); err != nil {
+		if err := v.persist(record); err != nil {
 			v.mu.Unlock()
 			return control.Evidence{}, err
 		}

@@ -214,7 +214,7 @@ func projectInto(world *World, evidence Evidence) error {
 
 	case EvidenceVolumeDetached:
 		volume, ok := world.Volumes[evidence.Target]
-		if !ok {
+		if !ok || volume.Owner == "" {
 			// Detaching an absent volume is the expected result of a replayed
 			// teardown.
 			return nil

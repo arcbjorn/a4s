@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -105,22 +106,28 @@ func (v *Volumes) load() error {
 
 // persist rewrites the whole state file atomically, so a crash leaves either
 // the old ownership or the new one and never a mixture.
-func (v *Volumes) persist() error {
-	names := make([]string, 0, len(v.volumes))
-	for name := range v.volumes {
+func (v *Volumes) persist(record VolumeRecord) error {
+	volumes := maps.Clone(v.volumes)
+	volumes[record.Name] = record
+	names := make([]string, 0, len(volumes))
+	for name := range volumes {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 
 	var buffer []byte
 	for _, name := range names {
-		record, err := json.Marshal(v.volumes[name])
+		record, err := json.Marshal(volumes[name])
 		if err != nil {
 			return fmt.Errorf("encode volume record: %w", err)
 		}
 		buffer = append(append(buffer, record...), '\n')
 	}
-	return writeAtomic(v.state, buffer)
+	if err := writeAtomic(v.state, buffer); err != nil {
+		return err
+	}
+	v.volumes = volumes
+	return nil
 }
 
 func (v *Volumes) Execute(ctx context.Context, action control.Action) (control.Evidence, error) {
@@ -175,8 +182,7 @@ func (v *Volumes) create(action control.Action) (control.Evidence, error) {
 	if err := os.MkdirAll(path, 0o750); err != nil {
 		return control.Evidence{}, fmt.Errorf("create volume %q: %w", name, err)
 	}
-	v.volumes[name] = VolumeRecord{Name: name, Path: path}
-	if err := v.persist(); err != nil {
+	if err := v.persist(VolumeRecord{Name: name, Path: path}); err != nil {
 		return control.Evidence{}, err
 	}
 	return volumeEvidence(control.EvidenceVolumeCreated, name, map[string]string{
@@ -202,8 +208,7 @@ func (v *Volumes) attach(action control.Action) (control.Evidence, error) {
 	if record.Owner != action.Target {
 		record.Owner = action.Target
 		record.Generation++
-		v.volumes[name] = record
-		if err := v.persist(); err != nil {
+		if err := v.persist(record); err != nil {
 			return control.Evidence{}, err
 		}
 	}
@@ -221,7 +226,7 @@ func (v *Volumes) detach(action control.Action) (control.Evidence, error) {
 
 	name := action.Volume.Name
 	record, ok := v.volumes[name]
-	if !ok {
+	if !ok || record.Owner == "" {
 		// A replayed detach must succeed rather than fail on absence.
 		return volumeEvidence(control.EvidenceVolumeDetached, name, map[string]string{
 			"allocation": action.Target, "released": "false",
@@ -234,8 +239,7 @@ func (v *Volumes) detach(action control.Action) (control.Evidence, error) {
 	}
 	record.Owner = ""
 	record.Generation++
-	v.volumes[name] = record
-	if err := v.persist(); err != nil {
+	if err := v.persist(record); err != nil {
 		return control.Evidence{}, err
 	}
 	return volumeEvidence(control.EvidenceVolumeDetached, name, map[string]string{
