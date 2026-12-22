@@ -11,6 +11,14 @@ import (
 	"time"
 )
 
+// ErrAnchorContended means something other than this process has written to the
+// anchor since it was opened.
+//
+// One event log has one writer, and so does its anchor. A second one is another
+// control plane, usually a primary that was believed dead when its standby was
+// promoted, and from then on two servers are extending two different histories.
+var ErrAnchorContended = errors.New("another server is writing to this anchor")
+
 // Anchor records chain heads outside the event store.
 //
 // The hash chain detects an edit or a reordering, because every record commits to
@@ -28,6 +36,10 @@ type Anchor struct {
 	last AnchorRecord
 	// tail is how the file ended when this process last looked at it.
 	tail anchorTail
+	// attempted is the record this process last tried to write. If the write
+	// reported an error the file may hold it all the same, and finding it there
+	// must not be taken for another server's work.
+	attempted AnchorRecord
 }
 
 // anchorTail describes the end of an anchor file.
@@ -46,6 +58,10 @@ type AnchorRecord struct {
 	Sequence    uint64    `json:"sequence"`
 	Hash        string    `json:"hash"`
 	WitnessedAt time.Time `json:"witnessed_at"`
+}
+
+func (r AnchorRecord) sameHead(other AnchorRecord) bool {
+	return r.Sequence == other.Sequence && r.Hash == other.Hash
 }
 
 // OpenAnchor opens or creates an anchor file.
@@ -133,6 +149,54 @@ func (a *Anchor) Last() AnchorRecord {
 	return a.last
 }
 
+// Contended reports ErrAnchorContended if another process has written to the
+// anchor. It answers only that: an anchor that cannot be reached right now is
+// not evidence of a second server, and Witness reports it.
+func (a *Anchor) Contended() error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.refresh(); errors.Is(err, ErrAnchorContended) {
+		return err
+	}
+	return nil
+}
+
+// refresh confirms that the file still ends the way this process left it. The
+// caller holds the mutex.
+func (a *Anchor) refresh() error {
+	info, err := os.Stat(a.path)
+	if errors.Is(err, os.ErrNotExist) {
+		if a.tail.size == 0 {
+			return nil
+		}
+		// Recreating it would replace the real witness with one that has seen
+		// nothing, which is what an unmounted share would lead to.
+		return fmt.Errorf("the anchor at %s is gone; restore it, or mount the storage it lives on", a.path)
+	}
+	if err != nil {
+		return fmt.Errorf("inspect anchor: %w", err)
+	}
+	if info.Size() == a.tail.size {
+		return nil
+	}
+	last, tail, err := readAnchor(a.path)
+	if err != nil {
+		return err
+	}
+	switch {
+	case last.sameHead(a.last), a.attempted.Hash != "" && last.sameHead(a.attempted):
+		// An append of ours that failed, partly or only in the sync.
+		a.last, a.tail = last, tail
+		return nil
+	case last.Sequence < a.last.Sequence:
+		return fmt.Errorf("the anchor has lost records: it holds sequence %d and this server witnessed %d",
+			last.Sequence, a.last.Sequence)
+	default:
+		return fmt.Errorf("%w: it witnessed sequence %d, and this server last witnessed %d; stop one of them",
+			ErrAnchorContended, last.Sequence, a.last.Sequence)
+	}
+}
+
 // Witness appends a chain head to the anchor.
 //
 // Going backwards is refused. An anchor that accepted a lower sequence would let
@@ -144,6 +208,9 @@ func (a *Anchor) Witness(sequence uint64, hash string) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if err := a.refresh(); err != nil {
+		return err
+	}
 	if sequence < a.last.Sequence {
 		return fmt.Errorf("anchor already witnessed sequence %d, refusing to record %d",
 			a.last.Sequence, sequence)
@@ -178,6 +245,7 @@ func (a *Anchor) Witness(sequence uint64, hash string) error {
 		}
 		a.tail.size = a.tail.end
 	}
+	a.attempted = record
 	if _, err := handle.Write(line); err != nil {
 		return fmt.Errorf("append anchor record: %w", err)
 	}

@@ -201,6 +201,9 @@ func (s *Server) Reconcile(goalID string, executor control.Executor, probers ...
 	if !ok {
 		return fmt.Errorf("goal %q was never accepted", goalID)
 	}
+	if err := s.sole(); err != nil {
+		return err
+	}
 
 	err := s.engine(executor, probers).Run(goal, s.maxRounds)
 	// Witness whatever history now exists, including when the run failed: the
@@ -241,6 +244,19 @@ func (s *Server) Measure(probers func() control.Prober) error {
 		failures = append(failures, err)
 	}
 	return errors.Join(failures...)
+}
+
+// sole reports an error if another server is witnessing the same anchor.
+//
+// Checked before acting rather than only when recording. Two servers that both
+// believe they are in charge will issue different instructions to the same
+// nodes, and finding that out after the instructions have been carried out is
+// too late.
+func (s *Server) sole() error {
+	if s.anchor == nil {
+		return nil
+	}
+	return s.anchor.Contended()
 }
 
 // witnessHead records the current chain head in the external anchor.
@@ -391,6 +407,9 @@ func (s *Server) appendObservation(actor, goalID, target, message string,
 
 	if s.log == nil {
 		return fmt.Errorf("event log is closed")
+	}
+	if err := s.sole(); err != nil {
+		return err
 	}
 	return s.projector.ProjectWithRecord(evidence, func() error {
 		// AppendNext rather than NextSequence and Append: reconciliation writes to

@@ -97,6 +97,15 @@ decisions are always recorded, and an authorization is always written before
 the dispatch it allowed. The cost is that silence in the log no longer shows
 that the server was running. Metrics show that.
 
+## One anchor writer (2026-12-22)
+
+The file lock covers one host, so it cannot stop a primary that is still running
+elsewhere after its standby was promoted. The anchor is the one file both can
+reach. A server checks that the anchor still ends with its own record before it
+reconciles or records a decision, and stops if it does not. This detects a
+second writer after it has written. It is not a lease, and it does not replace
+stopping the old primary.
+
 ## Revisit when
 
 Revisit after the single-server implementation survives tested crash recovery,
