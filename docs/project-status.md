@@ -613,7 +613,13 @@ The firewall script rendered the compiler output. Test doubles confirmed
 that failure to create a namespace prevents rule application and that
 `nft` failures propagate. The CI job that applies the rules to a live kernel
 passed on `0912d8e`.
-This run did not exercise a live Linux node, containerd or CNI. Earlier
+
+The later changes to node sessions, repair, durable goals, approvals and the
+anchor passed the same static checks, race tests, Go 1.26.12 tests, Linux builds
+and examples. Real server processes also kept their goals and approvals through
+SIGKILL and SIGTERM restarts. Dependencies did not change, so the vulnerability
+scan was not repeated.
+These runs did not exercise a live Linux node, containerd or CNI. Earlier
 hardware results apply to the revisions tested at that time.
 
 ## Next milestone
