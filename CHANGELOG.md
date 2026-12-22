@@ -84,6 +84,10 @@ stable version and no compatibility guarantee, so everything below is under
 
 - An anchor append cut short by a crash no longer stops the server from
   starting. Damage anywhere else in the file is still fatal.
+- A server that finds another one writing to its anchor stops acting and
+  recording, which is how a primary behaves once its standby has taken over.
+- An anchor file that disappears while the server runs is reported instead of
+  being replaced by an empty one.
 
 ### Event log growth
 

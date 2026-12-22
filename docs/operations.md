@@ -449,8 +449,8 @@ that is the case a standby exists for.
 
 ### Promoting a standby
 
-Stop the primary, then start an ordinary server on the replica's log and the
-same anchor:
+Stop the primary, and make sure it stays stopped. Then start an ordinary server
+on the replica's log and the same anchor:
 
 ```bash
 a4s server --event-log /var/lib/a4s/replica.db \
@@ -470,6 +470,18 @@ anchor witnessed 6: the log was truncated or replaced
 Catch the replica up and retry. Never delete the anchor to get past this: it is
 the only thing standing between a stale promotion and a cluster that has
 silently forgotten what it was doing.
+
+If the old primary was only cut off and is still running, it finds records in
+the anchor that it did not write, and stops reconciling and recording:
+
+```text
+another server is writing to this anchor: it witnessed sequence 41, and this
+server last witnessed 38; stop one of them
+```
+
+This is a safeguard and not a fence. It works once the new server has recorded
+something, and only if the old one can still reach the shared anchor, so until
+then both can act.
 
 ### Controller unavailable
 

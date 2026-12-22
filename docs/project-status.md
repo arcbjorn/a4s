@@ -340,6 +340,7 @@ tunnel. See [security](security.md) for the remaining production blockers.
 
 The hash chain detects edits and reordering relative to the local first record.
 Truncation and wholesale replacement are caught by the external anchor, which
+also shows a server that another one has taken over its history. The anchor
 witnesses the chain head outside the store it describes; without an anchor path
 configured that gap stays open. The anchor is a single local file, so it raises
 the cost of forging history rather than making it impossible: an attacker with
@@ -529,7 +530,9 @@ The following defects remain open after December maintenance. See the
 ### Server and event log
 
 - Replication responses are unsigned; see [security](security.md).
-- Two processes witnessing one anchor can fork it undetected.
+- A second server on one anchor is detected, not prevented. The superseded one
+  stops only after the other has recorded something, and only while it can read
+  the shared anchor.
 - The best-effort Go history helpers omit read errors. The operator API uses
   checked reads.
 - The git source accepts a ref that moved backward. Deleting a goal file does

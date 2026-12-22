@@ -170,6 +170,9 @@ func (s *Server) appendDecision(event control.Event) error {
 	if s.log == nil {
 		return fmt.Errorf("event log is closed")
 	}
+	if err := s.sole(); err != nil {
+		return err
+	}
 	event.At = time.Now().UTC()
 	event.WorldRevision = s.projector.World().Revision
 	if _, err := s.log.AppendNext(event); err != nil {

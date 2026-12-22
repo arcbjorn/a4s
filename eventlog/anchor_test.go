@@ -1,6 +1,7 @@
 package eventlog
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -318,5 +319,119 @@ func TestDamageBeforeTheLastLineIsStillFatal(t *testing.T) {
 		if _, err := OpenAnchor(path); err == nil {
 			t.Errorf("%s: opened", name)
 		}
+	}
+}
+
+func TestAnchorNoticesASecondWriter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "anchor.jsonl")
+	open := func() *Anchor {
+		t.Helper()
+		anchor, err := OpenAnchor(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return anchor
+	}
+	// The first server has witnessed nothing yet, which must not blind it.
+	idle := open()
+	first := open()
+	if err := first.Witness(1, hashFor(1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Contended(); err != nil {
+		t.Fatalf("a server contends with itself: %v", err)
+	}
+	second := open()
+	if err := second.Contended(); err != nil {
+		t.Fatalf("opening an anchor counts as writing to it: %v", err)
+	}
+	if err := second.Witness(2, hashFor(2)); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, anchor := range map[string]*Anchor{"first": first, "idle": idle} {
+		// Asked twice, because knowing must not make it go away.
+		for range 2 {
+			if err := anchor.Contended(); !errors.Is(err, ErrAnchorContended) {
+				t.Fatalf("%s server did not notice the second: %v", name, err)
+			}
+			// A higher sequence used to be accepted, hiding the fork.
+			if err := anchor.Witness(9, hashFor(9)); !errors.Is(err, ErrAnchorContended) {
+				t.Fatalf("%s server witnessed over the second: %v", name, err)
+			}
+		}
+	}
+	if err := second.Contended(); err != nil {
+		t.Fatalf("the refused writes reached the file: %v", err)
+	}
+}
+
+// A failed append of this server's own is not a second server.
+func TestOwnFailedAppendIsNotContention(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "anchor.jsonl")
+	anchor, err := OpenAnchor(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := anchor.Witness(1, hashFor(1)); err != nil {
+		t.Fatal(err)
+	}
+	// The disk filled up part of the way through.
+	appendTo(t, path, `{"sequence":2,"ha`)
+	if err := anchor.Contended(); err != nil {
+		t.Fatalf("a partial write reads as contention: %v", err)
+	}
+	if err := anchor.Witness(2, hashFor(2)); err != nil {
+		t.Fatal(err)
+	}
+	// The write arrived whole and the sync reported an error.
+	anchor.attempted = AnchorRecord{Sequence: 3, Hash: hashFor(3)}
+	appendTo(t, path, `{"sequence":3,"hash":"`+hashFor(3)+`","witnessed_at":"2026-07-01T12:00:00Z"}`+"\n")
+	if err := anchor.Contended(); err != nil {
+		t.Fatalf("a failed sync reads as contention: %v", err)
+	}
+	if err := anchor.Witness(4, hashFor(4)); err != nil {
+		t.Fatal(err)
+	}
+	if reopened, err := OpenAnchor(path); err != nil || reopened.Last().Sequence != 4 {
+		t.Fatalf("the anchor ends at %d: %v", reopened.Last().Sequence, err)
+	}
+}
+
+// An empty directory where the share was mounted must not be given a new anchor.
+func TestVanishedAnchorIsNotRecreated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "anchor.jsonl")
+	anchor, err := OpenAnchor(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := anchor.Witness(1, hashFor(1)); err != nil {
+		t.Fatal(err)
+	}
+	saved, _ := os.ReadFile(path)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := anchor.Witness(2, hashFor(2)); err == nil || !strings.Contains(err.Error(), "is gone") {
+		t.Fatalf("a vanished anchor was not reported: %v", err)
+	}
+	if err := anchor.Contended(); err != nil {
+		t.Fatalf("a missing share reads as a second server: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("the anchor was created anew")
+	}
+	if err := os.WriteFile(path, saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := anchor.Witness(2, hashFor(2)); err != nil {
+		t.Fatalf("the restored anchor was refused: %v", err)
+	}
+	// Rolled back to before the last witness.
+	if err := os.WriteFile(path, saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := anchor.Witness(3, hashFor(3)); err == nil || !strings.Contains(err.Error(), "lost records") {
+		t.Fatalf("a rolled back anchor was not reported: %v", err)
 	}
 }
