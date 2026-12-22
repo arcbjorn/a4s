@@ -55,6 +55,12 @@ stable version and no compatibility guarantee, so everything below is under
 - An action for a node that is not connected is reported as blocked instead of
   being recorded as dispatched with an unknown outcome.
 
+### Event log growth
+
+- A goal at rest no longer fills the event log. It previously recorded about
+  34,000 events a day. History now records a run when it does something or says
+  something new.
+
 ### Control kernel
 
 - v1alpha1 vocabulary: goal, world, agent, proposal, action, policy, evidence,

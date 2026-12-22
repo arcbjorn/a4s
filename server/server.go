@@ -71,6 +71,8 @@ type Server struct {
 	// a dry run cannot be authorized under different rules than the execution
 	// it is supposed to predict.
 	policy control.Policy
+	// runs keeps a goal at rest from filling the log with identical runs.
+	runs *control.RunHistory
 }
 
 // Open starts a server, rebuilding its world from durable history.
@@ -138,7 +140,7 @@ func Open(config Config, agents ...control.Agent) (*Server, error) {
 		log: log, projector: projector, agents: agents,
 		leases: control.NewLeaseManager(), maxRounds: rounds,
 		goals: make(map[string]control.Goal), operatorKeys: keys,
-		anchor: anchor, policy: policy,
+		anchor: anchor, policy: policy, runs: control.NewRunHistory(),
 	}, nil
 }
 
@@ -197,6 +199,7 @@ func (s *Server) Reconcile(goalID string, executor control.Executor, probers ...
 	engine := control.NewEngineWith(executor, s.projector, s.agents...)
 	engine.Kernel = control.Kernel{Policy: s.policy}
 	engine.Leases = s.leases
+	engine.Runs = s.runs
 	engine.WithEventSink(s.log)
 	if len(probers) > 0 {
 		engine.WithProbers(probers...)

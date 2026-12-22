@@ -47,7 +47,14 @@ type Engine struct {
 	Leases *LeaseManager
 	Events []Event
 	Sink   EventSink
-	now    func() time.Time
+	// Runs, when set, leaves out of the record a run that changed nothing and
+	// said only what the goal's previous run said.
+	Runs *RunHistory
+	// held is what the current run has said so far, while nothing it did has
+	// needed recording. It is nil once events are being written directly.
+	held    []Event
+	holding bool
+	now     func() time.Time
 	// probeTargets is populated from the goal so readiness is measured against
 	// the port the workload actually declares.
 	probeTargets map[string]ProbeTarget
@@ -157,7 +164,30 @@ func (e *Engine) WithProbers(probers ...Prober) *Engine {
 	return e
 }
 
+// Run drives a goal until it is achieved, blocked, or out of rounds.
 func (e *Engine) Run(goal Goal, maxRounds int) error {
+	if e.Runs == nil {
+		return e.run(goal, maxRounds)
+	}
+	e.held, e.holding = nil, true
+	err := e.run(goal, maxRounds)
+	if e.holding && e.Runs.repeats(goal.ID, e.held) {
+		e.held, e.holding = nil, false
+		return err
+	}
+	if !e.holding {
+		// This run did something, so what the goal says next is worth recording
+		// even if it is what it said before.
+		e.Runs.forget(goal.ID)
+	}
+	if releaseErr := e.release(); releaseErr != nil {
+		e.Runs.forget(goal.ID)
+		return errors.Join(err, releaseErr)
+	}
+	return err
+}
+
+func (e *Engine) run(goal Goal, maxRounds int) error {
 	if err := e.record(Event{Type: EventGoalAccepted, Actor: "operator", GoalID: goal.ID, Message: goal.Objective}); err != nil {
 		return err
 	}
@@ -549,13 +579,42 @@ func verifyChecks(world World, checks []Check) error {
 	return nil
 }
 
+// record adds an event to the goal's history.
+//
+// While a run has only explained itself, its events are held until the run ends
+// or does something. An event that records an effect or an observation releases
+// them first, so history keeps the order things happened in and never holds a
+// dispatch without the authorization that led to it.
 func (e *Engine) record(event Event) error {
+	event.At = e.now().UTC()
+	event.WorldRevision = e.World.World().Revision
+	if e.holding && event.commentary() {
+		e.held = append(e.held, event)
+		return nil
+	}
+	if err := e.release(); err != nil {
+		return err
+	}
+	return e.write(event)
+}
+
+// release writes the held events and lets later ones be written directly.
+func (e *Engine) release() error {
+	held := e.held
+	e.held, e.holding = nil, false
+	for _, event := range held {
+		if err := e.write(event); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) write(event Event) error {
 	event.Sequence = uint64(len(e.Events) + 1)
 	if e.Sink != nil {
 		event.Sequence = e.Sink.NextSequence()
 	}
-	event.At = e.now().UTC()
-	event.WorldRevision = e.World.World().Revision
 	if sequencing, ok := e.Sink.(SequencingSink); ok {
 		recorded, err := sequencing.AppendNext(event)
 		if err != nil {

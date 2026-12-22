@@ -60,6 +60,7 @@ containerd, networking implementations, model SDKs, and transport libraries.
 | `spread.go` | Failure domains and per-domain replica ceilings |
 | `disruption.go` | Cluster disruption budget and per-target failure backoff |
 | `clusterbudget.go` | Cluster-wide compute, allocation, and agent spend ceilings |
+| `run_history.go` | Leaving out of history a run that repeats the last one |
 | `node_lifecycle.go` | Cordon, evacuation planning, and schedulability |
 | `remediation.go` | The repair ladder: cordon, retire, evacuate |
 | `provenance.go` | Image build attestations and trusted signers |
