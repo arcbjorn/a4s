@@ -63,6 +63,9 @@ and nothing has been through sustained-failure or penetration testing. See
 - Node health, placement-label, allowed-node, resource-capacity, replica-index,
   and image policy.
 - Digest-pinned image requirement.
+- Volume attachment marks the owner stateful through detach and replay.
+  Recovery actions and successful evidence are bound to a recorded snapshot
+  and checksum. Transfer and adoption recheck the move approval.
 - Privileged workload rejection in v1alpha1.
 - Database workloads with engine-consistent backup, connection-based readiness,
   and a raw snapshot of a running database refused.
@@ -488,11 +491,6 @@ Kernel:
 
 - Readiness is refreshed only after it lapses, which resets `ReadySince`; canary
   holds longer than the 30-second readiness TTL never complete.
-- Restore, verify, backup, and transfer do not require the action's checksum to
-  equal the recorded one, and a mismatched verification still marks a snapshot
-  verified.
-- Nothing sets `Allocation.Stateful`, so the `destroy-stateful` gate never arms
-  for real allocations and evacuation never lists stateful ones.
 - A queue-scaled agent goal can never be reported achieved.
 - Firewall rulesets and service zones are compiled per goal but installed per
   node, so two goals with workloads on one node overwrite each other every
@@ -506,8 +504,7 @@ Kernel:
   than by a leading `*`, which differs from vixie cron.
 - A rollback approval's target is not checked against the known-good image,
   provenance is checked for the original image rather than the rolled-back one,
-  `DryRun` does not mirror `Run`'s compensation, and transfer and adopt do not
-  recheck the `move-volume` approval.
+  `DryRun` does not mirror `Run`'s compensation.
 - Node error text reaches the model context unredacted.
 
 Server and event log:

@@ -98,6 +98,19 @@ func AdmitActionEvidence(action Action, evidence Evidence) error {
 		return fmt.Errorf("%q evidence names %q, but the %s action targeted %q",
 			evidence.Kind, evidence.Target, action.Kind, want)
 	}
+	switch action.Kind {
+	case ActionRestoreSnapshot, ActionBackupSnapshot, ActionVerifyBackup, ActionTransferVolume, ActionAdoptVolume:
+		if action.Volume == nil || action.Snapshot == "" || evidence.Observed["snapshot"] != action.Snapshot {
+			return fmt.Errorf("%s evidence must identify the requested snapshot", action.Kind)
+		}
+		// A failed verification can report an unreadable copy without a checksum.
+		if action.Kind == ActionVerifyBackup && evidence.Observed["verified"] == "false" {
+			return nil
+		}
+		if action.Volume.Checksum == "" || evidence.Observed["checksum"] != action.Volume.Checksum {
+			return fmt.Errorf("%s evidence must match the authorized checksum", action.Kind)
+		}
+	}
 	return nil
 }
 

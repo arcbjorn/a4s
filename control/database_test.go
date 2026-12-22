@@ -125,7 +125,7 @@ func TestDatabaseBackupBecomesRecoveryPoint(t *testing.T) {
 		ID: "restore", GoalID: goal.ID, Scope: "restore-volume",
 		IssuedBy: "operator:test", Granted: true,
 	}
-	restoreRef := VolumeRef{Name: "db-data", MountPath: "/var/lib/postgresql/data"}
+	restoreRef := VolumeRef{Name: "db-data", Checksum: "abc123", MountPath: "/var/lib/postgresql/data"}
 	proposal := Proposal{
 		ID: "p2", AgentID: "storage-agent", GoalID: goal.ID,
 		BasedOnRevision: world.Revision,

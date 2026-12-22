@@ -37,6 +37,15 @@ Costs:
 - Operator API availability is limited by one server.
 - Audit anchoring and off-host backup are required to protect history.
 
+## Recovery evidence (2026-12-22)
+
+A snapshot's recorded checksum and the handoff phase belong to the observed
+history. A simulated action cannot establish that bytes exist on a node.
+Authorize each recovery step against recorded state and check its result
+before projection. Replaying a historical verification with no checksum
+leaves the backup due for verification. A conflicting checksum fails replay.
+An attachment records stateful ownership even after the writer detaches.
+
 ## Revisit when
 
 Revisit after the single-server implementation survives tested crash recovery,
