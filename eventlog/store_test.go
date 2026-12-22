@@ -614,3 +614,100 @@ func TestFailedOpenReleasesWriterAndEscapesPath(t *testing.T) {
 		t.Fatal("reader missed live entry")
 	}
 }
+
+// Reading a log is how a backup is taken before an upgrade, with the new binary
+// and before anything has migrated the store.
+func TestReaderAcceptsAnOlderSchema(t *testing.T) {
+	store, path := appendedStore(t, 3)
+	store.Close()
+	set := func(statement string, args ...any) {
+		t.Helper()
+		db, err := sql.Open(driverName, "file:"+path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.Exec(statement, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	version := func() (current int) {
+		t.Helper()
+		db, err := sql.Open(driverName, "file:"+path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if err := db.QueryRow(`SELECT max(version) FROM schema_migrations`).Scan(&current); err != nil {
+			t.Fatal(err)
+		}
+		return current
+	}
+
+	set(`DELETE FROM schema_migrations WHERE version > 1`)
+	reader, err := OpenReader(path)
+	if err != nil {
+		t.Fatalf("a version 1 log could not be read: %v", err)
+	}
+	if got := len(reader.Records()); got != 3 {
+		t.Fatalf("read %d records, want 3", got)
+	}
+	reader.Close()
+	if got := version(); got != 1 {
+		t.Fatalf("reading migrated the store to version %d", got)
+	}
+
+	writer, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer.Close()
+	if got := version(); got != schemaVersion {
+		t.Fatalf("a writer left the store at version %d", got)
+	}
+
+	set(`INSERT INTO schema_migrations (version, name, applied_at)
+		VALUES (?, 'from the future', datetime('now'))`, schemaVersion+1)
+	if _, err := OpenReader(path); err == nil || !strings.Contains(err.Error(), "understands 1 to") {
+		t.Fatalf("a newer log was read: %v", err)
+	}
+	set(`DELETE FROM schema_migrations`)
+	if _, err := OpenReader(path); err == nil {
+		t.Fatal("a log with no schema version was read")
+	}
+}
+
+// The goal is part of what the chain protects.
+func TestGoalIsCoveredByTheChain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.db")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goal := control.Goal{APIVersion: control.APIVersion, ID: "web", Objective: "serve <web> & more",
+		Workload: control.WorkloadSpec{Name: "web", Image: "one", Replicas: 1}}
+	if _, err := store.AppendNext(control.Event{Type: control.EventGoalSubmitted, GoalID: "web", Goal: &goal}); err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("a recorded goal broke verification: %v", err)
+	}
+	if got := reopened.Records()[0].Event.Goal; got == nil || got.Objective != goal.Objective {
+		t.Fatalf("the goal came back as %+v", got)
+	}
+	reopened.Close()
+
+	db, err := sql.Open(driverName, "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE records SET event = replace(event, '"replicas":1', '"replicas":9')`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if _, err := Open(path); err == nil {
+		t.Fatal("an edited goal passed verification")
+	}
+}

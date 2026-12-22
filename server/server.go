@@ -63,6 +63,12 @@ type Server struct {
 	leases    *control.LeaseManager
 	maxRounds int
 	goals     map[string]control.Goal
+	// suspended holds goals recorded in history that no longer validate, with
+	// the reason. They are reported rather than driven.
+	suspended map[string]string
+	// fileGoals is what the scenario file last said about each goal, so that
+	// reading the same file at every start does not undo later decisions.
+	fileGoals map[string][]byte
 	// operatorKeys authenticate approvals. The server holds public keys only:
 	// it verifies operator decisions and can never make one.
 	operatorKeys map[string]ed25519.PublicKey
@@ -137,12 +143,24 @@ func Open(config Config, agents ...control.Agent) (*Server, error) {
 	for id, key := range config.ImageSigners {
 		policy.ImageSigners[id] = key
 	}
-	return &Server{
+	server := &Server{
 		log: log, projector: projector, agents: agents,
 		leases: control.NewLeaseManager(), maxRounds: rounds,
-		goals: make(map[string]control.Goal), operatorKeys: keys,
+		goals: make(map[string]control.Goal), suspended: make(map[string]string),
+		fileGoals: make(map[string][]byte), operatorKeys: keys,
 		anchor: anchor, policy: policy, runs: control.NewRunHistory(),
-	}, nil
+	}
+	records, err := log.ReadBatch(0, 0, 0)
+	if err != nil {
+		log.Close()
+		return nil, fmt.Errorf("recover goals: %w", err)
+	}
+	events := make([]control.Event, 0, len(records))
+	for _, record := range records {
+		events = append(events, record.Event)
+	}
+	server.recoverGoals(events)
+	return server, nil
 }
 
 func (s *Server) Close() error {
@@ -158,20 +176,6 @@ func (s *Server) Close() error {
 
 // World returns the current projection.
 func (s *Server) World() control.World { return s.projector.World() }
-
-// Submit records an operator goal. Validation happens before acceptance so an
-// unsatisfiable goal is rejected at the boundary rather than failing later
-// inside reconciliation.
-func (s *Server) Submit(goal control.Goal) error {
-	scenario := control.Scenario{Goal: goal, World: s.projector.World()}
-	if err := scenario.NormalizeAndValidate(); err != nil {
-		return fmt.Errorf("reject goal %q: %w", goal.ID, err)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.goals[goal.ID] = goal
-	return nil
-}
 
 // Goals returns the accepted goals, ordered by id.
 func (s *Server) Goals() []control.Goal {
@@ -770,13 +774,15 @@ func (s *Server) workloadPorts() map[string]int {
 
 // Status summarizes the server for an operator.
 type Status struct {
-	Revision    uint64    `json:"revision"`
-	ObservedAt  time.Time `json:"observed_at"`
-	Goals       int       `json:"goals"`
-	Nodes       int       `json:"nodes"`
-	Allocations int       `json:"allocations"`
-	Routes      int       `json:"routes"`
-	Events      uint64    `json:"events"`
+	Revision   uint64    `json:"revision"`
+	ObservedAt time.Time `json:"observed_at"`
+	Goals      int       `json:"goals"`
+	// Suspended counts goals that are recorded but no longer valid to drive.
+	Suspended   int    `json:"suspended,omitempty"`
+	Nodes       int    `json:"nodes"`
+	Allocations int    `json:"allocations"`
+	Routes      int    `json:"routes"`
+	Events      uint64 `json:"events"`
 	// The autonomy safeguards, counted so an operator can see them working.
 	// Each of these makes a cluster deliberately slower or smaller, and a brake
 	// nobody can see is indistinguishable from a fault: without these numbers,
@@ -795,7 +801,7 @@ type Status struct {
 func (s *Server) Status() Status {
 	world := s.projector.World()
 	s.mu.Lock()
-	goals := len(s.goals)
+	goals, suspended := len(s.goals), len(s.suspended)
 	events := uint64(0)
 	if s.log != nil {
 		events = s.log.NextSequence() - 1
@@ -819,7 +825,7 @@ func (s *Server) Status() Status {
 		}
 	}
 	return Status{
-		Revision: world.Revision, ObservedAt: world.ObservedAt, Goals: goals,
+		Revision: world.Revision, ObservedAt: world.ObservedAt, Goals: goals, Suspended: suspended,
 		Nodes: len(world.Nodes), Allocations: len(world.Allocations),
 		Routes: len(world.Routes), Events: events,
 		Schedulable: schedulable, Cordoned: cordoned,

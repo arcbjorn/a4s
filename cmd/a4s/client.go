@@ -229,6 +229,10 @@ func (c *cli) status(args []string) error {
 	fmt.Fprintf(c.stdout, "revision %d from %d events: %d goals, %d nodes, %d allocations, %d routes\n",
 		reported.Revision, reported.Events, reported.Goals,
 		reported.Nodes, reported.Allocations, reported.Routes)
+	if reported.Suspended > 0 {
+		fmt.Fprintf(c.stdout, "suspended: %d recorded goals are no longer valid; the server log names them\n",
+			reported.Suspended)
+	}
 	// Printed only when a safeguard is actually holding something back. A line
 	// of zeroes on every healthy cluster would train an operator to skip the
 	// one line that explains a stalled one.

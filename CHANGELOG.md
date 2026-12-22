@@ -55,6 +55,19 @@ stable version and no compatibility guarantee, so everything below is under
 - An action for a node that is not connected is reported as blocked instead of
   being recorded as dispatched with an unknown outcome.
 
+### Durable goals
+
+- Submitted goals are recorded in the event log and driven again after a restart
+  or a standby promotion. They were previously held only in memory, so a
+  restarted server drove nothing until each goal was submitted again.
+- The goal in `a4s server --file` takes effect when the file changes. It no
+  longer reverts goals updated or withdrawn since at every restart, and
+  `--status` no longer submits it.
+- A recorded goal that no longer validates is suspended and reported instead of
+  stopping the server.
+- The event log schema is now version 2, and an older build refuses to open it.
+  This build reads and backs up version 1 logs without changing them.
+
 ### Event log growth
 
 - A goal at rest no longer fills the event log. It previously recorded about

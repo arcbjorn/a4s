@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/arcbjorn/agentic-git/pkg/gitcmd"
@@ -151,9 +153,15 @@ func (c *cli) runServer(args []string) error {
 	}
 	defer instance.Close()
 
-	if goal != nil {
-		if err := instance.Submit(*goal); err != nil {
+	// --status answers a question, so it must not record the file's goal.
+	if goal != nil && !*statusOnly {
+		applied, err := instance.SubmitFile(*goal)
+		if err != nil {
 			return err
+		}
+		if !applied {
+			logger.Info("scenario goal is unchanged since it was last applied; history decides what is driven",
+				slog.String("goal", goal.ID))
 		}
 	}
 	status := instance.Status()
@@ -162,6 +170,10 @@ func (c *cli) runServer(args []string) error {
 		// can be read or piped, not into the log stream.
 		fmt.Fprintf(c.stdout, "recovered revision %d from %d events: %d nodes, %d allocations, %d routes, %d goals\n",
 			status.Revision, status.Events, status.Nodes, status.Allocations, status.Routes, status.Goals)
+		suspended := instance.SuspendedGoals()
+		for _, id := range slices.Sorted(maps.Keys(suspended)) {
+			fmt.Fprintf(c.stdout, "suspended goal %s: %s\n", id, suspended[id])
+		}
 		return nil
 	}
 	logger.Info("recovered world from event log",
@@ -171,6 +183,10 @@ func (c *cli) runServer(args []string) error {
 		slog.Int("allocations", status.Allocations),
 		slog.Int("routes", status.Routes),
 		slog.Int("goals", status.Goals))
+	for id, reason := range instance.SuspendedGoals() {
+		logger.Warn("a recorded goal is no longer valid and is not being driven; its workloads are left as they are",
+			slog.String("goal", id), slog.String("reason", reason))
+	}
 	signingKey, err := loadPrivateKey(*signingKeyPath)
 	if err != nil {
 		return err
@@ -264,7 +280,7 @@ func (c *cli) runServer(args []string) error {
 			return err
 		}
 		repository := source.NewRepository(
-			gitcmd.NewSource(git, mirror, *gitRemote, *gitRef), *gitPath, instance)
+			gitcmd.NewSource(git, mirror, *gitRemote, *gitRef), *gitPath, gitSubmitter{instance})
 		go watchGitSource(ctx, logger, repository, *gitInterval)
 	}
 
@@ -297,6 +313,14 @@ func shutdownCause(ctx context.Context) error {
 		return nil
 	}
 	return cause
+}
+
+// gitSubmitter attributes the goals a repository supplies to it, so history can
+// tell them from what an operator submitted.
+type gitSubmitter struct{ instance *server.Server }
+
+func (g gitSubmitter) Submit(goal control.Goal) error {
+	return g.instance.SubmitAs(server.SourceGit, goal)
 }
 
 // watchGitSource tracks a repository, logging what each sync applied.

@@ -10,8 +10,8 @@ query strings are unsigned. Use localhost or an authenticated tunnel.
 ## Before upgrading
 
 Save the base inventory, goal documents, keys and external anchor separately.
-A backup preserves event history and recorded approvals. API-submitted goals
-must be resubmitted after restart. Keep the same base world for replay.
+A backup preserves event history, including submitted goals and recorded
+approvals. Keep the same base world for replay.
 
 Take a verified backup while the server is running.
 
@@ -44,6 +44,13 @@ a4s version --json
   omit either pinned image and supply `workload.rollback_attestation` if
   the cluster requires signed images.
 
+- Event log schema 2 records submitted goals. The first server start on this
+  build upgrades the log, and an older build then refuses it, so take the backup
+  first. Earlier builds never recorded goals: submit API goals once more after
+  this upgrade, and not after later ones.
+- Upgrade a standby before its primary. An older standby cannot reproduce the
+  hash of a record that carries a goal, and stops replicating.
+
 ## Order of operations
 
 Check action compatibility before a rolling upgrade. A new server can
@@ -58,7 +65,8 @@ issue actions an older node cannot execute.
    a4s server --event-log /var/lib/a4s/events.log --file scenario.json --status
    ```
 
-3. Start the server and resubmit saved API goals. Nodes reconnect within about
+3. Start the server. `--status` in the previous step lists how many goals it
+   recovered and names any it suspended. Nodes reconnect within about
    30 seconds. A node daemon from before the December session changes exits
    when the server stops and has to be started again by hand this once.
 4. Upgrade one node and confirm it re-enrolls and its workloads stay running.

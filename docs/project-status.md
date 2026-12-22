@@ -379,6 +379,10 @@ pair.
 - Durable event log opened at startup and world projection rebuilt from it, so
   recovery is the normal startup path rather than a special case.
 - Goal admission validated before acceptance.
+- Goals held in durable history. A submission records the whole document and who
+  it came from before it takes effect, so a restarted server and a promoted
+  standby drive what the last one did. One that no longer validates is suspended
+  and reported rather than stopping the server.
 - Lease manager shared across reconciliations, so goals touching the same
   allocation cannot interleave.
 - Repeatable rebuild, proving the projection is a function of the log.
@@ -519,8 +523,6 @@ The following defects remain open after December maintenance. See the
 ### Server and event log
 
 - Replication responses are unsigned; see [security](security.md).
-- Goals submitted over the API are held only in memory and are lost on restart
-  or promotion.
 - Removing a node from the base world after it was ever observed stops the
   server from starting, because replay is fatal for unknown nodes.
 - Two processes witnessing one anchor can fork it undetected, and a torn final

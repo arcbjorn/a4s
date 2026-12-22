@@ -1,0 +1,189 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/arcbjorn/a4s/control"
+)
+
+// MaxGoalBytes bounds a goal as it is stored in history.
+//
+// A record is shipped to a standby whole, and one larger than a replication
+// batch would stop the standby for good. This leaves room for several goals in
+// a batch and is far beyond any goal written by a person.
+const MaxGoalBytes = 256 << 10
+
+// Who a goal can come from, as recorded in history. An operator's submissions
+// are recorded under "operator:" and the name the request was signed with.
+const (
+	SourceController = "controller"
+	SourceGit        = "git"
+	SourceFile       = "file"
+)
+
+// Submit records an operator goal. Validation happens before acceptance so an
+// unsatisfiable goal is rejected at the boundary rather than failing later
+// inside reconciliation.
+func (s *Server) Submit(goal control.Goal) error {
+	return s.SubmitAs(SourceController, goal)
+}
+
+// SubmitAs records a goal and who it came from, then starts driving it.
+//
+// The goal is written to history before it takes effect, so one the caller was
+// told is accepted is still there after a restart. Submitting the goal already
+// being driven changes nothing and records nothing.
+func (s *Server) SubmitAs(source string, goal control.Goal) error {
+	document, err := s.admitGoal(&goal)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if current, ok := s.goals[goal.ID]; ok {
+		if held, err := json.Marshal(current); err == nil && bytes.Equal(held, document) {
+			return nil
+		}
+	}
+	return s.acceptGoal(source, goal)
+}
+
+// SubmitFile records the goal of the scenario file a server was started with,
+// and reports whether it took effect.
+//
+// The file is read again at every start, and it must not undo what an operator
+// decided since. Unless it has changed since it was last applied, the goal that
+// history holds stands, so one updated over the API stays updated.
+func (s *Server) SubmitFile(goal control.Goal) (bool, error) {
+	document, err := s.admitGoal(&goal)
+	if err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if bytes.Equal(s.fileGoals[goal.ID], document) {
+		return false, nil
+	}
+	// Recorded even if it matches the goal being driven, because what has to be
+	// remembered is that the file said it.
+	if err := s.acceptGoal(SourceFile, goal); err != nil {
+		return false, err
+	}
+	s.fileGoals[goal.ID] = document
+	return true, nil
+}
+
+// admitGoal validates a goal and returns it as it will be stored.
+func (s *Server) admitGoal(goal *control.Goal) ([]byte, error) {
+	if err := s.validateGoal(*goal); err != nil {
+		return nil, fmt.Errorf("reject goal %q: %w", goal.ID, err)
+	}
+	document, err := json.Marshal(goal)
+	if err != nil {
+		return nil, fmt.Errorf("encode goal %q: %w", goal.ID, err)
+	}
+	if len(document) > MaxGoalBytes {
+		return nil, fmt.Errorf("reject goal %q: it is %d bytes, over the limit of %d",
+			goal.ID, len(document), MaxGoalBytes)
+	}
+	return document, nil
+}
+
+func (s *Server) validateGoal(goal control.Goal) error {
+	scenario := control.Scenario{Goal: goal, World: s.projector.World()}
+	return scenario.NormalizeAndValidate()
+}
+
+// acceptGoal makes a validated goal durable and then effective. The caller
+// holds the mutex.
+func (s *Server) acceptGoal(source string, goal control.Goal) error {
+	err := s.appendDecision(control.Event{
+		Type: control.EventGoalSubmitted, Actor: source, GoalID: goal.ID,
+		Target: goal.Workload.Name, Message: goal.Objective, Goal: &goal,
+	})
+	var unwitnessed *witnessError
+	if err != nil && !errors.As(err, &unwitnessed) {
+		return err
+	}
+	s.goals[goal.ID] = goal
+	delete(s.suspended, goal.ID)
+	s.runs.Forget(goal.ID)
+	return err
+}
+
+// witnessError reports a decision that is in history but not in the anchor. It
+// has taken effect and will survive a restart, so the caller is told without
+// the server pretending the decision was refused.
+type witnessError struct{ err error }
+
+func (e *witnessError) Error() string {
+	return fmt.Sprintf("recorded, but the anchor could not witness it: %v", e.err)
+}
+func (e *witnessError) Unwrap() error { return e.err }
+
+// appendDecision records a decision about a goal. The caller holds the mutex.
+func (s *Server) appendDecision(event control.Event) error {
+	if s.log == nil {
+		return fmt.Errorf("event log is closed")
+	}
+	event.At = time.Now().UTC()
+	event.WorldRevision = s.projector.World().Revision
+	if _, err := s.log.AppendNext(event); err != nil {
+		return fmt.Errorf("record %s: %w", event.Type, err)
+	}
+	if s.anchor != nil {
+		if head := s.log.Head(); head.Hash != "" {
+			if err := s.anchor.Witness(head.Sequence, head.Hash); err != nil {
+				return &witnessError{err}
+			}
+		}
+	}
+	return nil
+}
+
+// recoverGoals rebuilds the accepted goals from history.
+//
+// A goal is validated again, because what it is measured against can have
+// changed: the build, or the nodes this server was started with. One that no
+// longer passes is suspended rather than fatal, since refusing to start would
+// stop every other goal with it. Its workloads are left as they are.
+func (s *Server) recoverGoals(events []control.Event) {
+	current := make(map[string]control.Goal)
+	for _, event := range events {
+		switch event.Type {
+		case control.EventGoalSubmitted:
+			if event.Goal == nil {
+				continue
+			}
+			current[event.GoalID] = *event.Goal
+			if event.Actor == SourceFile {
+				if document, err := json.Marshal(event.Goal); err == nil {
+					s.fileGoals[event.GoalID] = document
+				}
+			}
+		}
+	}
+	for id, goal := range current {
+		if err := s.validateGoal(goal); err != nil {
+			s.suspended[id] = err.Error()
+			continue
+		}
+		s.goals[id] = goal
+	}
+}
+
+// SuspendedGoals returns the goals history holds that this server cannot drive,
+// with the reason for each.
+func (s *Server) SuspendedGoals() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	suspended := make(map[string]string, len(s.suspended))
+	for id, reason := range s.suspended {
+		suspended[id] = reason
+	}
+	return suspended
+}

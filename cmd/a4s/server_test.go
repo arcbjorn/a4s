@@ -88,3 +88,15 @@ func TestShutdownCause(t *testing.T) {
 		t.Fatalf("a component failure was reported as %v", err)
 	}
 }
+
+// --status is how an operator checks a stopped server's history before starting
+// it. Asking must not change the answer.
+func TestServerStatusRecordsNothing(t *testing.T) {
+	eventLog := filepath.Join(t.TempDir(), "events.db")
+	args := []string{"server", "--event-log", eventLog, "--file", example("web-service.json"), "--status"}
+	for range 3 {
+		if out := mustRun(t, args...); !strings.Contains(out, "from 0 events") || !strings.Contains(out, "0 goals") {
+			t.Fatalf("unexpected status %q", out)
+		}
+	}
+}

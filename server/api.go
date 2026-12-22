@@ -356,7 +356,7 @@ func (a *API) submitGoal(writer http.ResponseWriter, request *http.Request, enve
 		http.Error(writer, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := a.server.Submit(goal); err != nil {
+	if err := a.server.SubmitAs("operator:"+envelope.IssuedBy, goal); err != nil {
 		http.Error(writer, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}

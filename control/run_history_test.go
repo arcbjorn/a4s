@@ -254,7 +254,7 @@ func TestRunHistoryTellsRunsApart(t *testing.T) {
 	if runs.repeats("a", blocked("no capacity")) {
 		t.Fatal("an obstacle that came back was a repeat")
 	}
-	runs.forget("a")
+	runs.Forget("a")
 	if runs.repeats("a", blocked("no capacity")) {
 		t.Fatal("a forgotten run was remembered")
 	}
