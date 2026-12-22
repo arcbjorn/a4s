@@ -2,6 +2,7 @@ package control
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -30,7 +31,7 @@ type ModelContext struct {
 	// Nodes and Allocations are the facts a diagnosis reasons over.
 	Nodes       []ModelNode       `json:"nodes,omitempty"`
 	Allocations []ModelAllocation `json:"allocations,omitempty"`
-	// Events is the recent history, already reduced to kinds and messages.
+	// Events is the recent history, reduced to identifiers and kinds.
 	Events []ModelEvent `json:"events,omitempty"`
 	// Truncated reports that history was longer than the limit, so a model is
 	// told it is seeing a window rather than everything.
@@ -107,9 +108,6 @@ type ModelEvent struct {
 	Actor    string `json:"actor"`
 	Target   string `json:"target,omitempty"`
 	Kind     string `json:"kind,omitempty"`
-	// Message is controller-authored text. It never contains workload output,
-	// because no code path writes workload output into an event message.
-	Message string `json:"message,omitempty"`
 }
 
 // MaxModelEvents bounds how much history reaches a model.
@@ -120,8 +118,7 @@ type ModelEvent struct {
 // end.
 const MaxModelEvents = 60
 
-// maxModelMessage bounds one message. Controller messages are short; anything
-// longer is a bug or an attempt to pad context.
+// maxModelMessage bounds the operator's objective.
 const maxModelMessage = 512
 
 // BuildModelContext reduces a goal, world, and history to what a model may see.
@@ -207,21 +204,20 @@ func BuildModelContext(goal Goal, world World, events []Event) ModelContext {
 		context.Allocations = append(context.Allocations, entry)
 	}
 
-	relevant := make([]Event, 0, len(events))
-	for _, event := range events {
-		if event.GoalID == goal.ID {
-			relevant = append(relevant, event)
+	// Keep only the tail for this goal. Free-form event text can contain
+	// node errors, human reasons and image digests, even on kernel events.
+	for i := len(events) - 1; i >= 0; i-- {
+		event := events[i]
+		if event.GoalID != goal.ID {
+			continue
 		}
-	}
-	if len(relevant) > MaxModelEvents {
-		context.Truncated = true
-		relevant = relevant[len(relevant)-MaxModelEvents:]
-	}
-	for _, event := range relevant {
+		if len(context.Events) == MaxModelEvents {
+			context.Truncated = true
+			break
+		}
 		entry := ModelEvent{
 			Sequence: event.Sequence, Type: string(event.Type), Actor: event.Actor,
 			Target: event.Target, Kind: event.Kind,
-			Message: truncateModelText(event.Message),
 		}
 		// Evidence values are deliberately not copied. Observed maps carry
 		// probe details whose shape varies by kind, and an exclusion list would
@@ -229,6 +225,7 @@ func BuildModelContext(goal Goal, world World, events []Event) ModelContext {
 		// alone is what a diagnosis needs.
 		context.Events = append(context.Events, entry)
 	}
+	slices.Reverse(context.Events)
 	return context
 }
 

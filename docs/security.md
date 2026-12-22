@@ -468,8 +468,9 @@ The controls above map to code as follows:
   oversized responses, and findings above a count limit, and drops any target the
   world does not contain. The decoded type has nowhere to put an action, a
   proposal, or a capability.
-- **Bounded context.** History is capped at `MaxModelEvents`, messages are
-  truncated, and the response is size-limited before decoding.
+- **Bounded context.** History is capped at `MaxModelEvents`. The `diagnose/v2`
+  prompt omits free-form event messages and evidence maps, including node
+  errors. The operator objective and model response have size limits.
 - **Deterministic fallback.** Every failure of the model path — provider down,
   timeout, malformed output, a response naming things that do not exist — lands
   on `LogDiagnoser`. A model can improve an explanation; it can never remove one.
