@@ -46,6 +46,11 @@ before projection. Replaying a historical verification with no checksum
 leaves the backup due for verification. A conflicting checksum fails replay.
 An attachment records stateful ownership even after the writer detaches.
 
+The same ordering applies to node state. Stage the next map, replace and
+sync its file, then publish the map while still holding the store lock. This
+costs a temporary copy of the index and keeps retries from taking an
+idempotent success path for a change that failed to persist.
+
 ## Revisit when
 
 Revisit after the single-server implementation survives tested crash recovery,

@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -141,13 +143,13 @@ func (q *Queue) load() error {
 
 // persist writes the whole queue atomically, matching how desired state is
 // stored: a partially written queue would lose or duplicate work.
-func (q *Queue) persist() error {
+func (q *Queue) persist(tasks map[string]*QueueTask, order []string) error {
 	// Written through fsutil so the rename itself is durable, not only the
 	// file's content.
 	err := fsutil.WriteAtomic(q.path, 0o600, func(w io.Writer) error {
 		writer := bufio.NewWriter(w)
-		for _, id := range q.order {
-			task, ok := q.tasks[id]
+		for _, id := range order {
+			task, ok := tasks[id]
 			if !ok {
 				continue
 			}
@@ -164,7 +166,16 @@ func (q *Queue) persist() error {
 	if err != nil {
 		return fmt.Errorf("persist queue: %w", err)
 	}
+	q.tasks, q.order = tasks, order
 	return nil
+}
+
+// Existing task records and leases are immutable. Replacing just the changed
+// record lets us discard a failed update without rewriting the previous file.
+func (q *Queue) saveLocked(task QueueTask, order []string) error {
+	tasks := maps.Clone(q.tasks)
+	tasks[task.ID] = &task
+	return q.persist(tasks, order)
 }
 
 // Enqueue adds work, ignoring a repeat of an id already present.
@@ -180,9 +191,8 @@ func (q *Queue) Enqueue(id, payload string) error {
 	if _, exists := q.tasks[id]; exists {
 		return nil
 	}
-	q.tasks[id] = &QueueTask{ID: id, Payload: payload, EnqueuedAt: q.now()}
-	q.order = append(q.order, id)
-	return q.persist()
+	task := QueueTask{ID: id, Payload: payload, EnqueuedAt: q.now()}
+	return q.saveLocked(task, append(q.order, id))
 }
 
 // Claim hands the oldest available task to an instance.
@@ -208,15 +218,16 @@ func (q *Queue) Claim(allocation string) (QueueTask, bool, error) {
 		if task.Attempts >= q.maxAttempts() {
 			continue
 		}
-		task.Attempts++
-		task.Claim = &TaskClaim{Allocation: allocation, ExpiresAt: now.Add(q.lease())}
-		if err := q.persist(); err != nil {
+		next := *task
+		next.Attempts++
+		next.Claim = &TaskClaim{Allocation: allocation, ExpiresAt: now.Add(q.lease())}
+		if err := q.saveLocked(next, q.order); err != nil {
 			return QueueTask{}, false, err
 		}
 		// The caller receives a snapshot, never the queue's live lease.
-		result, claim := *task, *task.Claim
-		result.Claim = &claim
-		return result, true, nil
+		claim := *next.Claim
+		next.Claim = &claim
+		return next, true, nil
 	}
 	return QueueTask{}, false, nil
 }
@@ -238,9 +249,10 @@ func (q *Queue) Ack(allocation, id string) error {
 	if task.Claim == nil || task.Claim.Allocation != allocation {
 		return fmt.Errorf("allocation %q does not hold task %q", allocation, id)
 	}
-	delete(q.tasks, id)
-	q.removeOrderLocked(id)
-	return q.persist()
+	tasks := maps.Clone(q.tasks)
+	delete(tasks, id)
+	order := slices.DeleteFunc(slices.Clone(q.order), func(taskID string) bool { return taskID == id })
+	return q.persist(tasks, order)
 }
 
 // Requeue returns a task to the waiting set, for an instance that cannot finish
@@ -256,8 +268,9 @@ func (q *Queue) Requeue(allocation, id string) error {
 	if task.Claim == nil || task.Claim.Allocation != allocation {
 		return fmt.Errorf("allocation %q does not hold task %q", allocation, id)
 	}
-	task.Claim = nil
-	return q.persist()
+	next := *task
+	next.Claim = nil
+	return q.saveLocked(next, q.order)
 }
 
 // ReleaseAllocation requeues everything an instance holds.
@@ -268,17 +281,21 @@ func (q *Queue) Requeue(allocation, id string) error {
 func (q *Queue) ReleaseAllocation(allocation string) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	changed := false
-	for _, task := range q.tasks {
+	var tasks map[string]*QueueTask
+	for id, task := range q.tasks {
 		if task.Claim != nil && task.Claim.Allocation == allocation {
-			task.Claim = nil
-			changed = true
+			if tasks == nil {
+				tasks = maps.Clone(q.tasks)
+			}
+			next := *task
+			next.Claim = nil
+			tasks[id] = &next
 		}
 	}
-	if !changed {
+	if tasks == nil {
 		return nil
 	}
-	return q.persist()
+	return q.persist(tasks, q.order)
 }
 
 // Depth reports waiting and in-flight counts.
@@ -432,15 +449,6 @@ func (q *Queue) availableLocked(task *QueueTask, now time.Time) bool {
 	}
 	// A lapsed lease means the holder is presumed gone.
 	return !task.Claim.ExpiresAt.IsZero() && !now.Before(task.Claim.ExpiresAt)
-}
-
-func (q *Queue) removeOrderLocked(id string) {
-	for i, existing := range q.order {
-		if existing == id {
-			q.order = append(q.order[:i], q.order[i+1:]...)
-			return
-		}
-	}
 }
 
 func (q *Queue) lease() time.Duration {

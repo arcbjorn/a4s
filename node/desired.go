@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -94,9 +96,9 @@ func (s *DesiredState) load() error {
 // persist rewrites the whole file atomically. Desired state is small and
 // rewriting it keeps recovery trivial: the file is either the old state or the
 // new one, never a partial mixture.
-func (s *DesiredState) persist() error {
-	ids := make([]string, 0, len(s.entries))
-	for id := range s.entries {
+func (s *DesiredState) persist(entries map[string]DesiredAllocation) error {
+	ids := make([]string, 0, len(entries))
+	for id := range entries {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
@@ -106,7 +108,7 @@ func (s *DesiredState) persist() error {
 	err := fsutil.WriteAtomic(s.path, 0o600, func(w io.Writer) error {
 		writer := bufio.NewWriter(w)
 		for _, id := range ids {
-			record, err := json.Marshal(s.entries[id])
+			record, err := json.Marshal(entries[id])
 			if err != nil {
 				return fmt.Errorf("encode desired state: %w", err)
 			}
@@ -119,7 +121,15 @@ func (s *DesiredState) persist() error {
 	if err != nil {
 		return fmt.Errorf("persist desired state: %w", err)
 	}
+	s.entries = entries
 	return nil
+}
+
+// saveLocked publishes intent only after the new file is durable.
+func (s *DesiredState) saveLocked(entry DesiredAllocation) error {
+	entries := maps.Clone(s.entries)
+	entries[entry.ID] = entry
+	return s.persist(entries)
 }
 
 // Record stores server-authorized intent for an allocation.
@@ -132,8 +142,8 @@ func (s *DesiredState) Record(entry DesiredAllocation) error {
 	if existing, ok := s.entries[entry.ID]; ok {
 		entry.Restarts = existing.Restarts
 	}
-	s.entries[entry.ID] = entry
-	return s.persist()
+	entry.Volumes = slices.Clone(entry.Volumes)
+	return s.saveLocked(entry)
 }
 
 // Forget removes an allocation from desired state, which stops supervision.
@@ -143,8 +153,9 @@ func (s *DesiredState) Forget(id string) error {
 	if _, ok := s.entries[id]; !ok {
 		return nil
 	}
-	delete(s.entries, id)
-	return s.persist()
+	entries := maps.Clone(s.entries)
+	delete(entries, id)
+	return s.persist(entries)
 }
 
 // SetRunning updates only the running intent, leaving the rest of the record.
@@ -157,8 +168,7 @@ func (s *DesiredState) SetRunning(id string, running bool) error {
 	}
 	entry.Running = running
 	entry.UpdatedAt = time.Now().UTC()
-	s.entries[id] = entry
-	return s.persist()
+	return s.saveLocked(entry)
 }
 
 // AddVolume records that the server authorized a volume for an allocation.
@@ -174,10 +184,9 @@ func (s *DesiredState) AddVolume(id string, ref control.VolumeRef) error {
 			return nil
 		}
 	}
-	entry.Volumes = append(entry.Volumes, ref)
+	entry.Volumes = append(slices.Clone(entry.Volumes), ref)
 	entry.UpdatedAt = time.Now().UTC()
-	s.entries[id] = entry
-	return s.persist()
+	return s.saveLocked(entry)
 }
 
 func (s *DesiredState) recordRestart(id string) error {
@@ -189,8 +198,7 @@ func (s *DesiredState) recordRestart(id string) error {
 	}
 	entry.Restarts++
 	entry.UpdatedAt = time.Now().UTC()
-	s.entries[id] = entry
-	return s.persist()
+	return s.saveLocked(entry)
 }
 
 // List returns desired allocations in stable order.
@@ -204,7 +212,9 @@ func (s *DesiredState) List() []DesiredAllocation {
 	sort.Strings(ids)
 	entries := make([]DesiredAllocation, 0, len(ids))
 	for _, id := range ids {
-		entries = append(entries, s.entries[id])
+		entry := s.entries[id]
+		entry.Volumes = slices.Clone(entry.Volumes)
+		entries = append(entries, entry)
 	}
 	return entries
 }
@@ -213,5 +223,6 @@ func (s *DesiredState) Get(id string) (DesiredAllocation, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, ok := s.entries[id]
+	entry.Volumes = slices.Clone(entry.Volumes)
 	return entry, ok
 }

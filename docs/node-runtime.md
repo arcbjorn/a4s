@@ -16,6 +16,15 @@ dies while the server is unreachable is restarted locally, bounded by a
 crash-loop budget. The node never invents intent, changes images, or expands its
 own authority; it can only keep true what the server already authorized.
 
+## Durable state and retries
+
+The node stages changes to desired intent, volume ownership and work queues
+under their respective locks. It publishes the new state only after the
+atomic write and sync succeed. A failed operation returns an error and may
+be retried. A directory sync error after rename leaves the on-disk outcome
+uncertain. Restart reads the installed file. Repeating a detach on a free
+volume does not advance its generation.
+
 ## Trust boundary
 
 Every input is an Ed25519-signed `SignedAction`. The dispatcher rejects an
