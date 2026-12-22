@@ -411,7 +411,7 @@ func (s *Server) appendObservation(actor, goalID, target, message string,
 	if err := s.sole(); err != nil {
 		return err
 	}
-	return s.projector.ProjectWithRecord(evidence, func() error {
+	return s.projector.ProjectWithRecord(evidence, func(uint64) error {
 		// AppendNext rather than NextSequence and Append: reconciliation writes to
 		// the same log without holding s.mu, and the two-step form let an operator
 		// write and an engine write claim one sequence between them.

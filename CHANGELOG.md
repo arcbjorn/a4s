@@ -115,6 +115,8 @@ stable version and no compatibility guarantee, so everything below is under
 - Placement keeps to the limit of eight actions in a proposal. Two replicas with a
   port and one secret exceeded it on nodes without the image, and were never placed.
 - Replicas that fit are placed when others do not.
+- Evidence takes effect only once it is recorded, in one step with decisions
+  operators make at the same moment.
 
 ### Anchor
 

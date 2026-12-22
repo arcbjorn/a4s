@@ -36,6 +36,15 @@ type Projector interface {
 	Project(Evidence) error
 }
 
+// RecordingProjector is implemented by projections that can record evidence and
+// act on it as one step. Operators and the server's own observations reach the
+// same history while a goal is being driven. If theirs could land between the
+// two, a restart would replay the evidence in an order that never happened.
+type RecordingProjector interface {
+	Projector
+	ProjectWithRecord(evidence Evidence, record func(revision uint64) error) error
+}
+
 // ReadinessExtender is implemented by projections that can prolong a readiness
 // observation without recording it.
 //
@@ -377,20 +386,21 @@ func (e *Engine) executeProposal(goal Goal, proposal Proposal, leaseID string) (
 			evidence.ObservedAt = e.now().UTC()
 		}
 		// Evidence, not the action, advances the world.
-		if err := e.World.Project(evidence); err != nil {
-			if recordErr := e.record(Event{Type: EventGoalBlocked, Actor: "projection", GoalID: goal.ID, ProposalID: proposal.ID, ActionID: action.ID, Target: action.Target, Kind: string(action.Kind), Message: err.Error()}); recordErr != nil {
+		projectErr, recordErr := e.accept(Event{Type: EventActionCompleted, Actor: "node-executor", GoalID: goal.ID, ProposalID: proposal.ID, ActionID: action.ID, Target: action.Target, Kind: string(action.Kind), Message: string(action.Kind), Evidence: &evidence})
+		if recordErr != nil {
+			return progress, recordErr
+		}
+		if projectErr != nil {
+			if recordErr := e.record(Event{Type: EventGoalBlocked, Actor: "projection", GoalID: goal.ID, ProposalID: proposal.ID, ActionID: action.ID, Target: action.Target, Kind: string(action.Kind), Message: projectErr.Error()}); recordErr != nil {
 				return progress, recordErr
 			}
-			return progress, fmt.Errorf("project evidence for action %q: %w", action.ID, err)
+			return progress, fmt.Errorf("project evidence for action %q: %w", action.ID, projectErr)
 		}
 		// Declare what readiness means for a new allocation before any probe
 		// runs, so readiness is measured rather than assumed. It has to follow
 		// the projection: where to measure is read from the world, and until
 		// then the world still names the node of the copy being replaced.
 		e.registerProbeTarget(goal, action)
-		if err := e.record(Event{Type: EventActionCompleted, Actor: "node-executor", GoalID: goal.ID, ProposalID: proposal.ID, ActionID: action.ID, Target: action.Target, Kind: string(action.Kind), Message: string(action.Kind), Evidence: &evidence}); err != nil {
-			return progress, err
-		}
 		progress = true
 	}
 	// Independent probes supply the evidence the executor is not permitted to
@@ -529,15 +539,16 @@ func (e *Engine) refreshReadiness(goal Goal) error {
 					continue
 				}
 			}
-			if err := e.World.Project(evidence); err != nil {
-				return fmt.Errorf("project readiness for %q: %w", id, err)
-			}
-			if err := e.record(Event{
+			projectErr, recordErr := e.accept(Event{
 				Type: EventObservationRecorded, Actor: "prober", GoalID: goal.ID,
 				Target: id, Kind: evidence.Kind, Message: evidence.Kind,
 				Evidence: &evidence,
-			}); err != nil {
-				return err
+			})
+			if projectErr != nil {
+				return fmt.Errorf("project readiness for %q: %w", id, projectErr)
+			}
+			if recordErr != nil {
+				return recordErr
 			}
 		}
 	}
@@ -576,15 +587,16 @@ func (e *Engine) observe(goal Goal, proposal Proposal) error {
 			if err := admitProbe(e.observedWorld(), check, evidence); err != nil {
 				return fmt.Errorf("refuse probe evidence for %q: %w", check.Target, err)
 			}
-			if err := e.World.Project(evidence); err != nil {
-				return fmt.Errorf("project probe evidence for %q: %w", check.Target, err)
-			}
-			if err := e.record(Event{
+			projectErr, recordErr := e.accept(Event{
 				Type: EventObservationRecorded, Actor: "prober", GoalID: goal.ID,
 				ProposalID: proposal.ID, Target: check.Target, Kind: evidence.Kind,
 				Message: evidence.Kind, Evidence: &evidence,
-			}); err != nil {
-				return err
+			})
+			if projectErr != nil {
+				return fmt.Errorf("project probe evidence for %q: %w", check.Target, projectErr)
+			}
+			if recordErr != nil {
+				return recordErr
 			}
 		}
 	}
@@ -632,9 +644,34 @@ func verifyChecks(world World, checks []Check) error {
 // or does something. An event that records an effect or an observation releases
 // them first, so history keeps the order things happened in and never holds a
 // dispatch without the authorization that led to it.
+// accept advances the world by an event's evidence and records the event. The
+// two results tell evidence the world refused from history that could not be
+// written, because only the first can still be recorded.
+func (e *Engine) accept(event Event) (projectErr, recordErr error) {
+	recording, ok := e.World.(RecordingProjector)
+	if !ok {
+		if err := e.World.Project(*event.Evidence); err != nil {
+			return err, nil
+		}
+		return nil, e.record(event)
+	}
+	err := recording.ProjectWithRecord(*event.Evidence, func(revision uint64) error {
+		recordErr = e.recordAt(event, revision)
+		return recordErr
+	})
+	if recordErr != nil {
+		return nil, recordErr
+	}
+	return err, nil
+}
+
 func (e *Engine) record(event Event) error {
+	return e.recordAt(event, e.World.World().Revision)
+}
+
+func (e *Engine) recordAt(event Event, revision uint64) error {
 	event.At = e.now().UTC()
-	event.WorldRevision = e.World.World().Revision
+	event.WorldRevision = revision
 	if e.holding && event.commentary() {
 		e.held = append(e.held, event)
 		return nil
