@@ -142,11 +142,12 @@ func (s *Schedule) ConcurrencyPolicyOrDefault() ConcurrencyPolicy {
 
 // CronSchedule is a parsed cron expression.
 type CronSchedule struct {
-	minutes  []int
-	hours    []int
-	days     []int
-	months   []int
-	weekdays []int
+	minutes   []int
+	hours     []int
+	days      []int
+	months    []int
+	weekdays  []int
+	eitherDay bool
 }
 
 // ParseCron parses a five-field cron expression.
@@ -179,6 +180,9 @@ func ParseCron(expression string) (CronSchedule, error) {
 	return CronSchedule{
 		minutes: minutes, hours: hours, days: days,
 		months: months, weekdays: weekdays,
+		// Cron uses the spelling of the day fields. A wildcard step and
+		// an explicit range with the same values have different semantics.
+		eitherDay: !strings.HasPrefix(fields[2], "*") && !strings.HasPrefix(fields[4], "*"),
 	}, nil
 }
 
@@ -202,23 +206,12 @@ func (c CronSchedule) matchesDate(at time.Time) bool {
 	if !contains(c.months, int(at.Month())) {
 		return false
 	}
-	// Standard cron semantics: when both day-of-month and day-of-week are
-	// restricted, either matching is enough. This is surprising but it is what
-	// every other cron does, and being subtly different would be worse.
-	dayRestricted := len(c.days) != 31
-	weekdayRestricted := len(c.weekdays) != 7
 	dayMatch := contains(c.days, at.Day())
 	weekdayMatch := contains(c.weekdays, int(at.Weekday()))
-	switch {
-	case dayRestricted && weekdayRestricted:
+	if c.eitherDay {
 		return dayMatch || weekdayMatch
-	case dayRestricted:
-		return dayMatch
-	case weekdayRestricted:
-		return weekdayMatch
-	default:
-		return true
 	}
+	return dayMatch && weekdayMatch
 }
 
 // Next reports the first matching time strictly after the given time.

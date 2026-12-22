@@ -285,7 +285,8 @@ and nothing has been through sustained-failure or penetration testing. See
   deadline, required completions, retries, and a concurrency policy. Schedules
   are evaluated as a pure function of the observed world's time and always in
   UTC, so placement stays deterministic and a daylight-saving transition cannot
-  make a job run twice or not at all.
+  make a job run twice or not at all. When either day field begins with
+  `*`, both must match. Otherwise either field can match.
 - Goals from a versioned repository. A git source mirrors a tracked ref into a
   bare repository and submits every goal document it finds through the same
   admission path as the operator API. Nothing is checked out, so a repository
@@ -511,8 +512,6 @@ Kernel:
   round, and a rule naming another workload never resolves.
 - Default-drop chains on the host's input and output hooks need verification
   on a real host.
-- Cron decides day-of-month and day-of-week semantics by value count rather
-  than by a leading `*`, which differs from vixie cron.
 - A rollback approval's target is not checked against the known-good image,
   provenance is checked for the original image rather than the rolled-back one,
   `DryRun` does not mirror `Run`'s compensation.
