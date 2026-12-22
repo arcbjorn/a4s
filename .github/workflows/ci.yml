@@ -30,10 +30,10 @@ jobs:
             echo "$unformatted"
             exit 1
           fi
+      - name: verify module checksums
+        run: go mod verify
       - name: go mod tidy is clean
-        run: |
-          go mod tidy
-          git diff --exit-code go.mod go.sum
+        run: go mod tidy -diff
       - name: race tests
         run: go test -race ./...
       - name: whitespace
@@ -80,14 +80,13 @@ jobs:
           # exact version here ignores check-latest, so the pin must itself be
           # a patched release.
           go-version-file: .go-version
-      - name: validate example
-        run: go run ./cmd/a4s validate --file examples/web-service.json
-      - name: simulate example
-        run: go run ./cmd/a4s simulate --file examples/web-service.json
-      - name: validate spread example
-        run: go run ./cmd/a4s validate --file examples/spread-service.json
-      - name: simulate spread example
-        run: go run ./cmd/a4s simulate --file examples/spread-service.json
+      - name: validate and simulate all scenarios
+        run: |
+          go build -o /tmp/a4s ./cmd/a4s
+          for scenario in examples/*.json; do
+            /tmp/a4s validate --file "$scenario"
+            /tmp/a4s simulate --file "$scenario"
+          done
 
   vulnerabilities:
     name: known vulnerabilities
