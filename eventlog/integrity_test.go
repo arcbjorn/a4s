@@ -4,9 +4,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/arcbjorn/a4s/control"
 )
 
 // rewriteFrom edits the record at sequence `from` and re-derives every hash
@@ -189,5 +193,51 @@ func TestAppendNextIsAtomicAcrossWriters(t *testing.T) {
 	}
 	if err := store.Verify(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An acknowledged append must reopen. The chain is verified by re-encoding what
+// was decoded, so text that JSON cannot carry unchanged has to be settled
+// before it is hashed. Hashing the caller's event instead left a log that
+// accepted the record and then refused every later open.
+func TestAppendedTextThatJSONRewritesReopens(t *testing.T) {
+	for name, event := range map[string]control.Event{
+		"invalid message": {Message: "exit status 1: \xff\xfe"},
+		"invalid evidence": {Evidence: &control.Evidence{
+			Observed: map[string]string{"detail": "\xed\xa0\x80"}}},
+		// Both keys decode to the replacement character, so one of them is gone
+		// by the time the record is read back.
+		"colliding keys": {Evidence: &control.Evidence{
+			Observed: map[string]string{"\xff": "a", "\xfe": "b"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, path := appendedStore(t, 1)
+			event.At = time.Unix(1, 0).UTC()
+			event.Type = control.EventGoalBlocked
+			recorded, err := store.AppendNext(event)
+			if err != nil {
+				t.Fatalf("append: %v", err)
+			}
+			records := store.Records()
+			if err := store.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			reopened, err := Open(path)
+			if err != nil {
+				t.Fatalf("an acknowledged record made the log unopenable: %v", err)
+			}
+			defer reopened.Close()
+			if got := reopened.Records()[1].Event; !reflect.DeepEqual(got, recorded) {
+				t.Fatalf("append reported %+v, but the log holds %+v", recorded, got)
+			}
+
+			// A follower re-derives the hash from the decoded record.
+			follower, _ := appendedStore(t, 0)
+			defer follower.Close()
+			if _, err := follower.Ingest(records); err != nil {
+				t.Fatalf("follower refused the primary's record: %v", err)
+			}
+		})
 	}
 }

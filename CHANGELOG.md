@@ -10,6 +10,9 @@ stable version and no compatibility guarantee, so everything below is under
 
 - Build with Go 1.26.12 or later. Updated the containerd 2.3 client,
   x/crypto and SQLite driver. CI exercises all example scenarios.
+- Event records are hashed in their decoded form. An event holding invalid
+  UTF-8 was previously acknowledged and then made the log fail verification
+  on every later open. Hashes of existing valid records are unchanged.
 - Opening a second writer now fails immediately. Offline approvals require
   a stopped server. Introspection and backup can still use a live log.
 - Node sessions require a single JSON value per line, up to 4 MiB in each

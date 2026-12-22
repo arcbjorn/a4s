@@ -162,7 +162,8 @@ replay.
 
 The chain is kept on top of the database rather than replaced by it: SQLite
 establishes that the rows are the ones committed, and the chain establishes
-that they are the ones a4s wrote.
+that they are the ones a4s wrote. Each hash covers the event as it decodes,
+because verification re-encodes what the database holds.
 
 It is an event durability primitive rather than a complete server database.
 World projections are rebuilt from it in `control`; compaction remains future
