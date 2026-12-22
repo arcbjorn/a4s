@@ -333,6 +333,10 @@ tunnel. See [security](security.md) for the remaining production blockers.
 - SHA-256 hash chaining and replay-time corruption detection.
 - Mode `0600` enforced on the event log.
 - Intent persisted as `action.dispatched` before mutation.
+- A goal at rest writes nothing. A run that changed nothing and explained itself
+  exactly as the goal's previous run did is left out, so history holds changes
+  rather than a heartbeat. Its events are released, in order, before the first
+  dispatch or observation. The first run after a restart is always recorded.
 
 The hash chain detects edits and reordering relative to the local first record.
 Truncation and wholesale replacement are caught by the external anchor, which
