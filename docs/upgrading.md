@@ -58,7 +58,9 @@ issue actions an older node cannot execute.
    a4s server --event-log /var/lib/a4s/events.log --file scenario.json --status
    ```
 
-3. Start the server and resubmit saved API goals.
+3. Start the server and resubmit saved API goals. Nodes reconnect within about
+   30 seconds. A node daemon from before the December session changes exits
+   when the server stops and has to be started again by hand this once.
 4. Upgrade one node and confirm it re-enrolls and its workloads stay running.
    Then continue with the rest.
 

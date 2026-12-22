@@ -408,6 +408,8 @@ pair.
   by kind of action, TCP keepalive, and on Linux a 30-second limit on
   unacknowledged data. A reply that does not match the request ends the session
   too, since later replies could not be trusted to line up.
+- A node daemon that keeps its session: it reconnects with jittered backoff of
+  at most 30 seconds, and its ledger, supervisor and workloads carry on meanwhile.
 - Deduplication on a digest of the authorized work rather than the whole
   envelope, so a legitimate retry returns the stored result while a key reused
   for different work is refused.

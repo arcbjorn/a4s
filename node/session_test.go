@@ -5,7 +5,9 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"net"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -190,6 +192,53 @@ func TestAnswerLimitAllowsForDataMovement(t *testing.T) {
 	}
 }
 
+// listenAt starts a server for the fixture's node on a chosen address, which is
+// what a restarted control plane looks like to the node.
+func listenAt(t *testing.T, address string, keys map[string]ed25519.PublicKey) (*Registry, *Listener, func()) {
+	t.Helper()
+	registry := NewRegistry()
+	var listener *Listener
+	var err error
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		listener, err = Listen("tcp", address, registry, ListenerConfig{
+			NodeKeys: keys, ServerKeyID: "control-1", HandshakeTimeout: 2 * time.Second,
+		})
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = listener.Serve(ctx)
+	}()
+	return registry, listener, func() {
+		cancel()
+		<-done
+		registry.CloseAll()
+	}
+}
+
+func sessionDispatcher(t *testing.T, serverKey ed25519.PublicKey) (*Dispatcher, *supervisedBackend) {
+	t.Helper()
+	ledger, err := OpenFileLedger(filepath.Join(t.TempDir(), "ledger.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ledger.Close() })
+	backend := &supervisedBackend{states: map[string]BackendState{}}
+	return &Dispatcher{
+		NodeID: "base", Keys: map[string]ed25519.PublicKey{"control-1": serverKey},
+		Runtime: NewContainerRuntime(backend), Ledger: ledger, Now: time.Now,
+	}, backend
+}
+
 func keyPair(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()
 	public, private, err := ed25519.GenerateKey(rand.Reader)
@@ -197,6 +246,115 @@ func keyPair(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 		t.Fatal(err)
 	}
 	return public, private
+}
+
+// A server restart is routine, and its nodes have to come back by themselves.
+// The daemon used to exit cleanly when the server closed its session, which a
+// service manager told to restart on failure leaves stopped.
+func TestNodeReturnsAfterServerRestart(t *testing.T) {
+	nodePublic, nodeKey := keyPair(t)
+	serverPublic, serverKey := keyPair(t)
+	keys := map[string]ed25519.PublicKey{"base": nodePublic}
+	first, listener, stopFirst := listenAt(t, "127.0.0.1:0", keys)
+	address := listener.Addr().String()
+	dispatcher, _ := sessionDispatcher(t, serverPublic)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var connects atomic.Int32
+	done := make(chan error, 1)
+	go func() {
+		done <- MaintainSession(ctx, SessionConfig{
+			Network: "tcp", Address: address, NodeID: "base", NodeKey: nodeKey,
+			Dispatcher: dispatcher, ReconnectMin: 5 * time.Millisecond, ReconnectMax: 20 * time.Millisecond,
+			OnConnect: func(string) { connects.Add(1) },
+		})
+	}()
+	waitForNode(t, first, "base")
+	run := func(registry *Registry) control.Evidence {
+		t.Helper()
+		executor := NewRegistryExecutor(registry, "control-1", serverKey)
+		executor.Bind("web-public", "placement-r0", 0, "lease-1")
+		evidence, err := executor.Execute(createOnBase("web-0"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return evidence
+	}
+	before := run(first)
+	stopFirst()
+
+	second, _, stopSecond := listenAt(t, address, keys)
+	defer stopSecond()
+	waitForNode(t, second, "base")
+	// The dispatcher and its ledger outlived the connection, so work repeated by
+	// the new server returns the recorded result.
+	if after := run(second); !after.ObservedAt.Equal(before.ObservedAt) {
+		t.Fatalf("the repeated action ran again: %s, then %s", before.ObservedAt, after.ObservedAt)
+	}
+	if connects.Load() != 2 {
+		t.Fatalf("expected two enrollments, got %d", connects.Load())
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("a requested shutdown was reported as an error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("MaintainSession did not stop when its context ended")
+	}
+}
+
+// A refused node keeps asking, because the refusal is corrected on the server.
+func TestRefusedNodeKeepsTrying(t *testing.T) {
+	nodePublic, nodeKey := keyPair(t)
+	strangerPublic, _ := keyPair(t)
+	serverPublic, _ := keyPair(t)
+	_, listener, stopFirst := listenAt(t, "127.0.0.1:0",
+		map[string]ed25519.PublicKey{"base": strangerPublic})
+	address := listener.Addr().String()
+	dispatcher, _ := sessionDispatcher(t, serverPublic)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	refusals := make(chan error, 64)
+	go func() {
+		_ = MaintainSession(ctx, SessionConfig{
+			Network: "tcp", Address: address, NodeID: "base", NodeKey: nodeKey,
+			Dispatcher: dispatcher, ReconnectMin: 5 * time.Millisecond, ReconnectMax: 20 * time.Millisecond,
+			OnDisconnect: func(err error, _ time.Duration) {
+				select {
+				case refusals <- err:
+				default:
+				}
+			},
+		})
+	}()
+	for range 2 {
+		select {
+		case err := <-refusals:
+			if err == nil || !strings.Contains(err.Error(), "refused enrollment") {
+				t.Fatalf("want a refusal, got %v", err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("the node stopped trying after a refusal")
+		}
+	}
+	stopFirst()
+	corrected, _, stopSecond := listenAt(t, address, map[string]ed25519.PublicKey{"base": nodePublic})
+	defer stopSecond()
+	waitForNode(t, corrected, "base")
+}
+
+func TestMaintainSessionRefusesWhatRetryingCannotFix(t *testing.T) {
+	_, key := keyPair(t)
+	if err := MaintainSession(context.Background(), SessionConfig{NodeKey: key}); err == nil {
+		t.Fatal("a session without a dispatcher was accepted")
+	}
+	if err := MaintainSession(context.Background(), SessionConfig{Dispatcher: &Dispatcher{}}); err == nil {
+		t.Fatal("a session without an identity key was accepted")
+	}
 }
 
 // The reply carries the envelope id even for an action the node rejects, which

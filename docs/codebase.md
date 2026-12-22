@@ -189,7 +189,7 @@ The node package owns the host mutation trust boundary.
 | `file_ledger.go` | Persistent successful-dispatch results |
 | `enroll.go` / `channel.go` / `x25519.go` | Authenticated enrollment and the encrypted channel |
 | `listen.go` / `remote.go` | Node enrollment, the session registry, and short-lived capability issuance |
-| `session.go` / `session_linux.go` | Session limits and dead-peer detection |
+| `session.go` / `session_linux.go` | Session limits, dead-peer detection, and the node's reconnect loop |
 | `desired.go` / `supervisor.go` | Durable authorized intent and local reconciliation |
 | `container_runtime.go` | Runtime-neutral action-to-container contract |
 | `containerd_linux.go` | Linux containerd implementation and OCI profile |

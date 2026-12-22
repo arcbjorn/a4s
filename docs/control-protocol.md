@@ -860,6 +860,8 @@ Rules:
   for operations that move data, 2 minutes otherwise), if a reply names another
   envelope, or if a reply arrives that nothing asked for. An action whose answer
   was lost is retried under the same idempotency key.
+- The node reconnects after its session ends or enrollment is refused, waiting
+  up to 1 second at first and never more than 30.
 
 Enrollment establishes *who* the node is, and when both sides offer ephemeral
 keys it also agrees the keys for an encrypted channel. It does not yet

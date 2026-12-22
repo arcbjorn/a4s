@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -11,6 +12,10 @@ import (
 	a4snode "github.com/arcbjorn/a4s/node"
 	"github.com/arcbjorn/a4s/obs"
 )
+
+// errServerClosed reports a session the server ended normally, for example by
+// shutting down.
+var errServerClosed = errors.New("server closed the session")
 
 func (c *cli) runNode(args []string) error {
 	flags := c.flagSet("node")
@@ -312,7 +317,22 @@ func (c *cli) runNode(args []string) error {
 		return fmt.Errorf("identity-key is required to connect to a server")
 	}
 	logger.Info("connecting to server", slog.String("addr", *serverAddress))
-	return a4snode.DialServer(ctx, "tcp", *serverAddress, *nodeID, identityKey, &dispatcher, 0)
+	return a4snode.MaintainSession(ctx, a4snode.SessionConfig{
+		Network: "tcp", Address: *serverAddress, NodeID: *nodeID,
+		NodeKey: identityKey, Dispatcher: &dispatcher,
+		OnConnect: func(serverKeyID string) {
+			logger.Info("enrolled with server", slog.String("server_key_id", serverKeyID))
+		},
+		OnDisconnect: func(err error, retryIn time.Duration) {
+			// Local supervision continues in the meantime, so this is worth a
+			// warning rather than an exit.
+			if err == nil {
+				err = errServerClosed
+			}
+			logger.Warn("not connected to server",
+				slog.Any("error", err), slog.Duration("retry_in", retryIn))
+		},
+	})
 }
 
 // secretMountSpecs binds each mounted secret into the container.
