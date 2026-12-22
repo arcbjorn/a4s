@@ -63,6 +63,8 @@ stable version and no compatibility guarantee, so everything below is under
   new.
 - A restarted server measures every goal's workloads before it acts on any, and
   drives goals in a stable order.
+- The server logs how a goal's reconciliation ended when that changes instead of
+  every five seconds. Metrics still count every run.
 
 ### Control kernel
 

@@ -353,6 +353,29 @@ func settling(sinceStart time.Duration, known map[string]*control.Node, connecte
 	return false
 }
 
+// outcomeLog logs how each goal's reconciliation ended when that changes.
+//
+// Every goal is driven every few seconds, so logging each outcome buries the
+// one line that says something went wrong under thousands that say nothing did.
+// The metrics still count every run.
+type outcomeLog struct {
+	logger *slog.Logger
+	last   map[string]string
+}
+
+func (o outcomeLog) report(goalID string, level slog.Level, message string, attrs ...slog.Attr) {
+	outcome := message
+	for _, attr := range attrs {
+		outcome += " " + attr.String()
+	}
+	if o.last[goalID] == outcome {
+		return
+	}
+	o.last[goalID] = outcome
+	o.logger.LogAttrs(context.Background(), level, message,
+		append([]slog.Attr{slog.String("goal", goalID)}, attrs...)...)
+}
+
 // reconcileLoop drives accepted goals whenever nodes are connected. A goal that
 // cannot converge is reported and retried rather than terminating the server,
 // because the cause is usually a node that has not connected yet.
@@ -368,6 +391,7 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 	prober := func() control.Prober {
 		return control.NewMeasuredProber(observer, map[string]control.ProbeTarget{})
 	}
+	outcomes := outcomeLog{logger: logger, last: make(map[string]string)}
 	for {
 		select {
 		case <-ctx.Done():
@@ -409,20 +433,18 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 					var pacing control.Pacing
 					if errors.As(err, &pacing) {
 						metrics.Count("a4s_reconciliations_paced_total")
-						logger.Info("goal paced by a safeguard",
-							slog.String("goal", goal.ID),
+						outcomes.report(goal.ID, slog.LevelInfo, "goal paced by a safeguard",
 							slog.String("reason", pacing.Reason),
 							slog.Time("until", pacing.Until))
 						continue
 					}
 					metrics.Count("a4s_reconcile_failures_total")
-					logger.Warn("reconcile failed",
-						slog.String("goal", goal.ID), slog.Any("error", err))
+					outcomes.report(goal.ID, slog.LevelWarn, "reconcile failed",
+						slog.Any("error", err))
 					continue
 				}
 				status := instance.Status()
-				logger.Info("goal converged",
-					slog.String("goal", goal.ID),
+				outcomes.report(goal.ID, slog.LevelInfo, "goal converged",
 					slog.Uint64("revision", status.Revision),
 					slog.Int("allocations", status.Allocations),
 					slog.Int("routes", status.Routes))
