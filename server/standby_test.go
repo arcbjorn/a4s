@@ -386,3 +386,37 @@ func TestStandbyRefusesToPromoteWithoutAWitness(t *testing.T) {
 		t.Fatalf("want a missing-witness refusal, got %v", err)
 	}
 }
+
+func TestReplicationByteLimitAndReadErrors(t *testing.T) {
+	api, key := operatorAPI(t)
+	// HTML escaping makes each message exceed half the wire budget.
+	for range 2 {
+		if _, err := api.server.log.AppendNext(control.Event{Message: strings.Repeat("<", MaxRequestBody/10)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, query := range []string{"after=0", "after=1"} {
+		answer := signedGet(t, api, key, "/v1/records", query)
+		if answer.Code != http.StatusOK || answer.Body.Len() > MaxRequestBody {
+			t.Fatalf("status %d size %d", answer.Code, answer.Body.Len())
+		}
+		var records []eventlog.Record
+		if err := json.Unmarshal(answer.Body.Bytes(), &records); err != nil || len(records) != 1 || records[0].Sequence != uint64(i+1) {
+			t.Fatalf("page %d: count %d, %v", i, len(records), err)
+		}
+	}
+	if _, err := api.server.log.AppendNext(control.Event{Message: strings.Repeat("x", MaxRequestBody)}); err != nil {
+		t.Fatal(err)
+	}
+	if answer := signedGet(t, api, key, "/v1/records", "after=2"); answer.Code != http.StatusInternalServerError {
+		t.Fatal("oversized record looked like catch-up")
+	}
+	if err := api.server.log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/v1/records", "/v1/events"} {
+		if answer := signedGet(t, api, key, path, ""); answer.Code != http.StatusInternalServerError {
+			t.Fatalf("%s read failure: %d", path, answer.Code)
+		}
+	}
+}

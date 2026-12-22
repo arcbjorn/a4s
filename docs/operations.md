@@ -128,6 +128,12 @@ and so does the integrity of what the server sends back: responses are not
 signed. That matters most for a standby, which replicates history from those
 responses, so run replication only over a tunnel you trust.
 
+A replication response carries at most 500 records and 1 MiB of JSON. Poll
+again after the last received sequence until the server returns no records.
+A failed read or a single record exceeding the response budget returns HTTP
+500. Investigate the primary or use a verified backup to reseed the follower
+before promotion.
+
 ## Start the node
 
 ```bash

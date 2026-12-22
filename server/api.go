@@ -303,12 +303,22 @@ func (a *API) events(writer http.ResponseWriter, request *http.Request, _ Reques
 		}
 		query.Limit = limit
 	}
-	writeJSON(writer, http.StatusOK, a.server.Query(query))
+	events, err := a.server.query(query)
+	if err != nil {
+		http.Error(writer, "cannot read event history", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(writer, http.StatusOK, events)
 }
 
 func (a *API) explain(writer http.ResponseWriter, request *http.Request, _ RequestEnvelope) {
 	target := request.PathValue("target")
-	explanation := a.server.Explain(target)
+	events, err := a.server.query(HistoryQuery{})
+	if err != nil {
+		http.Error(writer, "cannot read event history", http.StatusInternalServerError)
+		return
+	}
+	explanation := control.Explain(events, target)
 	if !explanation.Found {
 		writeJSON(writer, http.StatusNotFound, explanation)
 		return
@@ -329,8 +339,13 @@ func (a *API) diagnose(writer http.ResponseWriter, request *http.Request, _ Requ
 	// The API uses the deterministic diagnoser. A model-backed explanation is
 	// available through the CLI, where the operator chooses to consult a model
 	// and can see the provenance of the answer.
+	events, err := a.server.query(HistoryQuery{})
+	if err != nil {
+		http.Error(writer, "cannot read event history", http.StatusInternalServerError)
+		return
+	}
 	writeJSON(writer, http.StatusOK,
-		a.server.Diagnose(request.PathValue("goal"), control.LogDiagnoser{}))
+		control.LogDiagnoser{}.Diagnose(request.PathValue("goal"), events, a.server.World()))
 }
 
 // submitGoal accepts an operator goal. Validation happens inside Submit, so an
@@ -436,7 +451,12 @@ func (a *API) records(writer http.ResponseWriter, request *http.Request, _ Reque
 		}
 		limit = parsed
 	}
-	writeJSON(writer, http.StatusOK, a.server.Records(after, limit))
+	records, err := a.server.readBatch(after, limit)
+	if err != nil {
+		http.Error(writer, "cannot read replication batch", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(writer, http.StatusOK, records)
 }
 
 // evacuation reports what draining a node would cost, changing nothing.

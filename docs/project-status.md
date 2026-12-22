@@ -27,6 +27,8 @@ the real protocol, with only containerd faked.
 
 An exclusive local writer lock protects each event log. CLI readers use a
 verified snapshot and online backups describe the archived chain head.
+Standby batches respect both record count and encoded response bytes. API
+read errors are distinct from an empty history.
 
 `a4s server` holds durable history and rebuilds the world projection on every
 start. Nodes enroll by proving possession of their identity key, and the session
@@ -522,9 +524,8 @@ Server and event log:
   server from starting, because replay is fatal for unknown nodes.
 - Two processes witnessing one anchor can fork it undetected, and a torn final
   anchor line prevents startup.
-- `Records` and `RecordsAfter` return nothing on a read error, replication
-  batches are bounded by count rather than bytes, and an operator observation is
-  made durable before it is known to project.
+- The best-effort Go history helpers omit read errors. The operator API uses
+  checked reads. An operator observation can be appended before validation.
 - The git source accepts a ref that moved backward, and deleting a goal file
   does not withdraw the goal.
 
