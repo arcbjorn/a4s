@@ -855,6 +855,11 @@ Rules:
   trust, so a reachable impostor cannot nominate its own key.
 - A reconnecting node replaces its prior session, and the stale connection is
   closed rather than left able to receive capabilities.
+- A session carries one exchange at a time. It ends if the node does not answer
+  within the limit for that kind of action (30 seconds for a probe, 35 minutes
+  for operations that move data, 2 minutes otherwise), if a reply names another
+  envelope, or if a reply arrives that nothing asked for. An action whose answer
+  was lost is retried under the same idempotency key.
 
 Enrollment establishes *who* the node is, and when both sides offer ephemeral
 keys it also agrees the keys for an encrypted channel. It does not yet

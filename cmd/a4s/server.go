@@ -190,6 +190,13 @@ func (c *cli) runServer(args []string) error {
 			// it is what an unenrolled or misconfigured peer looks like.
 			logger.Warn("enrollment rejected", slog.Any("error", err))
 		},
+		OnConnect: func(nodeID string) {
+			logger.Info("node connected", slog.String("node", nodeID))
+		},
+		OnDisconnect: func(nodeID string, cause error) {
+			logger.Warn("node disconnected",
+				slog.String("node", nodeID), slog.Any("cause", cause))
+		},
 	})
 	if err != nil {
 		return err

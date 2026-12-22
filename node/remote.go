@@ -234,18 +234,32 @@ func readFrame(frames *bufio.Scanner, value any) error {
 }
 
 func writeFrame(writer io.Writer, value any) error {
+	frame, err := encodeFrame(value)
+	if err != nil {
+		return err
+	}
+	return sendFrame(writer, frame)
+}
+
+// encodeFrame renders one message. A failure here has sent nothing, which is
+// what separates a message that cannot be sent from a connection that broke.
+func encodeFrame(value any) ([]byte, error) {
 	payload, err := json.Marshal(value)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(payload) > maxSessionBytes {
-		return fmt.Errorf("session message exceeds %d bytes", maxSessionBytes)
+		return nil, fmt.Errorf("session message exceeds %d bytes", maxSessionBytes)
 	}
-	n, err := writer.Write(append(payload, '\n'))
+	return append(payload, '\n'), nil
+}
+
+func sendFrame(writer io.Writer, frame []byte) error {
+	n, err := writer.Write(frame)
 	if err != nil {
 		return err
 	}
-	if n != len(payload)+1 {
+	if n != len(frame) {
 		return io.ErrShortWrite
 	}
 	if flusher, ok := writer.(interface{ Flush() error }); ok {
