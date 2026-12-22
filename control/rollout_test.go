@@ -92,7 +92,7 @@ func TestKernelRejectsDisruptionBelowFloor(t *testing.T) {
 		BasedOnRevision: world.Revision,
 		Actions: []Action{{
 			ID: "stop-app-0", Kind: ActionStopAllocation,
-			Target: "app-0", Workload: goal.Workload.Name,
+			Target: "app-0", Workload: goal.Workload.Name, Node: "base",
 		}},
 	}
 	err := (Kernel{Policy: DefaultPolicy()}).Authorize(

@@ -317,10 +317,15 @@ func (e *RegistryExecutor) Bind(goalID, proposalID string, revision uint64, leas
 }
 
 func (e *RegistryExecutor) Execute(action control.Action) (control.Evidence, error) {
+	// Settled here rather than by a node, and usually about one that has
+	// stopped answering, so it must not depend on finding a session.
+	if action.Kind.ControlPlaneLocal() {
+		return control.CordonEvidence(action)
+	}
 	nodeID := action.Node
 	if nodeID == "" {
-		// Actions that do not name a node act on an allocation the server has
-		// already placed; without placement context there is nowhere to send it.
+		// The kernel requires every action on an allocation to name the node
+		// holding it, so this is an action that reached here another way.
 		return control.Evidence{}, fmt.Errorf("action %q does not name a node", action.ID)
 	}
 	executor, err := e.executorFor(nodeID)

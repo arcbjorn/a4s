@@ -87,6 +87,7 @@ func (RemediationAgent) Propose(goal Goal, world World) (Proposal, error) {
 		proposal.Actions = append(proposal.Actions, Action{
 			ID: "delete-" + target, Kind: ActionDeleteAllocation,
 			Target: target, Workload: goal.Workload.Name,
+			Node: world.Allocations[target].Node,
 		})
 		return proposal, nil
 	}
@@ -96,16 +97,17 @@ func (RemediationAgent) Propose(goal Goal, world World) (Proposal, error) {
 	// and why it moves one allocation at a time.
 	if target := evacuableAllocation(world, goal.Workload.Name); target != "" {
 		stopID := "stop-" + target
+		node := world.Allocations[target].Node
 		proposal.Reasoning = fmt.Sprintf(
 			"allocation %q runs on a cordoned node; move it off", target)
 		proposal.Actions = append(proposal.Actions,
 			Action{
 				ID: stopID, Kind: ActionStopAllocation,
-				Target: target, Workload: goal.Workload.Name,
+				Target: target, Workload: goal.Workload.Name, Node: node,
 			},
 			Action{
 				ID: "delete-" + target, Kind: ActionDeleteAllocation,
-				Target: target, Workload: goal.Workload.Name,
+				Target: target, Workload: goal.Workload.Name, Node: node,
 				DependsOn: []string{stopID},
 			})
 		return proposal, nil

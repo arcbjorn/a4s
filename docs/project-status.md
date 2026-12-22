@@ -185,7 +185,8 @@ tunnel. See [security](security.md) for the remaining production blockers.
   delete, so evacuation passes through the same authorization, disruption
   budget, and stateful-data approval as any other removal. Cordon settles in
   the control plane rather than on the node, since the usual reason to cordon
-  is that the node has stopped answering.
+  is that the node has stopped answering. Evacuating a node that is still
+  unreachable waits for it to return, because stopping its workloads needs it.
 - A remediation agent that closes the loop diagnosis opened. It walks a fixed
   ladder cheapest-first: cordon a failed node, retire an allocation that
   stopped and is holding its replica slot, then evacuate a cordoned node one

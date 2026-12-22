@@ -178,6 +178,9 @@ Every action is confined to its goal before its kind-specific validator runs: a
 named `workload` must be the goal's, an allocation target must belong to the
 goal's workload, a volume must be one the goal declares, and a
 `create_allocation` target must be exactly `AllocationID(workload, replica)`.
+An action on an existing allocation must also name the node that holds it.
+The action is sent to the node it names, and a node that never held the
+allocation could truthfully report it stopped while it keeps running elsewhere.
 
 ## Implemented actions
 

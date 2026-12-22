@@ -226,6 +226,27 @@ func TestRetiringADeadAllocationCostsNoBudget(t *testing.T) {
 	}
 }
 
+// Every rung has to name the node its action is for, or nothing can carry it
+// out. A cordon is the exception: the control plane settles it itself.
+func TestRemediationNamesTheNodeToActOn(t *testing.T) {
+	stopped := remediationWorld()
+	stopped.Allocations["web-0"].Phase = AllocationStopped
+	cordoned := remediationWorld()
+	cordoned.Nodes["node-a"].Cordoned = true
+
+	for name, world := range map[string]World{"retire": stopped, "evacuate": cordoned} {
+		proposal := remediate(t, world)
+		if len(proposal.Actions) == 0 {
+			t.Fatalf("%s: nothing proposed", name)
+		}
+		for _, action := range proposal.Actions {
+			if action.Node != "node-a" {
+				t.Fatalf("%s: %s names node %q, want node-a", name, action.Kind, action.Node)
+			}
+		}
+	}
+}
+
 // A node that has only just stopped answering is left alone.
 func TestRemediationWaitsOutABriefOutage(t *testing.T) {
 	world := remediationWorld()

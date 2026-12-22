@@ -273,3 +273,24 @@ func TestNodeIsNotFailedUntilTheGraceHasPassed(t *testing.T) {
 		t.Fatalf("a new outage inherited the age of the last one: %v", got)
 	}
 }
+
+// An action on an allocation is sent to the node it names. The simulation has
+// no nodes to send to and accepted actions that named none, so the remediation
+// agent passed its tests while every one of its repairs was refused on a real
+// cluster. The kernel now holds both to the same rule.
+func TestKernelRequiresTheNodeHoldingTheAllocation(t *testing.T) {
+	goal := spreadGoal(1, 0)
+	for _, kind := range []ActionKind{
+		ActionStopAllocation, ActionDeleteAllocation, ActionStartAllocation,
+		ActionAttachNetwork, ActionDrainAllocation,
+	} {
+		for _, node := range []string{"", "node-b", "nowhere"} {
+			err := validateAction(goal, lifecycleWorld(), Action{
+				ID: "act", Kind: kind, Target: "web-0", Workload: "web", Node: node,
+			})
+			if err == nil || !strings.Contains(err.Error(), `is on node "node-a"`) {
+				t.Fatalf("%s addressed to %q: want the wrong node refused, got %v", kind, node, err)
+			}
+		}
+	}
+}
