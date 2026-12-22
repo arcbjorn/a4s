@@ -270,3 +270,33 @@ func TestUnboundExecutorRefusesToIssueCapability(t *testing.T) {
 		t.Fatalf("expected unbound executor rejection, got %v", err)
 	}
 }
+
+func TestSessionFrameBoundaries(t *testing.T) {
+	full := `{"envelope_id":"","error":"` + strings.Repeat("x", maxSessionBytes-len(`{"envelope_id":"","error":""}`)) + `"}`
+	frames := sessionFrames(strings.NewReader(full + "\r\n" + full + "\n"))
+	for range 2 {
+		var reply DispatchResponse
+		if err := readFrame(frames, &reply); err != nil || reply.Error == "" {
+			t.Fatalf("full frame: %v", err)
+		}
+		if err := writeFrame(io.Discard, reply); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := readFrame(frames, &DispatchResponse{}); err != io.EOF {
+		t.Fatalf("end of stream: %v", err)
+	}
+	for _, bad := range []string{full + " ", full + "  ", "{} {}", "{} x", `{"unknown":1}`, ""} {
+		if err := Serve(t.Context(), nil, strings.NewReader(bad+"\n"), io.Discard); err == nil {
+			t.Errorf("accepted invalid request of length %d", len(bad))
+		}
+		client := NewStreamTransport(io.Discard, strings.NewReader(bad+"\n"), nil)
+		if _, err := client.Send(SignedAction{}); err == nil {
+			t.Errorf("accepted invalid reply of length %d", len(bad))
+		}
+	}
+	var out strings.Builder
+	if err := writeFrame(&out, DispatchResponse{Error: full}); err == nil || out.Len() != 0 {
+		t.Fatal("oversized outgoing message reached the wire")
+	}
+}

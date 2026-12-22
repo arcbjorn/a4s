@@ -530,8 +530,7 @@ Server and event log:
 
 Node:
 
-- The server is not authenticated during the handshake, and session frames are
-  not size-bounded.
+- The server is not authenticated during the handshake.
 - A ledger replay older than the attestation age is refused forever, which can
   wedge an idempotent retry after a long partition.
 - containerd tasks that are stopped, or created but never started, are not
@@ -558,6 +557,7 @@ Node:
   OpenTelemetry log module belongs to the existing telemetry stack.
 - The example image digest is all zeroes and exists only for simulation. It
   cannot be pulled on a real node.
+- Node stream requests and responses are bounded to 4 MiB per JSON line.
 - The node harness reports rejected and failed envelopes per message and keeps
   running. It still exits on an undecodable frame, because a malformed frame
   desynchronizes the stream.
