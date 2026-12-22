@@ -27,6 +27,12 @@ type BoundExecutor interface {
 	Bind(goalID, proposalID string, revision uint64, leaseID string)
 }
 
+// ReachabilityChecker is implemented by executors that know, before sending
+// anything, whether an action's node can be reached.
+type ReachabilityChecker interface {
+	Reachable(Action) error
+}
+
 // MemoryExecutor is the deterministic data plane used by the spike. The real
 // node executor maps the same typed actions to containerd, CNI, volumes, and a
 // gateway without changing the agent/kernel contract.
