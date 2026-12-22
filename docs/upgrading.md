@@ -68,6 +68,8 @@ a4s version --json
 - Rolling updates of two or more replicas now finish. They previously stopped
   after the first replica, so a goal that was left blocked by one continues as
   soon as the new server starts.
+- Replicas beyond a goal's count are now removed. Compare the running replicas
+  with each goal before upgrading.
 - A route whose node no longer holds a replica of its workload no longer counts
   as served, and is published again. A public one needs a live approval.
 

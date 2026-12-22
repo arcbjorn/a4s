@@ -108,6 +108,8 @@ stable version and no compatibility guarantee, so everything below is under
 - A replica that is not serving is replaced first and needs no availability budget.
   A workload with several broken replicas could previously not be given a fixed
   image.
+- Lowering a goal's replica count removes the replicas beyond it. The goal was
+  previously blocked instead.
 
 ### Anchor
 

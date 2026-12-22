@@ -627,7 +627,8 @@ revision. That keeps each mutation batch small and forces re-observation before
 the next replica.
 
 An update retires replicas one at a time. One that is not serving goes first and
-needs no availability budget.
+needs no availability budget. Replicas beyond the count a goal asks for are
+retired the same way.
 
 The remediation and cleanup agents do upkeep: they are asked even when the goal
 is met, because draining a node or removing an abandoned copy is not something a
