@@ -254,6 +254,7 @@ func (c CleanupAgent) Propose(goal Goal, world World) (Proposal, error) {
 		ID: fmt.Sprintf("%s-r%d", descriptor.ID, world.Revision), AgentID: descriptor.ID,
 		GoalID: goal.ID, BasedOnRevision: world.Revision,
 	}
+	var held error
 	for _, left := range answeringCopies(goal, world) {
 		action := Action{
 			ID: "remove-abandoned-" + left.ID, Kind: ActionRemoveAbandoned,
@@ -264,12 +265,19 @@ func (c CleanupAgent) Propose(goal Goal, world World) (Proposal, error) {
 		if validateRemoveAbandoned(goal, world, action) != nil {
 			continue
 		}
+		// Nor may one node that keeps failing stand in front of the others.
+		if err := world.retries.held(goal.ID, world.Now(), action); err != nil {
+			if held == nil {
+				held = err
+			}
+			continue
+		}
 		proposal.Reasoning = fmt.Sprintf(
 			"node %q is back and still runs a copy of %q that is no longer counted", left.Node, left.ID)
 		proposal.Actions = []Action{action}
-		break
+		return proposal, nil
 	}
-	return proposal, nil
+	return proposal, held
 }
 
 // abandonedCopy returns the copy an action names, checked against its goal.

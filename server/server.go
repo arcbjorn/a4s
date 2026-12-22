@@ -80,6 +80,8 @@ type Server struct {
 	policy control.Policy
 	// runs keeps a goal at rest from filling the log with identical runs.
 	runs *control.RunHistory
+	// retries keeps an action that fails from being tried at every tick.
+	retries *control.Retries
 }
 
 // Open starts a server, rebuilding its world from durable history.
@@ -149,6 +151,7 @@ func Open(config Config, agents ...control.Agent) (*Server, error) {
 		goals: make(map[string]control.Goal), suspended: make(map[string]string),
 		fileGoals: make(map[string][]byte), operatorKeys: keys,
 		anchor: anchor, policy: policy, runs: control.NewRunHistory(),
+		retries: &control.Retries{},
 	}
 	records, err := log.ReadBatch(0, 0, 0)
 	if err != nil {
@@ -219,6 +222,7 @@ func (s *Server) engine(executor control.Executor, probers []control.Prober) *co
 	engine.Kernel = control.Kernel{Policy: s.policy}
 	engine.Leases = s.leases
 	engine.Runs = s.runs
+	engine.Retries = s.retries
 	engine.WithEventSink(s.log)
 	if len(probers) > 0 {
 		engine.WithProbers(probers...)

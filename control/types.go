@@ -363,6 +363,9 @@ func (r Resources) Fits(capacity Resources) bool {
 
 type World struct {
 	Revision uint64 `json:"revision"`
+	// retries is what an engine lets its agents see of the actions that keep
+	// failing. It is not an observation and is never part of a projection.
+	retries *Retries
 	// ObservedAt is the time this snapshot represents. Freshness checks compare
 	// perishable observations against it, so evaluation is deterministic and
 	// does not depend on a hidden call to the system clock.

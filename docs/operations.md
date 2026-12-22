@@ -375,6 +375,9 @@ These states stop work on purpose, so none of them logs an error:
   until its delay passes. The delay grows with consecutive failures and clears
   when the target is observed ready, so fix the cause rather than waiting it
   out. Removal is never blocked.
+- **Actions that keep failing.** An action a node refused or did not answer is
+  tried again after 15 seconds, then less and less often, up to every ten minutes.
+  Submitting a changed goal tries at once.
 - **Disruption pacing.** Cross-domain change is serialized and rate-limited.
   A rollout crossing failure domains advances no faster than the cooldown.
 
@@ -529,6 +532,8 @@ These cases need an operator:
   when its node returns.
 - **A machine that is gone for good.** Its copies count toward the cluster ceilings
   until it is [retired](#retiring-a-node).
+- **A node that cannot remove its copies.** It stays cordoned and the removal is
+  tried less and less often. `a4s diagnose` shows what the node reported.
 
 `a4s diagnose --goal ID` names the reason a replica is not being replaced.
 

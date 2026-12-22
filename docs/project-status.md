@@ -153,6 +153,8 @@ tunnel. See [security](security.md) for the remaining production blockers.
   any of them.
 - Placement that survives interruption. A replica that was created and never
   started, because its node dropped out or a step failed, is finished where it is.
+  An action that keeps failing is tried less and less often instead of at every
+  tick.
 - Pacing distinguished from failure. A goal held back by a safeguard returns a
   typed result naming the constraint and when it lifts, counted and logged
   separately from a reconciliation that actually failed. Without it a working

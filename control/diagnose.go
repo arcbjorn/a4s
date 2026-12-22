@@ -348,6 +348,10 @@ func suggestFor(message string, world World) string {
 		return "nothing yet; the replica is replaced if its node stays away"
 	case strings.Contains(message, "a second writer could corrupt it"):
 		return "bring the node back; its data is not started anywhere else while the node may be running it"
+	case strings.Contains(message, string(ActionRemoveAbandoned)) && strings.Contains(message, "next attempt at"):
+		return "check that node's log; a daemon from before event log schema 3 has to be upgraded first"
+	case strings.Contains(message, "next attempt at"):
+		return "fix what the node reported; the action is tried again by itself, less often after each failure"
 	case strings.Contains(message, "its goal sets node_loss"):
 		return "bring the node back, or submit the goal with node_loss set to replace"
 	case strings.Contains(message, "stays on cordoned node"):

@@ -113,6 +113,7 @@ func (s *Server) acceptGoal(source string, goal control.Goal) error {
 	s.goals[goal.ID] = goal
 	delete(s.suspended, goal.ID)
 	s.runs.Forget(goal.ID)
+	s.retries.Forget(goal.ID)
 	return err
 }
 
@@ -152,6 +153,7 @@ func (s *Server) Withdraw(goalID, reason, operator string) error {
 	delete(s.goals, goalID)
 	delete(s.suspended, goalID)
 	s.runs.Forget(goalID)
+	s.retries.Forget(goalID)
 	return err
 }
 

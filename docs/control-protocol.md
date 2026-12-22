@@ -633,6 +633,10 @@ An update retires replicas one at a time. One that is not serving goes first and
 needs no availability budget. Replicas beyond the count a goal asks for are
 retired the same way.
 
+An action that a node refuses or does not answer is held back for 15 seconds, and
+for twice as long after each failure in a row, up to ten minutes. This is kept in
+memory. A restart, or submitting a changed goal, tries again at once.
+
 The remediation and cleanup agents do upkeep: they are asked even when the goal
 is met, because draining a node or removing an abandoned copy is not something a
 goal can ask for. The other agents are asked about a met goal only after upkeep
