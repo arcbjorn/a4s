@@ -339,8 +339,8 @@ assignment, durable writes, replay validation, and exclusive-writer behavior.
 The current backend is SQLite. Anything replacing it must define:
 
 - Transaction boundaries for event append and materialized projections.
-- Single-writer ownership, and what a lost race does. Here a conditional
-  chain-head update turns it into a refused append rather than a forked history.
+- Single-writer ownership. A sidecar lock excludes a competing writer before
+  open. A conditional chain-head update also guards every append.
 - Recovery after an action is dispatched but completion is absent.
 - Backup, restore, and corruption checks.
 

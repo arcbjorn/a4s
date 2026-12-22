@@ -25,6 +25,9 @@ advances a world projection rebuilt from the durable event log. The end-to-end
 acceptance suite drives a real control engine against a real node dispatcher over
 the real protocol, with only containerd faked.
 
+An exclusive local writer lock protects each event log. CLI readers use a
+verified snapshot and online backups describe the archived chain head.
+
 `a4s server` holds durable history and rebuilds the world projection on every
 start. Nodes enroll by proving possession of their identity key, and the session
 that follows is encrypted with keys agreed inside the signed handshake, so the
@@ -515,8 +518,6 @@ Server and event log:
 - Replication responses are unsigned; see [security](security.md).
 - Goals submitted over the API are held only in memory and are lost on restart
   or promotion.
-- No single-writer lock: a second writer, including `a4s approve --event-log`
-  against a live log, makes the server's appends fail until it restarts.
 - Removing a node from the base world after it was ever observed stops the
   server from starting, because replay is fatal for unknown nodes.
 - Two processes witnessing one anchor can fork it undetected, and a torn final

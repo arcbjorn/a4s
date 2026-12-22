@@ -170,8 +170,16 @@ a4s events --server http://127.0.0.1:8080 --key-id ops --operator-key ~/.a4s/ops
 Replace the example's all-zero digest with a real one first; it satisfies format
 validation but identifies no registry object.
 
-Gated decisions need an explicit approval. List the scopes with
-`a4s approve --scopes` and issue one against the event log directly:
+Each event log has a single writer. A server, standby or offline command
+opening an owned log for writing fails immediately. Keep its adjacent
+`.lock` file in place, even after shutdown. The OS releases the lock on exit.
+Use a local filesystem with advisory locking and a single canonical path for
+each log. Avoid hard links and stop readers as well as writers before restore.
+History, planning, diagnosis and backup can read a live log.
+
+For a running server, submit signed approvals through the authenticated
+operator API. Use `a4s approve --scopes` to list scopes. The following
+direct write requires the server to be stopped.
 
 ```bash
 a4s approve --event-log /var/lib/a4s/events.log --goal homepage-public \
