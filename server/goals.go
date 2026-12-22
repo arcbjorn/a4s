@@ -57,7 +57,8 @@ func (s *Server) SubmitAs(source string, goal control.Goal) error {
 //
 // The file is read again at every start, and it must not undo what an operator
 // decided since. Unless it has changed since it was last applied, the goal that
-// history holds stands, so one updated over the API stays updated.
+// history holds stands: one updated over the API stays updated, and one that was
+// withdrawn stays withdrawn.
 func (s *Server) SubmitFile(goal control.Goal) (bool, error) {
 	document, err := s.admitGoal(&goal)
 	if err != nil {
@@ -115,6 +116,45 @@ func (s *Server) acceptGoal(source string, goal control.Goal) error {
 	return err
 }
 
+// Withdraw stops driving a goal.
+//
+// It removes nothing. The goal's workloads keep running and stay supervised by
+// their nodes, because ending a workload destroys something and withdrawing a
+// statement of intent should not. Submitting the goal again resumes it.
+func (s *Server) Withdraw(goalID, reason, operator string) error {
+	if goalID == "" {
+		return fmt.Errorf("a goal is required")
+	}
+	if operator == "" {
+		return fmt.Errorf("an operator is required")
+	}
+	if len(reason) > maxReason {
+		return fmt.Errorf("reason is %d bytes; keep it under %d", len(reason), maxReason)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, driven := s.goals[goalID]
+	if _, suspended := s.suspended[goalID]; !driven && !suspended {
+		return fmt.Errorf("goal %q is not being driven", goalID)
+	}
+	message := "goal withdrawn"
+	if reason != "" {
+		message += ": " + reason
+	}
+	err := s.appendDecision(control.Event{
+		Type: control.EventGoalWithdrawn, Actor: "operator:" + operator,
+		GoalID: goalID, Message: message,
+	})
+	var unwitnessed *witnessError
+	if err != nil && !errors.As(err, &unwitnessed) {
+		return err
+	}
+	delete(s.goals, goalID)
+	delete(s.suspended, goalID)
+	s.runs.Forget(goalID)
+	return err
+}
+
 // witnessError reports a decision that is in history but not in the anchor. It
 // has taken effect and will survive a restart, so the caller is told without
 // the server pretending the decision was refused.
@@ -165,6 +205,8 @@ func (s *Server) recoverGoals(events []control.Event) {
 					s.fileGoals[event.GoalID] = document
 				}
 			}
+		case control.EventGoalWithdrawn:
+			delete(current, event.GoalID)
 		}
 	}
 	for id, goal := range current {

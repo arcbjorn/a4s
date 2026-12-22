@@ -381,8 +381,9 @@ pair.
 - Goal admission validated before acceptance.
 - Goals held in durable history. A submission records the whole document and who
   it came from before it takes effect, so a restarted server and a promoted
-  standby drive what the last one did. One that no longer validates is suspended
-  and reported rather than stopping the server.
+  standby drive what the last one did. A goal can be withdrawn, which leaves its
+  workloads running. One that no longer validates is suspended and reported
+  rather than stopping the server.
 - Lease manager shared across reconciliations, so goals touching the same
   allocation cannot interleave.
 - Repeatable rebuild, proving the projection is a function of the log.
@@ -529,8 +530,9 @@ The following defects remain open after December maintenance. See the
   anchor line prevents startup.
 - The best-effort Go history helpers omit read errors. The operator API uses
   checked reads.
-- The git source accepts a ref that moved backward, and deleting a goal file
-  does not withdraw the goal.
+- The git source accepts a ref that moved backward. Deleting a goal file does
+  not withdraw the goal, which takes `a4s withdraw`, and a goal withdrawn while
+  its file remains comes back with the next commit.
 
 ### Node
 

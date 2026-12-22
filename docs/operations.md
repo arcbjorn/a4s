@@ -185,11 +185,24 @@ Replace the example's all-zero digest with a real one first; it satisfies format
 validation but identifies no registry object.
 
 The server records the goal and keeps driving it across restarts. To change it,
-submit the new version under the same id.
+submit the new version under the same id. To stop:
+
+```bash
+a4s withdraw --goal homepage-public --reason "moved to another cluster" \
+  --server http://127.0.0.1:8080 --key-id ops --operator-key ~/.a4s/ops
+```
+
+Withdrawing removes nothing. The workloads keep running under their nodes'
+supervision, but the server no longer replaces, updates or measures them. Nodes
+keep the routes and names they already have. The operator API stops listing the
+workloads under routes, directory and zones once their last readiness
+measurement expires, which matters if a gateway of your own reads them there.
+Submitting the goal again resumes it.
 
 A goal given to `a4s server --file` is applied when the file's goal changes, not
-at every start, so it does not undo a later submission. Goals from a git source
-are applied on every new commit and at every start, and win over other changes.
+at every start, so it does not undo a later submission or withdrawal. Goals from
+a git source are applied on every new commit and at every start, and win over
+other changes. Remove a goal's file before withdrawing it.
 
 Each event log has a single writer. A server, standby or offline command
 opening an owned log for writing fails immediately. Keep its adjacent
