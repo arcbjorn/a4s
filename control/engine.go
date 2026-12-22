@@ -65,6 +65,8 @@ type Engine struct {
 	Leases *LeaseManager
 	Events []Event
 	Sink   EventSink
+	// Retries, when set, paces actions that keep failing.
+	Retries *Retries
 	// Runs, when set, leaves out of the record a run that changed nothing and
 	// said only what the goal's previous run said.
 	Runs *RunHistory
@@ -102,6 +104,7 @@ func (e *Engine) observedWorld() World {
 	if now := e.now().UTC(); now.After(world.ObservedAt) {
 		world.ObservedAt = now
 	}
+	world.retries = e.Retries
 	return world
 }
 
@@ -271,6 +274,12 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 			if len(proposal.Actions) == 0 {
 				continue
 			}
+			if err := e.Retries.held(goal.ID, world.Now(), proposal.Actions...); err != nil {
+				if recordErr := e.record(Event{Type: EventProposalDenied, Actor: "coordinator", GoalID: goal.ID, Message: err.Error()}); recordErr != nil {
+					return recordErr
+				}
+				continue
+			}
 			if err := e.record(Event{Type: EventProposalCreated, Actor: proposal.AgentID, GoalID: goal.ID, ProposalID: proposal.ID, Message: proposal.Reasoning}); err != nil {
 				return err
 			}
@@ -362,6 +371,7 @@ func (e *Engine) executeProposal(goal Goal, proposal Proposal, leaseID string) (
 		}
 		evidence, err := e.Executor.Execute(action)
 		if err != nil {
+			e.Retries.failed(goal.ID, action, e.now(), err)
 			if recordErr := e.record(Event{Type: EventGoalBlocked, Actor: "node-executor", GoalID: goal.ID, ProposalID: proposal.ID, ActionID: action.ID, Target: action.Target, Kind: string(action.Kind), Message: err.Error()}); recordErr != nil {
 				return progress, fmt.Errorf("execute action: %v; persist failure: %w", err, recordErr)
 			}
@@ -401,6 +411,7 @@ func (e *Engine) executeProposal(goal Goal, proposal Proposal, leaseID string) (
 		// the projection: where to measure is read from the world, and until
 		// then the world still names the node of the copy being replaced.
 		e.registerProbeTarget(goal, action)
+		e.Retries.succeeded(goal.ID, action)
 		progress = true
 	}
 	// Independent probes supply the evidence the executor is not permitted to

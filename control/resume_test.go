@@ -75,6 +75,9 @@ func TestPlacementFinishesWhatItStarted(t *testing.T) {
 			if got := h.fleet.copies(); len(got) != goal.Workload.Replicas {
 				t.Errorf("%s: running %v", kind, got)
 			}
+			if left := len(h.engine.Retries.failing); left != 0 {
+				t.Errorf("%s: %d failures remembered after it worked", kind, left)
+			}
 		}
 	}
 }

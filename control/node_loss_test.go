@@ -88,6 +88,7 @@ func newLossHarness(t *testing.T, goal Goal, world World) *lossHarness {
 	h.engine = NewEngineWith(h.fleet, h.executor, RemediationAgent{}, RolloutAgent{},
 		PlacementAgent{}, NetworkAgent{}, CleanupAgent{}).WithProbers(prober)
 	h.engine.now = func() time.Time { return h.clock }
+	h.engine.Retries = &Retries{}
 	return h
 }
 
@@ -451,8 +452,15 @@ func TestFailedCleanupDoesNotHoldUpRepair(t *testing.T) {
 	}
 	h.fleet.rejects[ActionRemoveAbandoned] = true
 	h.restore(t, "a")
-	if err := h.pass(t, time.Minute); err == nil || !strings.Contains(err.Error(), "remove-abandoned-web-0") {
+	if err := h.run(t); err == nil || !strings.Contains(err.Error(), "remove-abandoned-web-0") {
 		t.Fatalf("a failed cleanup was not reported: %v", err)
+	}
+	h.advance(time.Second)
+	if err := h.run(t); err != nil {
+		t.Fatalf("a met goal was reported unmet between attempts: %v", err)
+	}
+	if got := (LogDiagnoser{}).Diagnose(h.goal.ID, h.engine.Events, h.world()).String(); !strings.Contains(got, "a daemon from before event log schema 3") {
+		t.Fatalf("the diagnosis does not mention the copy:\n%s", got)
 	}
 	if h.world().Nodes["a"].Schedulable() {
 		t.Fatal("the node returned to service with an abandoned copy on it")
@@ -469,7 +477,7 @@ func TestFailedCleanupDoesNotHoldUpRepair(t *testing.T) {
 	}
 
 	clear(h.fleet.rejects)
-	if err := h.pass(t, time.Minute); err != nil {
+	if err := h.pass(t, 5*time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	if !h.world().Nodes["a"].Schedulable() || h.fleet.running["a/web-0"] {
@@ -784,6 +792,53 @@ func TestSimulationLeavesAbandonedAlone(t *testing.T) {
 	if left := world.Abandoned["a/web-0"]; left == nil || left.Phase != "" {
 		t.Fatalf("simulating a reclaim changed the world it was simulated from: %+v", left)
 	}
+}
+
+// One node that cannot clean up must not keep the others from doing so, and its
+// failed attempts must not fill the event log.
+func TestOneBrokenNodeDoesNotStopTheOthersCleanup(t *testing.T) {
+	h := newLossHarness(t, recoveryGoal(2, 1),
+		spreadWorld(map[string]string{"a": "", "b": "", "c": "", "d": "", "e": ""}))
+	if err := h.pass(t, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	h.want(t, "at first", "a/web-0", "b/web-1")
+	h.lose(t, "a")
+	h.lose(t, "b")
+	if err := h.pass(t, NodeFailureGrace+2*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	h.engine.Executor = refusingNode{h.fleet, "a"}
+	h.restore(t, "a")
+	h.restore(t, "b")
+	before := len(h.engine.Events)
+	_ = h.pass(t, 30*time.Minute)
+	if h.fleet.running["b/web-1"] || !h.world().Nodes["b"].Schedulable() {
+		t.Fatalf("b was held up by a: running %v", h.fleet.copies())
+	}
+	attempts := 0
+	for _, event := range h.engine.Events[before:] {
+		if event.Type == EventActionDispatched && event.ActionID == "remove-abandoned-web-0" {
+			attempts++
+		}
+	}
+	if attempts < 3 || attempts > 10 {
+		t.Fatalf("%d attempts in half an hour", attempts)
+	}
+}
+
+// refusingNode is a fleet with one node that will not remove anything, as a
+// daemon that does not know the action would not.
+type refusingNode struct {
+	*fleet
+	node string
+}
+
+func (r refusingNode) Execute(action Action) (Evidence, error) {
+	if action.Node == r.node && action.Kind == ActionRemoveAbandoned {
+		return Evidence{}, fmt.Errorf("node %q does not know %s", r.node, action.Kind)
+	}
+	return r.fleet.Execute(action)
 }
 
 // An agent may cordon a node that is already cordoned, because a retry must not

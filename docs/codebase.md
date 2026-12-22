@@ -63,6 +63,7 @@ containerd, networking implementations, model SDKs, and transport libraries.
 | `run_history.go` | Leaving out of history a run that repeats the last one |
 | `node_lifecycle.go` | Cordon, evacuation planning, and schedulability |
 | `node_loss.go` | Replacing the work of a lost node and cleaning up when it returns |
+| `retry.go` | Pacing actions that keep failing |
 | `remediation.go` | The repair ladder: cordon, abandon, reclaim, uncordon, retire, evacuate |
 | `provenance.go` | Image build attestations and trusted signers |
 | `storage_agent.go` | Volume backup, restore verification, and handoff proposals |

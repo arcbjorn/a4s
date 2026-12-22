@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -302,4 +303,37 @@ func (i interrupting) Execute(action control.Action) (control.Evidence, error) {
 		i.before()
 	}
 	return i.executorOver.Execute(action)
+}
+
+// refusingAll is a node that carries nothing out.
+type refusingAll struct{ asked int }
+
+func (r *refusingAll) Execute(action control.Action) (control.Evidence, error) {
+	r.asked++
+	return control.Evidence{}, errors.New("registry unavailable")
+}
+
+func TestServerPacesFailingActions(t *testing.T) {
+	server := lostCluster(t, filepath.Join(t.TempDir(), "events.jsonl"))
+	defer server.Close()
+	goal := testGoal()
+	if err := server.Submit(goal); err != nil {
+		t.Fatal(err)
+	}
+	node := &refusingAll{}
+	for range 5 {
+		if err := server.Reconcile(goal.ID, node); err == nil {
+			t.Fatal("a goal nothing was done for was reported met")
+		}
+	}
+	if node.asked != 1 {
+		t.Fatalf("the node was asked %d times in a row", node.asked)
+	}
+	goal.Objective = "try again"
+	if err := server.Submit(goal); err != nil {
+		t.Fatal(err)
+	}
+	if _ = server.Reconcile(goal.ID, node); node.asked != 2 {
+		t.Fatalf("asked %d times after the goal changed, want 2", node.asked)
+	}
 }
