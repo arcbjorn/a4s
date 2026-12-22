@@ -521,6 +521,11 @@ The following defects remain open after December maintenance. See the
 - Default-drop chains on the host's input and output hooks need verification
   on a real host.
 
+- A replica on a node that never comes back is never replaced. Its allocation
+  can only be stopped through that node, so its goal stays blocked even when
+  other nodes have room. Releasing it needs an operator to declare the node
+  lost, and a rule for what a node declared lost may do if it returns.
+
 ### Server and event log
 
 - Replication responses are unsigned; see [security](security.md).
