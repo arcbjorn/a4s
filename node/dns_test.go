@@ -168,6 +168,38 @@ func TestApplyReplacesTheZone(t *testing.T) {
 	}
 }
 
+func TestResolverTruncatesOnlyBetweenRecords(t *testing.T) {
+	resolver := NewResolver("alpha")
+	const name = "api.a4s.internal"
+	query := buildQuery(t, name, 1)
+	capacity := (maxDNSMessage - len(query)) / 16
+	for _, extra := range []int{0, 1, 1000} {
+		endpoints := make([]control.ResolvedEndpoint, capacity+extra)
+		for index := range endpoints {
+			endpoints[index].Address = "10.0.0.1"
+		}
+		endpoints = append(endpoints, control.ResolvedEndpoint{Address: "::1"})
+		resolver.Apply(control.ServiceZone{Records: map[string][]control.ResolvedEndpoint{name: endpoints}})
+		response, err := resolver.answer(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if answerCount(response) != capacity || len(response) != len(query)+16*capacity {
+			t.Fatalf("got %d answers in %d bytes", answerCount(response), len(response))
+		}
+		if truncated := response[2]&0x02 != 0; truncated != (extra > 0) {
+			t.Fatalf("TC=%v with %d addresses beyond capacity", truncated, extra)
+		}
+	}
+	query = append(query, make([]byte, maxDNSMessage-len(query))...)
+	if _, err := resolver.answer(query); err != nil {
+		t.Fatalf("exact fit: %v", err)
+	}
+	if _, err := resolver.answer(append(query, 0)); err == nil {
+		t.Fatal("accepted oversized datagram")
+	}
+}
+
 // A malformed query must be dropped rather than crashing the resolver.
 func TestMalformedQueryIsRefused(t *testing.T) {
 	resolver := NewResolver("alpha")

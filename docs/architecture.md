@@ -299,7 +299,9 @@ single-public-IP-per-cell layout.
 The server maintains a directory of service names to healthy gateway
 endpoints. Node-local DNS serves that directory with a last-known-good cache.
 Discovery derives only from verified allocations; agents cannot directly write
-healthy endpoints.
+healthy endpoints. The node serves UDP replies of up to 512 bytes, sets
+the truncation flag when further records would exceed that limit and drops
+oversized requests. It has no TCP fallback.
 
 ### Storage
 

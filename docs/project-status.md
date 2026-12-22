@@ -264,7 +264,8 @@ and nothing has been through sustained-failure or penetration testing. See
   assigned. Names are published as complete zones with a fingerprint, so an
   unchanged cluster stops republishing.
 - A node-local DNS resolver serving only that zone. It never forwards, so a
-  name it does not know fails rather than escaping to public DNS.
+  name it does not know fails rather than escaping to public DNS. Oversized
+  answers set the truncation flag and count only complete A records.
 - Typed network policy compiled to nftables. Intent is declared as ingress and
   egress rules naming workloads or CIDRs; the compiler expands names to
   observed endpoints and fails closed when nothing is serving. Ingress
@@ -542,7 +543,6 @@ Node:
   in memory.
 - Gateway routes are held in memory, so a node restart drops routes on the next
   publish, and canary weights never reach the gateway.
-- Oversized DNS answers are truncated mid-record without setting TC.
 - `Execute` takes no context or deadline, so one hung node stalls every goal.
 - Copied trees (snapshots, restores, backups) are not fsynced, backup fetches
   are not staged, and the copy follows symlinks swapped in after the check.
