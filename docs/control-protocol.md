@@ -91,6 +91,13 @@ server accepts a scenario only to supply starting node inventory.
 `objective` is preserved in the accepted-goal event and can guide an agent, but
 hard authorization derives from structured fields and policy.
 
+### Network policy ports
+
+An omitted ingress port resolves to the workload's declared TCP port.
+Compilation fails if neither is available. CIDR egress requires an explicit
+port unless the entire IPv4 prefix belongs to one of the private ranges
+`10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`.
+
 ## World
 
 A `World` is a materialized snapshot of accepted observations and approvals:

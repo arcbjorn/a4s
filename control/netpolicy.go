@@ -69,7 +69,7 @@ func (p NetworkPolicy) Validate() error {
 			return fmt.Errorf("ingress rule %d names both a workload and a CIDR", index)
 		}
 		if rule.FromCIDR != "" {
-			if err := validateCIDR(rule.FromCIDR); err != nil {
+			if _, err := parseIPv4Prefix(rule.FromCIDR); err != nil {
 				return fmt.Errorf("ingress rule %d: %w", index, err)
 			}
 		}
@@ -85,8 +85,12 @@ func (p NetworkPolicy) Validate() error {
 			return fmt.Errorf("egress rule %d names both a workload and a CIDR", index)
 		}
 		if rule.ToCIDR != "" {
-			if err := validateCIDR(rule.ToCIDR); err != nil {
+			prefix, err := parseIPv4Prefix(rule.ToCIDR)
+			if err != nil {
 				return fmt.Errorf("egress rule %d: %w", index, err)
+			}
+			if rule.Port == 0 && !privatePrefix(prefix) {
+				return fmt.Errorf("egress rule %d requires a port outside private IPv4 ranges", index)
 			}
 		}
 		if rule.Port < 0 || rule.Port > 65535 {
@@ -96,24 +100,39 @@ func (p NetworkPolicy) Validate() error {
 	return nil
 }
 
-// validateCIDR refuses anything that is not a well-formed prefix.
+// A private address within a broader prefix does not make the entire
+// destination private. Check containment of the full range.
+func privatePrefix(prefix netip.Prefix) bool {
+	for _, block := range [...]netip.Prefix{
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("172.16.0.0/12"),
+		netip.MustParsePrefix("192.168.0.0/16"),
+	} {
+		if prefix.Bits() >= block.Bits() && block.Contains(prefix.Addr()) {
+			return true
+		}
+	}
+	return false
+}
+
+// parseIPv4Prefix refuses anything that is not a well-formed IPv4 prefix.
 //
 // A malformed CIDR compiled into a rule set is not a syntax error the kernel
 // catches later: nft would reject the whole ruleset, taking every other
 // workload's policy down with it.
-func validateCIDR(value string) error {
+func parseIPv4Prefix(value string) (netip.Prefix, error) {
 	prefix, err := netip.ParsePrefix(value)
 	if err != nil {
-		return fmt.Errorf("%q is not a valid CIDR", value)
+		return netip.Prefix{}, fmt.Errorf("%q is not a valid CIDR", value)
 	}
 	// Is4 rather than a To4 conversion: an IPv4-mapped IPv6 prefix such as
 	// ::ffff:10.0.0.0/104 converts cleanly, renders as an ip6 address, and
 	// makes nft reject the whole script. The compiler emits an IPv4 table, so
 	// anything else would either never match or take every policy down.
 	if !prefix.Addr().Is4() {
-		return fmt.Errorf("%q is not an IPv4 CIDR", value)
+		return netip.Prefix{}, fmt.Errorf("%q is not an IPv4 CIDR", value)
 	}
-	return nil
+	return prefix, nil
 }
 
 // canonicalIPv4 returns an address in canonical dotted form, or an error for
@@ -202,10 +221,17 @@ func CompilePolicies(world World, ports map[string]int,
 
 		for _, address := range local {
 			for _, rule := range policy.Ingress {
+				port := rule.Port
+				if port == 0 {
+					port = ports[policy.Workload]
+					if port <= 0 || port > 65535 {
+						return CompiledPolicy{}, fmt.Errorf("ingress for %q needs a declared port", policy.Workload)
+					}
+				}
 				sources := ruleAddresses(directory, rule.FromWorkload, rule.FromCIDR)
 				for _, source := range sources {
 					compiled.Rules = append(compiled.Rules,
-						ingressRule(address, source, rule.Port))
+						ingressRule(address, source, port))
 				}
 			}
 			for _, rule := range policy.Egress {
@@ -221,12 +247,8 @@ func CompilePolicies(world World, ports map[string]int,
 }
 
 func ingressRule(destination, source string, port int) string {
-	rule := fmt.Sprintf("add rule inet %s input ip saddr %s ip daddr %s",
-		PolicyTable, source, destination)
-	if port > 0 {
-		rule += fmt.Sprintf(" tcp dport %d", port)
-	}
-	return rule + " accept"
+	return fmt.Sprintf("add rule inet %s input ip saddr %s ip daddr %s tcp dport %d accept",
+		PolicyTable, source, destination, port)
 }
 
 func egressRule(source, destination string, port int) string {
