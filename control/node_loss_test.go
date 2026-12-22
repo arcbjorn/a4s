@@ -904,3 +904,34 @@ func TestAbandoningNeedsRoomForEveryReplacement(t *testing.T) {
 		t.Fatalf("two replicas with room for both were refused: %v", err)
 	}
 }
+
+// An update started while a node is away has to finish, and so does one that is
+// already under way when the node is lost.
+func TestUpdateWhileANodeIsAway(t *testing.T) {
+	next := strings.Replace(spreadImage, "33", "44", 1)
+	for _, during := range []time.Duration{0, time.Minute, NodeFailureGrace + time.Minute} {
+		h := newLossHarness(t, recoveryGoal(3, 1),
+			spreadWorld(map[string]string{"a": "", "b": "", "c": "", "d": ""}))
+		if err := h.pass(t, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		h.lose(t, "a")
+		_ = h.pass(t, during)
+		h.goal.Workload.Image = next
+		if err := h.pass(t, 20*time.Minute); err != nil {
+			t.Fatalf("lost for %s: the update did not finish: %v", during, err)
+		}
+		h.restore(t, "a")
+		if err := h.pass(t, 5*time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		if got := h.fleet.copies(); len(got) != 3 || len(h.world().Abandoned) != 0 {
+			t.Fatalf("lost for %s: running %v after the node returned", during, got)
+		}
+		for id, allocation := range h.world().Allocations {
+			if allocation.Image != next {
+				t.Errorf("lost for %s: %s was not updated", during, id)
+			}
+		}
+	}
+}

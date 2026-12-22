@@ -100,6 +100,15 @@ stable version and no compatibility guarantee, so everything below is under
 - The event log schema is now version 3, and an older build refuses to open it.
 - `a4s status` and `a4s_abandoned_copies` count copies a lost node may still run.
 
+### Rollouts and placement
+
+- Updating a workload of two or more replicas finishes. Placement asked for a slot
+  the rollout had yet to empty, the kernel refused the whole proposal, and the
+  availability floor kept that slot from ever being emptied.
+- A replica that is not serving is replaced first and needs no availability budget.
+  A workload with several broken replicas could previously not be given a fixed
+  image.
+
 ### Anchor
 
 - An anchor append cut short by a crash no longer stops the server from

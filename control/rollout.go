@@ -2,6 +2,7 @@ package control
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -175,7 +176,12 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 		}
 	}
 
-	drifted := driftedAllocations(goal, world)
+	// What a node nobody can reach holds cannot be retired through it, and
+	// trying to would end the run before the agents after this one are asked.
+	drifted := slices.DeleteFunc(driftedAllocations(goal, world), func(a *Allocation) bool {
+		node := world.Nodes[a.Node]
+		return node == nil || !node.Healthy
+	})
 	if len(drifted) == 0 {
 		return proposal, nil
 	}
@@ -195,16 +201,19 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 
 	floor := r.floor(goal)
 	available := servingAllocations(goal, world)
-	// Only a ready allocation's removal actually costs availability.
+	// Only a ready allocation's removal actually costs availability, so one that
+	// is not serving goes first and needs no budget. Holding it to the floor
+	// would keep a workload that is already below it from ever being given the
+	// image that repairs it.
 	candidate := drifted[0]
-	cost := 0
-	if candidate.ReadyAt(world.Now()) {
-		cost = 1
-	}
-	if available-cost < floor {
+	if broken := slices.IndexFunc(drifted, func(a *Allocation) bool {
+		return !a.ReadyAt(world.Now())
+	}); broken >= 0 {
+		candidate = drifted[broken]
+	} else if available-1 < floor {
 		return proposal, fmt.Errorf(
 			"stopping %q would leave %d ready replicas, below the availability floor of %d",
-			candidate.ID, available-cost, floor)
+			candidate.ID, available-1, floor)
 	}
 
 	// An agent instance holding a task must finish it before it stops. Killing it

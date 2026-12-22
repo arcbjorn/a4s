@@ -626,6 +626,9 @@ Placement intentionally proposes no more than one missing replica per world
 revision. That keeps each mutation batch small and forces re-observation before
 the next replica.
 
+An update retires replicas one at a time. One that is not serving goes first and
+needs no availability budget.
+
 The remediation and cleanup agents do upkeep: they are asked even when the goal
 is met, because draining a node or removing an abandoned copy is not something a
 goal can ask for. The other agents are asked about a met goal only after upkeep

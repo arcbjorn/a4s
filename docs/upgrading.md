@@ -65,6 +65,9 @@ a4s version --json
   operator's and stay until `a4s cordon --node ID --undo`.
 - A cordoned node that is healthy is now drained, which previously happened only
   if its goals were unmet. Lift cordons that were meant only to stop placement.
+- Rolling updates of two or more replicas now finish. They previously stopped
+  after the first replica, so a goal that was left blocked by one continues as
+  soon as the new server starts.
 - A route whose node no longer holds a replica of its workload no longer counts
   as served, and is published again. A public one needs a live approval.
 

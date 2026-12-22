@@ -62,6 +62,12 @@ func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
 		if existing[replica] {
 			continue
 		}
+		// A slot is free only once what held it is gone. Proposing one the
+		// rollout has yet to retire would have the kernel refuse the whole
+		// proposal, and with it the replica that can be created now.
+		if _, taken := world.Allocations[AllocationID(goal.Workload.Name, replica)]; taken {
+			continue
+		}
 		node, err := selectNode(goal, world, reserved, reservedBudget, occupancy)
 		if err != nil {
 			return proposal, err
