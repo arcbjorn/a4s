@@ -100,3 +100,23 @@ func TestRemoveAbandonedLeavesNothingBehind(t *testing.T) {
 		t.Fatal("a node without containers reported one removed")
 	}
 }
+
+// The spend ceiling of the cluster is measured against what nodes report having
+// reserved. An omitted budget reads as an agent that cannot spend anything.
+func TestCreationReportsTheAgentBudget(t *testing.T) {
+	budget := control.Budget{Tokens: 1000, CostMillis: 5, WallSeconds: 60, ToolCalls: 7}
+	action := control.Action{ID: "create-web-0", Kind: control.ActionCreateAllocation, Target: "web-0",
+		Workload: "web", Node: "base", Image: testImage,
+		Resources: control.Resources{CPUMillis: 100, MemoryMB: 128}, Budget: budget}
+	dispatcher := &Dispatcher{NodeID: "base", Now: time.Now}
+	evidence := dispatcher.attribute(control.Evidence{Kind: control.EvidenceAllocationCreated, Target: "web-0"}, action)
+	world := control.World{Nodes: map[string]*control.Node{"base": {ID: "base", Healthy: true}},
+		Allocations: map[string]*control.Allocation{}}
+	next, err := control.Project(world, evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := control.Commitment(next).Budget; got != budget {
+		t.Fatalf("the cluster counts %+v, want %+v", got, budget)
+	}
+}
