@@ -296,6 +296,14 @@ func (d *Dispatcher) attribute(evidence control.Evidence, action control.Action)
 		evidence.Observed["replica"] = fmt.Sprint(action.Replica)
 		evidence.Observed["cpu_millis"] = fmt.Sprint(action.Resources.CPUMillis)
 		evidence.Observed["memory_mb"] = fmt.Sprint(action.Resources.MemoryMB)
+		// Without these the reservation is recorded as nothing, and no spend
+		// ceiling above this node can see it.
+		if budget := action.Budget; !budget.IsZero() {
+			evidence.Observed["tokens"] = fmt.Sprint(budget.Tokens)
+			evidence.Observed["cost_millis"] = fmt.Sprint(budget.CostMillis)
+			evidence.Observed["wall_seconds"] = fmt.Sprint(budget.WallSeconds)
+			evidence.Observed["tool_calls"] = fmt.Sprint(budget.ToolCalls)
+		}
 	}
 	if action.Kind == control.ActionPublishRoute {
 		evidence.Observed["workload"] = action.Workload

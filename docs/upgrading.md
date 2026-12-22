@@ -70,6 +70,9 @@ a4s version --json
   soon as the new server starts.
 - Replicas beyond a goal's count are now removed. Compare the running replicas
   with each goal before upgrading.
+- Node daemons report the budget an agent reserved. The cluster's agent ceilings
+  previously counted nothing on real nodes, and count agents created after the
+  upgrade of their node.
 - A route whose node no longer holds a replica of its workload no longer counts
   as served, and is published again. A public one needs a live approval.
 
