@@ -455,3 +455,18 @@ func TestRollbackApprovalPrefersNewestApplicableGrant(t *testing.T) {
 		}
 	}
 }
+
+// Asking for fewer replicas removes the others, one at a time.
+func TestScalingDownRemovesReplicas(t *testing.T) {
+	h := newLossHarness(t, recoveryGoal(4, 0), lossWorld())
+	if err := h.pass(t, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	h.goal.Workload.Replicas = 1
+	if err := h.pass(t, 10*time.Minute); err != nil {
+		t.Fatalf("still unmet: %v", err)
+	}
+	if got := h.world().Allocations; len(got) != 1 || got["web-0"] == nil || len(h.fleet.copies()) != 1 {
+		t.Fatalf("running %v", h.fleet.copies())
+	}
+}

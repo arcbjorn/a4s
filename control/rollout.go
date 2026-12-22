@@ -283,6 +283,10 @@ func driftedAllocations(goal Goal, world World) []*Allocation {
 		if matches && allocation.Exhausted() {
 			matches = false
 		}
+		// Nor is one beyond the count the goal asks for wanted any more.
+		if allocation.Replica >= authorizedReplicas(goal, world) {
+			matches = false
+		}
 		if !matches {
 			drifted = append(drifted, allocation)
 		}
