@@ -90,7 +90,8 @@ func (r *Resolver) ListenAndServe(address string) error {
 }
 
 func (r *Resolver) serve(conn net.PacketConn) error {
-	buffer := make([]byte, maxDNSMessage)
+	// One extra byte distinguishes an oversized datagram from an exact fit.
+	buffer := make([]byte, maxDNSMessage+1)
 	for {
 		read, from, err := conn.ReadFrom(buffer)
 		if err != nil {
@@ -169,48 +170,42 @@ func (r *Resolver) answer(query []byte) ([]byte, error) {
 	}
 
 	response = binary.BigEndian.AppendUint16(response, flags)
-	response = binary.BigEndian.AppendUint16(response, 1)                            // QDCOUNT
-	response = binary.BigEndian.AppendUint16(response, uint16(len(ipv4Of(answers)))) // ANCOUNT
-	response = binary.BigEndian.AppendUint16(response, 0)                            // NSCOUNT
-	response = binary.BigEndian.AppendUint16(response, 0)                            // ARCOUNT
+	response = binary.BigEndian.AppendUint16(response, 1) // QDCOUNT
+	response = binary.BigEndian.AppendUint16(response, 0) // ANCOUNT filled after encoding
+	response = binary.BigEndian.AppendUint16(response, 0) // NSCOUNT
+	response = binary.BigEndian.AppendUint16(response, 0) // ARCOUNT
 	response = append(response, question...)
 
-	for _, address := range ipv4Of(answers) {
-		// Name is a pointer back to the question, which keeps the response
-		// inside the 512-byte limit for realistic endpoint counts.
+	// A compressed A record uses two bytes for the pointer, ten for
+	// type, class, TTL and data length, and four for the address.
+	const recordSize = 16
+	var count uint16
+	for _, endpoint := range answers {
+		address := net.ParseIP(endpoint.Address).To4()
+		if address == nil {
+			continue
+		}
+		if len(response)+recordSize > maxDNSMessage {
+			response[2] |= 0x02 // TC
+			break
+		}
 		response = append(response, 0xC0, 0x0C)
 		response = binary.BigEndian.AppendUint16(response, 1) // A
 		response = binary.BigEndian.AppendUint16(response, 1) // IN
 		response = binary.BigEndian.AppendUint32(response, dnsTTL)
 		response = binary.BigEndian.AppendUint16(response, 4)
 		response = append(response, address...)
-		if len(response) > maxDNSMessage {
-			// Truncate rather than emit an oversized UDP response. A client
-			// that needs the full set can retry over TCP.
-			return response[:maxDNSMessage], nil
-		}
+		count++
 	}
+	binary.BigEndian.PutUint16(response[6:8], count)
 	return response, nil
-}
-
-// ipv4Of keeps only endpoints with a usable IPv4 address, since an A record
-// cannot carry anything else.
-func ipv4Of(endpoints []control.ResolvedEndpoint) [][]byte {
-	addresses := make([][]byte, 0, len(endpoints))
-	for _, endpoint := range endpoints {
-		parsed := net.ParseIP(endpoint.Address)
-		if parsed == nil {
-			continue
-		}
-		if four := parsed.To4(); four != nil {
-			addresses = append(addresses, four)
-		}
-	}
-	return addresses
 }
 
 // parseQuery extracts the header, raw question, name, and type from a query.
 func parseQuery(query []byte) (header []byte, question []byte, name string, qtype uint16, err error) {
+	if len(query) > maxDNSMessage {
+		return nil, nil, "", 0, fmt.Errorf("dns query exceeds %d bytes", maxDNSMessage)
+	}
 	if len(query) < 12 {
 		return nil, nil, "", 0, fmt.Errorf("dns query is too short")
 	}
