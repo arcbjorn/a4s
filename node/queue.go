@@ -213,7 +213,10 @@ func (q *Queue) Claim(allocation string) (QueueTask, bool, error) {
 		if err := q.persist(); err != nil {
 			return QueueTask{}, false, err
 		}
-		return *task, true, nil
+		// The caller receives a snapshot, never the queue's live lease.
+		result, claim := *task, *task.Claim
+		result.Claim = &claim
+		return result, true, nil
 	}
 	return QueueTask{}, false, nil
 }
@@ -356,7 +359,12 @@ func (b *QueueBroker) Claim(allocation string) (QueueTask, bool, error) {
 	if b.Queue == nil || b.Agents == nil {
 		return QueueTask{}, false, fmt.Errorf("queue broker is not initialized")
 	}
-	if err := b.Agents.MayClaim(allocation); err != nil {
+	// Brokers can be constructed per request. Serialize on the shared task
+	// slots, always taking the agent lock before the queue lock. A drain
+	// sees either the published claim or an instance that can no longer claim.
+	b.Agents.mu.Lock()
+	defer b.Agents.mu.Unlock()
+	if err := b.Agents.mayClaimLocked(allocation); err != nil {
 		return QueueTask{}, false, err
 	}
 	task, claimed, err := b.Queue.Claim(allocation)
@@ -365,7 +373,7 @@ func (b *QueueBroker) Claim(allocation string) (QueueTask, bool, error) {
 	}
 	// Recording the hold is what makes a drain observable. Without it the
 	// control plane would stop an instance mid-task believing it idle.
-	b.Agents.HoldTask(allocation, task.ID)
+	b.Agents.holdTaskLocked(allocation, task.ID)
 	return task, true, nil
 }
 
@@ -374,10 +382,14 @@ func (b *QueueBroker) Ack(allocation, id string) error {
 	if b.Queue == nil || b.Agents == nil {
 		return fmt.Errorf("queue broker is not initialized")
 	}
+	b.Agents.mu.Lock()
+	defer b.Agents.mu.Unlock()
 	if err := b.Queue.Ack(allocation, id); err != nil {
 		return err
 	}
-	b.Agents.ReleaseTask(allocation)
+	if b.Agents.tasks[allocation] == id {
+		delete(b.Agents.tasks, allocation)
+	}
 	return nil
 }
 
@@ -386,10 +398,14 @@ func (b *QueueBroker) Requeue(allocation, id string) error {
 	if b.Queue == nil || b.Agents == nil {
 		return fmt.Errorf("queue broker is not initialized")
 	}
+	b.Agents.mu.Lock()
+	defer b.Agents.mu.Unlock()
 	if err := b.Queue.Requeue(allocation, id); err != nil {
 		return err
 	}
-	b.Agents.ReleaseTask(allocation)
+	if b.Agents.tasks[allocation] == id {
+		delete(b.Agents.tasks, allocation)
+	}
 	return nil
 }
 
@@ -399,10 +415,12 @@ func (b *QueueBroker) Release(allocation string) error {
 	if b.Queue == nil || b.Agents == nil {
 		return nil
 	}
+	b.Agents.mu.Lock()
+	defer b.Agents.mu.Unlock()
 	if err := b.Queue.ReleaseAllocation(allocation); err != nil {
 		return err
 	}
-	b.Agents.ReleaseTask(allocation)
+	delete(b.Agents.tasks, allocation)
 	return nil
 }
 
