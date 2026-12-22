@@ -1,6 +1,6 @@
 # Project status
 
-Status date: 2026-11-09
+Status date: 2026-12-22
 
 Version: `0.2.0-dev`
 
@@ -555,10 +555,11 @@ Node:
 
 ## Known implementation constraints
 
-- The module requires Go 1.26.3 because containerd v2.3.2 declares that Go
-  version. `.go-version` pins 1.26.10, the first 1.26 release without
-  standard-library vulnerabilities this code reaches; build anything you deploy
-  with it.
+- Go 1.26.12 is the minimum and CI pin. The containerd client is v2.3.8,
+  x/crypto is v0.62.0 and modernc.org/sqlite is v1.64.0 (SQLite 3.54.1).
+  The dependency update grew the unstripped linux/amd64 binary built with
+  `-trimpath` from 34,229,988 to 35,091,008 bytes. The new indirect
+  OpenTelemetry log module belongs to the existing telemetry stack.
 - The example image digest is all zeroes and exists only for simulation. It
   cannot be pulled on a real node.
 - The node harness reports rejected and failed envelopes per message and keeps
