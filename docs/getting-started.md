@@ -148,10 +148,10 @@ for a rotatable keyset the node accepts through `--keyset`:
 ./a4s keys init --keyset /etc/a4s/keyset.json --key-id control-1 --out /etc/a4s/control-1
 ```
 
-In normal operation the node does not read envelopes from standard input at all:
-it enrolls with `a4s server --listen` and receives capabilities over the
-authenticated, encrypted transport. The stdin harness remains useful for
-isolating the runtime adapter.
+In normal operation the node enrolls with `a4s server --listen` and
+receives signed capabilities. Use a protected network path even with
+encryption enabled. Only the node proves its identity at enrollment.
+The stdin harness isolates the runtime adapter.
 
 Read the node-runtime and operations documents before running this command.
 

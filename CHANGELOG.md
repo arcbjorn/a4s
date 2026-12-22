@@ -19,6 +19,17 @@ stable version and no compatibility guarantee, so everything below is under
 - The kernel rejects invalid evidence checks and a stop following a drain in
   the same proposal. The node serializes claims with drains and only publishes
   queue, ownership and desired-state changes after successful persistence.
+- Standby batches respect encoded byte limits and surface read errors.
+  Model prompts omit event messages. Operator observations are validated
+  before append.
+- Queue scaling counts held and waiting tasks from a single observation.
+  Canary holds can span readiness renewals. Cron day fields respect leading
+  wildcards.
+- Plans and execution agree on the rollback target. Recovery requires a
+  known-good digest and, under signed-image policy, its own attestation.
+- Ingress defaults to the declared port. CIDR egress outside private ranges
+  requires a port. DNS replies truncate at record boundaries. Firewall
+  checks use an isolated network namespace.
 
 ### Control kernel
 
