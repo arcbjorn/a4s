@@ -654,11 +654,8 @@ func simulateAction(world *World, action Action) error {
 		if !ok {
 			return fmt.Errorf("allocation %q does not exist", action.Target)
 		}
-		// Simulation assumes the drain completes so a dependent stop can be
-		// checked in the same proposal. Whether the instance actually released
-		// its task still requires drained evidence before the stop executes.
+		// A request to drain does not prove a task was released.
 		allocation.Draining = true
-		allocation.Task = ""
 
 	case ActionPublishRoute:
 		world.Routes[action.Target] = &Route{

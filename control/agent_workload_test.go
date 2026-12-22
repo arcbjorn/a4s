@@ -395,6 +395,32 @@ func TestAgentHoldingTaskMustDrainBeforeStop(t *testing.T) {
 	}
 }
 
+func TestDrainCannotAuthorizeStopInSameProposal(t *testing.T) {
+	goal, world := agentGoal(), agentWorld(t)
+	worker := &Allocation{ID: "triage-0", Workload: "triage", Node: "base", Phase: AllocationRunning, Budget: goal.Workload.Runtime.Budget}
+	world.Allocations[worker.ID] = worker
+	actor := (RolloutAgent{}).Descriptor()
+	proposal := Proposal{
+		ID: "retire", AgentID: actor.ID, GoalID: goal.ID, BasedOnRevision: world.Revision,
+		Actions: []Action{
+			{ID: "drain", Kind: ActionDrainAllocation, Target: worker.ID, Workload: worker.Workload, Node: worker.Node},
+			{ID: "stop", Kind: ActionStopAllocation, Target: worker.ID, Workload: worker.Workload, Node: worker.Node, DependsOn: []string{"drain"}},
+		},
+		ExpectedEvidence: []Check{{Kind: CheckAllocationDrained, Target: worker.ID, Want: "true"}},
+	}
+	kernel := Kernel{Policy: DefaultPolicy()}
+	for _, task := range []string{"", "working"} {
+		worker.Task = task
+		if err := kernel.Authorize(actor, goal, world, proposal); err == nil || !strings.Contains(err.Error(), "separate proposal") {
+			t.Fatalf("drain and stop with task %q: %v", task, err)
+		}
+	}
+	proposal.Actions = proposal.Actions[:1]
+	if err := kernel.Authorize(actor, goal, world, proposal); err != nil {
+		t.Fatalf("drain alone: %v", err)
+	}
+}
+
 // Draining is not enough on its own: the instance must be observed to have
 // actually released its task.
 func TestDrainingAgentStillHoldingTaskMayNotStop(t *testing.T) {

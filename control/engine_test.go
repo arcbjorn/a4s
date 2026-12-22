@@ -7,6 +7,30 @@ import (
 
 const testImage = "registry.example/app@sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
+func TestInvalidExtraChecksFailBeforeDispatch(t *testing.T) {
+	scenario := validScenario()
+	agent := PlacementAgent{}
+	proposal, err := agent.Propose(scenario.Goal, scenario.World)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kernel := Kernel{Policy: DefaultPolicy()}
+	if err := kernel.Authorize(agent.Descriptor(), scenario.Goal, scenario.World, proposal); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []Check{
+		{Kind: "unknown", Target: "app-0", Want: "true"},
+		{Kind: CheckAllocationReady, Want: "true"},
+		{Kind: CheckAllocationReady, Target: "app-0", Want: "yes"},
+	} {
+		bad := proposal
+		bad.ExpectedEvidence = append(bad.ExpectedEvidence, check)
+		if err := kernel.Authorize(agent.Descriptor(), scenario.Goal, scenario.World, bad); err == nil {
+			t.Errorf("authorized malformed check %+v", check)
+		}
+	}
+}
+
 func TestEngineAchievesGoalThroughMultipleAgents(t *testing.T) {
 	scenario := validScenario()
 	if err := scenario.NormalizeAndValidate(); err != nil {

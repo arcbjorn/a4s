@@ -156,7 +156,8 @@ A proposal contains:
 | `expected_evidence` | Checks required after actions execute |
 
 The default kernel allows at most eight actions per proposal. Action IDs must
-be nonempty and unique within the proposal. Every `depends_on` ID must refer to
+be nonempty and unique within the proposal. Each evidence check must name a supported kind
+and a nonempty target and expect `true` or `false`. Every `depends_on` ID must refer to
 an earlier action that has already been simulated.
 
 Every action is confined to its goal before its kind-specific validator runs: a
@@ -1010,6 +1011,10 @@ starts, and the agent cannot widen it at runtime.
 Tells an instance to stop accepting work and finish what it holds. It is the
 agent equivalent of quiescing a volume: the evidenced step that makes the
 following stop non-destructive.
+
+A proposal cannot drain and then stop the same instance. A drain can discover
+work that was absent from the last observation. The kernel evaluates a stop
+in a subsequent proposal against the new revision.
 
 The kernel refuses `stop_allocation` on an agent holding a task unless it has
 drained and been observed holding nothing. An exhausted agent is exempt, since
