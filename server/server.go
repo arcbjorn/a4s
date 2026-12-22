@@ -264,15 +264,20 @@ const MaxRecordBatch = 500
 // The read is bounded at the store: a caught-up follower's poll costs one
 // indexed query, not a decode of the whole log every few seconds forever.
 func (s *Server) Records(after uint64, limit int) []eventlog.Record {
+	records, _ := s.readBatch(after, limit)
+	return records
+}
+
+func (s *Server) readBatch(after uint64, limit int) ([]eventlog.Record, error) {
 	if limit <= 0 || limit > MaxRecordBatch {
 		limit = MaxRecordBatch
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.log == nil {
-		return nil
+		return nil, fmt.Errorf("event log is closed")
 	}
-	return s.log.RecordsAfter(after, limit)
+	return s.log.ReadBatch(after, limit, MaxRequestBody)
 }
 
 // Events returns the recorded control events in order.
@@ -590,21 +595,21 @@ type HistoryQuery struct {
 // the authority, and an index that could disagree with it would be worse than a
 // scan that cannot.
 func (s *Server) Query(query HistoryQuery) []control.Event {
+	events, _ := s.query(query)
+	return events
+}
+
+func (s *Server) query(query HistoryQuery) ([]control.Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// A closed server answers nothing rather than dereferencing a log it no
-	// longer holds. History and Rebuild already guard this; a query that did
-	// not would turn an ordinary shutdown race into a panic.
 	if s.log == nil {
-		return nil
+		return nil, fmt.Errorf("event log is closed")
 	}
-
-	records := s.log.Records()
-	events := make([]control.Event, 0, len(records))
-	for _, record := range records {
-		events = append(events, record.Event)
+	events, err := s.log.ReplayEvents()
+	if err != nil {
+		return nil, err
 	}
-	return query.Apply(events)
+	return query.Apply(events), nil
 }
 
 // Apply filters events to those matching the query, oldest first, and caps the

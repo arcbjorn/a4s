@@ -508,50 +508,42 @@ func (f *File) HashAt(sequence uint64) (string, error) {
 	return hash, nil
 }
 
-// Records returns every record in sequence order.
+// Records is a best-effort snapshot. Use ReadBatch to distinguish read
+// failures from an empty history.
 func (f *File) Records() []Record {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	records, err := f.readRecords()
-	if err != nil {
-		// The previous implementation held records in memory and could not
-		// fail here. Callers treat this as "the history", so returning nothing
-		// on a read error is the honest answer rather than a partial one.
-		return nil
-	}
+	records, _ := f.ReadBatch(0, 0, 0)
 	return records
 }
 
 // RecordsAfter returns records with a sequence greater than after, in order,
 // at most limit of them. A non-positive limit means no bound.
 //
-// This is the replication read. A follower polls with its own head as after,
-// and the common case is a follower that is already caught up, so the answer
-// has to come from the sequence index rather than from decoding the whole log
-// the way Records does; a poll every few seconds must not cost the primary its
-// entire history each time.
+// Use ReadBatch for replication so a failed read cannot signal catch-up.
 func (f *File) RecordsAfter(after uint64, limit int) []Record {
+	records, _ := f.ReadBatch(after, limit, 0)
+	return records
+}
+
+// ReadBatch reads a contiguous prefix after the supplied sequence. Positive
+// limits bound the count and JSON array size (including the encoder newline).
+// Stop scanning as soon as the next record would exceed the byte budget.
+func (f *File) ReadBatch(after uint64, limit, maxBytes int) ([]Record, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.db == nil {
-		return nil
+		return nil, fmt.Errorf("event log is closed")
 	}
 	if limit <= 0 {
-		// SQLite reads LIMIT -1 as unbounded.
 		limit = -1
 	}
 	rows, err := f.reader().Query(
 		`SELECT sequence, previous_hash, hash, event FROM records
 		 WHERE sequence > ? ORDER BY sequence LIMIT ?`, after, limit)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("query event records: %w", err)
 	}
 	defer rows.Close()
-	records, err := scanRecords(rows)
-	if err != nil {
-		return nil
-	}
-	return records
+	return scanBatch(rows, maxBytes)
 }
 
 func (f *File) readRecords() ([]Record, error) {
@@ -568,7 +560,12 @@ func (f *File) readRecords() ([]Record, error) {
 }
 
 func scanRecords(rows *sql.Rows) ([]Record, error) {
+	return scanBatch(rows, 0)
+}
+
+func scanBatch(rows *sql.Rows, maxBytes int) ([]Record, error) {
 	var records []Record
+	size := len("[]\n")
 	for rows.Next() {
 		var record Record
 		var payload string
@@ -578,6 +575,22 @@ func scanRecords(rows *sql.Rows) ([]Record, error) {
 		}
 		if err := json.Unmarshal([]byte(payload), &record.Event); err != nil {
 			return nil, fmt.Errorf("decode event %d: %w", record.Sequence, err)
+		}
+		if maxBytes > 0 {
+			encoded, err := json.Marshal(record)
+			if err != nil {
+				return nil, fmt.Errorf("encode record %d: %w", record.Sequence, err)
+			}
+			if len(records) > 0 {
+				size++
+			} // comma
+			size += len(encoded)
+			if size > maxBytes {
+				if len(records) == 0 {
+					return nil, fmt.Errorf("record %d exceeds the %d byte response limit", record.Sequence, maxBytes)
+				}
+				break
+			}
 		}
 		records = append(records, record)
 	}
