@@ -627,12 +627,51 @@ func TestQueueDepthScalesAgentReplicas(t *testing.T) {
 		MaxWorkers: 5, ObservedAt: world.ObservedAt,
 	}
 
-	if got := desiredReplicas(goal, world, 0); got != 3 {
+	if got := desiredReplicas(goal, world); got != 3 {
 		t.Fatalf("expected depth to justify 3 workers, got %d", got)
 	}
 	world.Queues["triage-work"].Depth = 99
-	if got := desiredReplicas(goal, world, 0); got != 5 {
+	if got := desiredReplicas(goal, world); got != 5 {
 		t.Fatalf("expected MaxWorkers to cap scaling at 5, got %d", got)
+	}
+}
+
+func TestQueueGoalConvergesOnOneMeasurement(t *testing.T) {
+	goal, world := agentGoal(), agentWorld(t)
+	goal.Workload.Runtime.Queue = "triage-work"
+	world.Queues["triage-work"] = &Queue{
+		Name: "triage-work", Workload: "triage", Depth: 1, InFlight: 1,
+		MaxWorkers: 5, ObservedAt: world.Now(),
+	}
+	engine := NewEngine(NewMemoryExecutor(world), PlacementAgent{})
+	engine.now = world.Now
+	if err := engine.Run(goal, 4); err != nil {
+		t.Fatal(err)
+	}
+	observed := engine.observedWorld()
+	if got := matchingReadyAllocations(goal, observed); got != 2 {
+		t.Fatalf("one waiting and one held task produced %d workers", got)
+	}
+	queue := observed.Queues["triage-work"]
+	queue.Depth = 2
+	if goalAchieved(goal, observed) {
+		t.Fatal("two workers satisfied demand for three")
+	}
+	queue.Depth = int(^uint(0) >> 1)
+	if desiredReplicas(goal, observed) != queue.MaxWorkers {
+		t.Fatal("large depth overflowed the demand calculation")
+	}
+	queue.ObservedAt = observed.Now().Add(-2 * maxQueueDepthAge)
+	if !goalAchieved(goal, observed) {
+		t.Fatal("stale demand blocked an already scaled workload")
+	}
+	queue.MaxWorkers = 1
+	if goalAchieved(goal, observed) {
+		t.Fatal("workers above the queue ceiling satisfied the goal")
+	}
+	goal.Workload.Runtime.Queue = ""
+	if goalAchieved(goal, observed) {
+		t.Fatal("fixed-size workload accepted extra workers")
 	}
 }
 
@@ -647,7 +686,7 @@ func TestStaleQueueDepthDoesNotScale(t *testing.T) {
 		ObservedAt: world.ObservedAt.Add(-2 * maxQueueDepthAge),
 	}
 
-	if got := desiredReplicas(goal, world, 0); got != goal.Workload.Replicas {
+	if got := desiredReplicas(goal, world); got != goal.Workload.Replicas {
 		t.Fatalf("expected stale depth to be ignored, got %d workers", got)
 	}
 }

@@ -552,7 +552,8 @@ func (e *Engine) record(event Event) error {
 }
 
 func goalAchieved(goal Goal, world World) bool {
-	if matchingReadyAllocations(goal, world) != goal.Workload.Replicas {
+	ready := matchingReadyAllocations(goal, world)
+	if ready < desiredReplicas(goal, world) || ready > authorizedReplicas(goal, world) {
 		return false
 	}
 	if goal.Route == nil {

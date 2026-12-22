@@ -81,7 +81,8 @@ and nothing has been through sustained-failure or penetration testing. See
   grants behind a separate approval, provider reachability and budget capacity
   as placement constraints, provider-and-budget readiness, monotonic spend
   evidence, drain-before-stop retirement, and queue-depth scaling capped by a
-  worker ceiling the kernel recomputes.
+  worker ceiling the kernel recomputes. Convergence uses waiting and held
+  tasks from the same observation so repeated rounds cannot count work twice.
 - Node-side budget enforcement: a per-allocation meter reserved from the
   authorized action, a tool-call gate that refuses ungranted capabilities and
   charges the tool-call ceiling, supervisor-reported spend, and refusal to
@@ -502,7 +503,6 @@ because each is a way the current code is wrong, not a missing feature.
 
 Kernel:
 
-- A queue-scaled agent goal can never be reported achieved.
 - Firewall rulesets and service zones are compiled per goal but installed per
   node, so two goals with workloads on one node overwrite each other every
   round, and a rule naming another workload never resolves.

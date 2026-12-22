@@ -663,21 +663,21 @@ type Queue struct {
 // DesiredWorkers is how many agent instances the observed depth justifies,
 // bounded by MaxWorkers.
 //
-// In-flight tasks are already held by a worker, so only waiting depth calls for
+// running counts workers holding a task. Only waiting depth calls for
 // another one. Counting both would double-count every task at the moment it is
 // picked up and oscillate the replica count.
 func (q *Queue) DesiredWorkers(running int) int {
 	if q == nil {
 		return running
 	}
-	desired := running + q.Depth
-	if desired > q.MaxWorkers {
-		desired = q.MaxWorkers
-	}
-	if desired < 0 {
+	if q.MaxWorkers <= 0 {
 		return 0
 	}
-	return desired
+	running = max(0, running)
+	if q.Depth >= q.MaxWorkers-running {
+		return q.MaxWorkers
+	}
+	return running + max(0, q.Depth)
 }
 
 // HandoffPhase is how far a volume move has progressed.

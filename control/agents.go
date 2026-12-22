@@ -57,7 +57,7 @@ func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
 	placed := 0
 	// A queue-backed agent workload is sized by observed demand rather than by a
 	// fixed replica count, bounded by the queue's own worker ceiling.
-	desiredReplicas := desiredReplicas(goal, world, len(existing))
+	desiredReplicas := desiredReplicas(goal, world)
 	for replica := 0; replica < desiredReplicas; replica++ {
 		if existing[replica] {
 			continue
@@ -441,7 +441,7 @@ func routeNode(goal Goal, world World) string {
 // author of the goal, decides how many workers are useful. The goal's replica
 // count becomes a floor and the queue's MaxWorkers becomes the ceiling, so
 // scaling stays inside a bound the operator wrote down.
-func desiredReplicas(goal Goal, world World, running int) int {
+func desiredReplicas(goal Goal, world World) int {
 	queue := workloadQueue(goal, world)
 	if queue == nil {
 		return goal.Workload.Replicas
@@ -451,7 +451,9 @@ func desiredReplicas(goal Goal, world World, running int) int {
 	if !queueFresh(queue, world.Now()) {
 		return goal.Workload.Replicas
 	}
-	desired := queue.DesiredWorkers(running)
+	// Use the busy workers measured with this depth. Counting newly placed
+	// workers as busy would add the same backlog again on every round.
+	desired := queue.DesiredWorkers(queue.InFlight)
 	if desired < goal.Workload.Replicas {
 		return goal.Workload.Replicas
 	}

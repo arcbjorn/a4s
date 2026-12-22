@@ -1074,4 +1074,8 @@ it already holds.
 A queue-backed agent workload scales on observed depth between the goal's
 replica count and the queue's `max_workers`. The kernel recomputes that ceiling
 itself rather than trusting the placement agent's arithmetic. Depth older than
-60 seconds does not drive scaling.
+60 seconds does not drive scaling. Demand sums waiting and in-flight tasks
+from one observation. The same measurement cannot repeatedly add workers.
+A goal is satisfied when matching ready workers cover current demand and
+the replica floor, within the authorized ceiling. Idle workers within that
+bound can remain after demand falls.
