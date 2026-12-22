@@ -87,8 +87,9 @@ func Explain(events []Event, target string) Explanation {
 			(event.ProposalID != "" && proposals[event.ProposalID])
 		// A goal acceptance explains the origin of everything downstream, but
 		// only for goals that actually produced work on this target.
-		if event.Type == EventGoalAccepted && goals[event.GoalID] {
-			relevant = true
+		switch event.Type {
+		case EventGoalSubmitted, EventGoalAccepted:
+			relevant = relevant || goals[event.GoalID]
 		}
 		if !relevant {
 			continue
@@ -157,6 +158,9 @@ func describe(event Event) Step {
 		Actor: event.Actor, GoalID: event.GoalID,
 	}
 	switch event.Type {
+	case EventGoalSubmitted:
+		step.Summary = fmt.Sprintf("%s submitted goal %q", event.Actor, event.GoalID)
+		step.Detail = event.Message
 	case EventGoalAccepted:
 		step.Summary = fmt.Sprintf("operator accepted goal %q", event.GoalID)
 		step.Detail = event.Message

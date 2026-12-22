@@ -103,6 +103,7 @@ serves the authenticated operator API.
 | File | Responsibility |
 |---|---|
 | `server.go` | Startup, log ownership, projection rebuild, reconciliation, leases |
+| `goals.go` | Durable goal submission and recovery |
 | `api.go` | Operator HTTP surface and the request-body limit applied before auth |
 | `apiauth.go` | Signed-envelope verification and the single-use nonce ledger |
 | `apibody.go` | Carries the pre-read body to handlers, since the signature covers its digest |

@@ -909,6 +909,11 @@ func (e Evidence) Fresh(now time.Time) bool {
 type EventType string
 
 const (
+	// EventGoalSubmitted carries the goal document an operator, a repository, or
+	// the server's own scenario file asked for. The latest one for a goal is what
+	// the server drives, so a restart rebuilds its goals from history.
+	EventGoalSubmitted EventType = "goal.submitted"
+	// EventGoalAccepted marks the start of a run toward a goal.
 	EventGoalAccepted     EventType = "goal.accepted"
 	EventProposalCreated  EventType = "proposal.created"
 	EventProposalApproved EventType = "proposal.approved"
@@ -921,8 +926,8 @@ const (
 	EventGoalAchieved        EventType = "goal.achieved"
 	EventGoalBlocked         EventType = "goal.blocked"
 	// EventGoalCompensating records that an operator-approved rollback changed
-	// which version the goal effectively names. It is recorded every round the
-	// compensation is in force, so history shows a workload was deliberately
+	// which version the goal effectively names. It is part of every run the
+	// compensation is in force for, so history shows a workload was deliberately
 	// running something other than what its goal document says.
 	EventGoalCompensating EventType = "goal.compensating"
 )
@@ -943,6 +948,8 @@ type Event struct {
 	WorldRevision uint64    `json:"world_revision"`
 	Message       string    `json:"message"`
 	Evidence      *Evidence `json:"evidence,omitempty"`
+	// Goal is the document a goal.submitted event records.
+	Goal *Goal `json:"goal,omitempty"`
 }
 
 type Scenario struct {

@@ -66,6 +66,21 @@ the projection lock. It records and witnesses the observation before making
 that clone visible. A validation failure leaves both log and world unchanged.
 A witness failure after append still requires checking the anchor and replay.
 
+## Goals in history (2026-12-22)
+
+A submitted goal is authority, and authority that lives only in memory is lost
+by the recovery this design depends on. History therefore records the whole
+goal document, its source, and its withdrawal, before either takes effect. The
+latest record for a goal is what the server drives. A goal is validated again
+on recovery, and one that fails is suspended and reported, because one bad
+document must not stop the others from being driven.
+
+The scenario file is a statement made once and takes effect when it changes. A
+git source is a standing order and is applied on every commit and every start.
+
+This raised the log schema to version 2. The tables are the same, but an older
+build would drop the goal while re-hashing and report intact history as corrupt.
+
 ## What history leaves out (2026-12-22)
 
 Goals are driven continuously, and recording every run made the log grow by

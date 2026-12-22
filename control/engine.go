@@ -187,10 +187,10 @@ func (e *Engine) Run(goal Goal, maxRounds int) error {
 	if !e.holding {
 		// This run did something, so what the goal says next is worth recording
 		// even if it is what it said before.
-		e.Runs.forget(goal.ID)
+		e.Runs.Forget(goal.ID)
 	}
 	if releaseErr := e.release(); releaseErr != nil {
-		e.Runs.forget(goal.ID)
+		e.Runs.Forget(goal.ID)
 		return errors.Join(err, releaseErr)
 	}
 	return err

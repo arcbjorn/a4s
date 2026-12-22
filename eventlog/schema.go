@@ -10,7 +10,7 @@ import (
 // A store at a higher version is refused rather than opened: a newer a4s may
 // have added columns this build would silently ignore, and the event log is the
 // one piece of state where silently ignoring something is unacceptable.
-const schemaVersion = 1
+const schemaVersion = 2
 
 // migrations are applied in order, each inside its own transaction.
 //
@@ -66,6 +66,14 @@ var migrations = []struct {
 
 			`INSERT INTO chain_head (id, sequence, hash) VALUES (1, 0, '')`,
 		},
+	},
+	{
+		// The tables do not change. Events may now carry the goal they record,
+		// and a build that does not know the field would drop it, compute another
+		// hash, and report intact history as corrupt. The version makes that
+		// build say it needs upgrading instead.
+		version: 2,
+		name:    "events carry submitted goals",
 	},
 }
 

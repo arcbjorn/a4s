@@ -160,9 +160,12 @@ func OpenReader(path string) (*File, error) {
 		store.Close()
 		return nil, fmt.Errorf("read schema version: %w", err)
 	}
-	if version != schemaVersion {
+	// An older version reads correctly: migrations have only added to what a
+	// record may hold. Reading must not wait for a writer to migrate the store.
+	if version < 1 || version > schemaVersion {
 		store.Close()
-		return nil, fmt.Errorf("event log schema %d, expected %d", version, schemaVersion)
+		return nil, fmt.Errorf(
+			"event log is at schema version %d but this build understands 1 to %d", version, schemaVersion)
 	}
 	if err := store.loadHead(); err != nil {
 		store.Close()

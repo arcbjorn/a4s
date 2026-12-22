@@ -687,6 +687,7 @@ Implemented event types:
 
 | Event | Meaning |
 |---|---|
+| `goal.submitted` | A goal was accepted; carries the document and its source |
 | `goal.accepted` | Evaluation began for an accepted goal |
 | `proposal.created` | An agent produced a nonempty proposal |
 | `proposal.approved` | The kernel authorized the whole proposal |

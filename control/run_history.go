@@ -41,8 +41,8 @@ func (h *RunHistory) repeats(goalID string, events []Event) bool {
 	return false
 }
 
-// forget makes the goal's next run news, whatever it says.
-func (h *RunHistory) forget(goalID string) {
+// Forget makes the goal's next run news, whatever it says.
+func (h *RunHistory) Forget(goalID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	delete(h.last, goalID)

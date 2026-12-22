@@ -125,6 +125,7 @@ func TestApproveRefusesUnknownKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	before := len(server.Events())
 	if _, err := server.Approve(signedGrant(t, attacker, "public-route")); err == nil {
 		t.Fatal("a grant signed by an unknown key was accepted")
 	}
@@ -133,7 +134,7 @@ func TestApproveRefusesUnknownKey(t *testing.T) {
 	if _, leaked := server.World().Approvals["web-public-route"]; leaked {
 		t.Fatal("a refused grant reached the world")
 	}
-	if len(server.Events()) != 0 {
+	if len(server.Events()) != before {
 		t.Fatal("a refused grant reached the durable log")
 	}
 }

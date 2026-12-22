@@ -46,6 +46,22 @@ func TestIdleServerStopsWritingHistory(t *testing.T) {
 	if got := server.Status().Events; got != settled {
 		t.Fatalf("200 idle ticks recorded %d events", got-settled)
 	}
+
+	// A changed goal is verified again, and history has to say so even when
+	// the run reads exactly like the ones before it.
+	changed := testGoal()
+	changed.Constraints.AllowedNodes = []string{"base"}
+	if err := server.Submit(changed); err != nil {
+		t.Fatal(err)
+	}
+	tick(server)
+	tick(server)
+	events := server.Events()[settled:]
+	if len(events) != 3 || events[0].Type != control.EventGoalSubmitted ||
+		events[2].Type != control.EventGoalAchieved {
+		t.Fatalf("a changed goal recorded %+v", events)
+	}
+	settled = server.Status().Events
 	if err := server.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -53,9 +69,6 @@ func TestIdleServerStopsWritingHistory(t *testing.T) {
 	// The restart itself is worth one run in the goal's history, and no more.
 	restarted := openServer(t, path)
 	defer restarted.Close()
-	if err := restarted.Submit(testGoal()); err != nil {
-		t.Fatal(err)
-	}
 	for range 20 {
 		tick(restarted)
 	}
