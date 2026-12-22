@@ -540,6 +540,9 @@ Closed:
 - Node-attributed, expiring observations. Evidence carries the reporting node's
   identity and observation time, and stale readiness stops satisfying a goal.
 - Enforced target leases and conflict recovery.
+- Exclusive event-log writer ownership through a local advisory lock.
+  Introspection uses read-only WAL snapshots. Direct file approvals and
+  restores cannot take over a running server's log.
 - Tested backup and restore, including detection of a truncated archive by
   anchoring the chain head outside the file.
 - Stop/delete lifecycle with operator-approved compensation and crash
@@ -577,9 +580,6 @@ Still required:
   responses it pulls over the operator API are not signed by the primary, so on
   an untrusted network a forged suffix beyond the anchored head can reach a
   promoted replica.
-- A single-writer lock on the event log. A second process appending to a live
-  log, including `a4s approve --event-log`, makes the server's later appends
-  fail until it restarts.
 - Byte budgets on the node session stream. The handshake is bounded; framed
   session messages are not.
 - Gateway snapshot authenticity. The node applies whole snapshots, but the

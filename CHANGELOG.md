@@ -6,6 +6,18 @@ stable version and no compatibility guarantee, so everything below is under
 
 ## Unreleased
 
+### December maintenance
+
+- Build with Go 1.26.12 or later. Updated the containerd 2.3 client,
+  x/crypto and SQLite driver. CI exercises all example scenarios.
+- Opening a second writer now fails immediately. Offline approvals require
+  a stopped server. Introspection and backup can still use a live log.
+- Recovery steps require recorded checksums. Transfer and adoption recheck
+  move approval. Volume attachment arms the stateful deletion gate.
+- The kernel rejects invalid evidence checks and a stop following a drain in
+  the same proposal. The node serializes claims with drains and only publishes
+  queue, ownership and desired-state changes after successful persistence.
+
 ### Control kernel
 
 - v1alpha1 vocabulary: goal, world, agent, proposal, action, policy, evidence,

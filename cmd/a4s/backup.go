@@ -34,7 +34,7 @@ func (c *cli) backup(args []string) error {
 	if *eventLog == "" || *out == "" {
 		return fmt.Errorf("event-log and out are required")
 	}
-	store, err := eventlog.Open(*eventLog)
+	store, err := eventlog.OpenReader(*eventLog)
 	if err != nil {
 		return err
 	}

@@ -57,7 +57,7 @@ func (c *cli) plan(args []string) error {
 	if *eventLog != "" {
 		// Planning against recorded history rather than a declared world shows
 		// what would happen to the cluster as it actually is.
-		store, err := eventlog.Open(*eventLog)
+		store, err := eventlog.OpenReader(*eventLog)
 		if err != nil {
 			return err
 		}
@@ -109,7 +109,7 @@ func (c *cli) diagnose(args []string) error {
 		}
 		base = scenario.World
 	}
-	store, err := eventlog.Open(*eventLog)
+	store, err := eventlog.OpenReader(*eventLog)
 	if err != nil {
 		return err
 	}
@@ -168,7 +168,7 @@ func (c *cli) diagnose(args []string) error {
 
 // readEvents opens an event log read-only and returns its recorded events.
 func readEvents(path string) ([]control.Event, error) {
-	store, err := eventlog.Open(path)
+	store, err := eventlog.OpenReader(path)
 	if err != nil {
 		return nil, err
 	}

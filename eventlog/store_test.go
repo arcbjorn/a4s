@@ -401,53 +401,57 @@ func TestAppendAfterCloseIsRefused(t *testing.T) {
 	}
 }
 
-// A second process opening the same log must not corrupt it.
-//
-// The file store had no defence here beyond an in-process mutex: two servers
-// sharing a log would interleave appends and fork the chain. SQLite serializes
-// writers, and the conditional head update turns a lost race into a refused
-// append rather than a silent fork.
-func TestSecondOpenerCannotForkTheChain(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "events.db")
-	first, err := Open(path)
+func TestSingleWriterWithLiveReaders(t *testing.T) {
+	writer, path := appendedStore(t, 1)
+	reader, err := OpenReader(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer first.Close()
-	if err := first.Append(testEvent(1, "first")); err != nil {
+	defer reader.Close()
+	alias := filepath.Join(filepath.Dir(path), "alias")
+	if err := os.Symlink(path, alias); err != nil {
 		t.Fatal(err)
 	}
-
-	// A second store on the same file, as a second process would have.
-	second, err := Open(path)
-	if err != nil {
+	for _, name := range []string{path, alias} {
+		if second, err := Open(name); err == nil {
+			second.Close()
+			t.Fatal("opened a second writer")
+		} else if !strings.Contains(err.Error(), "already has a writer") {
+			t.Fatal(err)
+		}
+	}
+	if err := reader.Append(testEvent(2, "read-only")); err == nil {
+		t.Fatal("reader wrote a record")
+	}
+	if err := writer.Append(testEvent(2, "live")); err != nil {
 		t.Fatal(err)
 	}
-	defer second.Close()
-
-	// Both believe the next sequence is 2. Only one may succeed.
-	firstErr := first.Append(testEvent(2, "from first"))
-	secondErr := second.Append(testEvent(2, "from second"))
-	if firstErr == nil && secondErr == nil {
-		t.Fatal("both openers appended sequence 2: the chain forked")
+	if records, err := reader.ReplayEvents(); err != nil || len(records) != 1 {
+		t.Fatalf("snapshot changed: %d, %v", len(records), err)
 	}
-	if firstErr != nil && secondErr != nil {
-		t.Fatalf("neither append succeeded: %v / %v", firstErr, secondErr)
+	archive := filepath.Join(t.TempDir(), "copy.db")
+	if _, err := reader.Backup(archive); err != nil {
+		t.Fatal(err)
 	}
-
-	// Whichever won, the chain must still verify from a fresh reader.
-	first.Close()
-	second.Close()
+	if manifest, err := VerifyBackup(archive); err != nil || manifest.Records != 2 {
+		t.Fatalf("live backup: %+v, %v", manifest, err)
+	}
+	if _, err := Restore(archive, path); err == nil {
+		t.Fatal("overwrote a live log")
+	}
+	if _, err := reader.Backup(path + ".lock"); err == nil {
+		t.Fatal("overwrote writer lock")
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
 	reopened, err := Open(path)
 	if err != nil {
-		t.Fatalf("reopen after contention: %v", err)
+		t.Fatal(err)
 	}
 	defer reopened.Close()
-	if err := reopened.Verify(); err != nil {
-		t.Fatalf("contention broke the chain: %v", err)
-	}
-	if got := len(reopened.Records()); got != 2 {
-		t.Fatalf("records = %d, want 2", got)
+	if err := reopened.Append(testEvent(3, "next writer")); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -575,5 +579,38 @@ func TestIngestConfirmsRecordsAlreadyHeld(t *testing.T) {
 	// transport one it should retry.
 	if !errors.Is(err, ErrDiverged) {
 		t.Fatalf("divergence did not wrap ErrDiverged: %v", err)
+	}
+}
+
+func TestFailedOpenReleasesWriterAndEscapesPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history?mode=ro#1.db")
+	if err := os.WriteFile(path, []byte("not SQLite"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if store, err := Open(path); err == nil {
+		store.Close()
+		t.Fatal("accepted invalid database")
+	}
+	if err := os.Truncate(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Append(testEvent(1, "first")); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Size() == 0 {
+		t.Fatalf("did not open exact path: %v", err)
+	}
+	reader, err := OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if reader.Head().Sequence != 1 {
+		t.Fatal("reader missed live entry")
 	}
 }

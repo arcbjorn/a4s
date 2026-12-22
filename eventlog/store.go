@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
@@ -25,11 +27,7 @@ import (
 // keeping a hand-rolled file format for state that deserves a real database.
 const driverName = "sqlite"
 
-// busyTimeout bounds how long a writer waits for a competing one.
-//
-// Two writers should not happen: one server owns its event log. The timeout is
-// what turns the case where it does happen anyway — an operator running a CLI
-// command against a live log — into a short wait instead of an immediate error.
+// busyTimeout bounds SQLite contention during WAL and checkpoint operations.
 const busyTimeout = 5 * time.Second
 
 // File is the durable, hash-chained control-plane event log, stored as SQLite
@@ -40,9 +38,11 @@ const busyTimeout = 5 * time.Second
 // protects against someone editing history through sqlite3 directly. Those are
 // different threats, and the second is the one an audit trail exists for.
 type File struct {
-	mu   sync.Mutex
-	path string
-	db   *sql.DB
+	mu       sync.Mutex
+	path     string
+	db       *sql.DB
+	writer   *os.File
+	snapshot *sql.Tx
 	// head mirrors the chain tip so an append does not need to read it back.
 	// It is authoritative only while the mutex is held; the database row is the
 	// durable copy and is verified against this on every append.
@@ -59,17 +59,50 @@ type Record struct {
 	Event        control.Event `json:"event"`
 }
 
-// Open opens or creates an event log.
+// lockWriter holds a nonblocking advisory lock for the lifetime of a writer.
+// The sidecar stays in place across close, crashes and database replacement.
+// Unlinking it would allow a new writer to lock a different inode.
+func lockWriter(path string) (*os.File, error) {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	} else if !os.IsNotExist(err) {
+		return nil, fmt.Errorf("resolve event log: %w", err)
+	}
+	file, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open event log lock: %w", err)
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		file.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, fmt.Errorf("event log %s already has a writer: %w", path, err)
+		}
+		return nil, fmt.Errorf("lock event log: %w", err)
+	}
+	return file, nil
+}
+
+// Open opens or creates an event log for exclusive writing.
 //
 // Replaying and verifying the chain is part of the normal startup path rather
 // than a special case, which is what keeps recovery from rotting.
-func Open(path string) (*File, error) {
+func Open(path string) (store *File, err error) {
 	if !filepath.IsAbs(path) {
 		return nil, fmt.Errorf("event log path must be absolute")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return nil, fmt.Errorf("create event log directory: %w", err)
 	}
+
+	writer, err := lockWriter(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			writer.Close()
+		}
+	}()
 
 	// An existing file that is not a database is refused before the driver sees
 	// it, so a wrong --event-log path fails with a clear message rather than a
@@ -87,7 +120,7 @@ func Open(path string) (*File, error) {
 		return nil, err
 	}
 
-	store := &File{path: path, db: db}
+	store = &File{path: path, db: db, writer: writer}
 	if err := store.loadHead(); err != nil {
 		db.Close()
 		return nil, err
@@ -102,6 +135,54 @@ func Open(path string) (*File, error) {
 		return nil, fmt.Errorf("event log failed verification: %w", err)
 	}
 	return store, nil
+}
+
+// OpenReader pins a verified WAL snapshot for analysis while a writer is live.
+// It neither creates the database nor migrates its schema.
+func OpenReader(path string) (*File, error) {
+	if !filepath.IsAbs(path) {
+		return nil, fmt.Errorf("event log path must be absolute")
+	}
+	db, err := openReadOnly(path, false)
+	if err != nil {
+		return nil, err
+	}
+	// VACUUM INTO needs its own connection outside the read transaction.
+	db.SetMaxOpenConns(2)
+	tx, err := db.Begin()
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("start event log snapshot: %w", err)
+	}
+	store := &File{path: path, db: db, snapshot: tx}
+	var version int
+	if err := tx.QueryRow("SELECT coalesce(max(version), 0) FROM schema_migrations").Scan(&version); err != nil {
+		store.Close()
+		return nil, fmt.Errorf("read schema version: %w", err)
+	}
+	if version != schemaVersion {
+		store.Close()
+		return nil, fmt.Errorf("event log schema %d, expected %d", version, schemaVersion)
+	}
+	if err := store.loadHead(); err != nil {
+		store.Close()
+		return nil, err
+	}
+	if err := store.Verify(); err != nil {
+		store.Close()
+		return nil, fmt.Errorf("event log failed verification: %w", err)
+	}
+	return store, nil
+}
+
+func (f *File) reader() interface {
+	Query(string, ...any) (*sql.Rows, error)
+	QueryRow(string, ...any) *sql.Row
+} {
+	if f.snapshot != nil {
+		return f.snapshot
+	}
+	return f.db
 }
 
 // checkDatabaseFile rejects a non-empty file that is not a SQLite database.
@@ -141,7 +222,7 @@ func openDatabase(path string) (*sql.DB, error) {
 	dsn := fmt.Sprintf(
 		"file:%s?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)"+
 			"&_pragma=foreign_keys(1)&_pragma=busy_timeout(%d)",
-		path, busyTimeout.Milliseconds())
+		(&url.URL{Path: path}).EscapedPath(), busyTimeout.Milliseconds())
 
 	db, err := sql.Open(driverName, dsn)
 	if err != nil {
@@ -169,9 +250,12 @@ func openDatabase(path string) (*sql.DB, error) {
 // The immutable flag tells SQLite the file will not change, which stops it
 // from creating WAL or shared-memory sidecars and from checkpointing on close.
 // That is what lets a backup be verified repeatedly without altering it.
-func openReadOnly(path string) (*sql.DB, error) {
-	dsn := fmt.Sprintf("file:%s?mode=ro&immutable=1&_pragma=busy_timeout(%d)",
-		path, busyTimeout.Milliseconds())
+func openReadOnly(path string, immutable bool) (*sql.DB, error) {
+	dsn := fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(%d)",
+		(&url.URL{Path: path}).EscapedPath(), busyTimeout.Milliseconds())
+	if immutable {
+		dsn += "&immutable=1"
+	}
 	db, err := sql.Open(driverName, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open event log read-only: %w", err)
@@ -188,13 +272,13 @@ func openReadOnly(path string) (*sql.DB, error) {
 func (f *File) loadHead() error {
 	var sequence uint64
 	var hash string
-	if err := f.db.QueryRow(
+	if err := f.reader().QueryRow(
 		`SELECT sequence, hash FROM chain_head WHERE id = 1`).Scan(&sequence, &hash); err != nil {
 		return fmt.Errorf("read chain head: %w", err)
 	}
 
 	var count uint64
-	if err := f.db.QueryRow(`SELECT count(*) FROM records`).Scan(&count); err != nil {
+	if err := f.reader().QueryRow(`SELECT count(*) FROM records`).Scan(&count); err != nil {
 		return fmt.Errorf("count event records: %w", err)
 	}
 	// The head and the table must agree. A mismatch means something wrote to
@@ -217,8 +301,15 @@ func (f *File) Close() error {
 	if f.db == nil {
 		return nil
 	}
-	err := f.db.Close()
+	var err error
+	if f.snapshot != nil {
+		err = f.snapshot.Rollback()
+	}
+	err = errors.Join(err, f.db.Close())
 	f.db = nil
+	if f.writer != nil {
+		err = errors.Join(err, f.writer.Close())
+	}
 	return err
 }
 
@@ -258,6 +349,9 @@ func (f *File) appendLocked(event control.Event, want string) error {
 		return fmt.Errorf("event log is closed")
 	}
 
+	if f.snapshot != nil {
+		return fmt.Errorf("event log snapshot is read-only")
+	}
 	expected := f.count + 1
 	if event.Sequence != expected {
 		return fmt.Errorf("event sequence %d, want %d", event.Sequence, expected)
@@ -403,7 +497,7 @@ func (f *File) HashAt(sequence uint64) (string, error) {
 		return "", fmt.Errorf("event log is closed")
 	}
 	var hash string
-	err := f.db.QueryRow(
+	err := f.reader().QueryRow(
 		`SELECT hash FROM records WHERE sequence = ?`, sequence).Scan(&hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
@@ -446,7 +540,7 @@ func (f *File) RecordsAfter(after uint64, limit int) []Record {
 		// SQLite reads LIMIT -1 as unbounded.
 		limit = -1
 	}
-	rows, err := f.db.Query(
+	rows, err := f.reader().Query(
 		`SELECT sequence, previous_hash, hash, event FROM records
 		 WHERE sequence > ? ORDER BY sequence LIMIT ?`, after, limit)
 	if err != nil {
@@ -464,7 +558,7 @@ func (f *File) readRecords() ([]Record, error) {
 	if f.db == nil {
 		return nil, fmt.Errorf("event log is closed")
 	}
-	rows, err := f.db.Query(
+	rows, err := f.reader().Query(
 		`SELECT sequence, previous_hash, hash, event FROM records ORDER BY sequence`)
 	if err != nil {
 		return nil, fmt.Errorf("read event records: %w", err)

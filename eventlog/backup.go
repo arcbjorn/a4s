@@ -83,6 +83,11 @@ func (f *File) Backup(destination string) (BackupManifest, error) {
 	if err := os.MkdirAll(filepath.Dir(destination), 0o750); err != nil {
 		return BackupManifest{}, fmt.Errorf("create backup directory: %w", err)
 	}
+	lock, err := lockWriter(destination)
+	if err != nil {
+		return BackupManifest{}, err
+	}
+	defer lock.Close()
 	// VACUUM INTO refuses to overwrite, so a stale archive is removed first.
 	if err := os.Remove(destination); err != nil && !os.IsNotExist(err) {
 		return BackupManifest{}, fmt.Errorf("clear previous backup: %w", err)
@@ -97,6 +102,15 @@ func (f *File) Backup(destination string) (BackupManifest, error) {
 		return BackupManifest{}, fmt.Errorf("secure backup permissions: %w", err)
 	}
 
+	// A live writer may have advanced since the source was verified.
+	// Derive the manifest from exactly the snapshot VACUUM captured.
+	records, err = recordsIn(destination)
+	if err != nil {
+		return BackupManifest{}, err
+	}
+	if err := verifyChain(records); err != nil {
+		return BackupManifest{}, fmt.Errorf("verify captured archive: %w", err)
+	}
 	payload, err := os.ReadFile(destination)
 	if err != nil {
 		return BackupManifest{}, fmt.Errorf("read backup: %w", err)
@@ -182,7 +196,7 @@ func VerifyBackup(archive string) (BackupManifest, error) {
 // of an untouched archive would report a checksum mismatch and an operator
 // would be told their only recovery point was corrupt.
 func recordsIn(archive string) ([]Record, error) {
-	db, err := openReadOnly(archive)
+	db, err := openReadOnly(archive, true)
 	if err != nil {
 		return nil, err
 	}
@@ -218,6 +232,11 @@ func Restore(archive, path string) (BackupManifest, error) {
 		return BackupManifest{}, fmt.Errorf("create restore directory: %w", err)
 	}
 
+	lock, err := lockWriter(path)
+	if err != nil {
+		return BackupManifest{}, err
+	}
+	defer lock.Close()
 	if existing, err := os.Stat(path); err == nil && existing.Size() > 0 {
 		aside, err := supersededPath(path)
 		if err != nil {
@@ -294,7 +313,7 @@ func supersededPath(path string) (string, error) {
 // SQLite sidecars.
 func sameOrSidecar(candidate, path string) bool {
 	clean := filepath.Clean(candidate)
-	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal", ".lock"} {
 		target := filepath.Clean(path + suffix)
 		if clean == target {
 			return true

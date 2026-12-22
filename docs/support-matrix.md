@@ -64,6 +64,5 @@ a4s version --json
   assume IPv4.
 - Rootless or user-namespaced containers.
 - containerd v1, Docker, or Podman as the runtime.
-- Sharing one event log between two servers. SQLite serializes writers and the
-  chain-head guard turns a lost race into a refused append rather than a fork,
-  but a4s has no leader election: one server owns its log.
+- Sharing one event log between two servers. A local advisory lock
+  excludes a second writer. Leader election remains unsupported.

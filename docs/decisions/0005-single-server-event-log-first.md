@@ -51,6 +51,16 @@ sync its file, then publish the map while still holding the store lock. This
 costs a temporary copy of the index and keeps retries from taking an
 idempotent success path for a change that failed to persist.
 
+## Writer ownership (2026-12-22)
+
+Writers take an exclusive nonblocking advisory lock on a permanent sidecar
+before migration or replay. Restore and archive replacement take the same
+destination lock. SQLite still checks the head in each append transaction.
+Readers pin a read-only WAL transaction. Online backup derives its manifest
+from the actual archive because commits can arrive between opening the reader
+and copying the database. Locks coordinate cooperating processes on one
+host. They provide no leader election or protection from an external editor.
+
 ## Revisit when
 
 Revisit after the single-server implementation survives tested crash recovery,
