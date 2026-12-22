@@ -6,7 +6,7 @@
 # kernel would pass every unit test and fail on the first host that used it.
 #
 # Requires Docker on a non-Linux workstation, or runs natively on Linux with
-# CAP_NET_ADMIN. It applies rules inside a throwaway network namespace and never
+# unshare and permission to create a network namespace. The check never
 # touches the host firewall.
 set -euo pipefail
 
@@ -25,21 +25,26 @@ echo "checking ruleset:"
 cat "$ruleset"
 echo
 
-if command -v nft >/dev/null 2>&1 && [ "$(id -u)" = "0" ]; then
-  nft -f "$ruleset"
-  echo "applied; resulting table:"
+check='
+  nft -f "$1"
+  echo "applied in isolated namespace"
   nft list table inet a4s
+'
+
+# These rules drop unmatched input and output. Fail closed if namespace
+# creation fails, even when running as root.
+if [ "$(id -u)" = "0" ] && command -v nft >/dev/null 2>&1 &&
+    command -v unshare >/dev/null 2>&1; then
+  unshare --net -- sh -ec "$check" sh "$ruleset"
   exit 0
 fi
 
 if ! command -v docker >/dev/null 2>&1; then
-  echo "neither a usable nft nor docker is available" >&2
+  echo "need docker, or root with nft and unshare" >&2
   exit 1
 fi
 
-docker run --rm --cap-add=NET_ADMIN -v "$ruleset":/ruleset.nft:ro alpine:3 sh -c '
-  apk add --no-cache nftables >/dev/null 2>&1
-  nft -f /ruleset.nft
-  echo "applied; resulting table:"
-  nft list table inet a4s
-'
+docker run --rm --network=bridge --cap-add=NET_ADMIN -v "$ruleset":/ruleset.nft:ro alpine:3 sh -ec '
+  apk add --no-cache nftables >/dev/null
+  sh -ec "$1" sh /ruleset.nft
+' sh "$check"
