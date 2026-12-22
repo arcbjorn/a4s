@@ -186,10 +186,11 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 		return proposal, nil
 	}
 
-	// Retiring a stopped allocation costs no availability, so clear those first
-	// and let placement rebuild before disrupting anything still serving.
+	// Retiring an allocation that is not running costs no availability, so clear
+	// those first and let placement rebuild before disrupting anything still
+	// serving. One that never started has nothing to stop either.
 	for _, allocation := range drifted {
-		if allocation.Phase == AllocationStopped {
+		if allocation.Phase != AllocationRunning {
 			proposal.Actions = []Action{{
 				ID: "delete-" + allocation.ID, Kind: ActionDeleteAllocation,
 				Target: allocation.ID, Workload: allocation.Workload,

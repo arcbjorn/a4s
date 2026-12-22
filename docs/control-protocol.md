@@ -622,9 +622,12 @@ verify declared evidence against projected world
   next revision / next agent / goal.achieved
 ```
 
-Placement intentionally proposes no more than one missing replica per world
-revision. That keeps each mutation batch small and forces re-observation before
-the next replica.
+Placement intentionally proposes no more than two missing replicas per world
+revision, and no more than the eight actions a proposal may hold. That keeps each
+mutation batch small and forces re-observation before the next replica. A replica
+that was created and never started is finished where it is, starting from the step
+it got to. That covers a node that dropped out half way and a replica that needs
+more steps than one proposal holds.
 
 An update retires replicas one at a time. One that is not serving goes first and
 needs no availability budget. Replicas beyond the count a goal asks for are

@@ -110,6 +110,11 @@ stable version and no compatibility guarantee, so everything below is under
   image.
 - Lowering a goal's replica count removes the replicas beyond it. The goal was
   previously blocked instead.
+- A replica that was created and never started is finished. It previously held its
+  slot forever when its node dropped out or a step failed.
+- Placement keeps to the limit of eight actions in a proposal. Two replicas with a
+  port and one secret exceeded it on nodes without the image, and were never placed.
+- Replicas that fit are placed when others do not.
 
 ### Anchor
 
