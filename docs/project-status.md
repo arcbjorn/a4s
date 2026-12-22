@@ -248,8 +248,9 @@ tunnel. See [security](security.md) for the remaining production blockers.
   node holding it.
 - Snapshot retention with dry-run pruning that protects the last-known-good and
   backed-up snapshots and never removes the last recovery point.
-- Scheduled restore verification that proves a backup recoverable without
-  touching the live volume, and a storage agent that re-checks stale backups.
+- Restore verification that proves a backup recoverable without touching the live
+  volume, and a storage agent that proposes re-checking stale backups. The server
+  does not run that agent yet; see the open defects.
 - Cross-node handoff gated step by step on evidence, with the origin remaining
   authoritative until the target proves it holds the data, and the node actually
   moving the bytes through the shared store.
@@ -510,9 +511,8 @@ node's `RuntimeObserver` performs real process, TCP, and HTTP measurements.
 - A dedicated transfer transport. The node moves data through the shared backup
   store, so a move needs a store both nodes can reach; direct node-to-node
   streaming is not implemented.
-- Model-backed storage scheduling. The storage agent re-verifies stale backups
-  deterministically; its cadence comes from reconciliation frequency rather
-  than an internal timer.
+- Model-backed storage scheduling. The storage agent is deterministic, and its
+  cadence would come from reconciliation frequency rather than an internal timer.
 - Secret rotation without a workload restart, and a Vault-backed broker. The
   file broker and mount path are implemented; rotation currently means changing
   the goal's version, which replaces the allocation.
@@ -531,8 +531,20 @@ The following defects remain open after December maintenance. See the
 - Firewall rulesets and service zones are compiled per goal but installed per
   node, so two goals with workloads on one node overwrite each other every
   round, and a rule naming another workload never resolves.
+- Service names reach one node per goal. A zone is published to a single node each
+  round and publishing stops once the goal is met, so on a cluster with several
+  addressed nodes only the first resolves the name. A node that returns after an
+  outage can also keep an outdated zone.
 - Default-drop chains on the host's input and output hooks need verification
   on a real host.
+- The server never runs the storage agent, and nothing proposes a first backup.
+  Backups are not taken or re-verified on their own.
+- A workload with a volume cannot be updated to another image or moved. The old
+  replica has to release its volume before it can be deleted, and no agent
+  proposes that, even with a `destroy-stateful` approval.
+- A replica that is recorded as running and keeps measuring unready is not
+  replaced. That includes one whose stop was carried out but whose answer was
+  lost, if the goal is changed back before the stop is tried again.
 - Abandoned copies of a withdrawn goal are not removed when their node returns,
   and they keep its automatic cordon in place until an operator lifts it.
 
@@ -623,11 +635,16 @@ that failure to create a namespace prevents rule application and that
 `nft` failures propagate. The CI job that applies the rules to a live kernel
 passed on `0912d8e`.
 
-The later changes to node sessions, repair, durable goals, approvals and the
-anchor passed the same static checks, race tests, Go 1.26.12 tests, Linux builds
-and examples. Real server processes also kept their goals and approvals through
-SIGKILL and SIGTERM restarts. Dependencies did not change, so the vulnerability
-scan was not repeated.
+The later changes to node sessions, repair, durable goals, approvals, the anchor
+and lost nodes passed the same static checks, race tests, Go 1.26.12 tests, Linux
+builds and examples. Real server processes also kept their goals and approvals
+through SIGKILL and SIGTERM restarts. A log written by `8b64bde` was backed up
+and upgraded by this build, and `8b64bde` then refused it. Replacing the work of
+a lost node was tested with simulated nodes and, for the removal of the old copy,
+over a real node session with a test runtime. A simulation of random outages,
+cordons, updates, scaling, lost answers and restarts settled for 600 seeds, of
+which the test suite keeps 25. Dependencies did not change, so the
+vulnerability scan was not repeated.
 These runs did not exercise a live Linux node, containerd or CNI. Earlier
 hardware results apply to the revisions tested at that time.
 
