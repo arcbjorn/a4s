@@ -145,6 +145,7 @@ func (k Kernel) Authorize(actor AgentDescriptor, goal Goal, world World, proposa
 
 	sim := cloneWorld(world)
 	completed := make(map[string]bool, len(proposal.Actions))
+	drains := make(map[string]bool)
 	for _, action := range proposal.Actions {
 		if action.ID == "" || completed[action.ID] {
 			return fmt.Errorf("action ids must be non-empty and unique")
@@ -156,6 +157,14 @@ func (k Kernel) Authorize(actor AgentDescriptor, goal Goal, world World, proposa
 			if !completed[dependency] {
 				return fmt.Errorf("action %q has unsatisfied dependency %q", action.ID, dependency)
 			}
+		}
+		// A drain can discover a task even if the last observation showed
+		// an idle worker. Only a later proposal can rely on its result.
+		if action.Kind == ActionDrainAllocation {
+			drains[action.Target] = true
+		}
+		if action.Kind == ActionStopAllocation && drains[action.Target] {
+			return fmt.Errorf("stop of %q requires a separate proposal after drain", action.Target)
 		}
 		if err := validateAction(goal, sim, action); err != nil {
 			return fmt.Errorf("action %q: %w", action.ID, err)
@@ -188,6 +197,14 @@ func (k Kernel) Authorize(actor AgentDescriptor, goal Goal, world World, proposa
 }
 
 func requireEvidenceChecks(goal Goal, proposal Proposal) error {
+	for _, check := range proposal.ExpectedEvidence {
+		if _, ok := probeEvidence[check.Kind]; !ok {
+			return fmt.Errorf("unknown evidence check %q", check.Kind)
+		}
+		if check.Target == "" || (check.Want != "true" && check.Want != "false") {
+			return fmt.Errorf("check %q requires a target and boolean expectation", check.Kind)
+		}
+	}
 	for _, action := range proposal.Actions {
 		var requiredKind string
 		switch action.Kind {

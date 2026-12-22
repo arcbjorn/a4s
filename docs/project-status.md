@@ -58,6 +58,8 @@ and nothing has been through sustained-failure or penetration testing. See
 - World-revision binding and stale-proposal rejection.
 - Ordered action dependencies.
 - Whole-proposal simulation against a cloned world before mutation.
+  Unknown or malformed checks and a stop following a drain of the same
+  allocation in one proposal are refused before dispatch.
 - Node health, placement-label, allowed-node, resource-capacity, replica-index,
   and image policy.
 - Digest-pinned image requirement.
@@ -484,8 +486,6 @@ because each is a way the current code is wrong, not a missing feature.
 
 Kernel:
 
-- A drain and a stop in one proposal stop an agent while it still holds its
-  task, because simulation assumes the drain completed.
 - Readiness is refreshed only after it lapses, which resets `ReadySince`; canary
   holds longer than the 30-second readiness TTL never complete.
 - Restore, verify, backup, and transfer do not require the action's checksum to
@@ -494,7 +494,6 @@ Kernel:
 - Nothing sets `Allocation.Stateful`, so the `destroy-stateful` gate never arms
   for real allocations and evacuation never lists stateful ones.
 - A queue-scaled agent goal can never be reported achieved.
-- Unknown evidence check kinds are authorized and fail only after mutation.
 - Firewall rulesets and service zones are compiled per goal but installed per
   node, so two goals with workloads on one node overwrite each other every
   round, and a rule naming another workload never resolves.
