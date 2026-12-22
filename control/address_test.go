@@ -57,13 +57,13 @@ func TestCompilerSkipsMalformedAddresses(t *testing.T) {
 
 func TestValidateCIDRRefusesMappedIPv6(t *testing.T) {
 	for _, cidr := range []string{"::ffff:10.0.0.0/104", "fd00::/8", "10.0.0.0/33", "not-a-cidr"} {
-		if err := validateCIDR(cidr); err == nil {
-			t.Errorf("validateCIDR accepted %q", cidr)
+		if _, err := parseIPv4Prefix(cidr); err == nil {
+			t.Errorf("parseIPv4Prefix accepted %q", cidr)
 		}
 	}
 	for _, cidr := range []string{"10.0.0.0/8", "192.168.1.0/24", "0.0.0.0/0"} {
-		if err := validateCIDR(cidr); err != nil {
-			t.Errorf("validateCIDR refused %q: %v", cidr, err)
+		if _, err := parseIPv4Prefix(cidr); err != nil {
+			t.Errorf("parseIPv4Prefix refused %q: %v", cidr, err)
 		}
 	}
 }

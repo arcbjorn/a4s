@@ -93,6 +93,38 @@ func TestPolicyFailsClosedForAbsentWorkload(t *testing.T) {
 	}
 }
 
+func TestEgressRequiresPortForEntireNonPrivatePrefix(t *testing.T) {
+	for _, cidr := range []string{"0.0.0.0/0", "203.0.113.1/32", "10.1.2.3/7", "172.16.0.0/11", "192.168.0.0/15"} {
+		p := NetworkPolicy{Workload: "api", Egress: []EgressRule{{ToCIDR: cidr}}}
+		if err := p.Validate(); err == nil {
+			t.Errorf("allowed unrestricted egress to %s", cidr)
+		}
+		p.Egress[0].Port = 443
+		if err := p.Validate(); err != nil {
+			t.Errorf("refused bounded egress to %s: %v", cidr, err)
+		}
+	}
+	for _, cidr := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.12.0/24"} {
+		p := NetworkPolicy{Workload: "api", Egress: []EgressRule{{ToCIDR: cidr}}}
+		if err := p.Validate(); err != nil {
+			t.Errorf("refused private egress to %s: %v", cidr, err)
+		}
+	}
+}
+
+func TestIngressDefaultsToDeclaredPort(t *testing.T) {
+	world, ports := policyWorld()
+	policies := []NetworkPolicy{{Workload: "api", Ingress: []IngressRule{{FromCIDR: "10.0.0.0/8"}}}}
+	got, err := CompilePolicies(world, ports, policies, "alpha")
+	if err != nil || !strings.Contains(got.Script(), "ip daddr 10.42.0.5/32 tcp dport 8000 accept") {
+		t.Fatalf("expected only the declared port: %v, %v", got, err)
+	}
+	delete(ports, "api")
+	if _, err := CompilePolicies(world, ports, policies, "alpha"); err == nil {
+		t.Fatal("allowed ingress without a declared or explicit port")
+	}
+}
+
 func TestPolicyCompilesEgressToCIDR(t *testing.T) {
 	world, ports := policyWorld()
 	compiled, err := CompilePolicies(world, ports, []NetworkPolicy{{

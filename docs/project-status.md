@@ -267,7 +267,9 @@ and nothing has been through sustained-failure or penetration testing. See
   name it does not know fails rather than escaping to public DNS.
 - Typed network policy compiled to nftables. Intent is declared as ingress and
   egress rules naming workloads or CIDRs; the compiler expands names to
-  observed endpoints and fails closed when nothing is serving. a4s owns one
+  observed endpoints and fails closed when nothing is serving. Ingress
+  defaults to the workload port. Only private CIDRs permit unrestricted
+  egress. a4s owns one
   table and replaces it wholesale, so applied state equals authorized state.
 - Canary rollout with weighted traffic. A goal declares traffic steps and an
   optional hold; the kernel derives the authorized share from the proportion of
@@ -506,9 +508,8 @@ Kernel:
 - Firewall rulesets and service zones are compiled per goal but installed per
   node, so two goals with workloads on one node overwrite each other every
   round, and a rule naming another workload never resolves.
-- A public CIDR egress rule without a port is admitted, contrary to the policy
-  type's own contract. The default-drop chains sit on the host's input and
-  output hooks, which needs verification on a real host.
+- Default-drop chains on the host's input and output hooks need verification
+  on a real host.
 - Cron decides day-of-month and day-of-week semantics by value count rather
   than by a leading `*`, which differs from vixie cron.
 - A rollback approval's target is not checked against the known-good image,
