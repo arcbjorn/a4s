@@ -60,6 +60,11 @@ func (s *Server) SubmitAs(source string, goal control.Goal) error {
 // history holds stands: one updated over the API stays updated, and one that was
 // withdrawn stays withdrawn.
 func (s *Server) SubmitFile(goal control.Goal) (bool, error) {
+	// Compared before anything else. An unchanged file asks for nothing, so
+	// nothing about it can be a reason not to start.
+	if unchanged, err := s.fileApplied(goal); unchanged || err != nil {
+		return false, err
+	}
 	document, err := s.admitGoal(&goal)
 	if err != nil {
 		return false, err
@@ -78,9 +83,34 @@ func (s *Server) SubmitFile(goal control.Goal) (bool, error) {
 	return true, nil
 }
 
+// fileApplied reports whether the file still says what it said when it last took
+// effect.
+func (s *Server) fileApplied(goal control.Goal) (bool, error) {
+	document, err := json.Marshal(goal)
+	if err != nil {
+		return false, fmt.Errorf("encode goal %q: %w", goal.ID, err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return bytes.Equal(s.fileGoals[goal.ID], document), nil
+}
+
+// inventory is the world a goal is judged against: the nodes there are, with
+// every one of them up and in service. A node being away or drained delays a
+// goal, and does not make it one this cluster could never meet.
+func (s *Server) inventory() control.World {
+	world := s.projector.World()
+	for _, node := range world.Nodes {
+		if !node.Absent {
+			node.Healthy, node.Cordoned = true, false
+		}
+	}
+	return world
+}
+
 // admitGoal validates a goal and returns it as it will be stored.
 func (s *Server) admitGoal(goal *control.Goal) ([]byte, error) {
-	if err := validateGoal(*goal, s.projector.World()); err != nil {
+	if err := validateGoal(*goal, s.inventory()); err != nil {
 		return nil, fmt.Errorf("reject goal %q: %w", goal.ID, err)
 	}
 	document, err := json.Marshal(goal)
@@ -197,16 +227,10 @@ func (s *Server) appendDecision(event control.Event) error {
 // longer passes is suspended rather than fatal, since refusing to start would
 // stop every other goal with it. Its workloads are left as they are.
 //
-// It is measured against the nodes there are, not the ones that are up. A goal
-// accepted when every node was there is not made invalid by one being away, and
-// suspending it would last after that node had returned.
+// It is measured against the inventory, as when it was submitted. Suspending a
+// goal because a node is away would last after that node had returned.
 func (s *Server) recoverGoals(events []control.Event) {
-	world := s.projector.World()
-	for _, node := range world.Nodes {
-		if !node.Absent {
-			node.Healthy, node.Cordoned = true, false
-		}
-	}
+	world := s.inventory()
 	current := make(map[string]control.Goal)
 	for _, event := range events {
 		switch event.Type {
