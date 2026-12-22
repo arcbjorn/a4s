@@ -338,7 +338,7 @@ func (f *File) AppendNext(event control.Event) (control.Event, error) {
 	if err := f.appendLocked(event, ""); err != nil {
 		return control.Event{}, err
 	}
-	return event, nil
+	return f.head.Event, nil
 }
 
 // appendLocked extends the chain with one event. When want is non-empty the
@@ -355,6 +355,10 @@ func (f *File) appendLocked(event control.Event, want string) error {
 	expected := f.count + 1
 	if event.Sequence != expected {
 		return fmt.Errorf("event sequence %d, want %d", event.Sequence, expected)
+	}
+	event, err := canonicalEvent(event)
+	if err != nil {
+		return err
 	}
 	hash, err := eventHash(f.head.Hash, event)
 	if err != nil {

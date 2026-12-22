@@ -27,6 +27,25 @@ func eventHash(previous string, event control.Event) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
+// canonicalEvent returns the event as a reader will decode it.
+//
+// Verification re-encodes what was decoded, so the hash has to cover the
+// decoded form. The two differ for text JSON cannot carry: an invalid UTF-8
+// byte becomes a replacement character, and encoders disagree on whether to
+// write that character as an escape. Hashing the caller's event would
+// acknowledge a record that no later open accepts.
+func canonicalEvent(event control.Event) (control.Event, error) {
+	payload, err := json.Marshal(event)
+	if err != nil {
+		return control.Event{}, fmt.Errorf("encode event: %w", err)
+	}
+	var canonical control.Event
+	if err := json.Unmarshal(payload, &canonical); err != nil {
+		return control.Event{}, fmt.Errorf("event does not survive encoding: %w", err)
+	}
+	return canonical, nil
+}
+
 // verifyChain re-derives every hash and checks the links between records.
 //
 // This is the only check that distinguishes "these are the rows SQLite
