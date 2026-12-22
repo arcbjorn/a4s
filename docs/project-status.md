@@ -404,6 +404,10 @@ pair.
 - Serialized dispatch in the initial implementation.
 - Per-message dispatch responses, so a rejected or failed action does not
   terminate the node.
+- Sessions that end when either side stops answering: a limit on each answer
+  by kind of action, TCP keepalive, and on Linux a 30-second limit on
+  unacknowledged data. A reply that does not match the request ends the session
+  too, since later replies could not be trusted to line up.
 - Deduplication on a digest of the authorized work rather than the whole
   envelope, so a legitimate retry returns the stored result while a key reused
   for different work is refused.
@@ -528,7 +532,10 @@ The following defects remain open after December maintenance. See the
   in memory.
 - Gateway routes are held in memory, so a node restart drops routes on the next
   publish, and canary weights never reach the gateway.
-- `Execute` takes no context or deadline, so one hung node stalls every goal.
+- `Execute` takes no context, so a shutdown waits for the action in flight, and
+  goals are driven one at a time. A node that hangs during a bulk operation
+  such as an image pull delays every goal until that operation's limit of 35
+  minutes.
 - Copied trees (snapshots, restores, backups) are not fsynced, backup fetches
   are not staged, and the copy follows symlinks swapped in after the check.
 - Agent runtime state is not durable across a node restart.

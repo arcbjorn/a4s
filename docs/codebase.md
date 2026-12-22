@@ -188,7 +188,8 @@ The node package owns the host mutation trust boundary.
 | `dispatcher.go` | Signature gate, idempotency gate, runtime dispatch, read-only probes |
 | `file_ledger.go` | Persistent successful-dispatch results |
 | `enroll.go` / `channel.go` / `x25519.go` | Authenticated enrollment and the encrypted channel |
-| `listen.go` / `remote.go` | Enrolled node sessions and short-lived capability issuance |
+| `listen.go` / `remote.go` | Node enrollment, the session registry, and short-lived capability issuance |
+| `session.go` / `session_linux.go` | Session limits and dead-peer detection |
 | `desired.go` / `supervisor.go` | Durable authorized intent and local reconciliation |
 | `container_runtime.go` | Runtime-neutral action-to-container contract |
 | `containerd_linux.go` | Linux containerd implementation and OCI profile |

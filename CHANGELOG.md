@@ -35,6 +35,14 @@ stable version and no compatibility guarantee, so everything below is under
   requires a port. DNS replies truncate at record boundaries. Firewall
   checks use an isolated network namespace.
 
+### Node sessions and repair
+
+- A node session that ends leaves the server's registry at once. Previously a
+  node that died stayed listed as connected until something was sent to it.
+- Every request to a node has an answer limit, and a connection to a host that
+  vanished is given up on within about 30 seconds. One silent node could
+  previously stall every goal without limit.
+
 ### Control kernel
 
 - v1alpha1 vocabulary: goal, world, agent, proposal, action, policy, evidence,

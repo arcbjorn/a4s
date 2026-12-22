@@ -11,24 +11,12 @@ import (
 	"github.com/arcbjorn/a4s/control"
 )
 
-// NodeConnection is an enrolled node's live session. The server holds one per
-// connected node and issues capabilities through it.
-type NodeConnection struct {
-	NodeID    string
-	transport *StreamTransport
-	conn      net.Conn
-}
-
-func (c *NodeConnection) Send(signed SignedAction) (DispatchResponse, error) {
-	return c.transport.Send(signed)
-}
-
-func (c *NodeConnection) Close() error { return c.conn.Close() }
-
 // Registry holds the currently connected, authenticated nodes.
 //
 // A node appears here only after proving possession of its enrolled key, so
 // looking a node up in the registry is equivalent to having authenticated it.
+// It leaves when its session ends, so the registry is also the control plane's
+// answer to which nodes it can reach.
 type Registry struct {
 	mu    sync.Mutex
 	nodes map[string]*NodeConnection
@@ -40,13 +28,25 @@ func NewRegistry() *Registry {
 
 func (r *Registry) add(connection *NodeConnection) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	// A reconnecting node replaces its prior session; the old connection is
-	// closed so a stale peer cannot keep receiving capabilities.
-	if existing, ok := r.nodes[connection.NodeID]; ok {
-		_ = existing.Close()
-	}
+	replaced := r.nodes[connection.NodeID]
 	r.nodes[connection.NodeID] = connection
+	r.mu.Unlock()
+	// A reconnecting node replaces its prior session; the old connection is
+	// closed so a stale peer cannot keep receiving capabilities. Closing reports
+	// back to the registry, so it happens outside the lock.
+	if replaced != nil {
+		_ = replaced.Close()
+	}
+}
+
+// release drops a session that ended. A node that has already reconnected holds
+// a newer one, which must survive the end of the session it replaced.
+func (r *Registry) release(connection *NodeConnection) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.nodes[connection.NodeID] == connection {
+		delete(r.nodes, connection.NodeID)
+	}
 }
 
 // Get returns the live connection for a node, if it is currently enrolled.
@@ -55,16 +55,6 @@ func (r *Registry) Get(nodeID string) (*NodeConnection, bool) {
 	defer r.mu.Unlock()
 	connection, ok := r.nodes[nodeID]
 	return connection, ok
-}
-
-// Remove drops a node's session, for example after its connection fails.
-func (r *Registry) Remove(nodeID string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if connection, ok := r.nodes[nodeID]; ok {
-		_ = connection.Close()
-		delete(r.nodes, nodeID)
-	}
 }
 
 // Nodes lists the currently connected node IDs.
@@ -80,10 +70,14 @@ func (r *Registry) Nodes() []string {
 
 func (r *Registry) CloseAll() {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	for id, connection := range r.nodes {
+	connections := make([]*NodeConnection, 0, len(r.nodes))
+	for _, connection := range r.nodes {
+		connections = append(connections, connection)
+	}
+	clear(r.nodes)
+	r.mu.Unlock()
+	for _, connection := range connections {
 		_ = connection.Close()
-		delete(r.nodes, id)
 	}
 }
 
@@ -99,6 +93,10 @@ type ListenerConfig struct {
 	// OnError reports rejected or failed connections. Enrollment failures are
 	// expected in normal operation and must not stop the listener.
 	OnError func(error)
+	// OnConnect and OnDisconnect report enrolled sessions starting and ending.
+	// Both are optional.
+	OnConnect    func(nodeID string)
+	OnDisconnect func(nodeID string, cause error)
 	// RequireEncryption refuses any node that does not negotiate a channel.
 	//
 	// The default is permissive so an older node keeps working during an
@@ -157,6 +155,13 @@ func (l *Listener) Serve(ctx context.Context) error {
 }
 
 func (l *Listener) enroll(conn net.Conn) {
+	if err := configureSession(conn); err != nil {
+		_ = conn.Close()
+		if l.config.OnError != nil {
+			l.config.OnError(err)
+		}
+		return
+	}
 	negotiated, nodeID, err := acceptNode(conn, l.config.NodeKeys,
 		l.config.ServerKeyID, l.config.HandshakeTimeout)
 	if err != nil {
@@ -193,10 +198,19 @@ func (l *Listener) enroll(conn net.Conn) {
 		return
 	}
 
-	l.registry.add(&NodeConnection{
-		NodeID: nodeID, conn: conn,
-		transport: NewStreamTransport(stream, stream, conn),
+	connection := newNodeConnection(nodeID, conn, stream, func(ended *NodeConnection, cause error) {
+		l.registry.release(ended)
+		if l.config.OnDisconnect != nil {
+			l.config.OnDisconnect(ended.NodeID, cause)
+		}
 	})
+	l.registry.add(connection)
+	if l.config.OnConnect != nil {
+		l.config.OnConnect(nodeID)
+	}
+	// Reading starts once the session is registered, so one that ends at once
+	// has something to be released from.
+	connection.read()
 }
 
 // DialServer connects to the server, proves this node's identity, and serves
