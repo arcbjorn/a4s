@@ -91,6 +91,13 @@ server accepts a scenario only to supply starting node inventory.
 `objective` is preserved in the accepted-goal event and can guide an agent, but
 hard authorization derives from structured fields and policy.
 
+### Scheduled workloads
+
+The five cron fields are evaluated in UTC. If the day of month or day of
+week begins with `*`, both must match, including any step. Otherwise either
+day field can match. For example, `0 0 */2 * 1` runs on Mondays with an odd
+day of month and `0 0 1-31 * 1` runs every day at midnight.
+
 ### Network policy ports
 
 An omitted ingress port resolves to the workload's declared TCP port.

@@ -88,6 +88,28 @@ func TestCronIsEvaluatedInUTC(t *testing.T) {
 	}
 }
 
+func TestCronDayFieldsRespectLeadingWildcard(t *testing.T) {
+	// June 1, 2026 is a Monday. The following Monday is the 8th.
+	for _, test := range []struct {
+		expression string
+		next       string
+	}{
+		{"0 0 */2 * 1", "2026-06-15T00:00:00Z"},
+		{"0 0 1-31 * 1", "2026-06-02T00:00:00Z"},
+		{"0 0 3 * */2", "2026-09-03T00:00:00Z"},
+		{"0 0 3 * 0-6", "2026-06-02T00:00:00Z"},
+	} {
+		schedule, err := ParseCron(test.expression)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next, ok := schedule.Next(at("2026-06-01T00:00:00Z"))
+		if !ok || !next.Equal(at(test.next)) || !schedule.Matches(next) {
+			t.Errorf("%s: got %s, want %s", test.expression, next, test.next)
+		}
+	}
+}
+
 func TestCronNext(t *testing.T) {
 	daily, err := ParseCron("0 3 * * *")
 	if err != nil {
