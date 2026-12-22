@@ -225,3 +225,98 @@ func TestOpenAnchorRefusesMissingDirectory(t *testing.T) {
 		t.Fatal("OpenAnchor created the missing directory")
 	}
 }
+
+func appendTo(t *testing.T, path, text string) {
+	t.Helper()
+	handle, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close()
+	if _, err := handle.WriteString(text); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func hashFor(sequence uint64) string { return fmt.Sprintf("%064d", sequence) }
+
+// A crash in the middle of an append used to leave a file that stopped the
+// server from starting until somebody edited the witness by hand.
+func TestCutShortAppendIsIgnoredThenRepaired(t *testing.T) {
+	full := `{"sequence":4,"hash":"` + hashFor(4) + `","witnessed_at":"2026-07-01T12:00:00Z"}`
+	for _, length := range []int{1, 10, len(full) / 2, len(full) - 1} {
+		path := filepath.Join(t.TempDir(), "anchor.jsonl")
+		first, err := OpenAnchor(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := first.Witness(3, hashFor(3)); err != nil {
+			t.Fatal(err)
+		}
+		appendTo(t, path, full[:length])
+		before, _ := os.ReadFile(path)
+
+		anchor, err := OpenAnchor(path)
+		if err != nil {
+			t.Fatalf("%d bytes of an unfinished record stopped the anchor opening: %v", length, err)
+		}
+		if anchor.Last().Sequence != 3 {
+			t.Fatalf("the last complete witness is %d", anchor.Last().Sequence)
+		}
+		// A standby opens the primary's anchor and must not write to it.
+		if after, _ := os.ReadFile(path); string(after) != string(before) {
+			t.Fatal("opening the anchor changed it")
+		}
+		if err := anchor.Witness(5, hashFor(5)); err != nil {
+			t.Fatal(err)
+		}
+		reopened, err := OpenAnchor(path)
+		if err != nil {
+			t.Fatalf("the repaired anchor does not open: %v", err)
+		}
+		if reopened.Last().Sequence != 5 {
+			t.Fatalf("the repaired anchor ends at %d", reopened.Last().Sequence)
+		}
+	}
+}
+
+// Only the newline was lost, so the witness itself is good.
+func TestUnterminatedRecordStillCounts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "anchor.jsonl")
+	record := `{"sequence":7,"hash":"` + hashFor(7) + `","witnessed_at":"2026-07-01T12:00:00Z"}`
+	if err := os.WriteFile(path, []byte(record), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	anchor, err := OpenAnchor(path)
+	if err != nil || anchor.Last().Sequence != 7 {
+		t.Fatalf("last %d, %v", anchor.Last().Sequence, err)
+	}
+	if err := anchor.Witness(8, hashFor(8)); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenAnchor(path)
+	if err != nil || reopened.Last().Sequence != 8 {
+		t.Fatalf("after appending: %v", err)
+	}
+	if content, _ := os.ReadFile(path); strings.Count(string(content), "\n") != 2 {
+		t.Fatalf("records ran together:\n%s", content)
+	}
+}
+
+func TestDamageBeforeTheLastLineIsStillFatal(t *testing.T) {
+	good := `{"sequence":1,"hash":"` + hashFor(1) + `","witnessed_at":"2026-07-01T12:00:00Z"}` + "\n"
+	for name, content := range map[string]string{
+		"malformed middle":        "{\"sequ\n" + good,
+		"malformed but finished":  good + "{\"sequ\n",
+		"no hash":                 good + `{"sequence":2}` + "\n",
+		"malformed, then cut off": "{\"sequ\n" + good + "{",
+	} {
+		path := filepath.Join(t.TempDir(), "anchor.jsonl")
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := OpenAnchor(path); err == nil {
+			t.Errorf("%s: opened", name)
+		}
+	}
+}
