@@ -160,6 +160,8 @@ and nothing has been through sustained-failure or penetration testing. See
   typed result naming the constraint and when it lifts, counted and logged
   separately from a reconciliation that actually failed. Without it a working
   governor is indistinguishable from a broken cluster on every dashboard.
+- Positive probes renew readiness before expiry, preserving continuous canary
+  holds. Relative integer weights preserve small shares across many endpoints.
 - Readiness re-measured every round rather than only after an action, and the
   world's snapshot time taken from the control plane's clock rather than from
   the last thing that happened. Both were deadlocks found by driving the
@@ -500,14 +502,10 @@ because each is a way the current code is wrong, not a missing feature.
 
 Kernel:
 
-- Readiness is refreshed only after it lapses, which resets `ReadySince`; canary
-  holds longer than the 30-second readiness TTL never complete.
 - A queue-scaled agent goal can never be reported achieved.
 - Firewall rulesets and service zones are compiled per goal but installed per
   node, so two goals with workloads on one node overwrite each other every
   round, and a rule naming another workload never resolves.
-- Canary weights can exceed the authorized step when the step is smaller than
-  the number of new endpoints.
 - A public CIDR egress rule without a port is admitted, contrary to the policy
   type's own contract. The default-drop chains sit on the host's input and
   output hooks, which needs verification on a real host.

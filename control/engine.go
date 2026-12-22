@@ -404,17 +404,9 @@ func (e *Engine) ensureProbeTarget(goal Goal, allocation string) {
 // it is healthy, and it was invisible for as long as the world's clock was
 // frozen at the last thing that happened.
 //
-// A measurement is applied only when it changes what is observably true, and
-// then it is both projected and recorded. Projecting without recording would let
-// the in-memory world run ahead of the log and quietly break the property that
-// the projection is a function of recorded history; recording every measurement
-// would append an event per allocation per round for the life of the cluster.
-// Applying only real changes keeps both: the world stays truthful, and the log
-// grows with what happened rather than with how long the cluster has been up.
-//
-// A readiness that has lapsed is a change, so an idle cluster re-records each
-// allocation about once per readiness TTL. That is the honest floor for an
-// observation that expires by design.
+// Record changes and renew a positive observation halfway through its TTL.
+// Renewing before expiry preserves an uninterrupted canary hold. Recording
+// every probe would grow the log on every reconciliation tick.
 func (e *Engine) refreshReadiness(goal Goal) error {
 	if len(e.Probers) == 0 {
 		return nil
@@ -448,10 +440,15 @@ func (e *Engine) refreshReadiness(goal Goal) error {
 			}
 			// Decided before touching anything, so an observation that changes
 			// nothing leaves both the world and the log alone.
-			was := before.Allocations[id].ReadyAt(before.Now())
+			current := before.Allocations[id]
+			was := current.ReadyAt(before.Now())
 			willBe := evidence.Observed["ready"] == "true" &&
 				(evidence.ExpiresAt.IsZero() || before.Now().Before(evidence.ExpiresAt))
-			if was == willBe {
+			ttl := evidence.ExpiresAt.Sub(evidence.ObservedAt)
+			renew := was && willBe && ttl > 0 && !current.ReadyExpiresAt.IsZero() &&
+				evidence.ExpiresAt.After(current.ReadyExpiresAt) &&
+				current.ReadyExpiresAt.Sub(before.Now()) <= ttl/2
+			if was == willBe && !renew {
 				continue
 			}
 			if err := e.World.Project(evidence); err != nil {
