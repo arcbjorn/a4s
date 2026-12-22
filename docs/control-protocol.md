@@ -86,7 +86,7 @@ server accepts a scenario only to supply starting node inventory.
 | `resources.cpu_millis` | Positive integer |
 | `resources.memory_mb` | Positive integer |
 | `privileged` | Must be false in v1alpha1 |
-| `stateful` | Must be false until volume ownership exists |
+| `stateful` | Requires a declared volume and exactly one replica |
 
 `objective` is preserved in the accepted-goal event and can guide an agent, but
 hard authorization derives from structured fields and policy.
@@ -263,6 +263,13 @@ Restore rules:
 - A granted `restore-volume` approval is required. Restore overwrites durable
   data irreversibly, so like destruction it needs a separately authenticated
   decision.
+
+Restore, backup, verification, transfer and adoption must identify a snapshot
+and its exact nonempty recorded checksum. The kernel checks the observed
+revision and the simulated plan. Successful evidence must return the same
+snapshot and checksum. A failed verification can report an unreadable copy
+without a checksum. A legacy verification without a checksum can be replayed
+but establishes no verification time.
 
 The node verifies the recorded checksum before overwriting anything, then stages
 the restored copy and verifies it again before swapping it in. Restoring a
@@ -452,7 +459,8 @@ Kernel rules:
 - Allocation exists and is not running. Stop is a required prior step, so a
   workload is never destroyed without the operator observing it stop.
 - Workload equals the allocation's workload.
-- Stateful allocations are refused until the volume ownership protocol exists.
+- Attaching a volume marks the allocation stateful. This survives detach,
+  so deletion still requires `destroy-stateful` approval.
 
 Node behavior:
 
@@ -936,7 +944,9 @@ Rules:
   is in progress, so no writer can diverge from what is being transferred.
 - Adoption advances the generation, fencing any writer still holding the origin
   node's view.
-- A move requires a granted `move-volume` approval.
+- Quiesce, transfer and adoption each require a live `move-volume` approval.
+  Transfer and adoption must name the exact snapshot and checksum in the
+  observed handoff. A transfer and its adoption require separate proposals.
 
 The origin stays authoritative until adoption. A transfer that fails leaves the
 volume where it was, with the move's snapshot still usable as a local backup.

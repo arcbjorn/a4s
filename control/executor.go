@@ -188,7 +188,7 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 		return Evidence{
 			Kind: EvidenceVolumeTransferred, Target: action.Volume.Name,
 			Observed: map[string]string{
-				"node": action.Node, "checksum": volume.Handoff.Checksum,
+				"node": action.Node, "snapshot": volume.Handoff.Snapshot, "checksum": volume.Handoff.Checksum,
 			},
 		}, nil
 
@@ -198,7 +198,7 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 		}
 		return Evidence{
 			Kind: EvidenceVolumeAdopted, Target: action.Volume.Name,
-			Observed: map[string]string{"node": action.Node},
+			Observed: map[string]string{"node": action.Node, "snapshot": action.Snapshot, "checksum": action.Volume.Checksum},
 		}, nil
 
 	case ActionDatabaseBackup:
@@ -221,7 +221,7 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 		// snapshot as verified to exercise the control path.
 		return Evidence{
 			Kind: EvidenceBackupVerified, Target: action.Volume.Name,
-			Observed: map[string]string{"snapshot": action.Snapshot, "verified": "true"},
+			Observed: map[string]string{"snapshot": action.Snapshot, "checksum": action.Volume.Checksum, "verified": "true"},
 		}, nil
 
 	case ActionApplyPolicy:
@@ -290,7 +290,7 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 		return Evidence{
 			Kind: EvidenceVolumeBackedUp, Target: action.Volume.Name,
 			Observed: map[string]string{
-				"snapshot": action.Snapshot, "location": "simulated",
+				"snapshot": action.Snapshot, "checksum": action.Volume.Checksum, "location": "simulated",
 			},
 		}, nil
 
@@ -300,7 +300,7 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 		}
 		return Evidence{
 			Kind: EvidenceVolumeRestored, Target: action.Volume.Name,
-			Observed: map[string]string{"snapshot": action.Snapshot},
+			Observed: map[string]string{"snapshot": action.Snapshot, "checksum": action.Volume.Checksum},
 		}, nil
 
 	case ActionMountSecret:
@@ -452,6 +452,9 @@ func simulateAction(world *World, action Action) error {
 			volume.Owner = action.Target
 			volume.Generation++
 		}
+		// Detach releases the writer lease. The allocation remains stateful
+		// until deletion, even if a later goal drops its volume declaration.
+		allocation.Stateful = true
 		if allocation.Volumes == nil {
 			allocation.Volumes = make(map[string]uint64)
 		}

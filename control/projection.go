@@ -204,6 +204,9 @@ func projectInto(world *World, evidence Evidence) error {
 			volume.Owner = owner
 			volume.Generation++
 		}
+		// Detach releases the writer lease. The allocation remains stateful
+		// until deletion, even if a later goal drops its volume declaration.
+		allocation.Stateful = true
 		if allocation.Volumes == nil {
 			allocation.Volumes = make(map[string]uint64)
 		}
@@ -463,6 +466,15 @@ func projectInto(world *World, evidence Evidence) error {
 		}
 		if _, known := volume.Snapshots[snapshot]; !known {
 			return fmt.Errorf("verification names unknown snapshot %q of volume %q", snapshot, evidence.Target)
+		}
+		// Older simulations omitted the checksum. They can still be replayed,
+		// but cannot establish a verified recovery point.
+		checksum := evidence.Observed["checksum"]
+		if checksum == "" {
+			return nil
+		}
+		if checksum != volume.Snapshots[snapshot] {
+			return fmt.Errorf("verification of snapshot %q does not match the recorded checksum", snapshot)
 		}
 		volume.VerifiedSnapshot = snapshot
 		if !evidence.ObservedAt.IsZero() {

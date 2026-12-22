@@ -166,6 +166,14 @@ func (k Kernel) Authorize(actor AgentDescriptor, goal Goal, world World, proposa
 		if action.Kind == ActionStopAllocation && drains[action.Target] {
 			return fmt.Errorf("stop of %q requires a separate proposal after drain", action.Target)
 		}
+		// A simulated backup or transfer cannot establish a recovery point.
+		// Bind recovery actions to evidence from before this proposal too.
+		switch action.Kind {
+		case ActionRestoreSnapshot, ActionBackupSnapshot, ActionVerifyBackup, ActionTransferVolume, ActionAdoptVolume:
+			if err := validateAction(goal, world, action); err != nil {
+				return fmt.Errorf("action %q: %w", action.ID, err)
+			}
+		}
 		if err := validateAction(goal, sim, action); err != nil {
 			return fmt.Errorf("action %q: %w", action.ID, err)
 		}
@@ -550,6 +558,27 @@ func validateQuiesceVolume(goal Goal, world World, action Action) error {
 	return nil
 }
 
+func validateRecordedSnapshot(volume *Volume, action Action) error {
+	checksum, known := volume.Snapshots[action.Snapshot]
+	if !known || action.Snapshot == "" {
+		return fmt.Errorf("snapshot %q of volume %q was never recorded", action.Snapshot, action.Volume.Name)
+	}
+	if checksum == "" || action.Volume.Checksum != checksum {
+		return fmt.Errorf("snapshot %q of volume %q requires its recorded checksum", action.Snapshot, action.Volume.Name)
+	}
+	return nil
+}
+
+func validateHandoffSnapshot(goal Goal, world World, volume *Volume, action Action) error {
+	if !hasApproval(world, goal.ID, "move-volume") {
+		return fmt.Errorf("moving volume %q requires move-volume approval", volume.Name)
+	}
+	if action.Snapshot != volume.Handoff.Snapshot || action.Volume.Checksum != volume.Handoff.Checksum {
+		return fmt.Errorf("volume %q requires the handoff snapshot and checksum", volume.Name)
+	}
+	return validateRecordedSnapshot(volume, action)
+}
+
 func validateTransferVolume(goal Goal, world World, action Action) error {
 	if action.Volume == nil {
 		return fmt.Errorf("transfer volume requires a volume reference")
@@ -570,7 +599,7 @@ func validateTransferVolume(goal Goal, world World, action Action) error {
 			action.Node, volume.Handoff.To)
 	}
 
-	return nil
+	return validateHandoffSnapshot(goal, world, volume, action)
 }
 
 func validateAdoptVolume(goal Goal, world World, action Action) error {
@@ -594,7 +623,7 @@ func validateAdoptVolume(goal Goal, world World, action Action) error {
 			action.Node, volume.Handoff.To)
 	}
 
-	return nil
+	return validateHandoffSnapshot(goal, world, volume, action)
 }
 
 func validateDatabaseBackup(goal Goal, world World, action Action) error {
@@ -634,15 +663,7 @@ func validateVerifyBackup(goal Goal, world World, action Action) error {
 	}
 	// Only a recorded snapshot can be verified; there is nothing else whose
 	// recoverability is meaningful to check.
-	if _, known := volume.Snapshots[action.Snapshot]; !known {
-		return fmt.Errorf("snapshot %q of volume %q was never recorded",
-			action.Snapshot, action.Volume.Name)
-	}
-	// Verification is read-only: it restores into scratch space and
-	// discards. It needs no approval and can run against a live volume,
-	// which is what lets it happen on a schedule without disruption.
-
-	return nil
+	return validateRecordedSnapshot(volume, action)
 }
 
 func validatePruneSnapshots(goal Goal, world World, action Action) error {
@@ -810,12 +831,7 @@ func validateBackupSnapshot(goal Goal, world World, action Action) error {
 	}
 	// Only a verified snapshot may be shipped. Backing up unverified
 	// content would put something off-host that nobody has checked.
-	if _, known := volume.Snapshots[action.Snapshot]; !known {
-		return fmt.Errorf("snapshot %q of volume %q was never recorded",
-			action.Snapshot, action.Volume.Name)
-	}
-
-	return nil
+	return validateRecordedSnapshot(volume, action)
 }
 
 func validateRestoreSnapshot(goal Goal, world World, action Action) error {
@@ -834,9 +850,8 @@ func validateRestoreSnapshot(goal Goal, world World, action Action) error {
 	//
 	// A snapshot recorded as backed up remains restorable even when the
 	// node's local copy is gone, which is exactly the host-loss case.
-	if _, known := volume.Snapshots[action.Snapshot]; !known {
-		return fmt.Errorf("snapshot %q of volume %q was never recorded",
-			action.Snapshot, action.Volume.Name)
+	if err := validateRecordedSnapshot(volume, action); err != nil {
+		return err
 	}
 	// Restoring over a live writer would replace the filesystem underneath
 	// a running process.

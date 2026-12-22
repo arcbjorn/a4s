@@ -102,7 +102,7 @@ func TestSuccessfulVerificationRecordsTime(t *testing.T) {
 
 	world, err := Project(world, Evidence{
 		Kind: EvidenceBackupVerified, Target: "app-data", ObservedAt: observedAt,
-		Observed: map[string]string{"snapshot": "s1", "verified": "true"},
+		Observed: map[string]string{"snapshot": "s1", "verified": "true", "checksum": "s1-checksum"},
 	})
 	if err != nil {
 		t.Fatal(err)

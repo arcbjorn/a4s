@@ -379,3 +379,82 @@ func TestStorageAgentCannotPlaceWorkloads(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoveryBindsActionAndEvidenceToSnapshot(t *testing.T) {
+	goal := statefulScenario(t).Goal
+	kernel := Kernel{Policy: DefaultPolicy()}
+	for _, kind := range []ActionKind{ActionRestoreSnapshot, ActionBackupSnapshot, ActionVerifyBackup, ActionTransferVolume, ActionAdoptVolume} {
+		t.Run(string(kind), func(t *testing.T) {
+			world := handoffWorld(t, goal)
+			world.Approvals["restore"] = &Approval{ID: "restore", GoalID: goal.ID, Scope: "restore-volume", Granted: true, IssuedBy: "operator:test"}
+			volume := world.Volumes["app-data"]
+			volume.Snapshots = map[string]string{"s1": "abc", "s2": "abc"}
+			action := Action{Kind: kind, Target: volume.Name, Node: volume.Node, Volume: volumeRef(), Snapshot: "s1"}
+			moving := kind == ActionTransferVolume || kind == ActionAdoptVolume
+			if moving {
+				action.Node = "other"
+				volume.Handoff = &VolumeHandoff{From: "base", To: "other", Phase: HandoffSnapshotted, Snapshot: "s1", Checksum: "abc"}
+				if kind == ActionAdoptVolume {
+					volume.Handoff.Phase = HandoffTransferred
+				}
+			}
+			authorize := func() error {
+				return kernel.Authorize(storageAgent(), goal, world, handoffProposal(goal, world, action))
+			}
+			for _, checksum := range []string{"", "wrong"} {
+				action.Volume.Checksum = checksum
+				if err := authorize(); err == nil {
+					t.Fatalf("accepted checksum %q", checksum)
+				}
+			}
+			action.Volume.Checksum = "abc"
+			if err := authorize(); err != nil {
+				t.Fatal(err)
+			}
+			evidence, err := NewMemoryExecutor(world).Execute(action)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := AdmitActionEvidence(action, evidence); err != nil {
+				t.Fatal(err)
+			}
+			evidence.Observed["snapshot"] = "s2"
+			if err := AdmitActionEvidence(action, evidence); err == nil {
+				t.Fatal("accepted another snapshot with the same checksum")
+			}
+			evidence.Observed["snapshot"] = "s1"
+			evidence.Observed["checksum"] = "wrong"
+			if err := AdmitActionEvidence(action, evidence); err == nil {
+				t.Fatal("accepted mismatched result checksum")
+			}
+			if kind == ActionVerifyBackup {
+				if _, err := Project(world, evidence); err == nil {
+					t.Fatal("projected mismatched verification")
+				}
+				delete(evidence.Observed, "checksum")
+				if err := AdmitActionEvidence(action, evidence); err == nil {
+					t.Fatal("accepted a verification without a checksum")
+				}
+				replayed, err := Project(world, evidence)
+				if err != nil || replayed.Volumes[volume.Name].VerifiedSnapshot != "" {
+					t.Fatalf("replay of legacy verification: %v, %v", replayed.Volumes[volume.Name], err)
+				}
+				evidence.Observed["verified"] = "false"
+				if err := AdmitActionEvidence(action, evidence); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if moving {
+				action.Snapshot = "s2"
+				if err := authorize(); err == nil {
+					t.Fatal("changed the moving snapshot")
+				}
+				action.Snapshot = "s1"
+				delete(world.Approvals, "move")
+				if err := authorize(); err == nil {
+					t.Fatal("move continued without approval")
+				}
+			}
+		})
+	}
+}

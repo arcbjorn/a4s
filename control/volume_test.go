@@ -425,6 +425,9 @@ func TestStatefulWorkloadConverges(t *testing.T) {
 		t.Fatalf("volume is not owned by the allocation: %+v", volume)
 	}
 	allocation := world.Allocations["app-0"]
+	if !allocation.Stateful {
+		t.Fatal("volume attachment did not arm stateful deletion policy")
+	}
 	if allocation.Volumes["app-data"] != volume.Generation {
 		t.Fatalf("allocation holds a different generation: %+v vs %+v",
 			allocation.Volumes, volume.Generation)
@@ -443,7 +446,7 @@ func TestRestoreRequiresApproval(t *testing.T) {
 	world.Volumes["app-data"].Snapshots = map[string]string{"backup-1": "abc123"}
 	world.Allocations["app-0"].Volumes = nil
 
-	ref := VolumeRef{Name: "app-data", MountPath: "/var/lib/app"}
+	ref := VolumeRef{Name: "app-data", MountPath: "/var/lib/app", Checksum: "abc123"}
 	proposal := Proposal{
 		ID: "p1", AgentID: "storage-agent", GoalID: scenario.Goal.ID,
 		BasedOnRevision: world.Revision,
