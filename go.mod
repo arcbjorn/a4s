@@ -2,6 +2,8 @@ module github.com/arcbjorn/a4s
 
 go 1.26.12
 
+toolchain go1.27.5
+
 require (
 	filippo.io/edwards25519 v1.2.0
 	github.com/arcbjorn/agentic-git v0.1.1

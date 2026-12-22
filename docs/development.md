@@ -14,9 +14,11 @@ Repository-local instructions also live in `AGENTS.md`.
 
 ## Toolchain
 
-Use Go 1.26.12 as pinned in `.go-version` and required by `go.mod`.
-CI reads the pin directly and runs `govulncheck` against the Linux build.
-The client tracks containerd v2.3.8 within the supported 2.3 series.
+Go 1.26.12 is the minimum required by `go.mod`. CI and releases use Go 1.27.5,
+pinned in `.go-version` and in the `toolchain` line of `go.mod`. Keep the two
+equal. CI reads the pin directly and runs `govulncheck` against the Linux
+build. The client tracks containerd v2.3.8 because 2.3 is the long-term
+support series.
 
 ```bash
 go version

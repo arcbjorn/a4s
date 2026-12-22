@@ -537,10 +537,11 @@ The following defects remain open after December maintenance. See the
 
 ## Known implementation constraints
 
-- Go 1.26.12 is the minimum and CI pin. The containerd client is v2.3.8,
-  x/crypto is v0.62.0 and modernc.org/sqlite is v1.64.0 (SQLite 3.54.1).
-  The dependency update grew the unstripped linux/amd64 binary built with
-  `-trimpath` from 34,229,988 to 35,091,008 bytes. The new indirect
+- Go 1.26.12 is the minimum and Go 1.27.5 is the CI and release pin. The
+  containerd client is v2.3.8, x/crypto is v0.62.0 and modernc.org/sqlite is
+  v1.64.0 (SQLite 3.54.1). The dependency and Go updates grew the unstripped
+  linux/amd64 binary built with `-trimpath` from 34,229,988 to 36,323,795
+  bytes. The new indirect
   OpenTelemetry log module belongs to the existing telemetry stack.
 - The example image digest is all zeroes and exists only for simulation. It
   cannot be pulled on a real node.
@@ -553,6 +554,9 @@ The following defects remain open after December maintenance. See the
 - The file ledger records success after host mutation. Repeated execution is
   therefore safe because each implemented container action is idempotent and
   the world projection is idempotent for replayed evidence.
+- A workload without a port is never attached to a network, so a network
+  policy it declares is admitted but never applied. The container gets an
+  empty network namespace rather than the host's.
 - Existing stopped containerd tasks are reported as an error; lifecycle repair
   is not implemented.
 - The container is hardened relative to image defaults, but it may still run as
@@ -561,21 +565,23 @@ The following defects remain open after December maintenance. See the
 
 ## Verification results
 
-Local verification on macOS arm64 used Go 1.26.12. The development
-binaries were built from `99be574`. These checks passed.
+Local verification on macOS arm64 used Go 1.27.5, with the tests repeated on
+Go 1.26.12. The development binaries were built from `99be574` with Go
+1.26.12. These checks passed.
 
 | Check | Result |
 | --- | --- |
 | Modules | `go mod tidy -diff` clean and `go mod verify` passed |
-| Tests | `go test -count=1 ./...` and `go test -race ./...` passed |
-| Static checks | `go vet ./...` for macOS arm64 and Linux amd64, pinned `gofmt -l .`, documentation links and `git diff --check` passed |
+| Tests | `go test -race -count=1 ./...` passed on both Go versions |
+| Static checks | `go vet ./...` for macOS arm64, Linux amd64 and Linux arm64, pinned `gofmt -l .`, documentation links and `git diff --check` passed |
 | Fuzzing | Four control targets for 60 seconds each and event-log open for 300 seconds passed during maintenance |
 | Vulnerability scan | `govulncheck` v1.9.0 reported four reachable findings in the original native build and none for the updated native, Linux amd64 or Linux arm64 builds |
 | Cross-compilation | Linux node test binaries compiled for amd64 and arm64 with CGO disabled |
 | Distribution | `scripts/build-release.sh 0.2.0-dev` built Linux and macOS binaries for amd64 and arm64. All four SHA-256 checksums verified |
 | Examples | All five validated, produced plans without blockers and simulated through `goal.achieved` |
 | Recovery | Backup, verification and restore reproduced all 19 events in the web-service example byte for byte as JSON |
-| Upgrade | The new CLI verified and restored a backup created by `c16cfc8` and recovered revision 7 directly from its log with the same base world |
+| Upgrade | For all five examples, this build read, planned against, backed up and restored logs written by `c16cfc8`, and `c16cfc8` did the same with logs from this build |
+| Encoding | Go 1.26.12 and 1.27.5 produced the same JSON for 4,800 generated protocol values and agreed on 40,000 strict decodes. They differ only on invalid UTF-8, which the event log now settles before hashing |
 
 The firewall script rendered the compiler output. Test doubles confirmed
 that failure to create a namespace prevents rule application and that

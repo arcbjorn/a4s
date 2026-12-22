@@ -33,8 +33,9 @@ a4s version --json
 
 ## December maintenance compatibility
 
-- The build requires Go 1.26.12. Node sessions accept one JSON value per
-  line with a 4 MiB limit in either direction.
+- The build requires Go 1.26.12 or later. Event logs move between builds made
+  with Go 1.26 and 1.27 in either direction. Node sessions accept one JSON
+  value per line with a 4 MiB limit in either direction.
 - Use one writer per event log. Leave its `.lock` file in place, including
   across restarts. Stop the prior writer before starting a new build.
 - Check goals for unbounded public CIDR egress and missing ingress ports.
