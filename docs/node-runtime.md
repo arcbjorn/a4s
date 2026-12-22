@@ -129,11 +129,11 @@ CNI plugins must be installed at `--cni-bin`. Without a network configuration in
 `--cni-conf`, the node falls back to a node-local bridge with host-local IPAM,
 which is the minimum a workload needs to be reachable from its own node.
 
-The node enrolls by proving possession of `--identity-key`, and the handshake
-agrees session keys inside the signed payload, so the channel is authenticated
-and encrypted rather than assuming a private network beneath it. `--keyset`
-trusts a rotatable controller keyset; `--key-id` with `--public-key` trusts a
-single key instead.
+The node proves possession of `--identity-key` during enrollment. Use
+`--require-encryption` and a protected network path. The server does not
+prove possession of a controller key during enrollment. Each action is
+verified against the controller keys in `--keyset` or the single key
+configured with `--key-id` and `--public-key`.
 
 With `--server` empty, the node reads `SignedAction` JSON values from standard
 input and writes one `DispatchResult` per input to standard output. That harness

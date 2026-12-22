@@ -4,14 +4,16 @@ How to move a running a4s deployment to a new build, and how to get back if it
 goes wrong. See [support matrix](support-matrix.md) for what each build
 requires.
 
-The operator API serves plain HTTP. Every request is signed, so authenticity
-does not depend on the transport, but confidentiality does: reach it over
-localhost or an authenticated tunnel rather than an untrusted network.
+The operator API serves plain HTTP. Requests are signed, but responses and
+query strings are unsigned. Use localhost or an authenticated tunnel.
 
 ## Before upgrading
 
-Take a verified backup of controller state. The event log is the only
-authoritative state a4s holds; everything else is derived from it.
+Save the base inventory, goal documents, keys and external anchor separately.
+A backup preserves event history and recorded approvals. API-submitted goals
+must be resubmitted after restart. Keep the same base world for replay.
+
+Take a verified backup while the server is running.
 
 ```bash
 a4s backup --event-log /var/lib/a4s/events.log --out /backups/events-$(date -u +%Y%m%dT%H%M%SZ).log
@@ -29,25 +31,35 @@ a4s status --server http://control:8080 --key-id ops --operator-key ~/.a4s/ops.k
 a4s version --json
 ```
 
+## December maintenance compatibility
+
+- The build requires Go 1.26.12. Node sessions accept one JSON value per
+  line with a 4 MiB limit in either direction.
+- Use one writer per event log. Leave its `.lock` file in place, including
+  across restarts. Stop the prior writer before starting a new build.
+- Check goals for unbounded public CIDR egress and missing ingress ports.
+  Review stepped wildcard cron schedules and queue worker limits.
+- Confirm recovery points carry checksums. Reissue rollback grants that
+  omit either pinned image and supply `workload.rollback_attestation` if
+  the cluster requires signed images.
+
 ## Order of operations
 
-Upgrade the server before the nodes. The server issues capabilities and the
-nodes execute them, so a server that understands fewer action kinds than its
-nodes is harmless, while the reverse means a node receives work it cannot
-perform.
+Check action compatibility before a rolling upgrade. A new server can
+issue actions an older node cannot execute.
 
-1. **Stop the server.** Running workloads are unaffected: the node supervises
-   its own desired state during a control-plane outage.
-2. **Replace the binary** and start it. Recovery is the normal startup path, so
-   the world projection rebuilds from the event log automatically. Confirm the
-   recovered revision matches what you recorded.
-3. **Upgrade one node**, confirm it re-enrolls and its workloads stay running,
-   then continue with the rest.
+1. Stop the server. Nodes continue supervising their local desired state.
+2. Replace the server binary and verify recovery with the same base scenario
+   while the daemon is stopped. Compare the recovered revision with the
+   recorded revision and account for any intervening events.
 
-```bash
-# On the server, after replacing the binary:
-a4s server --event-log /var/lib/a4s/events.log --status
-```
+   ```bash
+   a4s server --event-log /var/lib/a4s/events.log --file scenario.json --status
+   ```
+
+3. Start the server and resubmit saved API goals.
+4. Upgrade one node and confirm it re-enrolls and its workloads stay running.
+   Then continue with the rest.
 
 A node is upgraded by replacing its binary and restarting it. Actions the
 server already dispatched are replayed on reconnect; the durable idempotency
@@ -70,9 +82,9 @@ capabilities. See `a4s keys list` for the current state.
 
 ## Rolling back a workload
 
-A failed deployment is a workload concern, not a a4s upgrade concern. When a
-new image fails, a4s blocks the goal and names the last known-good digest
-rather than silently reverting.
+For a running server, submit a signed approval through the operator API.
+For offline approval, first stop the server. The target must match the
+recorded known-good image and the grant subject must match the goal image.
 
 ```bash
 a4s approve --event-log /var/lib/a4s/events.log --goal web-public \
@@ -80,8 +92,8 @@ a4s approve --event-log /var/lib/a4s/events.log --goal web-public \
   --operator you --key ~/.a4s/ops.key --key-id ops --reason "bad deploy"
 ```
 
-The approval records both versions, so the rollback holds until the goal itself
-is changed. Fixing the goal to name the known-good image ends the compensation.
+A rollback remains active while the grant is valid and the goal asks for
+the failed image. Updating the goal to the known-good image ends the rollback.
 
 ## Rolling back a4s itself
 

@@ -53,8 +53,8 @@ The design assumes any of these can occur:
 - Secret values leak through prompts, reasoning, events, logs, or evidence.
 
 The current implementation addresses agent authority, stale plans, concurrent
-mutation of one target, signed node actions, replay, node identity, an encrypted
-authenticated transport, and a baseline OCI profile. It does not yet address a
+mutation of one target, signed node actions, replay, node identity, optional session
+encryption and a baseline OCI profile. It does not yet address a
 compromised node or controller.
 
 ## Trust boundaries
@@ -218,24 +218,21 @@ schemas. Each a4s adapter exposes a smaller contract.
 - Post-enrollment JSON requests and replies are each bounded to 4 MiB across
   transport records, before decoding.
 
-Enrollment also agrees a session key. Both peers offer an ephemeral X25519
-share inside the payload they sign, so the key agreement is authenticated by
-the same identity keys that prove who they are: an attacker in the middle
-cannot substitute their own share without invalidating the signature. Records
-are then sealed with ChaCha20-Poly1305 under per-direction keys, with the
-sequence number as the nonce, so a reordered or replayed record fails
-authentication rather than being interpreted.
+When both peers offer ephemeral X25519 shares, the node signs a challenge
+covering both shares. The server verifies this signature. The node only
+checks the controller key ID during enrollment. A peer can name a trusted
+key without possessing it. Each action still requires a valid controller
+signature. Encrypted sessions use ChaCha20-Poly1305 with directional keys
+and a sequence number per record.
 
 The shares are ephemeral, so recording a session today and compromising a node
 identity key tomorrow does not reveal what was said. That is deliberately
 different from the sealed-secret path, which uses long-lived identity keys
 because material must survive to be decrypted later.
 
-A peer that offers no share still enrolls and runs unencrypted, which keeps an
-older node working during an upgrade. `--require-encryption` refuses those
-peers; set it on any network you do not already trust, because otherwise a
-downgrade to plaintext is available to anyone who can strip a field from the
-opening hello.
+Without `--require-encryption`, peers can negotiate plaintext. Require
+encryption and protect the path with an authenticated tunnel or trusted
+network until server authentication is implemented.
 
 ### Evidence and world integrity
 
@@ -548,8 +545,9 @@ Closed:
   restores cannot take over a running server's log.
 - Tested backup and restore, including detection of a truncated archive by
   anchoring the chain head outside the file.
-- Stop/delete lifecycle with operator-approved compensation and crash
-  reconciliation.
+- Rollback grants name two pinned images. The recovery image must be
+  known-good for the workload at approval time. If signatures are required,
+  the replacement needs its own valid attestation before retirement begins.
 - Independent readiness and liveness probes.
 - CNI and network-policy enforcement compiled from typed intent, verified
   against a real kernel.

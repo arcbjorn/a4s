@@ -50,19 +50,17 @@ node-runtime boundary:
 - A Linux node adapter for containerd pull/create/start with digest checks,
   resource limits, no-new-privileges, empty capabilities, and namespaced
   cgroups.
-- A server and node connected over an authenticated, encrypted transport:
-  nodes enroll by proving possession of their key, and the handshake agrees
-  session keys inside the signed payload so the channel cannot be read or
-  edited in transit.
+- Nodes prove possession of their enrollment keys. Sessions support
+  encryption, and actions require a trusted controller signature. Protect
+  the connection because enrollment does not authenticate the server.
 - An authenticated operator API. Each request carries a signed envelope bound
   to its method, path, and body, single-use through a nonce ledger, so a goal
   reaches a running control plane without a scenario file.
 - Cluster-wide service names, typed network policy compiled to nftables,
   verified backup and restore of controller state, and controller key rotation
   without a fleet restart.
-- Evidence signed by the node that measured it, verified before it advances the
-  world, so a compromised node cannot report a fact it did not observe or
-  attribute one to another node.
+- Signed evidence binds a report to the node that produced it. A compromised
+  node can still misreport its own observations.
 - An audit chain anchored outside its own store, which detects wholesale
   replacement of a log whose internal chain still verifies.
 - Goals from a versioned git repository, cron-scheduled and batch workloads, and

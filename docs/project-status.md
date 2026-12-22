@@ -4,9 +4,10 @@ Status date: 2026-12-22
 
 Version: `0.2.0-dev`
 
-Maturity: complete vertical slice verified on real hardware; not yet a
-production orchestrator. See "required before production" in
-[security](security.md).
+This development build has passed local tests and cross-compilation.
+Earlier revisions ran on real hardware. See
+[verification results](#verification-results) for coverage of this build
+and [security](security.md) for production blockers.
 
 ## Executive status
 
@@ -32,24 +33,15 @@ verified snapshot and online backups describe the archived chain head.
 Standby batches respect both record count and encoded response bytes. API
 read errors are distinct from an empty history.
 
-`a4s server` holds durable history and rebuilds the world projection on every
-start. Nodes enroll by proving possession of their identity key, and the session
-that follows is encrypted with keys agreed inside the signed handshake, so the
-transport does not assume a private network beneath it. An authenticated operator
-API accepts goals, approvals, and queries over HTTP, so a goal reaches a running
-control plane without a scenario file.
+The server reconstructs the world from the base inventory and durable
+history. The operator API accepts goals, approvals and queries. Keep a
+separate copy of submitted goals because API submissions are lost on
+restart or promotion.
 
-The round trip has been verified against live containerd on linux/amd64 and
-linux/arm64, including allocation networking, the gateway, and durable volumes.
-Evidence is signed by the node that measured it, the audit chain is anchored
-outside its own store, containers run under a seccomp profile, and both daemons
-ship as hardened service units.
-
-What remains before production is narrower than the platform: the gateway does
-not verify snapshot provenance independently, secret rotation still replaces the
-allocation, containers run as the image's own user unless an operator pins one,
-and nothing has been through sustained-failure or penetration testing. See
-"required before production" in [security](security.md).
+Nodes prove possession of their enrolled key and can negotiate encrypted
+sessions. The server does not prove its identity during enrollment and
+replication responses are unsigned. Use a protected network or authenticated
+tunnel. See [security](security.md) for the remaining production blockers.
 
 ## Implemented
 
@@ -92,7 +84,7 @@ and nothing has been through sustained-failure or penetration testing. See
   owns it, and an agent probe measuring provider reachability, remaining budget,
   and container liveness.
 - An operator surface: `a4s approve` issues and revokes Ed25519-signed grants
-  for the five gated decisions, and `a4s history` narrows recorded history by
+  for the six gated decisions, and `a4s history` narrows recorded history by
   goal, target, kind, or a window bounded at both ends. The filter itself is one
   implementation shared by the CLI and the operator API, so reading a log file
   and querying a running server cannot answer the same question differently.
@@ -113,8 +105,8 @@ and nothing has been through sustained-failure or penetration testing. See
 - The node publishes desired intent, queue changes and volume generations
   only after persisting them. Retrying a failed write exercises storage again.
   Duplicate detach preserves the released generation.
-- A durable node work queue with leased claims serialized against drains, bounded redelivery, stalled-task
-  reporting, and measured depth. Claims are gated on the instance being metered,
+- A durable node work queue with leased claims serialized against drains,
+  bounded redelivery, stalled-task reporting and measured depth. Claims are gated on the instance being metered,
   funded, not draining, and not already holding work, which is what makes a drain
   observe real held tasks rather than an empty slot.
 - Measured provider reachability: a node-side monitor that checks egress on a
@@ -420,12 +412,9 @@ pair.
 - Orphan discovery for a4s-managed containers absent from desired state.
 - Node attribution of evidence: the node stamps its own identity and observation
   time onto everything a runtime adapter reports.
-- Channel encryption beneath the transport. The enrollment handshake carries
-  ephemeral X25519 shares inside the signed payload, so the key agreement is
-  authenticated and a man in the middle cannot substitute their own. Records
-  are sealed with ChaCha20-Poly1305 under per-direction keys and sequence
-  nonces, which makes a reordered or replayed record fail authentication.
-  `--require-encryption` refuses a peer that does not negotiate a channel.
+- Optional channel encryption with ephemeral X25519 shares, per-direction
+  keys and sequence numbers. `--require-encryption` refuses plaintext.
+  The node signs the handshake. The controller signs individual actions.
 
 ### Linux container runtime
 
@@ -454,7 +443,7 @@ pair.
   wrong node, expired capability, idempotency-key reuse, replay after node
   restart, stale readiness, complete deletion, and an unapproved public route.
 - CI running race tests, vet, gofmt, `go mod tidy`, Linux and arm64
-  cross-builds, the example simulation, and documentation link checking. The
+  cross-builds, all example simulations and documentation link checking. The
   committed fuzz seed corpora run with the ordinary tests; fuzz campaigns are
   run locally rather than on every push.
 - Build-time version, commit, and date stamping, with a release script
@@ -502,12 +491,10 @@ node's `RuntimeObserver` performs real process, TCP, and HTTP measurements.
 
 ## Open defects from the November 2026 review
 
-A review of every package confirmed the defects below, most with a reproducing
-test, and they are not yet fixed. Everything the same review found and fixed is
-in the changelog. They are listed here rather than under "not implemented"
-because each is a way the current code is wrong, not a missing feature.
+The following defects remain open after December maintenance. See the
+[changelog](../CHANGELOG.md) for changes made during the upgrade.
 
-Kernel:
+### Kernel
 
 - Firewall rulesets and service zones are compiled per goal but installed per
   node, so two goals with workloads on one node overwrite each other every
@@ -515,7 +502,7 @@ Kernel:
 - Default-drop chains on the host's input and output hooks need verification
   on a real host.
 
-Server and event log:
+### Server and event log
 
 - Replication responses are unsigned; see [security](security.md).
 - Goals submitted over the API are held only in memory and are lost on restart
@@ -529,7 +516,7 @@ Server and event log:
 - The git source accepts a ref that moved backward, and deleting a goal file
   does not withdraw the goal.
 
-Node:
+### Node
 
 - The server is not authenticated during the handshake.
 - A ledger replay older than the attestation age is refused forever, which can
@@ -572,49 +559,37 @@ Node:
   root inside its namespace. Do not treat the current OCI profile as a complete
   production sandbox.
 
-## Last verified commands
+## Verification results
 
-The following passed on the status date:
+Local verification on macOS arm64 used Go 1.26.12. The development
+binaries were built from `99be574`. These checks passed.
 
-```bash
-go test -race ./...
-go vet ./...
-gofmt -l .
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o /tmp/a4s-node.test ./node
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/a4s ./cmd/a4s
-GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /tmp/a4s-arm64 ./cmd/a4s
-go run ./cmd/a4s validate --file examples/web-service.json
-go run ./cmd/a4s simulate --file examples/web-service.json
-./scripts/check-doc-links.sh
-./scripts/check-nftables.sh
-go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
-git diff --check
-```
+| Check | Result |
+| --- | --- |
+| Modules | `go mod tidy -diff` clean and `go mod verify` passed |
+| Tests | `go test -count=1 ./...` and `go test -race ./...` passed |
+| Static checks | `go vet ./...` for macOS arm64 and Linux amd64, pinned `gofmt -l .`, documentation links and `git diff --check` passed |
+| Fuzzing | Four control targets for 60 seconds each and event-log open for 300 seconds passed during maintenance |
+| Vulnerability scan | `govulncheck` v1.9.0 reported four reachable findings in the original native build and none for the updated native, Linux amd64 or Linux arm64 builds |
+| Cross-compilation | Linux node test binaries compiled for amd64 and arm64 with CGO disabled |
+| Distribution | `scripts/build-release.sh 0.2.0-dev` built Linux and macOS binaries for amd64 and arm64. All four SHA-256 checksums verified |
+| Examples | All five validated, produced plans without blockers and simulated through `goal.achieved` |
+| Recovery | Backup, verification and restore reproduced all 19 events in the web-service example byte for byte as JSON |
+| Upgrade | The new CLI verified and restored a backup created by `c16cfc8` and recovered revision 7 directly from its log with the same base world |
 
-`check-nftables.sh` applies the policy compiler's own output to a real Linux
-kernel and prints the resulting table, so the compiled ruleset is verified
-against nftables rather than against an assertion about its text.
+The firewall script rendered the compiler output. Test doubles confirmed
+that failure to create a namespace prevents rule application and that
+`nft` failures propagate. Docker was unavailable and the local VM service
+failed certificate verification. The new CI job for live nftables
+verification has yet to run.
+This run did not exercise a live Linux node, containerd or CNI. Earlier
+hardware results apply to the revisions tested at that time.
 
-The full round trip has been verified against a live containerd socket on
-linux/amd64 and linux/arm64, including allocation networking through CNI, the
-gateway, and durable volumes.
+## Next milestone
 
-## Exact next milestone
-
-The control plane is verified end to end: the action and evidence round trip,
-restart recovery, outage survival, encrypted transport, key rotation, backup and
-restore, rollback execution, cross-node name resolution, and firewall
-compilation, with the denial matrix exercised over the real protocol and the
-runtime adapter driven against real containerd.
-
-Four of the five milestones this section previously named are closed: evidence
-is signed by the node that measured it, the chain head is anchored outside its
-own store, containers run under a seccomp profile with user-namespace mapping
-available, and both daemons ship as hardened systemd units under a
-least-privilege identity.
-
-What remains is the operational surface a production deployment needs, in
-risk order:
+Verify this build on disposable Linux nodes. Resolve the [open defects](#open-defects-from-the-november-2026-review)
+and the remaining [security requirements](security.md#required-before-production)
+before production use. Operational priorities include the following.
 
 1. Finish the container sandbox. Seccomp and user namespaces are in place, but
    a container still runs as the image's own user unless an operator pins one,
@@ -635,6 +610,4 @@ risk order:
    but nothing elects one: stopping the primary and starting a server on the
    replica is an operator or supervisor decision.
 
-Do not treat this as production-ready until those are closed. The runtime and
-audit boundaries are proven; the sandbox boundary and sustained-failure
-behavior are not.
+Production deployment remains blocked pending these checks and fixes.
