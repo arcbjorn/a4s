@@ -52,6 +52,8 @@ stable version and no compatibility guarantee, so everything below is under
   simulation, but a server refused every one of them for naming no node.
 - The kernel refuses an action on an allocation unless it names the node
   holding that allocation.
+- An action for a node that is not connected is reported as blocked instead of
+  being recorded as dispatched with an unknown outcome.
 
 ### Control kernel
 

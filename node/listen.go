@@ -275,6 +275,8 @@ func serveSession(ctx context.Context, config SessionConfig) error {
 	return nil
 }
 
+var _ control.ReachabilityChecker = (*RegistryExecutor)(nil)
+
 // RegistryExecutor issues capabilities to whichever enrolled node an action
 // targets, so one server can drive several nodes.
 type RegistryExecutor struct {
@@ -314,6 +316,20 @@ func (e *RegistryExecutor) Bind(goalID, proposalID string, revision uint64, leas
 	for _, executor := range e.executors {
 		executor.Bind(goalID, proposalID, revision, leaseID)
 	}
+}
+
+// Reachable reports whether an action could be sent now, without sending it.
+func (e *RegistryExecutor) Reachable(action control.Action) error {
+	if action.Kind.ControlPlaneLocal() {
+		return nil
+	}
+	if action.Node == "" {
+		return fmt.Errorf("action %q does not name a node", action.ID)
+	}
+	if _, ok := e.Registry.Get(action.Node); !ok {
+		return fmt.Errorf("node %q is not connected", action.Node)
+	}
+	return nil
 }
 
 func (e *RegistryExecutor) Execute(action control.Action) (control.Evidence, error) {

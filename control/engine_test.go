@@ -1,6 +1,7 @@
 package control
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -197,4 +198,54 @@ func containsEvent(events []Event, want EventType) bool {
 		}
 	}
 	return false
+}
+
+// unreachableExecutor knows its node is away, and fails the test if it is asked
+// to execute anyway.
+type unreachableExecutor struct{ t *testing.T }
+
+func (e unreachableExecutor) Reachable(action Action) error {
+	return fmt.Errorf("node %q is not connected", action.Node)
+}
+
+func (e unreachableExecutor) Execute(action Action) (Evidence, error) {
+	e.t.Errorf("%s was dispatched to a node that is not connected", action.Kind)
+	return Evidence{}, fmt.Errorf("unexpected dispatch")
+}
+
+// A dispatch with no completion means a node may have acted without the control
+// plane learning the outcome, and an operator is told to go and check. Work that
+// never left must not be recorded that way.
+func TestUnreachableNodeRecordsNoDispatch(t *testing.T) {
+	world := remediationWorld()
+	world.Allocations["web-0"].Phase = AllocationStopped
+	world.Allocations["web-0"].Ready = false
+	projector, err := NewDurableProjector(world, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := NewEngineWith(unreachableExecutor{t}, projector, RemediationAgent{})
+	goal := spreadGoal(1, 0)
+	if err := engine.Run(goal, 3); err == nil || !strings.Contains(err.Error(), "not connected") {
+		t.Fatalf("want the missing node reported, got %v", err)
+	}
+	blocked := false
+	for _, event := range engine.Events {
+		if event.Type == EventActionDispatched {
+			t.Fatalf("history records a dispatch that never happened: %+v", event)
+		}
+		blocked = blocked || event.Type == EventGoalBlocked && event.Target == "web-0"
+	}
+	if !blocked {
+		t.Fatal("history does not say why the goal is blocked")
+	}
+	diagnosis := LogDiagnoser{}.Diagnose(goal.ID, engine.Events, projector.World())
+	for _, finding := range diagnosis.Findings {
+		if strings.Contains(finding.Cause, "without recorded completion") {
+			t.Fatalf("the diagnosis sends an operator after an action that was never sent: %+v", finding)
+		}
+	}
+	if !strings.Contains(diagnosis.Suggestion, "start the node daemon") {
+		t.Fatalf("unhelpful suggestion %q", diagnosis.Suggestion)
+	}
 }

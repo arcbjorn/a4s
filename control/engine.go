@@ -286,6 +286,18 @@ func (e *Engine) executeProposal(goal Goal, proposal Proposal, leaseID string) (
 
 	progress := false
 	for _, action := range proposal.Actions {
+		// An action whose node is known to be out of contact is not dispatched.
+		// Recording it as though it were would leave a dispatch with no
+		// completion, which history reads as a node that may have acted without
+		// the control plane learning the outcome.
+		if checker, ok := e.Executor.(ReachabilityChecker); ok {
+			if err := checker.Reachable(action); err != nil {
+				if recordErr := e.record(Event{Type: EventGoalBlocked, Actor: "coordinator", GoalID: goal.ID, ProposalID: proposal.ID, ActionID: action.ID, Target: action.Target, Kind: string(action.Kind), Message: err.Error()}); recordErr != nil {
+					return progress, recordErr
+				}
+				return progress, err
+			}
+		}
 		// Persist intent before dispatch. If completion persistence fails,
 		// recovery can query the node's idempotency ledger using this ID.
 		if err := e.record(Event{Type: EventActionDispatched, Actor: "coordinator", GoalID: goal.ID, ProposalID: proposal.ID, ActionID: action.ID, Target: action.Target, Kind: string(action.Kind), Message: string(action.Kind)}); err != nil {
