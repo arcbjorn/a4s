@@ -90,6 +90,7 @@ func (a *API) Handler() http.Handler {
 
 	// Writes.
 	mux.HandleFunc("POST /v1/goals", a.authenticated(a.submitGoal))
+	mux.HandleFunc("POST /v1/goals/{goal}/withdraw", a.authenticated(a.withdrawGoal))
 	mux.HandleFunc("POST /v1/approvals", a.authenticated(a.approve))
 	mux.HandleFunc("POST /v1/approvals/revoke", a.authenticated(a.revoke))
 	mux.HandleFunc("POST /v1/nodes/{node}/cordon", a.authenticated(a.cordon))
@@ -365,6 +366,37 @@ func (a *API) submitGoal(writer http.ResponseWriter, request *http.Request, enve
 	writeJSON(writer, http.StatusCreated, map[string]string{"goal": goal.ID})
 }
 
+// withdrawGoal stops the server driving a goal, leaving its workloads running.
+func (a *API) withdrawGoal(writer http.ResponseWriter, request *http.Request, envelope RequestEnvelope) {
+	goal := request.PathValue("goal")
+	reason, err := decodeReason(request)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := a.server.Withdraw(goal, reason, envelope.IssuedBy); err != nil {
+		http.Error(writer, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	a.config.Logger.Info("goal withdrawn", slog.String("goal", goal),
+		slog.String("operator", envelope.IssuedBy), slog.String("reason", reason))
+	writeJSON(writer, http.StatusOK, map[string]string{"goal": goal, "status": "withdrawn"})
+}
+
+// decodeReason reads the optional reason an operator gave for a decision. A
+// body that is sent must be well formed, so a typo in it is refused instead of
+// silently recording the decision without its reason.
+func decodeReason(request *http.Request) (string, error) {
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	if len(bodyFrom(request.Context())) == 0 {
+		return "", nil
+	}
+	err := decodeBody(request, &body)
+	return body.Reason, err
+}
+
 // approve records an operator-signed approval grant.
 //
 // The grant carries its own operator signature, separate from the request
@@ -395,24 +427,18 @@ func (a *API) approve(writer http.ResponseWriter, request *http.Request, _ Reque
 // decision to someone else.
 func (a *API) cordon(writer http.ResponseWriter, request *http.Request, envelope RequestEnvelope) {
 	node := request.PathValue("node")
-	var body struct {
-		Reason string `json:"reason"`
+	reason, err := decodeReason(request)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusBadRequest)
+		return
 	}
-	// A reason is optional but the body must be well-formed if sent, so a typo
-	// in the payload is refused rather than silently cordoning with no reason.
-	if raw := bodyFrom(request.Context()); len(raw) > 0 {
-		if err := decodeBody(request, &body); err != nil {
-			http.Error(writer, err.Error(), http.StatusBadRequest)
-			return
-		}
-	}
-	if err := a.server.Cordon(node, body.Reason, envelope.IssuedBy); err != nil {
+	if err := a.server.Cordon(node, reason, envelope.IssuedBy); err != nil {
 		http.Error(writer, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
 	a.config.Logger.Info("node cordoned",
 		slog.String("node", node), slog.String("operator", envelope.IssuedBy),
-		slog.String("reason", body.Reason))
+		slog.String("reason", reason))
 	writeJSON(writer, http.StatusOK, a.server.Evacuation(node))
 }
 

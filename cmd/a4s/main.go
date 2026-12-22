@@ -87,6 +87,8 @@ func (c *cli) run(args []string) error {
 		return c.restore(args[1:])
 	case "submit":
 		return c.submit(args[1:])
+	case "withdraw":
+		return c.withdraw(args[1:])
 	case "status":
 		return c.status(args[1:])
 	case "events":
@@ -161,6 +163,8 @@ than with possession of the network path:
 
   a4s submit --file scenario.json --server http://host:8443
              --key-id ID --operator-key /path [--operator NAME]
+  a4s withdraw --goal ID --server http://host:8443 --key-id ID
+               --operator-key /path [--reason TEXT]
   a4s status --server http://host:8443 --key-id ID --operator-key /path [--json]
   a4s events --server http://host:8443 --key-id ID --operator-key /path
              [--goal ID] [--target ID] [--kind KIND] [--since 1h]

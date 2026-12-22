@@ -88,7 +88,7 @@ func Explain(events []Event, target string) Explanation {
 		// A goal acceptance explains the origin of everything downstream, but
 		// only for goals that actually produced work on this target.
 		switch event.Type {
-		case EventGoalSubmitted, EventGoalAccepted:
+		case EventGoalSubmitted, EventGoalWithdrawn, EventGoalAccepted:
 			relevant = relevant || goals[event.GoalID]
 		}
 		if !relevant {
@@ -160,6 +160,9 @@ func describe(event Event) Step {
 	switch event.Type {
 	case EventGoalSubmitted:
 		step.Summary = fmt.Sprintf("%s submitted goal %q", event.Actor, event.GoalID)
+		step.Detail = event.Message
+	case EventGoalWithdrawn:
+		step.Summary = fmt.Sprintf("%s withdrew goal %q", event.Actor, event.GoalID)
 		step.Detail = event.Message
 	case EventGoalAccepted:
 		step.Summary = fmt.Sprintf("operator accepted goal %q", event.GoalID)

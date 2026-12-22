@@ -60,6 +60,8 @@ stable version and no compatibility guarantee, so everything below is under
 - Submitted goals are recorded in the event log and driven again after a restart
   or a standby promotion. They were previously held only in memory, so a
   restarted server drove nothing until each goal was submitted again.
+- `a4s withdraw` and `POST /v1/goals/{goal}/withdraw` stop driving a goal and
+  leave its workloads running.
 - The goal in `a4s server --file` takes effect when the file changes. It no
   longer reverts goals updated or withdrawn since at every restart, and
   `--status` no longer submits it.

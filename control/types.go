@@ -913,6 +913,8 @@ const (
 	// the server's own scenario file asked for. The latest one for a goal is what
 	// the server drives, so a restart rebuilds its goals from history.
 	EventGoalSubmitted EventType = "goal.submitted"
+	// EventGoalWithdrawn ends that. Nothing the goal created is removed.
+	EventGoalWithdrawn EventType = "goal.withdrawn"
 	// EventGoalAccepted marks the start of a run toward a goal.
 	EventGoalAccepted     EventType = "goal.accepted"
 	EventProposalCreated  EventType = "proposal.created"

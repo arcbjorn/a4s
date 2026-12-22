@@ -179,6 +179,33 @@ func (c *cli) submit(args []string) error {
 	return nil
 }
 
+// withdraw stops a running control plane from driving a goal.
+func (c *cli) withdraw(args []string) error {
+	flags := c.flagSet("withdraw")
+	connection := registerClientFlags(flags)
+	goal := flags.String("goal", "", "goal to stop driving")
+	reason := flags.String("reason", "", "why the goal is being withdrawn")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *goal == "" {
+		return fmt.Errorf("goal is required")
+	}
+	client, err := connection.client()
+	if err != nil {
+		return err
+	}
+	var body any
+	if *reason != "" {
+		body = map[string]string{"reason": *reason}
+	}
+	if _, err := client.do(http.MethodPost, "/v1/goals/"+url.PathEscape(*goal)+"/withdraw", body); err != nil {
+		return err
+	}
+	fmt.Fprintf(c.stdout, "goal %s is withdrawn; its workloads keep running\n", *goal)
+	return nil
+}
+
 // loadGoal reads a goal from either a full scenario document or a bare goal, so
 // the same example files used for simulation can be submitted to a server.
 func loadGoal(path string) (control.Goal, error) {

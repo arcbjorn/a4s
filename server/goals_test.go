@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -147,6 +148,72 @@ func TestLargestGoalStillReplicates(t *testing.T) {
 	}
 }
 
+func TestWithdrawnGoalStaysWithdrawn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	server := openServer(t, path)
+	if err := server.Submit(testGoal()); err != nil {
+		t.Fatal(err)
+	}
+	executor := control.NewMemoryExecutor(baseWorld())
+	if err := server.Reconcile("web-public", executorOver{executor}, webProber(executor, "web-0")()); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.Withdraw("web-public", "moved elsewhere", "arc"); err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(server *Server) {
+		t.Helper()
+		if len(server.Goals()) != 0 {
+			t.Fatal("a withdrawn goal is still driven")
+		}
+		if err := server.Reconcile("web-public", executorOver{executor}); err == nil {
+			t.Fatal("a withdrawn goal was reconciled")
+		}
+		// Withdrawing intent destroys nothing.
+		if allocation := server.World().Allocations["web-0"]; allocation == nil ||
+			allocation.Phase != control.AllocationRunning {
+			t.Fatalf("withdrawing the goal touched its workload: %+v", allocation)
+		}
+		diagnosis := server.Diagnose("web-public", nil)
+		if diagnosis.Converged || len(diagnosis.Findings) != 1 ||
+			diagnosis.Findings[0].Cause != "withdrawn" ||
+			!strings.Contains(diagnosis.Findings[0].Detail, "operator:arc: goal withdrawn: moved elsewhere") {
+			t.Fatalf("the diagnosis does not say the goal was withdrawn: %+v", diagnosis)
+		}
+	}
+	check(server)
+	server = reopen(t, server, path)
+	defer func() { server.Close() }()
+	check(server)
+
+	for name, withdraw := range map[string]func() error{
+		"twice":         func() error { return server.Withdraw("web-public", "", "arc") },
+		"unknown":       func() error { return server.Withdraw("nope", "", "arc") },
+		"unnamed":       func() error { return server.Withdraw("", "", "arc") },
+		"unattributed":  func() error { return server.Withdraw("web-public", "", "") },
+		"endless words": func() error { return server.Withdraw("web-public", strings.Repeat("x", maxReason+1), "arc") },
+	} {
+		if err := withdraw(); err == nil {
+			t.Errorf("%s: withdrawal was accepted", name)
+		}
+	}
+
+	if err := server.Submit(testGoal()); err != nil {
+		t.Fatal(err)
+	}
+	server = reopen(t, server, path)
+	if len(server.Goals()) != 1 {
+		t.Fatal("the goal did not resume when it was submitted again")
+	}
+	if err := server.Reconcile("web-public", executorOver{executor}, webProber(executor, "web-0")()); err != nil {
+		t.Fatal(err)
+	}
+	if diagnosis := server.Diagnose("web-public", nil); !diagnosis.Converged {
+		t.Fatalf("the resumed goal still reads as withdrawn: %+v", diagnosis)
+	}
+}
+
 // The scenario file is read at every start. It is a statement made once, not a
 // standing order to undo whatever was decided later.
 func TestScenarioFileDoesNotUndoLaterDecisions(t *testing.T) {
@@ -189,6 +256,14 @@ func TestScenarioFileDoesNotUndoLaterDecisions(t *testing.T) {
 		t.Fatalf("a restart reverted the operator's second update to %s", got)
 	}
 
+	if err := server.Withdraw("web-public", "", "arc"); err != nil {
+		t.Fatal(err)
+	}
+	server = reopen(t, server, path)
+	file(nextImage, false)
+	if len(server.Goals()) != 0 {
+		t.Fatal("a restart resumed a withdrawn goal")
+	}
 	// Editing the file is a new statement.
 	file(testImage, true)
 	if got := drivenImage(server); got != testImage {
@@ -239,6 +314,12 @@ func TestInvalidRecordedGoalIsSuspended(t *testing.T) {
 	if server.Status().Suspended != 1 {
 		t.Fatal("status does not count the suspended goal")
 	}
+	if err := server.Withdraw("stale", "", "arc"); err != nil {
+		t.Fatalf("a suspended goal cannot be withdrawn: %v", err)
+	}
+	if server.Status().Suspended != 0 {
+		t.Fatal("the withdrawn goal is still suspended")
+	}
 }
 
 // A decision that reached history has been made, whether or not the anchor
@@ -287,5 +368,31 @@ func TestPromotedStandbyDrivesThePrimarysGoals(t *testing.T) {
 	defer promoted.Close()
 	if got := promoted.Goals(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("promoted server drives %+v, want %+v", got, want)
+	}
+}
+
+func TestAPIWithdrawsAGoal(t *testing.T) {
+	api, key := operatorAPI(t)
+	server := api.server
+	if err := server.Submit(testGoal()); err != nil {
+		t.Fatal(err)
+	}
+	post := func(goal string, body any) int {
+		return call(t, api, key, http.MethodPost, "/v1/goals/"+goal+"/withdraw", body).Code
+	}
+	if code := post("web-public", map[string]string{"raeson": "typo"}); code != http.StatusBadRequest {
+		t.Fatalf("a misspelled reason returned %d", code)
+	}
+	if code := post("web-public", map[string]string{"reason": "retired"}); code != http.StatusOK {
+		t.Fatalf("withdrawal returned %d", code)
+	}
+	if code := post("web-public", nil); code != http.StatusUnprocessableEntity {
+		t.Fatalf("a second withdrawal returned %d", code)
+	}
+	events := server.Events()
+	last := events[len(events)-1]
+	if last.Type != control.EventGoalWithdrawn || last.Actor != "operator:arc" ||
+		last.Message != "goal withdrawn: retired" {
+		t.Fatalf("recorded %+v", last)
 	}
 }

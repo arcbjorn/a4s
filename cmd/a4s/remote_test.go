@@ -219,3 +219,24 @@ func TestClientReportsOversizedResponse(t *testing.T) {
 		t.Fatalf("want an oversized-response error, got %v", err)
 	}
 }
+
+func TestWithdrawStopsDrivingAGoal(t *testing.T) {
+	fixture := newRemoteFixture(t)
+	mustRun(t, fixture.args("submit", "--file", example("web-service.json"))...)
+	stdout := mustRun(t, fixture.args("withdraw", "--goal", "homepage-public", "--reason", "retired")...)
+	if !strings.Contains(stdout, "goal homepage-public is withdrawn; its workloads keep running") {
+		t.Fatalf("unexpected output %q", stdout)
+	}
+	if goals := fixture.instance.Goals(); len(goals) != 0 {
+		t.Fatalf("still driving %+v", goals)
+	}
+	for _, args := range [][]string{
+		fixture.args("withdraw", "--goal", "homepage-public"),
+		fixture.args("withdraw"),
+		{"withdraw", "--goal", "homepage-public", "--server", fixture.url},
+	} {
+		if _, _, err := runCLI(t, args...); err == nil {
+			t.Errorf("%v succeeded", args)
+		}
+	}
+}
