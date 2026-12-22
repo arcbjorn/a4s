@@ -467,10 +467,16 @@ unauthorized work. Restart the server; recovery is the normal startup path.
 
 ### Node unavailable
 
-A stateless workload is replaced elsewhere. A stateful workload is not: it is
-pinned to the node holding its data and is never relocated on a missing
-heartbeat alone, because a duplicate writer is worse than an outage. Recover it
-through volume backup and an explicit ownership handoff.
+Nothing that was running on the node is replaced while it is out of contact,
+because silence does not show that it stopped. New replicas are placed on other
+nodes, but a replica already assigned to the missing node stays assigned to it,
+and its goal reports `not connected`. Bring the node back, under the same
+identity key, to recover. There is no command yet for declaring a node lost for
+good; see the open defects in [project status](project-status.md).
+
+A stateful workload is pinned to the node holding its data and is never
+relocated on a missing heartbeat alone, because a duplicate writer is worse than
+an outage. Recover it through volume backup and an explicit ownership handoff.
 
 ## Productionization sequence
 
