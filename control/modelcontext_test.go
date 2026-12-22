@@ -101,7 +101,7 @@ func TestModelContextBoundsHistory(t *testing.T) {
 		})
 	}
 	// The proximate cause is near the end, so the window must keep the tail.
-	events[len(events)-1].Message = "the last thing that happened"
+	events[len(events)-1].Target = "latest"
 
 	context := BuildModelContext(goal, world, events)
 	if len(context.Events) != MaxModelEvents {
@@ -110,8 +110,24 @@ func TestModelContextBoundsHistory(t *testing.T) {
 	if !context.Truncated {
 		t.Fatal("expected truncation to be reported to the model")
 	}
-	if context.Events[len(context.Events)-1].Message != "the last thing that happened" {
+	if context.Events[len(context.Events)-1].Target != "latest" {
 		t.Fatal("expected the most recent events to be kept")
+	}
+}
+
+func TestModelPromptExcludesFreeFormEventText(t *testing.T) {
+	goal, world, _ := modelScenario(t)
+	var events []Event
+	for _, actor := range []string{"node-executor", "projection", "policy-kernel", "operator"} {
+		events = append(events, Event{GoalID: goal.ID, Actor: actor, Target: "app-0", Type: EventGoalBlocked,
+			Message: "private-runtime-detail", Evidence: &Evidence{Observed: map[string]string{"detail": "private-runtime-detail"}}})
+	}
+	prompt, err := RenderModelPrompt(BuildModelContext(goal, world, events))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(prompt, "private-runtime-detail") || !strings.Contains(prompt, "node-executor") || !strings.Contains(prompt, "goal.blocked") {
+		t.Fatal("model input should retain event attribution and omit free text")
 	}
 }
 

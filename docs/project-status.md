@@ -102,7 +102,8 @@ and nothing has been through sustained-failure or penetration testing. See
   non-converging goal. It lives in `reason`, outside the stdlib-only `control`
   package, and falls back to the deterministic `LogDiagnoser` on every failure of
   the model path, so model availability is not a dependency. Input is a redacted,
-  bounded context; output is strictly decoded and cannot express an action; every
+  bounded context that excludes event messages and node error text. Output
+  is strictly decoded and cannot express an action; every
   explanation records its model, template version, and observed revision.
 - The `a4s.agent/v1` workload-facing runtime API on a Unix socket: claim, ack,
   requeue, spend, tool authorization, and identity. Allocation identity comes
@@ -515,7 +516,6 @@ Kernel:
 - A rollback approval's target is not checked against the known-good image,
   provenance is checked for the original image rather than the rolled-back one,
   `DryRun` does not mirror `Run`'s compensation.
-- Node error text reaches the model context unredacted.
 
 Server and event log:
 

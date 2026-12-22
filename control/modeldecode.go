@@ -164,7 +164,7 @@ const ModelDiagnosisSchema = `{
 // request. It is a constant so its version is auditable.
 //
 // It tells the model it is reading data, not receiving instructions. Text in
-// the context comes from operators and controller messages, and a model that
+// the context includes operator prose, and a model that
 // treated it as direction could be steered by a goal objective.
 const ModelDiagnosisInstructions = `You explain why an infrastructure goal did not converge.
 
@@ -181,7 +181,7 @@ Rules:
 // ModelTemplateVersion identifies the instruction and schema pair above. Change
 // it whenever either changes, so a diagnosis can be attributed to the exact
 // prompt that produced it.
-const ModelTemplateVersion = "diagnose/v1"
+const ModelTemplateVersion = "diagnose/v2"
 
 // RenderModelPrompt builds the request body for a diagnosis.
 func RenderModelPrompt(context ModelContext) (string, error) {
