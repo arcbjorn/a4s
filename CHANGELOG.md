@@ -95,8 +95,9 @@ stable version and no compatibility guarantee, so everything below is under
 - A route is published again when its node no longer holds a replica.
 - A node removed from the inventory no longer causes every goal to be suspended at
   the next start, and new goals to be refused.
-- A restart while a node is cordoned or unreachable no longer suspends goals whose
-  spread needs that node.
+- A restart while nodes are cordoned or unreachable no longer suspends goals whose
+  spread needs them, or refuses to start over an unchanged scenario file. Goals are
+  accepted against the inventory instead of the nodes that happen to be up.
 - The event log schema is now version 3, and an older build refuses to open it.
 - `a4s status` and `a4s_abandoned_copies` count copies a lost node may still run.
 

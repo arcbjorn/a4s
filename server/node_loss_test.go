@@ -255,6 +255,38 @@ func TestMetGoalsDoNotRepublish(t *testing.T) {
 	}
 }
 
+// The file is read at every start. One that has not changed asks for nothing,
+// so the nodes being away is no reason to refuse to start.
+func TestOutageDoesNotRefuseGoals(t *testing.T) {
+	spread := testGoal()
+	spread.Workload.Replicas = 2
+	spread.Workload.Placement = &control.Placement{MaxPerDomain: 1}
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	first := lostCluster(t, path)
+	if applied, err := first.SubmitFile(spread); err != nil || !applied {
+		t.Fatalf("applied %v, %v", applied, err)
+	}
+	if err := first.ObserveNodes(nil); err != nil {
+		t.Fatal(err)
+	}
+	first.Close()
+
+	server := lostCluster(t, path)
+	defer server.Close()
+	if applied, err := server.SubmitFile(spread); err != nil || applied {
+		t.Fatalf("the unchanged file was not passed over: applied %v, %v", applied, err)
+	}
+	spread.Workload.NodeLoss = control.NodeLossWait
+	if applied, err := server.SubmitFile(spread); err != nil || !applied {
+		t.Fatalf("a changed file was refused during an outage: applied %v, %v", applied, err)
+	}
+	// What the inventory could never satisfy is still refused.
+	spread.Workload.Replicas = 3
+	if err := server.Submit(spread); err == nil {
+		t.Fatal("a goal that needs a third failure domain was accepted")
+	}
+}
+
 // An operator may cordon a node in the moment between an agent being allowed to
 // return it to service and that happening. The operator's decision stands, both
 // now and after a restart.
@@ -303,6 +335,39 @@ func (i interrupting) Execute(action control.Action) (control.Evidence, error) {
 		i.before()
 	}
 	return i.executorOver.Execute(action)
+}
+
+// A node taken out of the inventory can leave the scenario file asking for more
+// than there is. The file has not changed, so the server starts, and says which
+// goal it cannot drive.
+func TestUnchangedFileOutlivesARetiredNode(t *testing.T) {
+	spread := testGoal()
+	spread.Workload.Replicas = 2
+	spread.Workload.Placement = &control.Placement{MaxPerDomain: 1}
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	first := lostCluster(t, path)
+	if _, err := first.SubmitFile(spread); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.ObserveNodes([]string{"base"}); err != nil {
+		t.Fatal(err)
+	}
+	first.Close()
+
+	server, err := Open(Config{EventLog: path, Base: baseWorld()}, control.PlacementAgent{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	if applied, err := server.SubmitFile(spread); err != nil || applied {
+		t.Fatalf("applied %v, %v", applied, err)
+	}
+	if got := server.SuspendedGoals(); len(got) != 1 {
+		t.Fatalf("a goal for two failure domains is driven with one left: suspended %v", got)
+	}
+	if err := server.Submit(spread); err == nil {
+		t.Fatal("a retired node was counted as one that could hold a replica")
+	}
 }
 
 // refusingAll is a node that carries nothing out.
