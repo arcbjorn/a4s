@@ -400,6 +400,16 @@ Cordon is recorded in durable history against the operator who issued it and
 survives restart, so a machine somebody is working on does not return to the
 scheduler because the control plane bounced.
 
+### Retiring a node
+
+Cordon the node and wait until `a4s cordon` reports it drained. Then stop its
+daemon, remove its key from the server's `--node-keys` directory and its entry
+from the scenario file, and restart the server.
+
+History still mentions the node, so the server keeps it in the world without
+capacity and logs a warning naming it. Anything still assigned to it stays
+assigned and is not started elsewhere, which is why it has to be drained first.
+
 ### Running a standby
 
 A follower shortens the window in which nothing can be changed. It is not

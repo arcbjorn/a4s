@@ -529,8 +529,6 @@ The following defects remain open after December maintenance. See the
 ### Server and event log
 
 - Replication responses are unsigned; see [security](security.md).
-- Removing a node from the base world after it was ever observed stops the
-  server from starting, because replay is fatal for unknown nodes.
 - Two processes witnessing one anchor can fork it undetected, and a torn final
   anchor line prevents startup.
 - The best-effort Go history helpers omit read errors. The operator API uses

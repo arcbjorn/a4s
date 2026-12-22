@@ -123,12 +123,19 @@ func observesNothing(kind string) bool {
 	return kind == EvidenceDiagnosisRecorded
 }
 
+// unknownNodeError reports evidence about a node the world does not hold.
+type unknownNodeError struct{ kind, node string }
+
+func (e *unknownNodeError) Error() string {
+	return fmt.Sprintf("evidence %q names unknown node %q", e.kind, e.node)
+}
+
 func projectInto(world *World, evidence Evidence) error {
 	switch evidence.Kind {
 	case EvidenceImagePresent:
 		node, ok := world.Nodes[evidence.Observed["node"]]
 		if !ok {
-			return fmt.Errorf("evidence %q names unknown node %q", evidence.Kind, evidence.Observed["node"])
+			return &unknownNodeError{evidence.Kind, evidence.Observed["node"]}
 		}
 		image := evidence.Observed["image"]
 		if image == "" {
@@ -139,7 +146,7 @@ func projectInto(world *World, evidence Evidence) error {
 	case EvidenceAllocationCreated:
 		node, ok := world.Nodes[evidence.Observed["node"]]
 		if !ok {
-			return fmt.Errorf("evidence %q names unknown node %q", evidence.Kind, evidence.Observed["node"])
+			return &unknownNodeError{evidence.Kind, evidence.Observed["node"]}
 		}
 		if evidence.Target == "" {
 			return fmt.Errorf("evidence %q must name an allocation", evidence.Kind)
@@ -170,7 +177,7 @@ func projectInto(world *World, evidence Evidence) error {
 		}
 		node := evidence.Observed["node"]
 		if _, ok := world.Nodes[node]; !ok {
-			return fmt.Errorf("evidence %q names unknown node %q", evidence.Kind, node)
+			return &unknownNodeError{evidence.Kind, node}
 		}
 		// Re-creating an existing volume must not reset its ownership or
 		// generation, which would unfence a writer that has been superseded.
@@ -300,7 +307,7 @@ func projectInto(world *World, evidence Evidence) error {
 			return fmt.Errorf("evidence %q must observe a target node", evidence.Kind)
 		}
 		if _, known := world.Nodes[target]; !known {
-			return fmt.Errorf("evidence %q names unknown node %q", evidence.Kind, target)
+			return &unknownNodeError{evidence.Kind, target}
 		}
 		// Quiescence means no writer holds the volume. Recording it while an
 		// allocation still owns it would let a move begin under a live process.
@@ -365,7 +372,7 @@ func projectInto(world *World, evidence Evidence) error {
 	case EvidencePolicyApplied:
 		node, ok := world.Nodes[evidence.Target]
 		if !ok {
-			return fmt.Errorf("evidence %q names unknown node %q", evidence.Kind, evidence.Target)
+			return &unknownNodeError{evidence.Kind, evidence.Target}
 		}
 		// Recording the applied fingerprint is what lets the next round tell a
 		// node already enforcing the current policy from one that is not.
@@ -374,7 +381,7 @@ func projectInto(world *World, evidence Evidence) error {
 	case EvidenceZonePublished:
 		node, ok := world.Nodes[evidence.Target]
 		if !ok {
-			return fmt.Errorf("evidence %q names unknown node %q", evidence.Kind, evidence.Target)
+			return &unknownNodeError{evidence.Kind, evidence.Target}
 		}
 		// Recording what the resolver accepted is what lets the next round tell
 		// an already-current node from one that still needs the update.
@@ -386,7 +393,7 @@ func projectInto(world *World, evidence Evidence) error {
 	case EvidenceImagesCollected:
 		node, ok := world.Nodes[evidence.Target]
 		if !ok {
-			return fmt.Errorf("evidence %q names unknown node %q", evidence.Kind, evidence.Target)
+			return &unknownNodeError{evidence.Kind, evidence.Target}
 		}
 		// A dry run lists what it would reclaim and reclaims nothing. Treating
 		// that list as removed would make the world forget images still on
@@ -561,7 +568,7 @@ func projectInto(world *World, evidence Evidence) error {
 	case EvidenceNodeCordoned:
 		node, ok := world.Nodes[evidence.Target]
 		if !ok {
-			return fmt.Errorf("evidence %q names unknown node %q", evidence.Kind, evidence.Target)
+			return &unknownNodeError{evidence.Kind, evidence.Target}
 		}
 		node.Cordoned = true
 		node.CordonReason = evidence.Observed["reason"]
@@ -569,7 +576,7 @@ func projectInto(world *World, evidence Evidence) error {
 	case EvidenceNodeUncordoned:
 		node, ok := world.Nodes[evidence.Target]
 		if !ok {
-			return fmt.Errorf("evidence %q names unknown node %q", evidence.Kind, evidence.Target)
+			return &unknownNodeError{evidence.Kind, evidence.Target}
 		}
 		node.Cordoned = false
 		node.CordonReason = ""
@@ -577,7 +584,7 @@ func projectInto(world *World, evidence Evidence) error {
 	case EvidenceNodeReachable, EvidenceNodeUnreachable:
 		node, ok := world.Nodes[evidence.Target]
 		if !ok {
-			return fmt.Errorf("evidence %q names unknown node %q", evidence.Kind, evidence.Target)
+			return &unknownNodeError{evidence.Kind, evidence.Target}
 		}
 		// Only health changes. A cordon is a separate decision and must survive
 		// a node going away and coming back, or a machine an operator took out
@@ -738,7 +745,7 @@ func projectInto(world *World, evidence Evidence) error {
 	case EvidenceProviderReachable:
 		node, ok := world.Nodes[evidence.Observed["node"]]
 		if !ok {
-			return fmt.Errorf("evidence %q names unknown node %q", evidence.Kind, evidence.Observed["node"])
+			return &unknownNodeError{evidence.Kind, evidence.Observed["node"]}
 		}
 		provider := evidence.Target
 		if provider == "" {

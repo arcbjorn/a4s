@@ -1,6 +1,7 @@
 package control
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 )
@@ -40,14 +41,44 @@ func NewDurableProjector(base World, source EvidenceSource) (*DurableProjector, 
 	if err != nil {
 		return nil, fmt.Errorf("replay evidence: %w", err)
 	}
-	for index, item := range evidence {
-		next, err := Project(projector.world, item)
-		if err != nil {
-			return nil, fmt.Errorf("replay evidence %d (%s for %q): %w", index+1, item.Kind, item.Target, err)
-		}
-		projector.world = next
+	if projector.world, err = replay(projector.world, evidence); err != nil {
+		return nil, err
 	}
 	return projector, nil
+}
+
+// AbsentNodeReason is the cordon reason of a node that history mentions and the
+// base world does not.
+const AbsentNodeReason = "recorded in history but absent from the node inventory"
+
+// replay projects recorded evidence onto a base world.
+//
+// History outlives the inventory it was recorded against. An operator removes a
+// node they retired, or reads a log without the scenario it was served with, and
+// what the log says about that node still happened. Refusing to replay it would
+// keep the server down over a machine nobody has any more, and leaving it out
+// would forget the allocations and data recorded there, so that a stateful
+// workload would be started again on an empty volume.
+//
+// The node is therefore stood in for: cordoned and without capacity, so nothing
+// is placed on it, and still holding what history put there. Only replay does
+// this. Live evidence about a node the operator never described is refused.
+func replay(world World, evidence []Evidence) (World, error) {
+	for index, item := range evidence {
+		next, err := Project(world, item)
+		var unknown *unknownNodeError
+		for errors.As(err, &unknown) && unknown.node != "" && world.Nodes[unknown.node] == nil {
+			world.Nodes[unknown.node] = &Node{
+				ID: unknown.node, Cordoned: true, CordonReason: AbsentNodeReason,
+			}
+			next, err = Project(world, item)
+		}
+		if err != nil {
+			return World{}, fmt.Errorf("replay evidence %d (%s for %q): %w", index+1, item.Kind, item.Target, err)
+		}
+		world = next
+	}
+	return world, nil
 }
 
 func (p *DurableProjector) World() World {
@@ -114,12 +145,8 @@ func (p *DurableProjector) Rebuild(source EvidenceSource) error {
 		if err != nil {
 			return fmt.Errorf("replay evidence: %w", err)
 		}
-		for index, item := range evidence {
-			next, err := Project(rebuilt, item)
-			if err != nil {
-				return fmt.Errorf("replay evidence %d (%s for %q): %w", index+1, item.Kind, item.Target, err)
-			}
-			rebuilt = next
+		if rebuilt, err = replay(rebuilt, evidence); err != nil {
+			return err
 		}
 	}
 	p.world = rebuilt
