@@ -42,6 +42,9 @@ stable version and no compatibility guarantee, so everything below is under
 - Every request to a node has an answer limit, and a connection to a host that
   vanished is given up on within about 30 seconds. One silent node could
   previously stall every goal without limit.
+- The node daemon reconnects by itself, with backoff, when its session ends or
+  enrollment is refused. It previously exited cleanly when the server stopped,
+  which `Restart=on-failure` does not restart.
 
 ### Control kernel
 

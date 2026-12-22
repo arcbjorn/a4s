@@ -129,6 +129,11 @@ CNI plugins must be installed at `--cni-bin`. Without a network configuration in
 `--cni-conf`, the node falls back to a node-local bridge with host-local IPAM,
 which is the minimum a workload needs to be reachable from its own node.
 
+The daemon keeps one session with the server and reconnects by itself when it
+ends, waiting up to 1 second at first and never more than 30. A refused enrollment is retried
+as well, since it is corrected on the server. Workloads and their supervision do
+not depend on the session.
+
 The node proves possession of `--identity-key` during enrollment. Use
 `--require-encryption` and a protected network path. The server does not
 prove possession of a controller key during enrollment. Each action is

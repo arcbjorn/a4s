@@ -221,14 +221,29 @@ func (l *Listener) enroll(conn net.Conn) {
 // node's local trust map cannot direct it.
 func DialServer(ctx context.Context, network, address string, nodeID string,
 	nodeKey ed25519.PrivateKey, dispatcher *Dispatcher, timeout time.Duration) error {
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, network, address)
+	return serveSession(ctx, SessionConfig{
+		Network: network, Address: address, NodeID: nodeID, NodeKey: nodeKey,
+		Dispatcher: dispatcher, HandshakeTimeout: timeout,
+	})
+}
+
+func serveSession(ctx context.Context, config SessionConfig) error {
+	timeout := config.HandshakeTimeout
+	if timeout <= 0 {
+		timeout = DefaultHandshakeTimeout
+	}
+	dispatcher := config.Dispatcher
+	dialer := net.Dialer{Timeout: timeout}
+	conn, err := dialer.DialContext(ctx, config.Network, config.Address)
 	if err != nil {
 		return fmt.Errorf("dial server: %w", err)
 	}
 	defer conn.Close()
+	if err := configureSession(conn); err != nil {
+		return err
+	}
 
-	negotiated, serverKeyID, err := connectToServer(conn, nodeID, nodeKey, timeout)
+	negotiated, serverKeyID, err := connectToServer(conn, config.NodeID, config.NodeKey, timeout)
 	if err != nil {
 		return err
 	}
@@ -251,6 +266,9 @@ func DialServer(ctx context.Context, network, address string, nodeID string,
 	// not stop the node until the server happened to close the socket.
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
+	if config.OnConnect != nil {
+		config.OnConnect(serverKeyID)
+	}
 	if err := Serve(ctx, dispatcher, stream, stream); err != nil && ctx.Err() == nil {
 		return err
 	}

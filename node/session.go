@@ -1,7 +1,10 @@
 package node
 
 import (
+	"context"
+	"crypto/ed25519"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -196,3 +199,84 @@ func (c *NodeConnection) Close() error {
 }
 
 var errSessionClosed = fmt.Errorf("closed by the server")
+
+// Reconnect delays. The ceiling stays well inside control.NodeFailureGrace, so
+// a node that is waiting out its longest delay is back before the control plane
+// decides the machine has failed.
+const (
+	DefaultReconnectMin = time.Second
+	DefaultReconnectMax = 30 * time.Second
+)
+
+// SessionConfig describes how a node stays connected to its server.
+type SessionConfig struct {
+	Network string
+	Address string
+	NodeID  string
+	NodeKey ed25519.PrivateKey
+	// Dispatcher outlives any one connection, so the idempotency ledger and
+	// lease records span a reconnect.
+	Dispatcher       *Dispatcher
+	HandshakeTimeout time.Duration
+	// ReconnectMin and ReconnectMax bound the delay between attempts.
+	ReconnectMin time.Duration
+	ReconnectMax time.Duration
+	// OnConnect reports a completed enrollment, and OnDisconnect why a session
+	// or an attempt ended and how long until the next one. Both are optional.
+	OnConnect    func(serverKeyID string)
+	OnDisconnect func(err error, retryIn time.Duration)
+}
+
+// MaintainSession keeps a node connected until the context ends.
+//
+// Losing the server is an ordinary event for a node: it restarts for an
+// upgrade, or the network between them drops. Returning then would end the
+// daemon, and with it the supervisor that keeps workloads running precisely
+// while the server is away.
+//
+// A refused enrollment is retried as well. The refusal is fixed on the server,
+// and a node that gave up would need a person to visit it afterwards.
+func MaintainSession(ctx context.Context, config SessionConfig) error {
+	if config.Dispatcher == nil {
+		return fmt.Errorf("a node session requires a dispatcher")
+	}
+	if len(config.NodeKey) != ed25519.PrivateKeySize {
+		// Retrying cannot repair a key this process was started with.
+		return fmt.Errorf("node identity key is invalid")
+	}
+	shortest, longest := config.ReconnectMin, config.ReconnectMax
+	if shortest <= 0 {
+		shortest = DefaultReconnectMin
+	}
+	if longest < shortest {
+		longest = max(shortest, DefaultReconnectMax)
+	}
+
+	delay := shortest
+	for {
+		started := time.Now()
+		err := serveSession(ctx, config)
+		if ctx.Err() != nil {
+			return nil
+		}
+		// Only a session that held resets the delay. One that is accepted and
+		// dropped at once would otherwise be retried at the fastest rate forever.
+		if time.Since(started) > longest {
+			delay = shortest
+		}
+		// Jittered, so a fleet cut off at the same moment does not return at the
+		// same moment.
+		wait := delay/2 + rand.N(delay/2+1)
+		if config.OnDisconnect != nil {
+			config.OnDisconnect(err, wait)
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-timer.C:
+		}
+		delay = min(delay*2, longest)
+	}
+}
