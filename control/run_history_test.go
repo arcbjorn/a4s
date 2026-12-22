@@ -112,6 +112,62 @@ func (r *quietRig) tick() error {
 	return engine.Run(r.goal, 3)
 }
 
+// A goal at rest used to add two events a tick and a readiness renewal every
+// fifteen seconds, forever.
+func TestGoalAtRestStopsWritingHistory(t *testing.T) {
+	rig := newQuietRig(t, nil)
+	for range 720 { // an hour
+		if err := rig.tick(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := strings.Join(rig.sink.types(), " "); got != "goal.accepted goal.achieved" {
+		t.Fatalf("an hour at rest recorded: %s", got)
+	}
+	allocation := rig.projector.World().Allocations["web-0"]
+	if !allocation.ReadyAt(rig.now) || allocation.ReadyFor(rig.now) < 59*time.Minute {
+		t.Fatalf("readiness was not carried: ready for %s", allocation.ReadyFor(rig.now))
+	}
+}
+
+// The change is what history is for, and so is what the goal says after it.
+func TestChangeAfterRestIsRecordedInFull(t *testing.T) {
+	rig := newQuietRig(t, nil)
+	for range 10 {
+		if err := rig.tick(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rig.sink.events = nil
+
+	rig.ready = false
+	for range 5 {
+		if err := rig.tick(); err == nil {
+			t.Fatal("an unready workload satisfied its goal")
+		}
+	}
+	want := "goal.accepted observation.recorded goal.blocked goal.accepted goal.blocked"
+	if got := strings.Join(rig.sink.types(), " "); got != want {
+		t.Fatalf("failing recorded: %s\nwant: %s", got, want)
+	}
+	diagnosis := LogDiagnoser{}.Diagnose(rig.goal.ID, rig.sink.events, rig.projector.World())
+	if diagnosis.Converged {
+		t.Fatal("the diagnosis reads a blocked goal as converged")
+	}
+
+	rig.sink.events = nil
+	rig.ready = true
+	for range 5 {
+		if err := rig.tick(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want = "goal.accepted observation.recorded goal.achieved goal.accepted goal.achieved"
+	if got := strings.Join(rig.sink.types(), " "); got != want {
+		t.Fatalf("recovering recorded: %s\nwant: %s", got, want)
+	}
+}
+
 // A run can fail after doing something and the next find nothing wrong. If that
 // next run were taken for a repeat of the ones before the failure, history would
 // go on saying the goal is blocked.
@@ -201,5 +257,85 @@ func TestRunHistoryTellsRunsApart(t *testing.T) {
 	runs.forget("a")
 	if runs.repeats("a", blocked("no capacity")) {
 		t.Fatal("a forgotten run was remembered")
+	}
+}
+
+// During a rollout the length of a healthy run and the last version seen
+// serving decide what happens next, and both have to survive a restart.
+func TestRenewalsAreRecordedDuringARollout(t *testing.T) {
+	const previous = "registry.example/web@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+	rig := newQuietRig(t, func(world *World) {
+		old := *world.Allocations["web-0"]
+		old.ID, old.Replica, old.Node, old.Image = "web-1", 1, "node-b", previous
+		world.Allocations["web-1"] = &old
+	})
+	base := rig.projector.World()
+	for range 12 {
+		_ = rig.tick()
+	}
+	live := rig.projector.World()
+	restarted, err := NewDurableProjector(base, rig.sink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed := restarted.World()
+	for _, id := range []string{"web-0", "web-1"} {
+		held := replayed.Allocations[id].ReadyFor(rig.now)
+		if want := live.Allocations[id].ReadyFor(rig.now); held != want || held != time.Minute {
+			t.Fatalf("%s: a restart remembers %s of a hold that has lasted %s", id, held, want)
+		}
+	}
+	if replayed.KnownGood["web"] != live.KnownGood["web"] {
+		t.Fatalf("a restart would roll back to %s instead of %s",
+			replayed.KnownGood["web"], live.KnownGood["web"])
+	}
+}
+
+func TestExtendReadinessRefusesAnyOtherChange(t *testing.T) {
+	start := remediationWorld().ObservedAt
+	extend := func(change func(*World), evidence func(*Evidence)) (bool, World) {
+		t.Helper()
+		rig := newQuietRig(t, change)
+		observation := Evidence{
+			Kind: EvidenceAllocationReady, Target: "web-0", Source: "node:node-a",
+			ObservedAt: start.Add(20 * time.Second), ExpiresAt: start.Add(50 * time.Second),
+			Observed: map[string]string{"ready": "true"},
+		}
+		if evidence != nil {
+			evidence(&observation)
+		}
+		before := rig.projector.World()
+		extended := rig.projector.ExtendReadiness(observation)
+		after := rig.projector.World()
+		if after.Revision != before.Revision {
+			t.Fatal("an extension moved the revision")
+		}
+		if held := after.Allocations["web-0"]; !extended && held != nil &&
+			!held.ReadyExpiresAt.Equal(before.Allocations["web-0"].ReadyExpiresAt) {
+			t.Fatal("a refused extension took effect")
+		}
+		return extended, after
+	}
+
+	if ok, world := extend(nil, nil); !ok ||
+		!world.Allocations["web-0"].ReadyExpiresAt.Equal(start.Add(50*time.Second)) {
+		t.Fatal("a plain renewal was refused")
+	}
+	for name, test := range map[string]struct {
+		world    func(*World)
+		evidence func(*Evidence)
+	}{
+		"unknown allocation": {evidence: func(e *Evidence) { e.Target = "web-9" }},
+		"not ready":          {evidence: func(e *Evidence) { e.Observed["ready"] = "false" }},
+		"never expires":      {evidence: func(e *Evidence) { e.ExpiresAt = time.Time{} }},
+		"earlier expiry":     {evidence: func(e *Evidence) { e.ExpiresAt = start.Add(time.Second) }},
+		"already lapsed":     {evidence: func(e *Evidence) { e.ObservedAt = start.Add(DefaultReadinessTTL) }},
+		"never held":         {world: func(w *World) { w.Allocations["web-0"].Ready = false }},
+		"clears a backoff":   {world: func(w *World) { w.Backoff = map[string]*Backoff{"web-0": {Failures: 1}} }},
+		"new known good":     {world: func(w *World) { w.KnownGood["web"] = "another" }},
+	} {
+		if ok, _ := extend(test.world, test.evidence); ok {
+			t.Errorf("%s: extended without being recorded", name)
+		}
 	}
 }

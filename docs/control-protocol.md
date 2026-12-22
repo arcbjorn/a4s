@@ -640,8 +640,12 @@ security boundary, not a naming detail. The component that started a container
 is not permitted to declare that container healthy.
 
 When a fresh positive measurement extends readiness and at most half its
-TTL remains, reconciliation records a renewal. This keeps `ReadySince`
-continuous across long canary holds. A gap through expiry resets the hold.
+TTL remains, reconciliation renews it. While a workload runs more than one
+version the renewal is recorded, which keeps `ReadySince` continuous across long
+canary holds and across a restart. Otherwise only the expiry in the live
+projection moves, without a record or a new revision, and a restarted server
+measures every goal's workloads before it acts on any. A gap through expiry
+resets the hold.
 Canary endpoint weights are relative integers. Both version groups scale by
 the same factor when a share is smaller than its endpoint count.
 
