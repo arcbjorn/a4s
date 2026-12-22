@@ -29,6 +29,10 @@ func TestSettlingWaitsForKnownNodes(t *testing.T) {
 			t.Errorf("%s: settling = %v, want %v", test.name, got, test.want)
 		}
 	}
+	known["b"].Cordoned = true
+	if settling(0, known, []string{"a"}) {
+		t.Error("waited for a node that is out of service")
+	}
 	if settling(0, nil, nil) {
 		t.Error("a server that knows no nodes has nothing to wait for")
 	}

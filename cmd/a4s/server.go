@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/arcbjorn/agentic-git/pkg/gitcmd"
@@ -170,6 +171,9 @@ func (c *cli) runServer(args []string) error {
 		// can be read or piped, not into the log stream.
 		fmt.Fprintf(c.stdout, "recovered revision %d from %d events: %d nodes, %d allocations, %d routes, %d goals\n",
 			status.Revision, status.Events, status.Nodes, status.Allocations, status.Routes, status.Goals)
+		if absent := absentNodes(instance.World(), base); len(absent) > 0 {
+			fmt.Fprintf(c.stdout, "not in the inventory, but in history: %s\n", strings.Join(absent, ", "))
+		}
 		suspended := instance.SuspendedGoals()
 		for _, id := range slices.Sorted(maps.Keys(suspended)) {
 			fmt.Fprintf(c.stdout, "suspended goal %s: %s\n", id, suspended[id])
@@ -183,6 +187,10 @@ func (c *cli) runServer(args []string) error {
 		slog.Int("allocations", status.Allocations),
 		slog.Int("routes", status.Routes),
 		slog.Int("goals", status.Goals))
+	for _, id := range absentNodes(instance.World(), base) {
+		logger.Warn("history mentions a node that is not in the inventory; nothing will be placed on it",
+			slog.String("node", id))
+	}
 	for id, reason := range instance.SuspendedGoals() {
 		logger.Warn("a recorded goal is no longer valid and is not being driven; its workloads are left as they are",
 			slog.String("goal", id), slog.String("reason", reason))
@@ -355,6 +363,19 @@ func watchGitSource(ctx context.Context, logger *slog.Logger,
 // knows to come back. It is longer than a node's longest reconnect delay.
 const nodeSettlePeriod = 45 * time.Second
 
+// absentNodes lists nodes that recovery stood in for because the inventory the
+// server was started with does not describe them.
+func absentNodes(recovered, inventory control.World) []string {
+	var absent []string
+	for id := range recovered.Nodes {
+		if inventory.Nodes[id] == nil {
+			absent = append(absent, id)
+		}
+	}
+	slices.Sort(absent)
+	return absent
+}
+
 // settling reports whether a server that has just started should keep waiting
 // for its nodes rather than judge the ones that are missing.
 //
@@ -369,8 +390,10 @@ func settling(sinceStart time.Duration, known map[string]*control.Node, connecte
 	for _, id := range connected {
 		present[id] = true
 	}
-	for id := range known {
-		if !present[id] {
+	for id, node := range known {
+		// A cordoned node is out of service already, so there is nothing about
+		// it left to misjudge.
+		if !present[id] && !node.Cordoned {
 			return true
 		}
 	}

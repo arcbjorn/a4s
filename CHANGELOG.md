@@ -70,6 +70,14 @@ stable version and no compatibility guarantee, so everything below is under
 - The event log schema is now version 2, and an older build refuses to open it.
   This build reads and backs up version 1 logs without changing them.
 
+### Approvals and retired nodes
+
+- `a4s approve --event-log` and `a4s diagnose` without `--file` work on logs that
+  mention a node. They previously failed on any log a server had written.
+- Removing a node from the inventory no longer stops the server from starting. A
+  node that only history mentions is kept, cordoned and without capacity, and
+  reported at startup.
+
 ### Event log growth
 
 - A goal at rest no longer fills the event log. It previously recorded about
