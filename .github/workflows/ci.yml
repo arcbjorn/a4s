@@ -88,6 +88,17 @@ jobs:
             /tmp/a4s simulate --file "$scenario"
           done
 
+  firewall:
+    name: isolated nftables check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: .go-version
+      - name: apply the compiler output in a disposable network namespace
+        run: ./scripts/check-nftables.sh
+
   vulnerabilities:
     name: known vulnerabilities
     runs-on: ubuntu-latest

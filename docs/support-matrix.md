@@ -54,6 +54,11 @@ a4s version --json
 ./scripts/check-nftables.sh
 ```
 
+The firewall test runs in a temporary network namespace. It requires root
+with `nft` and `unshare` on Linux, or Docker with bridge networking and
+permission to grant `NET_ADMIN` to a disposable container. A namespace
+creation failure stops the check.
+
 ## What is not supported
 
 - Kubernetes API compatibility. a4s is not a Kubernetes distribution and

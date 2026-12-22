@@ -455,8 +455,8 @@ pair.
   run locally rather than on every push.
 - Build-time version, commit, and date stamping, with a release script
   producing checksummed binaries for four platforms.
-- `scripts/check-nftables.sh`, which applies the compiler's own output to a
-  real Linux kernel rather than asserting the rendered text looks correct.
+- CI runs `scripts/check-nftables.sh`, which applies the compiler's own output to a
+  real Linux kernel inside a separate network namespace.
 - Generic web-service example with an explicit public-route approval.
 
 ## Simulated in `a4s simulate`
