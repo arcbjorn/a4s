@@ -4,9 +4,12 @@ This runbook covers the current vertical slice. It is not a production install
 guide. The only authorized target is a disposable Linux host or VM whose
 containerd namespace and test workloads can be safely inspected and discarded.
 
-The round trip described here has been verified against live containerd, but the
-deployment surface around it has not been hardened. See
-[project status](project-status.md) for what remains open.
+Earlier revisions ran against live containerd. The
+[architecture verification](architecture-verification.md) found missing
+mounts and network settings at first launch, incomplete task restart and
+misleading route evidence. Test only with synthetic data. Inspect the
+running task and exercise the service from a client before trusting a
+successful status.
 
 ## Approving rollback
 
@@ -107,9 +110,17 @@ after every node holds the new keyset; see [upgrading](upgrading.md).
 
 ## Start the server
 
+Prepare a trusted local scenario for the disposable host with its actual
+node ID, capacity, labels and an intended test goal. The scenario supplies
+the base world and can submit its goal on startup. Review any approvals
+in that world. Keep the same base available for restart and restore.
+The sample server unit needs the same `--file` argument. A key directory
+by itself leaves a fresh server with zero schedulable nodes.
+
 ```bash
 /usr/local/bin/a4s server \
   --event-log /var/lib/a4s/events.log \
+  --file /etc/a4s/scenario.json \
   --signing-key /etc/a4s/control-1 \
   --key-id control-1 \
   --listen 0.0.0.0:8443 \
@@ -117,6 +128,7 @@ after every node holds the new keyset; see [upgrading](upgrading.md).
   --api 127.0.0.1:8080 \
   --operator-keys /etc/a4s/operators \
   --require-encryption \
+  --require-attestation \
   --log-format json
 ```
 
@@ -125,7 +137,7 @@ event log every time. Check what a build recovered without starting the
 listeners:
 
 ```bash
-a4s server --event-log /var/lib/a4s/events.log --status
+a4s server --event-log /var/lib/a4s/events.log --file /etc/a4s/scenario.json --status
 ```
 
 `--require-encryption` refuses a node that will not negotiate an encrypted
@@ -143,6 +155,11 @@ A failed read or a single record exceeding the response budget returns HTTP
 before promotion.
 
 ## Start the node
+
+This example and the supplied unit omit `--gateway-admin`, `--dns` and
+`--nft`. Gateway, DNS and firewall enforcement are disabled by default.
+Verify those capabilities separately on disposable hosts. A dry-run
+fingerprint alone cannot confirm enforcement.
 
 ```bash
 /usr/local/bin/a4s node \
@@ -170,8 +187,8 @@ frame, because a malformed frame desynchronizes the stream.
 
 ## Submit a goal
 
-Goals reach a running control plane through the operator API, not a scenario
-file:
+Submit additional goals through the operator API. The workload and node
+constraints must match your trusted inventory.
 
 ```bash
 a4s submit --file examples/web-service.json \
@@ -194,9 +211,9 @@ a4s withdraw --goal homepage-public --reason "moved to another cluster" \
 
 Withdrawing removes nothing. The workloads keep running under their nodes'
 supervision, but the server no longer replaces, updates or measures them. Nodes
-keep the routes and names they already have. The operator API stops listing the
-workloads under routes, directory and zones once their last readiness
-measurement expires, which matters if a gateway of your own reads them there.
+can keep previously installed routes and names. Check actual traffic and
+the installed configuration separately. Withdrawal does not tear down
+resources, and expiry in a live read can lag while the event log is idle.
 Submitting the goal again resumes it.
 
 A goal given to `a4s server --file` is applied when the file's goal changes, not

@@ -26,9 +26,13 @@ agent—checks and executes those plans.
 </p>
 
 Agents never receive ambient root or shell access. They can only propose typed
-actions granted to their role. Every proposal is bound to an observed world
-revision, simulated as a complete plan, checked against hard constraints and
-approvals, executed with idempotency keys, and verified from fresh evidence.
+actions granted to their role. The kernel checks a complete proposal against
+an observed world revision, hard constraints and approvals. The design calls
+for idempotent execution and independent measurement of the outcome.
+
+**Migration is on hold.** The [architecture verification](docs/architecture-verification.md)
+found gaps in first launch, authorization during execution and evidence of
+convergence. Use this build for development and disposable-host testing.
 
 ## What the spike proves
 
@@ -44,7 +48,7 @@ node-runtime boundary:
 - Placement-label and capacity enforcement.
 - Digest-pinned images and privileged-workload rejection.
 - Explicit approval before public exposure.
-- Execution evidence and independent goal verification.
+- Execution evidence and separate allocation readiness probes.
 - Ed25519-signed, node-bound action envelopes with short expiry.
 - A durable node idempotency ledger that survives daemon restart.
 - A Linux node adapter for containerd pull/create/start with digest checks,
@@ -54,24 +58,23 @@ node-runtime boundary:
   encryption, and actions require a trusted controller signature. Protect
   the connection because enrollment does not authenticate the server.
 - An authenticated operator API. Each request carries a signed envelope bound
-  to its method, path, and body, single-use through a nonce ledger, so a goal
-  reaches a running control plane without a scenario file.
-- Cluster-wide service names, typed network policy compiled to nftables,
+  to its method, path, and body. A process-local nonce ledger rejects repeats.
+  The server needs a trusted base inventory to accept goals.
+- Service directory generation, typed network policy compiled to nftables,
   verified backup and restore of controller state, and controller key rotation
   without a fleet restart.
 - Signed evidence binds a report to the node that produced it. A compromised
   node can still misreport its own observations.
 - An audit chain anchored outside its own store, which detects wholesale
   replacement of a log whose internal chain still verifies.
-- Goals from a versioned git repository, cron-scheduled and batch workloads, and
-  canary rollout whose traffic share is derived from measured readiness.
+- Goals from a versioned Git repository, UTC schedule validation and canary
+  weight calculation. Due-time enforcement and delivery of weights to the
+  gateway remain open.
 
-The round trip has been verified against a live containerd socket on linux/amd64
-and linux/arm64, including allocation networking, the gateway, and durable
-volumes. What remains before production is narrower than the platform: gateway
-snapshot provenance, secret rotation without a restart, non-root containers by
-default, and sustained-failure testing. See
-[project status](docs/project-status.md) and [security](docs/security.md).
+Earlier revisions ran against live containerd on linux/amd64 and linux/arm64.
+The current checks found missing network and mount configuration at the
+container backend and a route reported reachable while configured for HTTP
+503. See [project status](docs/project-status.md) and [security](docs/security.md).
 
 The example is an ordinary public web service and exercises only general
 infrastructure primitives.
