@@ -25,6 +25,8 @@ advances a world projection rebuilt from the durable event log. The end-to-end
 acceptance suite drives a real control engine against a real node dispatcher over
 the real protocol, with only containerd faked.
 
+Operator observations are projected on a copy before being written. The
+server publishes that copy after recording and witnessing the observation.
 An exclusive local writer lock protects each event log. CLI readers use a
 verified snapshot and online backups describe the archived chain head.
 Standby batches respect both record count and encoded response bytes. API
@@ -525,7 +527,7 @@ Server and event log:
 - Two processes witnessing one anchor can fork it undetected, and a torn final
   anchor line prevents startup.
 - The best-effort Go history helpers omit read errors. The operator API uses
-  checked reads. An operator observation can be appended before validation.
+  checked reads.
 - The git source accepts a ref that moved backward, and deleting a goal file
   does not withdraw the goal.
 

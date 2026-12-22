@@ -61,6 +61,11 @@ from the actual archive because commits can arrive between opening the reader
 and copying the database. Locks coordinate cooperating processes on one
 host. They provide no leader election or protection from an external editor.
 
+The server validates each local observation on a cloned world while holding
+the projection lock. It records and witnesses the observation before making
+that clone visible. A validation failure leaves both log and world unchanged.
+A witness failure after append still requires checking the anchor and replay.
+
 ## Revisit when
 
 Revisit after the single-server implementation survives tested crash recovery,
