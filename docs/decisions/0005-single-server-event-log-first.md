@@ -66,6 +66,22 @@ the projection lock. It records and witnesses the observation before making
 that clone visible. A validation failure leaves both log and world unchanged.
 A witness failure after append still requires checking the anchor and replay.
 
+## What history leaves out (2026-12-22)
+
+Goals are driven continuously, and recording every run made the log grow by
+about 34,000 events a day for each goal at rest. The log is loaded and verified
+in full at every start and is never compacted. Two things are now left out:
+
+- A run that dispatched nothing, observed no change, and explained itself exactly
+  as the goal's previous run did.
+- A readiness renewal that moves only the expiry, while one version is running.
+
+Neither can change a rebuilt world except by letting readiness lapse, which a
+starting server measures before acting on. Dispatches, evidence and operator
+decisions are always recorded, and an authorization is always written before
+the dispatch it allowed. The cost is that silence in the log no longer shows
+that the server was running. Metrics show that.
+
 ## Revisit when
 
 Revisit after the single-server implementation survives tested crash recovery,

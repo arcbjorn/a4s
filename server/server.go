@@ -5,6 +5,7 @@ package server
 
 import (
 	"crypto/ed25519"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -197,6 +198,16 @@ func (s *Server) Reconcile(goalID string, executor control.Executor, probers ...
 		return fmt.Errorf("goal %q was never accepted", goalID)
 	}
 
+	err := s.engine(executor, probers).Run(goal, s.maxRounds)
+	// Witness whatever history now exists, including when the run failed: the
+	// events recorded before the failure are still history worth anchoring.
+	if anchorErr := s.witnessHead(); anchorErr != nil && err == nil {
+		err = anchorErr
+	}
+	return err
+}
+
+func (s *Server) engine(executor control.Executor, probers []control.Prober) *control.Engine {
 	engine := control.NewEngineWith(executor, s.projector, s.agents...)
 	engine.Kernel = control.Kernel{Policy: s.policy}
 	engine.Leases = s.leases
@@ -205,13 +216,27 @@ func (s *Server) Reconcile(goalID string, executor control.Executor, probers ...
 	if len(probers) > 0 {
 		engine.WithProbers(probers...)
 	}
-	err := engine.Run(goal, s.maxRounds)
-	// Witness whatever history now exists, including when the run failed: the
-	// events recorded before the failure are still history worth anchoring.
-	if anchorErr := s.witnessHead(); anchorErr != nil && err == nil {
-		err = anchorErr
+	return engine
+}
+
+// Measure re-measures the readiness of every accepted goal's workloads without
+// acting on it.
+//
+// Readiness is perishable, so a server that has been down remembers workloads
+// as lapsed that are in fact serving. Service endpoints are built from what is
+// ready across all goals, and reconciling the first goal before the others had
+// been measured would withdraw their endpoints until their turn came.
+func (s *Server) Measure(probers func() control.Prober) error {
+	var failures []error
+	for _, goal := range s.Goals() {
+		if err := s.engine(nil, []control.Prober{probers()}).MeasureReadiness(goal); err != nil {
+			failures = append(failures, fmt.Errorf("measure goal %q: %w", goal.ID, err))
+		}
 	}
-	return err
+	if err := s.witnessHead(); err != nil {
+		failures = append(failures, err)
+	}
+	return errors.Join(failures...)
 }
 
 // witnessHead records the current chain head in the external anchor.

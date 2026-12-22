@@ -79,6 +79,29 @@ func (p *DurableProjector) ProjectWithRecord(evidence Evidence, record func() er
 	return nil
 }
 
+// ExtendReadiness prolongs a readiness observation the world already holds.
+//
+// Only the expiry moves, and the revision does not. An observation that would
+// change anything else is refused, because every other change has to be recorded
+// first: readiness that was not held or has lapsed, a failure history it would
+// clear, or a known-good version it would replace. What is lost on a restart is
+// therefore only the expiry, and the restarted server measures again before it
+// relies on it.
+func (p *DurableProjector) ExtendReadiness(evidence Evidence) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	allocation, ok := p.world.Allocations[evidence.Target]
+	if !ok || evidence.Observed["ready"] != "true" ||
+		!allocation.ReadyAt(evidence.ObservedAt) ||
+		!evidence.ExpiresAt.After(allocation.ReadyExpiresAt) ||
+		p.world.Backoff[allocation.ID] != nil ||
+		p.world.KnownGood[allocation.Workload] != allocation.Image {
+		return false
+	}
+	allocation.ReadyExpiresAt = evidence.ExpiresAt
+	return true
+}
+
 // Rebuild recomputes the world from the base and the supplied evidence. It is
 // the recovery path used after restart and the check that the projection really
 // is a pure function of recorded history.

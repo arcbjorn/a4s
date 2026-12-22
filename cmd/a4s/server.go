@@ -362,6 +362,12 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	started, settled := time.Now(), false
+	// The prober is rebuilt per goal because its target set is the engine's,
+	// and the engine is rebuilt per reconciliation. The observer underneath
+	// keeps its node connections.
+	prober := func() control.Prober {
+		return control.NewMeasuredProber(observer, map[string]control.ProbeTarget{})
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -376,11 +382,8 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 			}
 			connected := registry.Nodes()
 			metrics.SetGauge("a4s_connected_nodes", int64(len(connected)))
-			if !settled {
-				if settling(time.Since(started), instance.World().Nodes, connected) {
-					continue
-				}
-				settled = true
+			if !settled && settling(time.Since(started), instance.World().Nodes, connected) {
+				continue
 			}
 			// Reachability is recorded before reconciling, so this round's
 			// placement decisions are made against what the control plane can
@@ -391,13 +394,15 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 			if len(connected) == 0 {
 				continue
 			}
+			if !settled {
+				settled = true
+				if err := instance.Measure(prober); err != nil {
+					logger.Warn("measure running workloads", slog.Any("error", err))
+				}
+			}
 			for _, goal := range instance.Goals() {
 				metrics.Count("a4s_reconciliations_total")
-				// The prober is rebuilt per goal because its target set is the
-				// engine's, and the engine is rebuilt per reconciliation. The
-				// observer underneath keeps its node connections.
-				prober := control.NewMeasuredProber(observer, map[string]control.ProbeTarget{})
-				if err := instance.Reconcile(goal.ID, executor, prober); err != nil {
+				if err := instance.Reconcile(goal.ID, executor, prober()); err != nil {
 					// A goal held back by a safeguard is not a failure. Counting
 					// it as one would make a working governor indistinguishable
 					// from a broken cluster on every dashboard watching this.

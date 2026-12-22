@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/arcbjorn/a4s/control"
 )
@@ -64,6 +65,68 @@ func TestIdleServerStopsWritingHistory(t *testing.T) {
 	diagnosis := restarted.Diagnose("web-public", control.LogDiagnoser{})
 	if !diagnosis.Converged {
 		t.Fatalf("the shortened history no longer reads as converged: %+v", diagnosis)
+	}
+}
+
+// Endpoints are built from what is ready across every goal. A server returning
+// after its readiness has lapsed has to measure all of them before it lets the
+// first goal publish the difference.
+func TestMeasureCoversEveryGoalBeforeAnyActs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	first := openServer(t, path)
+	other := testGoal()
+	other.ID, other.Workload.Name = "api-internal", "api"
+	executor := control.NewMemoryExecutor(baseWorld())
+	probers := webProber(executor, "web-0", "api-0")
+	for _, goal := range []control.Goal{testGoal(), other} {
+		if err := first.Submit(goal); err != nil {
+			t.Fatal(err)
+		}
+		if err := first.Reconcile(goal.ID, executorOver{executor}, probers()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	restarted := openServer(t, path)
+	defer restarted.Close()
+	// Everything the log knows about readiness has run out.
+	lapsed := time.Now().Add(-time.Hour)
+	for _, id := range []string{"web-0", "api-0"} {
+		evidence := control.Evidence{Kind: control.EvidenceAllocationReady, Target: id,
+			Source: "node:base", ObservedAt: lapsed, ExpiresAt: lapsed.Add(time.Second),
+			Observed: map[string]string{"ready": "true"}}
+		if err := restarted.projector.Project(evidence); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, goal := range []control.Goal{testGoal(), other} {
+		if err := restarted.Submit(goal); err != nil {
+			t.Fatal(err)
+		}
+	}
+	actions := func() int {
+		count := 0
+		for _, event := range restarted.Events() {
+			if event.Type == control.EventActionDispatched {
+				count++
+			}
+		}
+		return count
+	}
+	before := actions()
+	if err := restarted.Measure(probers); err != nil {
+		t.Fatal(err)
+	}
+	for id, allocation := range restarted.World().Allocations {
+		if !allocation.ReadyAt(time.Now()) {
+			t.Fatalf("%s was not measured", id)
+		}
+	}
+	if got := actions(); got != before {
+		t.Fatalf("measuring dispatched %d actions", got-before)
 	}
 }
 

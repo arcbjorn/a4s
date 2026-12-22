@@ -58,9 +58,11 @@ stable version and no compatibility guarantee, so everything below is under
 ### Event log growth
 
 - A goal at rest no longer fills the event log. It previously recorded about
-  34,000 events a day. History now records a run when it does something or says
-  something new.
-- The server drives goals in a stable order.
+  34,000 events a day, plus a readiness renewal every 15 seconds for each
+  allocation. History now records a run when it does something or says something
+  new.
+- A restarted server measures every goal's workloads before it acts on any, and
+  drives goals in a stable order.
 
 ### Control kernel
 

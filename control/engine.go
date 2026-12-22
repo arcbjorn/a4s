@@ -36,6 +36,15 @@ type Projector interface {
 	Project(Evidence) error
 }
 
+// ReadinessExtender is implemented by projections that can prolong a readiness
+// observation without recording it.
+//
+// It reports false for an observation that would change anything else, which
+// then has to be projected and recorded like any other.
+type ReadinessExtender interface {
+	ExtendReadiness(Evidence) bool
+}
+
 type Engine struct {
 	Kernel   Kernel
 	Agents   []Agent
@@ -454,9 +463,12 @@ func (e *Engine) ensureProbeTarget(goal Goal, allocation string) {
 // it is healthy, and it was invisible for as long as the world's clock was
 // frozen at the last thing that happened.
 //
-// Record changes and renew a positive observation halfway through its TTL.
-// Renewing before expiry preserves an uninterrupted canary hold. Recording
-// every probe would grow the log on every reconciliation tick.
+// Changes are recorded. A positive observation is renewed halfway through its
+// TTL, before it lapses, and while one version is running the renewal only
+// prolongs what the world already holds. During a rollout it is recorded:
+// the length of an unbroken healthy run decides how far a canary may advance,
+// and which version was last seen serving decides what a rollback returns to,
+// so neither may be forgotten by a restart.
 func (e *Engine) refreshReadiness(goal Goal) error {
 	if len(e.Probers) == 0 {
 		return nil
@@ -501,6 +513,11 @@ func (e *Engine) refreshReadiness(goal Goal) error {
 			if was == willBe && !renew {
 				continue
 			}
+			if renew && !rolling(goal, before) {
+				if extender, ok := e.World.(ReadinessExtender); ok && extender.ExtendReadiness(evidence) {
+					continue
+				}
+			}
 			if err := e.World.Project(evidence); err != nil {
 				return fmt.Errorf("project readiness for %q: %w", id, err)
 			}
@@ -514,6 +531,25 @@ func (e *Engine) refreshReadiness(goal Goal) error {
 		}
 	}
 	return nil
+}
+
+// MeasureReadiness re-measures a goal's running allocations and changes nothing
+// else. A starting server uses it to learn what is serving before any goal acts
+// on the difference between that and what it remembers.
+func (e *Engine) MeasureReadiness(goal Goal) error {
+	effective, _, _ := CompensatedGoal(goal, e.observedWorld())
+	return e.refreshReadiness(effective)
+}
+
+// rolling reports whether a workload is running a version other than the goal's.
+func rolling(goal Goal, world World) bool {
+	for _, allocation := range world.Allocations {
+		if allocation.Workload == goal.Workload.Name && allocation.Phase == AllocationRunning &&
+			allocation.Image != goal.Workload.Image {
+			return true
+		}
+	}
+	return false
 }
 
 // observe collects fresh probe evidence for the proposal's declared checks and
