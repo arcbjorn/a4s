@@ -368,6 +368,12 @@ execution — for an agent that means paying twice and possibly acting twice. Th
 wall-clock budget is the real bound on task length; the lease is the backstop
 for a node that died.
 
+A node out of contact for five minutes has its instances replaced on other nodes,
+and the originals may still be running with their own budgets and tools. Abandoned
+copies count toward the cluster spend ceiling. Set `workload.node_loss` to `wait`
+for an agent that must never act twice at once; it then stays down until its node
+returns.
+
 Redelivery is bounded by an attempt count. Work that fails every instance it
 touches would otherwise burn budget indefinitely. A task that exhausts its
 attempts stops being delivered, stops counting toward depth so it cannot inflate

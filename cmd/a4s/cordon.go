@@ -67,7 +67,13 @@ func (c *cli) cordon(args []string) error {
 		fmt.Fprintln(c.stdout, "nothing is running on it; it is drained")
 		return nil
 	}
-	fmt.Fprintf(c.stdout, "still running: %s\n", strings.Join(evacuation.Allocations, ", "))
+	if len(evacuation.Allocations) > 0 {
+		fmt.Fprintf(c.stdout, "still running: %s\n", strings.Join(evacuation.Allocations, ", "))
+	}
+	if len(evacuation.Abandoned) > 0 {
+		fmt.Fprintf(c.stdout, "replaced elsewhere, copies still to be removed: %s\n",
+			strings.Join(evacuation.Abandoned, ", "))
+	}
 	if len(evacuation.Stateful) > 0 {
 		// Named separately because these are the ones an operator has to decide
 		// about. Everything else the remediation agent will move on its own.

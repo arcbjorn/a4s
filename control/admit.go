@@ -66,6 +66,10 @@ var actionEvidence = map[ActionKind]evidenceRule{
 	ActionCordonNode:      allocationRule(EvidenceNodeCordoned),
 	ActionUncordonNode:    allocationRule(EvidenceNodeUncordoned),
 
+	ActionAbandonAllocation: allocationRule(EvidenceAllocationAbandoned),
+	ActionReclaimAllocation: allocationRule(EvidenceAllocationReclaimed),
+	ActionRemoveAbandoned:   allocationRule(EvidenceAbandonedRemoved),
+
 	ActionCreateVolume:    volumeRule(EvidenceVolumeCreated),
 	ActionAttachVolume:    volumeRule(EvidenceVolumeAttached),
 	ActionDetachVolume:    volumeRule(EvidenceVolumeDetached),
@@ -99,6 +103,13 @@ func AdmitActionEvidence(action Action, evidence Evidence) error {
 			evidence.Kind, evidence.Target, action.Kind, want)
 	}
 	switch action.Kind {
+	case ActionAbandonAllocation, ActionReclaimAllocation, ActionRemoveAbandoned:
+		// The replacement shares the allocation id, so which node is meant is
+		// what tells the two copies apart.
+		if evidence.Observed["node"] != action.Node {
+			return fmt.Errorf("%s evidence is about node %q, not %q",
+				action.Kind, evidence.Observed["node"], action.Node)
+		}
 	case ActionRestoreSnapshot, ActionBackupSnapshot, ActionVerifyBackup, ActionTransferVolume, ActionAdoptVolume:
 		if action.Volume == nil || action.Snapshot == "" || evidence.Observed["snapshot"] != action.Snapshot {
 			return fmt.Errorf("%s evidence must identify the requested snapshot", action.Kind)
@@ -121,6 +132,20 @@ var probeEvidence = map[string][]string{
 	CheckAgentReady:        {EvidenceAgentReady},
 	CheckRouteReachable:    {EvidenceRouteReachable},
 	CheckAllocationDrained: {EvidenceAllocationDrained, EvidenceAgentDraining},
+}
+
+// admitProbe is AdmitProbeEvidence for a measurement taken on a node.
+func admitProbe(world World, check Check, evidence Evidence) error {
+	if err := AdmitProbeEvidence(check, evidence); err != nil {
+		return err
+	}
+	// Two nodes can hold a copy under one id while a lost node's replica is
+	// being replaced. Only the one the world counts may vouch for it.
+	node := evidence.Observed["node"]
+	if allocation := world.Allocations[evidence.Target]; allocation != nil && node != "" && node != allocation.Node {
+		return fmt.Errorf("measured on node %q, but it runs on node %q", node, allocation.Node)
+	}
+	return nil
 }
 
 // AdmitProbeEvidence reports whether evidence is an acceptable answer to a

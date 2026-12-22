@@ -33,15 +33,28 @@ type ClusterCommitment struct {
 // Stopped allocations are excluded, matching how node capacity is released when
 // an allocation stops. A ceiling that counted them would shrink permanently as a
 // cluster churned.
+//
+// Abandoned copies on a node that is out of contact are included. They may be
+// running and spending, and a ceiling that a lost node can exceed is not one.
+// Removing the node from the inventory is how an operator says it is gone for
+// good, and ends that.
 func Commitment(world World) ClusterCommitment {
 	var total ClusterCommitment
-	for _, allocation := range world.Allocations {
+	count := func(allocation *Allocation) {
 		if allocation.Phase == AllocationStopped {
-			continue
+			return
 		}
 		total.Allocations++
 		total.Resources = total.Resources.Add(allocation.Resources)
 		total.Budget = total.Budget.Add(allocation.Budget)
+	}
+	for _, allocation := range world.Allocations {
+		count(allocation)
+	}
+	for _, left := range world.Abandoned {
+		if node := world.Nodes[left.Node]; node != nil && !node.Absent {
+			count(left)
+		}
 	}
 	return total
 }

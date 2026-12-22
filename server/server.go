@@ -815,6 +815,9 @@ type Status struct {
 	Disruptions int `json:"disruptions"`
 	// BackingOff counts targets that may not be recreated yet.
 	BackingOff int `json:"backing_off"`
+	// Abandoned counts copies that were given up on and that a lost node may
+	// still be running.
+	Abandoned int `json:"abandoned,omitempty"`
 }
 
 func (s *Server) Status() Status {
@@ -850,5 +853,6 @@ func (s *Server) Status() Status {
 		Schedulable: schedulable, Cordoned: cordoned,
 		Disruptions: len(control.RecentDisruptions(world, now, control.DefaultDisruptionWindow)),
 		BackingOff:  backingOff,
+		Abandoned:   control.AbandonedCopies(world),
 	}
 }

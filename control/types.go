@@ -67,6 +67,10 @@ type WorkloadSpec struct {
 	// container exits successfully, so an exit is a success rather than the
 	// failure it would be for a service.
 	Schedule *Schedule `json:"schedule,omitempty"`
+	// NodeLoss decides what happens to a replica whose node stops answering for
+	// longer than NodeFailureGrace. Empty means "replace" for a workload without
+	// durable data. One with durable data always waits for its node.
+	NodeLoss string `json:"node_loss,omitempty"`
 	// Placement declares how replicas must spread across failure domains.
 	// Absent means unconstrained, which is what every goal written before this
 	// existed asked for.
@@ -365,10 +369,14 @@ type World struct {
 	ObservedAt  time.Time              `json:"observed_at,omitempty"`
 	Nodes       map[string]*Node       `json:"nodes"`
 	Allocations map[string]*Allocation `json:"allocations,omitempty"`
-	Routes      map[string]*Route      `json:"routes,omitempty"`
-	Volumes     map[string]*Volume     `json:"volumes,omitempty"`
-	Queues      map[string]*Queue      `json:"queues,omitempty"`
-	Approvals   map[string]*Approval   `json:"approvals,omitempty"`
+	// Abandoned are copies of replaced allocations that a lost node may still be
+	// running, by CopyKey. They serve nothing as far as the control plane is
+	// concerned, and are kept so a returning node is not left running them.
+	Abandoned map[string]*Allocation `json:"abandoned,omitempty"`
+	Routes    map[string]*Route      `json:"routes,omitempty"`
+	Volumes   map[string]*Volume     `json:"volumes,omitempty"`
+	Queues    map[string]*Queue      `json:"queues,omitempty"`
+	Approvals map[string]*Approval   `json:"approvals,omitempty"`
 	// KnownGood records, per workload, the last image digest observed serving.
 	// A rollout can only roll back to a version this cluster actually saw
 	// working, never to one that merely looks older.
@@ -473,6 +481,13 @@ type Node struct {
 	// CordonReason records why, so an operator finding a node out of service
 	// can tell a deliberate maintenance cordon from an automatic one.
 	CordonReason string `json:"cordon_reason,omitempty"`
+	// CordonAutomatic marks a cordon the control plane placed because the node
+	// stopped answering. It is lifted once the node is back and clean. One an
+	// operator placed stands until an operator lifts it.
+	CordonAutomatic bool `json:"cordon_automatic,omitempty"`
+	// Absent marks a node that history mentions and the inventory does not. It
+	// is stood in for on replay so that what it held is not forgotten.
+	Absent bool `json:"absent,omitempty"`
 	// Address is where other nodes reach this one, conventionally its tailnet
 	// address. Allocation addresses are node-local: an allocation IP on one
 	// node means nothing on another, so a cross-node service name resolves to
@@ -642,6 +657,9 @@ type Route struct {
 	Workload string `json:"workload"`
 	Port     int    `json:"port"`
 	Exposure string `json:"exposure"`
+	// Node is where the gateway serving this route runs. Empty means that was
+	// never recorded.
+	Node string `json:"node,omitempty"`
 }
 
 // Queue is pending work agent instances pull from.
@@ -724,6 +742,10 @@ type AgentDescriptor struct {
 	ID           string       `json:"id"`
 	Role         string       `json:"role"`
 	Capabilities []ActionKind `json:"capabilities"`
+	// Upkeep marks an agent that is asked even when the goal is met. What it
+	// looks after is not part of any goal: a node being drained, or the copies a
+	// returned node still runs, leave every goal satisfied.
+	Upkeep bool `json:"upkeep,omitempty"`
 }
 
 type Agent interface {
@@ -797,6 +819,16 @@ const (
 	ActionCordonNode ActionKind = "cordon_node"
 	// ActionUncordonNode returns a node to service.
 	ActionUncordonNode ActionKind = "uncordon_node"
+	// ActionAbandonAllocation stops counting on a replica whose node is lost, so
+	// that a replacement can be placed. The copy is remembered
+	// and no node is reached.
+	ActionAbandonAllocation ActionKind = "abandon_allocation"
+	// ActionReclaimAllocation takes the copy of a node that returned back into
+	// service, when nothing replaced it. It reaches no node either.
+	ActionReclaimAllocation ActionKind = "reclaim_allocation"
+	// ActionRemoveAbandoned stops and deletes an abandoned copy on the node that
+	// still holds it.
+	ActionRemoveAbandoned ActionKind = "remove_abandoned"
 	// ActionProbeReadiness asks a node to measure whether an allocation is
 	// serving, and is the only action here that changes nothing.
 	//

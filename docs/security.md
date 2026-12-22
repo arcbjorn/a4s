@@ -288,7 +288,13 @@ a control-plane outage. That autonomy is deliberately narrow:
 - Restarts are bounded by a crash-loop budget, so a broken workload becomes
   visible instead of being hidden behind an endless restart loop.
 - Orphaned containers are reported, never deleted automatically, because
-  deletion is an authorized action rather than a cleanup detail.
+  deletion is an authorized action rather than a cleanup detail. A copy that was
+  replaced while its node was away is removed by a signed `remove_abandoned`
+  naming that node.
+- A node that is cut off keeps running what it was authorized to run, with the
+  secrets, tools and network access it already has. Replacing its work elsewhere
+  does not revoke them. If the machine may be compromised, rotate its secrets and
+  isolate it from the network.
 
 ### Replay and crash behavior
 

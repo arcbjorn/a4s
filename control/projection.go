@@ -34,6 +34,11 @@ const (
 	// about the node's health, which is measured separately and independently.
 	EvidenceNodeCordoned   = "node.cordoned"
 	EvidenceNodeUncordoned = "node.uncordoned"
+	// What became of a replica whose node was lost. The first two are decisions
+	// settled in the control plane; only the removal comes from a node.
+	EvidenceAllocationAbandoned = "allocation.abandoned"
+	EvidenceAllocationReclaimed = "allocation.reclaimed"
+	EvidenceAbandonedRemoved    = "abandoned.removed"
 	// EvidenceNodeReachable and EvidenceNodeUnreachable record whether the
 	// control plane can currently talk to a node.
 	//
@@ -570,16 +575,17 @@ func projectInto(world *World, evidence Evidence) error {
 		if !ok {
 			return &unknownNodeError{evidence.Kind, evidence.Target}
 		}
-		node.Cordoned = true
-		node.CordonReason = evidence.Observed["reason"]
+		// Only a cordon that says it was automatic is. One that does not may
+		// be an operator's, or from before the difference was recorded, when
+		// every cordon stood until an operator lifted it.
+		node.cordon(evidence.Observed["reason"], evidence.Observed["automatic"] == "true")
 
 	case EvidenceNodeUncordoned:
 		node, ok := world.Nodes[evidence.Target]
 		if !ok {
 			return &unknownNodeError{evidence.Kind, evidence.Target}
 		}
-		node.Cordoned = false
-		node.CordonReason = ""
+		node.uncordon(evidence.Observed["automatic"] == "true")
 
 	case EvidenceNodeReachable, EvidenceNodeUnreachable:
 		node, ok := world.Nodes[evidence.Target]
@@ -615,6 +621,17 @@ func projectInto(world *World, evidence Evidence) error {
 		allocation.Phase = AllocationStopped
 		allocation.Ready = false
 		allocation.ReadySince = time.Time{}
+
+	case EvidenceAllocationAbandoned:
+		// Not charged as a disruption. The capacity was lost with the node, and
+		// spending the budget on recording that would slow the repair.
+		return abandonAllocation(world, evidence.Observed["node"], evidence.Target)
+
+	case EvidenceAllocationReclaimed:
+		return reclaimAllocation(world, evidence.Observed["node"], evidence.Target)
+
+	case EvidenceAbandonedRemoved:
+		removeAbandoned(world, evidence.Observed["node"], evidence.Target)
 
 	case EvidenceAllocationFailed:
 		allocation, ok := world.Allocations[evidence.Target]
@@ -655,6 +672,7 @@ func projectInto(world *World, evidence Evidence) error {
 		world.Routes[evidence.Target] = &Route{
 			Host: evidence.Target, Workload: evidence.Observed["workload"],
 			Port: observedInt(evidence, "port"), Exposure: evidence.Observed["exposure"],
+			Node: evidence.Observed["node"],
 		}
 
 	case EvidenceRouteRemoved:

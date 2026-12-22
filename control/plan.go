@@ -86,11 +86,9 @@ func DryRun(kernel Kernel, world World, goal Goal, agents ...Agent) Plan {
 			return plan
 		}
 	}
-	if goalAchieved(goal, sim) {
-		plan.Achieved = true
-		plan.Consequences = diffWorlds(world, sim)
-		return plan
-	}
+	// A goal that is met is still planned for, but only by the agents that would
+	// be asked: see Engine.run.
+	achieved := goalAchieved(goal, sim)
 
 	before := cloneWorld(sim)
 	// Once simulation has assumed an outcome that only evidence can confirm,
@@ -98,6 +96,9 @@ func DryRun(kernel Kernel, world World, goal Goal, agents ...Agent) Plan {
 	assumed := false
 	for _, agent := range agents {
 		descriptor := agent.Descriptor()
+		if achieved && len(plan.Steps) == 0 && !descriptor.Upkeep {
+			continue
+		}
 		proposal, err := agent.Propose(goal, sim)
 		if err != nil {
 			obstacle := Obstacle{AgentID: descriptor.ID, Stage: "propose", Reason: err.Error()}
@@ -142,6 +143,7 @@ func DryRun(kernel Kernel, world World, goal Goal, agents ...Agent) Plan {
 		sim.Revision++
 	}
 
+	plan.Achieved = achieved && len(plan.Steps) == 0
 	plan.Consequences = diffWorlds(before, sim)
 	return plan
 }

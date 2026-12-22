@@ -115,7 +115,9 @@ func mentionsTarget(event Event, target string) bool {
 func deriveState(events []Event, target string) TargetState {
 	state := StateUnknown
 	for _, event := range events {
-		if !mentionsTarget(event, target) {
+		// Removing an abandoned copy names the allocation that replaced it, and
+		// says nothing about how that one is doing.
+		if !mentionsTarget(event, target) || event.Kind == string(ActionRemoveAbandoned) {
 			continue
 		}
 		switch {
@@ -141,6 +143,8 @@ func deriveState(events []Event, target string) TargetState {
 				if state != StateServing {
 					state = StatePending
 				}
+			case EvidenceAllocationAbandoned, EvidenceAllocationReclaimed:
+				state = StatePending
 			case EvidenceAllocationStopped, EvidenceAllocationDeleted, EvidenceRouteRemoved:
 				state = StateRemoved
 			case EvidenceAllocationFailed:

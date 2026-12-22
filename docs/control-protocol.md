@@ -87,6 +87,7 @@ server accepts a scenario only to supply starting node inventory.
 | `resources.memory_mb` | Positive integer |
 | `privileged` | Must be false in v1alpha1 |
 | `stateful` | Requires a declared volume and exactly one replica |
+| `node_loss` | `replace` or `wait`. Empty means `replace` for a workload without durable data. A workload with durable data always waits and refuses `replace` |
 
 `objective` is preserved in the accepted-goal event and can guide an agent, but
 hard authorization derives from structured fields and policy.
@@ -114,7 +115,8 @@ A `World` is a materialized snapshot of accepted observations and approvals:
 | `revision` | Monotonic version against which proposals are bound |
 | `nodes` | Node identity, labels, total and used resources, image presence, health |
 | `allocations` | Materialized workload replicas and their phases |
-| `routes` | Materialized service routes |
+| `abandoned` | Copies of given-up replicas that a lost node may still run, by `node/allocation` |
+| `routes` | Materialized service routes, each with the node that serves it |
 | `approvals` | Separately authenticated operator decisions |
 
 The simulation accepts the starting world from JSON. Against a running server,
@@ -258,7 +260,8 @@ generation it remembers.
 
 A missing heartbeat is never treated as evidence that a writer stopped. Placement
 proposes nothing for a workload whose data is unreachable rather than starting a
-second copy elsewhere.
+second copy elsewhere. Work without durable data is different; see
+[`abandon_allocation`](#abandon_allocation).
 
 ### `snapshot_volume` and `restore_snapshot`
 
@@ -488,6 +491,58 @@ Node behavior:
 
 Deletion releases the node capacity that creation charged.
 
+### `abandon_allocation`
+
+Required semantic fields: `id`, `kind`, `target`, `workload`, and `node`.
+
+Stops counting on a replica whose node is lost, so that placement can start
+another. The control plane settles it without reaching the node, and remembers
+the copy under `abandoned`.
+
+Kernel rules:
+
+- The node holds the allocation, is cordoned, and has been out of contact for at
+  least five minutes.
+- The allocation has no unexpired readiness measurement.
+- The workload has no durable data and does not set `node_loss` to `wait`.
+- Some node is answering, and the silent ones are not both more than two and at
+  least 55 percent of the inventory. Nodes the operator removed are not counted.
+- A replacement fits on another node now, beside those of other replicas given up
+  on and not replaced yet, unless the goal no longer wants the replica.
+
+The replacement carries the same allocation id. It is never created on a node
+that still holds an abandoned copy of that id. An abandoned copy counts toward
+the cluster ceilings until it is removed or its node leaves the inventory, and it
+protects its image from collection.
+
+### `reclaim_allocation`
+
+Required semantic fields: `id`, `kind`, `target`, `workload`, and `node`.
+
+Counts an abandoned copy again. The control plane settles it without reaching the
+node, and the replica is not ready until it is measured.
+
+Kernel rules:
+
+- The node is answering and holds an abandoned copy of the allocation.
+- Nothing replaced it, and the goal still wants the replica.
+
+### `remove_abandoned`
+
+Required semantic fields: `id`, `kind`, `target`, `workload`, and `node`.
+
+Stops and deletes an abandoned copy on the node that holds it. The action names
+the node because the replacement has the same id.
+
+Kernel rules:
+
+- The node is answering and holds an abandoned copy of the allocation.
+- The replacement is on another node and ready, or the goal no longer wants the
+  replica.
+
+Node behavior is that of `stop_allocation` followed by `delete_allocation`. Both
+succeed when there is nothing left to do, so a replay is safe.
+
 ### `publish_route`
 
 Required semantic fields: `id`, `kind`, `target`, `workload`, `port`, and
@@ -514,6 +569,8 @@ gateway refuses the new one. No concrete gateway backend is implemented yet.
 | `placement-agent` | `pull_image`, `create_allocation`, `create_volume`, `attach_volume`, `mount_secret`, `attach_network`, `grant_tools`, `start_allocation` |
 | `network-agent` | `publish_route` |
 | `rollout-agent` | `stop_allocation`, `delete_allocation`, `detach_volume`, `drain_allocation` |
+| `remediation-agent` | `cordon_node`, `uncordon_node`, `abandon_allocation`, `reclaim_allocation`, `stop_allocation`, `delete_allocation` |
+| `cleanup-agent` | `remove_abandoned` |
 | `storage-agent` | `snapshot_volume`, `database_backup`, `backup_snapshot`, `restore_snapshot`, `quiesce_volume`, `transfer_volume`, `adopt_volume`, `prune_snapshots`, `verify_backup` |
 
 An agent cannot acquire another action by returning it in its descriptor or
@@ -527,6 +584,11 @@ The rollout agent may retire an allocation but may not create one. Replacement
 is placement's job, which keeps destruction and creation in separate capability
 sets: an agent that can only destroy cannot quietly replace a workload with
 something else.
+
+The remediation agent may lift only a cordon the control plane placed, and only
+once the node answers and holds no abandoned copies. Cordoning a node again does
+not change whose cordon it is. The cleanup agent can reach
+abandoned copies and nothing else, so it cannot touch a replica that counts.
 
 ## Reconciliation sequence
 
@@ -564,6 +626,11 @@ Placement intentionally proposes no more than one missing replica per world
 revision. That keeps each mutation batch small and forces re-observation before
 the next replica.
 
+The remediation and cleanup agents do upkeep: they are asked even when the goal
+is met, because draining a node or removing an abandoned copy is not something a
+goal can ask for. The other agents are asked about a met goal only after upkeep
+changed something in the same round.
+
 ## Evidence and projection
 
 Evidence is the only input that advances the world. An action never mutates the
@@ -575,7 +642,8 @@ world state.
 Before anything is projected, the engine admits it against a default-deny
 table. Executor evidence must be a kind the dispatched action produces, about
 the target that action named; probe evidence must be the measurement its check
-asked for, about the checked target. `approval.*`, `diagnosis.recorded`, and
+asked for, about the checked target and from the node that holds it now, so an
+abandoned copy cannot vouch for its replacement. `approval.*`, `diagnosis.recorded`, and
 `node.reachable`/`node.unreachable` appear in neither table, so they enter the
 log only through the server's own verified paths. Refused evidence blocks the
 goal and is recorded.
@@ -617,7 +685,13 @@ Implemented evidence kinds:
 | `allocation.stopped` | Executor | Moves to `stopped` and clears readiness |
 | `allocation.failed` | Supervisor | Records exit code and restart count; clears readiness |
 | `allocation.deleted` | Executor | Removes the allocation and releases its capacity once |
-| `route.reachable` | Router or gateway | Records the route |
+| `allocation.abandoned` | Control plane | Stops counting the replica and remembers the copy, which keeps its node's capacity charged |
+| `allocation.reclaimed` | Control plane | Counts an abandoned copy again, not ready until measured |
+| `abandoned.removed` | Executor | Forgets the abandoned copy and releases its capacity once |
+| `node.cordoned` | Control plane or operator | Stops new placement; records whether the cordon was automatic |
+| `node.uncordoned` | Control plane or operator | Returns the node to placement |
+| `node.reachable` / `node.unreachable` | Server | Records whether the node has a session, and since when it has not |
+| `route.reachable` | Router or gateway | Records the route and the node serving it |
 | `route.removed` | Router | Removes the route |
 | `agent.tools_granted` | Agents | Records that an envelope was installed, and its size only |
 | `agent.ready` | Prober | Sets readiness from provider reachability and remaining budget |

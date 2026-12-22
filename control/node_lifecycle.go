@@ -3,6 +3,7 @@ package control
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -27,31 +28,49 @@ import (
 // and worse, the usual reason to cordon a node is that it has stopped
 // answering: an evacuation that required the failing node's cooperation would
 // be unavailable exactly when it is needed.
+//
+// Giving up on a replica of a lost node, and taking it back, are decisions of
+// the same sort. They change what the control plane counts on and nothing else.
 func (k ActionKind) ControlPlaneLocal() bool {
 	switch k {
-	case ActionCordonNode, ActionUncordonNode:
+	case ActionCordonNode, ActionUncordonNode, ActionAbandonAllocation, ActionReclaimAllocation:
 		return true
 	}
 	return false
 }
 
-// CordonEvidence renders the observation a cordon or uncordon action produces.
+// LocalEvidence renders the observation a ControlPlaneLocal action produces.
 //
 // Both the in-memory and remote executors call this rather than each building
 // the evidence themselves, so the simulated and real control planes cannot
 // record a node leaving service in two different shapes.
-func CordonEvidence(action Action) (Evidence, error) {
+func LocalEvidence(action Action) (Evidence, error) {
 	if action.Target == "" {
+		return Evidence{}, fmt.Errorf("%s requires a target", action.Kind)
+	}
+	node, kind := action.Target, ""
+	switch action.Kind {
+	case ActionCordonNode:
+		kind = EvidenceNodeCordoned
+	case ActionUncordonNode:
+		kind = EvidenceNodeUncordoned
+	case ActionAbandonAllocation:
+		node, kind = action.Node, EvidenceAllocationAbandoned
+	case ActionReclaimAllocation:
+		node, kind = action.Node, EvidenceAllocationReclaimed
+	default:
+		return Evidence{}, fmt.Errorf("%s is not settled by the control plane", action.Kind)
+	}
+	if node == "" {
 		return Evidence{}, fmt.Errorf("%s requires a node", action.Kind)
 	}
-	kind := EvidenceNodeCordoned
-	if action.Kind == ActionUncordonNode {
-		kind = EvidenceNodeUncordoned
+	observed := map[string]string{"node": node, "reason": action.Reason}
+	if action.Kind == ActionCordonNode || action.Kind == ActionUncordonNode {
+		// Only agents act through here. What an operator decides is recorded by
+		// the server, and does not carry this.
+		observed["automatic"] = "true"
 	}
-	return Evidence{
-		Kind: kind, Target: action.Target,
-		Observed: map[string]string{"node": action.Target, "reason": action.Reason},
-	}, nil
+	return Evidence{Kind: kind, Target: action.Target, Observed: observed}, nil
 }
 
 // Schedulable reports whether a node may receive new allocations.
@@ -61,6 +80,28 @@ func CordonEvidence(action Action) (Evidence, error) {
 // different callers.
 func (n *Node) Schedulable() bool {
 	return n != nil && n.Healthy && !n.Cordoned
+}
+
+// cordon takes a node out of service.
+//
+// A cordon the control plane places leaves an operator's as it is. Taking it
+// over would let the control plane lift it afterwards.
+func (n *Node) cordon(reason string, automatic bool) {
+	if automatic && n.Cordoned && !n.CordonAutomatic {
+		return
+	}
+	n.Cordoned, n.CordonReason, n.CordonAutomatic = true, reason, automatic
+}
+
+// uncordon returns a node to service.
+//
+// The control plane lifts only its own cordon. The kernel has checked that
+// already, but an operator may have cordoned the node since.
+func (n *Node) uncordon(automatic bool) {
+	if automatic && !n.CordonAutomatic {
+		return
+	}
+	n.Cordoned, n.CordonReason, n.CordonAutomatic = false, "", false
 }
 
 // validateCordonNode authorizes taking a node out of service.
@@ -79,18 +120,33 @@ func validateCordonNode(_ Goal, world World, action Action) error {
 	return nil
 }
 
-// validateUncordonNode authorizes returning a node to service.
+// validateUncordonNode authorizes an agent to return a node to service.
 //
-// An unhealthy node may be uncordoned. Health is measured continuously and will
-// keep it out of placement on its own, and refusing here would mean a node that
-// was cordoned while down could never be released without first coming back,
-// which inverts the order an operator actually recovers a machine in.
+// Only the control plane's own cordon may be lifted this way, and only once what
+// it was for is over: the node answers again and holds no abandoned copies. An
+// operator's cordon is somebody's decision about the machine, which the machine
+// answering does not overturn. Operators lift cordons through the server and not
+// through this.
 func validateUncordonNode(_ Goal, world World, action Action) error {
 	if action.Target == "" {
 		return fmt.Errorf("uncordon requires a node")
 	}
-	if _, ok := world.Nodes[action.Target]; !ok {
+	node, ok := world.Nodes[action.Target]
+	if !ok {
 		return fmt.Errorf("node %q does not exist", action.Target)
+	}
+	if !node.Cordoned {
+		// Already in service, which is what a retry finds.
+		return nil
+	}
+	if !node.CordonAutomatic {
+		return fmt.Errorf("node %q was cordoned by an operator, and only an operator may lift that", action.Target)
+	}
+	if !node.Healthy {
+		return fmt.Errorf("node %q is not answering", action.Target)
+	}
+	if held := AbandonedOn(world, action.Target); len(held) > 0 {
+		return fmt.Errorf("node %q still holds abandoned copies of %s", action.Target, strings.Join(held, ", "))
 	}
 	return nil
 }
@@ -109,14 +165,18 @@ type NodeEvacuation struct {
 	// decision before its allocation is destroyed, because recreating it
 	// elsewhere is a data move rather than a reschedule.
 	Stateful []string `json:"stateful,omitempty"`
+	// Abandoned lists copies the node may still be running although they were
+	// given up on. They are removed once it answers and their replacements are
+	// serving.
+	Abandoned []string `json:"abandoned,omitempty"`
 }
 
 // Empty reports whether the node holds nothing that needs moving.
-func (e NodeEvacuation) Empty() bool { return len(e.Allocations) == 0 }
+func (e NodeEvacuation) Empty() bool { return len(e.Allocations) == 0 && len(e.Abandoned) == 0 }
 
 // PlanEvacuation reports what still runs on a node.
 func PlanEvacuation(world World, nodeID string) NodeEvacuation {
-	evacuation := NodeEvacuation{Node: nodeID}
+	evacuation := NodeEvacuation{Node: nodeID, Abandoned: AbandonedOn(world, nodeID)}
 	for _, allocation := range world.Allocations {
 		if allocation.Node != nodeID || allocation.Phase == AllocationStopped {
 			continue
@@ -135,10 +195,10 @@ func PlanEvacuation(world World, nodeID string) NodeEvacuation {
 // plane treats it as failed rather than away.
 //
 // Losing contact stops new placement at once, and that reverses itself when the
-// node answers again. A cordon does not: it stands until an operator lifts it,
-// and it drains whatever the node was running. The grace keeps that second step
-// for machines that have a problem, so a daemon upgrade, a reboot, or a restart
-// of the server itself does not empty a node that was about to come back.
+// node answers again. Past the grace the node is cordoned and its stateless work
+// is replaced elsewhere. The grace keeps that for machines that have a problem,
+// so a daemon upgrade, a reboot, or a restart of the server itself does not move
+// the work of a node that was about to come back.
 const NodeFailureGrace = 5 * time.Minute
 
 // FailedNodes lists nodes that have been unhealthy for longer than
@@ -151,13 +211,9 @@ func FailedNodes(world World) []string {
 	now := world.Now()
 	var failed []string
 	for id, node := range world.Nodes {
-		if node.Healthy || node.Cordoned {
-			continue
+		if outageElapsed(node, now) && !node.Cordoned {
+			failed = append(failed, id)
 		}
-		if !node.UnhealthySince.IsZero() && now.Sub(node.UnhealthySince) < NodeFailureGrace {
-			continue
-		}
-		failed = append(failed, id)
 	}
 	sort.Strings(failed)
 	return failed

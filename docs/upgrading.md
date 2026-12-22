@@ -51,6 +51,23 @@ a4s version --json
 - Upgrade a standby before its primary. An older standby cannot reproduce the
   hash of a record that carries a goal, and stops replicating.
 
+## Replacement of lost nodes
+
+- Event log schema 3 records replaced replicas and the `node_loss` field. As with
+  schema 2, the first server start upgrades the log and older builds then refuse
+  it. Take the backup first, and upgrade a standby before its primary.
+- Stateless replicas on a node that is out of contact for five minutes now start
+  on other nodes. Set `node_loss` to `wait` on workloads that must never run
+  twice at once before starting the new server.
+- Upgrade every node. An older daemon refuses `remove_abandoned`, so replaced
+  copies keep running on it and the node stays cordoned until it is upgraded.
+- Automatic cordons recorded by an earlier build are indistinguishable from an
+  operator's and stay until `a4s cordon --node ID --undo`.
+- A cordoned node that is healthy is now drained, which previously happened only
+  if its goals were unmet. Lift cordons that were meant only to stop placement.
+- A route whose node no longer holds a replica of its workload no longer counts
+  as served, and is published again. A public one needs a live approval.
+
 ## Order of operations
 
 Check action compatibility before a rolling upgrade. A new server can
@@ -73,7 +90,8 @@ issue actions an older node cannot execute.
    Then continue with the rest.
 
 A node is upgraded by replacing its binary and restarting it. Keep it out of
-contact for less than five minutes, or it is cordoned as failed. Actions the
+contact for less than five minutes, or its stateless work is replaced on other
+nodes and it is cordoned until its old copies are removed. Actions the
 server already dispatched are replayed on reconnect; the durable idempotency
 ledger makes that safe, and replay after a node restart is covered by the
 acceptance suite.

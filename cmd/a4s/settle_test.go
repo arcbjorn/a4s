@@ -12,7 +12,7 @@ import (
 )
 
 func TestSettlingWaitsForKnownNodes(t *testing.T) {
-	known := map[string]*control.Node{"a": {ID: "a"}, "b": {ID: "b"}}
+	known := control.World{Nodes: map[string]*control.Node{"a": {ID: "a"}, "b": {ID: "b"}}}
 	for _, test := range []struct {
 		name      string
 		since     time.Duration
@@ -29,11 +29,16 @@ func TestSettlingWaitsForKnownNodes(t *testing.T) {
 			t.Errorf("%s: settling = %v, want %v", test.name, got, test.want)
 		}
 	}
-	known["b"].Cordoned = true
+	known.Nodes["b"].Cordoned = true
 	if settling(0, known, []string{"a"}) {
 		t.Error("waited for a node that is out of service")
 	}
-	if settling(0, nil, nil) {
+	// What a cordoned node still holds would be replaced if it were judged gone.
+	known.Allocations = map[string]*control.Allocation{"web-0": {ID: "web-0", Node: "b"}}
+	if !settling(0, known, []string{"a"}) {
+		t.Error("did not wait for a cordoned node that still holds work")
+	}
+	if settling(0, control.World{}, nil) {
 		t.Error("a server that knows no nodes has nothing to wait for")
 	}
 }

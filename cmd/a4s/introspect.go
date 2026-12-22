@@ -72,7 +72,7 @@ func (c *cli) plan(args []string) error {
 	kernel := control.Kernel{Policy: control.DefaultPolicy()}
 	result := control.DryRun(kernel, world, scenario.Goal,
 		control.RemediationAgent{}, control.RolloutAgent{},
-		control.PlacementAgent{}, control.NetworkAgent{})
+		control.PlacementAgent{}, control.NetworkAgent{}, control.CleanupAgent{})
 	if *jsonOutput {
 		return json.NewEncoder(c.stdout).Encode(result)
 	}
