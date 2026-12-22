@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -13,18 +14,32 @@ import (
 	"github.com/arcbjorn/a4s/server"
 )
 
+// approvalRequest is one decision an operator asked for on the command line.
+type approvalRequest struct {
+	id, goal, scope, reason string
+	lifetime                time.Duration
+	workload, from, to      string
+	issuedBy, keyID         string
+	key                     ed25519.PrivateKey
+}
+
 // approve issues an operator-signed grant for one gated decision.
+//
+// A running server owns its event log, so the grant is sent to it. With the
+// server stopped the same grant can be written to the log directly.
 //
 // The signing key is read from a file rather than an argument, for the same
 // reason secret material is: a command line is visible in shell history and in
 // process listings on a shared host.
 func (c *cli) approve(args []string) error {
 	flags := c.flagSet("approve")
-	eventLog := flags.String("event-log", "", "absolute path to the durable event log")
+	address := flags.String("server", "", "operator API address of a running server")
+	eventLog := flags.String("event-log", "", "absolute path to the event log of a stopped server")
 	goalID := flags.String("goal", "", "goal the approval authorizes")
 	scope := flags.String("scope", "", "decision to authorize")
-	issuedBy := flags.String("operator", "", "operator principal issuing the approval")
+	issuedBy := flags.String("operator", "", "operator principal issuing the approval; defaults to the key id")
 	keyPath := flags.String("key", "", "path to the operator private key")
+	flags.StringVar(keyPath, "operator-key", "", "same as --key, as the other remote commands spell it")
 	keyID := flags.String("key-id", "", "identifier of the signing key")
 	reason := flags.String("reason", "", "why this is being approved")
 	lifetime := flags.Duration("lifetime", control.DefaultApprovalLifetime,
@@ -41,26 +56,136 @@ func (c *cli) approve(args []string) error {
 	if *listScopes {
 		return c.printScopes()
 	}
-	if *eventLog == "" || *goalID == "" || *scope == "" {
-		return fmt.Errorf("event-log, goal, and scope are required")
+	if (*address == "") == (*eventLog == "") {
+		return fmt.Errorf("give either server, for a running server, or event-log, for a stopped one")
 	}
-	if *issuedBy == "" || *keyPath == "" || *keyID == "" {
-		return fmt.Errorf("operator, key, and key-id are required")
+	if *goalID == "" || *scope == "" {
+		return fmt.Errorf("goal and scope are required")
+	}
+	if *keyPath == "" || *keyID == "" {
+		return fmt.Errorf("key and key-id are required")
 	}
 	if _, known := control.ApprovalScopes[*scope]; !known {
 		return fmt.Errorf("scope %q is not one the kernel gates on; run --scopes to list them", *scope)
 	}
-
 	key, err := loadPrivateKey(*keyPath)
 	if err != nil {
 		return err
 	}
-	approvalID := *id
-	if approvalID == "" {
-		approvalID = *goalID + "-" + *scope
+	request := approvalRequest{
+		id: *id, goal: *goalID, scope: *scope, reason: *reason, lifetime: *lifetime,
+		workload: *workload, from: *from, to: *to,
+		issuedBy: *issuedBy, keyID: *keyID, key: key,
 	}
+	if request.id == "" {
+		request.id = request.goal + "-" + request.scope
+	}
+	if request.issuedBy == "" {
+		request.issuedBy = request.keyID
+	}
+	if *address != "" {
+		return c.approveRemotely(*address, request, *revoke)
+	}
+	return c.approveOffline(*eventLog, request, *revoke)
+}
 
-	store, err := eventlog.Open(*eventLog)
+// grant builds and signs the decision against the world it is made for.
+func (c *cli) grant(request approvalRequest, world control.World, revoke bool,
+	now time.Time) (control.SignedApproval, error) {
+
+	grant := control.ApprovalGrant{
+		ID: request.id, GoalID: request.goal, Scope: request.scope, IssuedBy: request.issuedBy,
+		IssuedAt: now, ExpiresAt: now.Add(request.lifetime),
+		Revision: world.Revision, Reason: request.reason,
+	}
+	// A rollback grant names both versions, so the decision stays bound to one
+	// specific revert. They are read from the world rather than typed by the
+	// operator: the point of the approval is to authorize what the cluster
+	// actually observed failing, not an image someone remembered.
+	if request.scope == "rollback" && !revoke {
+		failed, target, err := rollbackVersions(world, request.workload, request.from, request.to)
+		if err != nil {
+			return control.SignedApproval{}, err
+		}
+		grant.Subject = failed
+		grant.Rollback = target
+		fmt.Fprintf(c.stdout, "rolling back %s\n  from %s\n    to %s\n", request.workload, failed, target)
+	}
+	return control.SignApproval(grant, request.keyID, request.key)
+}
+
+func (c *cli) reportGrant(grant control.ApprovalGrant) {
+	fmt.Fprintf(c.stdout, "approved %s: %s for goal %s\n", grant.ID, grant.Scope, grant.GoalID)
+	fmt.Fprintf(c.stdout, "issued by %s, expires %s\n",
+		grant.IssuedBy, grant.ExpiresAt.Format(time.RFC3339))
+}
+
+func (c *cli) reportRevocation(request approvalRequest) {
+	fmt.Fprintf(c.stdout, "revoked %s (%s for %s)\n", request.id, request.scope, request.goal)
+}
+
+// approveRemotely sends a signed decision to a running server, which verifies
+// it against the operator keys it trusts before recording it.
+func (c *cli) approveRemotely(address string, request approvalRequest, revoke bool) error {
+	client := newOperatorClient(address, request.keyID, request.issuedBy, request.key)
+	world, err := client.worldFor(request, revoke)
+	if err != nil {
+		return err
+	}
+	signed, err := c.grant(request, world, revoke, time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	if revoke {
+		if _, err := client.do(http.MethodPost, "/v1/approvals/revoke", signed); err != nil {
+			return err
+		}
+		c.reportRevocation(request)
+		return nil
+	}
+	answer, err := client.do(http.MethodPost, "/v1/approvals", signed)
+	if err != nil {
+		return err
+	}
+	var recorded control.ApprovalGrant
+	if err := json.Unmarshal(answer, &recorded); err != nil {
+		return fmt.Errorf("the approval was sent, but the answer could not be read: %w", err)
+	}
+	c.reportGrant(recorded)
+	return nil
+}
+
+// worldFor fetches what a decision has to be made against.
+//
+// Only a rollback has to know what is running. Everything else needs the
+// revision alone, and the world of a large cluster outgrows a response.
+func (c *operatorClient) worldFor(request approvalRequest, revoke bool) (control.World, error) {
+	var world control.World
+	if request.scope == "rollback" && !revoke {
+		answer, err := c.do(http.MethodGet, "/v1/world", nil)
+		if err != nil {
+			return world, err
+		}
+		if err := json.Unmarshal(answer, &world); err != nil {
+			return world, fmt.Errorf("decode world: %w", err)
+		}
+		return world, nil
+	}
+	answer, err := c.do(http.MethodGet, "/v1/status", nil)
+	if err != nil {
+		return world, err
+	}
+	var status server.Status
+	if err := json.Unmarshal(answer, &status); err != nil {
+		return world, fmt.Errorf("decode status: %w", err)
+	}
+	world.Revision = status.Revision
+	return world, nil
+}
+
+// approveOffline writes a signed decision to the event log of a stopped server.
+func (c *cli) approveOffline(eventLog string, request approvalRequest, revoke bool) error {
+	store, err := eventlog.Open(eventLog)
 	if err != nil {
 		return err
 	}
@@ -69,28 +194,8 @@ func (c *cli) approve(args []string) error {
 	if err != nil {
 		return err
 	}
-
 	now := time.Now().UTC()
-	grant := control.ApprovalGrant{
-		ID: approvalID, GoalID: *goalID, Scope: *scope, IssuedBy: *issuedBy,
-		IssuedAt: now, ExpiresAt: now.Add(*lifetime),
-		Revision: projector.World().Revision, Reason: *reason,
-	}
-
-	// A rollback grant names both versions, so the decision stays bound to one
-	// specific revert. They are read from the world rather than typed by the
-	// operator: the point of the approval is to authorize what the cluster
-	// actually observed failing, not an image someone remembered.
-	if *scope == "rollback" && !*revoke {
-		failed, target, err := rollbackVersions(projector.World(), *workload, *from, *to)
-		if err != nil {
-			return err
-		}
-		grant.Subject = failed
-		grant.Rollback = target
-		fmt.Fprintf(c.stdout, "rolling back %s\n  from %s\n    to %s\n", *workload, failed, target)
-	}
-	signed, err := control.SignApproval(grant, *keyID, key)
+	signed, err := c.grant(request, projector.World(), revoke, now)
 	if err != nil {
 		return err
 	}
@@ -98,17 +203,17 @@ func (c *cli) approve(args []string) error {
 	// Signing and accepting are separate steps everywhere else in a4s, and a
 	// path that skipped verification would be the one place a malformed grant
 	// could enter the log.
-	public, ok := key.Public().(ed25519.PublicKey)
+	public, ok := request.key.Public().(ed25519.PublicKey)
 	if !ok {
 		return fmt.Errorf("operator key is not an ed25519 key")
 	}
 	verified, err := control.VerifyApproval(signed,
-		map[string]ed25519.PublicKey{*keyID: public}, now)
+		map[string]ed25519.PublicKey{request.keyID: public}, now)
 	if err != nil {
 		return fmt.Errorf("refusing to record an approval that does not verify: %w", err)
 	}
 
-	if *revoke {
+	if revoke {
 		if _, granted := projector.World().Approvals[verified.ID]; !granted {
 			return fmt.Errorf("approval %q was never granted", verified.ID)
 		}
@@ -125,7 +230,7 @@ func (c *cli) approve(args []string) error {
 			"approval revoked"); err != nil {
 			return err
 		}
-		fmt.Fprintf(c.stdout, "revoked %s (%s for %s)\n", verified.ID, verified.Scope, verified.GoalID)
+		c.reportRevocation(request)
 		return nil
 	}
 
@@ -134,15 +239,13 @@ func (c *cli) approve(args []string) error {
 	}
 	evidence := verified.Evidence()
 	if verified.Scope == "rollback" {
-		evidence.Observed["rollback_workload"] = *workload
+		evidence.Observed["rollback_workload"] = request.workload
 	}
 	if err := recordOperatorDecision(store, projector, verified, evidence,
 		"approval granted"); err != nil {
 		return err
 	}
-	fmt.Fprintf(c.stdout, "approved %s: %s for goal %s\n", verified.ID, verified.Scope, verified.GoalID)
-	fmt.Fprintf(c.stdout, "issued by %s, expires %s\n",
-		verified.IssuedBy, verified.ExpiresAt.Format(time.RFC3339))
+	c.reportGrant(verified)
 	return nil
 }
 

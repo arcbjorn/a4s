@@ -146,10 +146,10 @@ Usage:
   a4s explain --event-log /path --target ID [--json]
   a4s diagnose --event-log /path --goal ID [--file scenario.json] [--json]
              [--deterministic] [--model ID]
-  a4s approve --event-log /path --goal ID --scope SCOPE --operator NAME
-              --key /path --key-id ID [--reason TEXT] [--lifetime 1h] [--revoke]
-  a4s approve --event-log /path --goal ID --scope rollback --workload NAME
-              --operator NAME --key /path --key-id ID [--from IMAGE] [--to IMAGE]
+  a4s approve (--server http://host:8443 | --event-log /path)
+              --goal ID --scope SCOPE --key /path --key-id ID [--operator NAME]
+              [--reason TEXT] [--lifetime 1h] [--revoke]
+              [--scope rollback --workload NAME [--from IMAGE] [--to IMAGE]]
   a4s approve --scopes
   a4s history --event-log /path [--goal ID] [--target ID] [--kind KIND]
               [--since 1h] [--until 10m] [--limit N] [--json]

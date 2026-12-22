@@ -94,12 +94,12 @@ capabilities. See `a4s keys list` for the current state.
 
 ## Rolling back a workload
 
-For a running server, submit a signed approval through the operator API.
-For offline approval, first stop the server. The target must match the
-recorded known-good image and the grant subject must match the goal image.
+The target must match the recorded known-good image and the grant subject must
+match the goal image. The command reads both from the server and prints them.
+For a stopped server, give `--event-log` and its path instead of `--server`.
 
 ```bash
-a4s approve --event-log /var/lib/a4s/events.log --goal web-public \
+a4s approve --server http://control:8080 --goal web-public \
   --scope rollback --workload web \
   --operator you --key ~/.a4s/ops.key --key-id ops --reason "bad deploy"
 ```

@@ -211,15 +211,17 @@ Use a local filesystem with advisory locking and a single canonical path for
 each log. Avoid hard links and stop readers as well as writers before restore.
 History, planning, diagnosis and backup can read a live log.
 
-For a running server, submit signed approvals through the authenticated
-operator API. Use `a4s approve --scopes` to list scopes. The following
-direct write requires the server to be stopped.
+Approve a gated decision through the running server. Use `a4s approve --scopes`
+to list scopes, and add `--revoke` to withdraw a grant.
 
 ```bash
-a4s approve --event-log /var/lib/a4s/events.log --goal homepage-public \
+a4s approve --server http://127.0.0.1:8080 --goal homepage-public \
   --scope public-route --operator you --key ~/.a4s/ops.key --key-id ops \
   --lifetime 1h --reason "smoke test"
 ```
+
+With the server stopped, replace `--server` with `--event-log` and the path of
+its log to write the grant there directly.
 
 ## Smoke-test sequence
 

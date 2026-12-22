@@ -72,6 +72,8 @@ stable version and no compatibility guarantee, so everything below is under
 
 ### Approvals and retired nodes
 
+- `a4s approve --server` grants, revokes and approves rollbacks on a running
+  server. The command could previously only write to a stopped server's log.
 - `a4s approve --event-log` and `a4s diagnose` without `--file` work on logs that
   mention a node. They previously failed on any log a server had written.
 - Removing a node from the inventory no longer stops the server from starting. A
