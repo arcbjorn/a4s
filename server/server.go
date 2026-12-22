@@ -172,7 +172,7 @@ func (s *Server) Submit(goal control.Goal) error {
 	return nil
 }
 
-// Goals returns the accepted goals.
+// Goals returns the accepted goals, ordered by id.
 func (s *Server) Goals() []control.Goal {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -180,6 +180,7 @@ func (s *Server) Goals() []control.Goal {
 	for _, goal := range s.goals {
 		goals = append(goals, goal)
 	}
+	sort.Slice(goals, func(i, j int) bool { return goals[i].ID < goals[j].ID })
 	return goals
 }
 

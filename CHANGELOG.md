@@ -60,6 +60,7 @@ stable version and no compatibility guarantee, so everything below is under
 - A goal at rest no longer fills the event log. It previously recorded about
   34,000 events a day. History now records a run when it does something or says
   something new.
+- The server drives goals in a stable order.
 
 ### Control kernel
 
