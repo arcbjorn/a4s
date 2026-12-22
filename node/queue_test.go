@@ -449,3 +449,75 @@ func TestDeletingAllocationReturnsItsWork(t *testing.T) {
 		t.Fatalf("expected the deleted instance's work to return, got %d waiting", waiting)
 	}
 }
+
+func TestConcurrentBrokerClaimsShareOneSlot(t *testing.T) {
+	const allocation = "triage-0"
+	agents := meteredAgents(t, allocation)
+	queue := testQueue(t, time.Unix(1_700_000_000, 0).UTC())
+	for _, id := range []string{"a", "b"} {
+		if err := queue.Enqueue(id, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := make(chan struct{})
+	done := make(chan bool)
+	for range 8 {
+		go func() {
+			broker := &QueueBroker{Queue: queue, Agents: agents}
+			<-start
+			_, claimed, _ := broker.Claim(allocation)
+			done <- claimed
+		}()
+	}
+	close(start)
+	count := 0
+	for range 8 {
+		if <-done {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("%d concurrent claims succeeded", count)
+	}
+	broker := &QueueBroker{Queue: queue, Agents: agents}
+	if err := broker.Ack(allocation, "a"); err != nil {
+		t.Fatal(err)
+	}
+	task, ok, err := broker.Claim(allocation)
+	if !ok || err != nil || task.ID != "b" {
+		t.Fatalf("next claim: %v, %v", task, err)
+	}
+	task.Claim.Allocation = "other"
+	if err := broker.Ack(allocation, "a"); err != nil {
+		t.Fatal(err)
+	}
+	evidence, err := agents.drain(control.Action{Target: allocation})
+	if err != nil || evidence.Observed["task"] != "b" {
+		t.Fatalf("late ack lost the active hold: %+v, %v", evidence, err)
+	}
+	if err := broker.Ack(allocation, "b"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDrainConcurrentWithClaim(t *testing.T) {
+	const allocation = "triage-0"
+	broker := &QueueBroker{Queue: testQueue(t, time.Unix(1_700_000_000, 0)), Agents: meteredAgents(t, allocation)}
+	if err := broker.Queue.Enqueue("a", ""); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan control.Evidence)
+	go func() {
+		ev, _ := broker.Agents.drain(control.Action{Target: allocation})
+		done <- ev
+	}()
+	_, claimed, err := broker.Claim(allocation)
+	ev := <-done
+	if claimed {
+		if err != nil || ev.Kind != control.EvidenceAgentDraining || ev.Observed["task"] != "a" {
+			t.Fatalf("claim invisible to drain: %+v, %v", ev, err)
+		}
+	} else if !errors.Is(err, ErrDraining) || ev.Kind != control.EvidenceAllocationDrained {
+		t.Fatalf("idle drain did not block claim: %+v, %v", ev, err)
+	}
+}

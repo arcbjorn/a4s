@@ -376,6 +376,10 @@ not draining, and not already holding a task. That last condition matters
 because the node tracks one task slot per instance and a drain waits on it being
 empty; a second concurrent claim would make completion unobservable.
 
+The broker serializes the eligibility check, durable claim and slot update
+with drains on the same node. A repeated acknowledgment for a previous task
+cannot clear a newer task's slot.
+
 Authorization happens before the queue is touched. Claiming first and validating
 after would consume an attempt on a task the instance was never eligible for,
 which for a task near its limit means losing it to a worker that could not have

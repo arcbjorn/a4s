@@ -189,6 +189,10 @@ func (a *Agents) Draining(allocation string) bool {
 func (a *Agents) MayClaim(allocation string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.mayClaimLocked(allocation)
+}
+
+func (a *Agents) mayClaimLocked(allocation string) error {
 	record, ok := a.meters[allocation]
 	if !ok {
 		return fmt.Errorf("allocation %q holds no budget reservation", allocation)
@@ -462,6 +466,10 @@ func (a *Agents) ToolRefusals(allocation string) int {
 func (a *Agents) HoldTask(allocation, task string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.holdTaskLocked(allocation, task)
+}
+
+func (a *Agents) holdTaskLocked(allocation, task string) {
 	if a.tasks == nil {
 		a.tasks = make(map[string]string)
 	}

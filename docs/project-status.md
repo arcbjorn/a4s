@@ -101,7 +101,7 @@ and nothing has been through sustained-failure or penetration testing. See
   requeue, spend, tool authorization, and identity. Allocation identity comes
   from a node-issued token resolved before any handler runs, so no endpoint
   accepts an allocation id and one instance cannot act as another.
-- A durable node work queue with leased claims, bounded redelivery, stalled-task
+- A durable node work queue with claims serialized against drains, bounded redelivery, stalled-task
   reporting, and measured depth. Claims are gated on the instance being metered,
   funded, not draining, and not already holding work, which is what makes a drain
   observe real held tasks rather than an empty slot.
@@ -528,8 +528,6 @@ Node:
 
 - The server is not authenticated during the handshake, and session frames are
   not size-bounded.
-- A claim can race a drain, and two concurrent claims can give one allocation
-  two tasks.
 - A persist failure in volumes, the queue, or desired state leaves memory ahead
   of disk, and a retry then reports success without persisting.
 - A ledger replay older than the attestation age is refused forever, which can
