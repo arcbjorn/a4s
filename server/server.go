@@ -333,8 +333,8 @@ func (s *Server) recordDecision(grant control.ApprovalGrant, evidence control.Ev
 		message+": "+grant.Scope, evidence)
 }
 
-// appendObservation writes a control-plane-originated fact to durable history,
-// witnesses it, and applies it to the projection.
+// appendObservation validates a control-plane observation against the
+// projection before making the decision durable or visible.
 //
 // Order matters: a projection updated without a durable record would vanish on
 // restart, silently withdrawing a decision the operator was told had taken
@@ -351,28 +351,30 @@ func (s *Server) appendObservation(actor, goalID, target, message string,
 	if s.log == nil {
 		return fmt.Errorf("event log is closed")
 	}
-	// AppendNext rather than NextSequence and Append: reconciliation writes to
-	// the same log without holding s.mu, and the two-step form let an operator
-	// write and an engine write claim one sequence between them.
-	if _, err := s.log.AppendNext(control.Event{
-		At:   evidence.ObservedAt,
-		Type: control.EventObservationRecorded, Actor: actor,
-		GoalID: goalID, Target: target, Kind: evidence.Kind,
-		Message: message, Evidence: &evidence,
-	}); err != nil {
-		return fmt.Errorf("record observation: %w", err)
-	}
-	// Witnessed inline rather than through witnessHead, because callers already
-	// hold the mutex. An operator decision is exactly the kind of history worth
-	// anchoring: it is what authorizes public exposure and destroying data.
-	if s.anchor != nil {
-		if head := s.log.Head(); head.Hash != "" {
-			if err := s.anchor.Witness(head.Sequence, head.Hash); err != nil {
-				return fmt.Errorf("witness operator decision: %w", err)
+	return s.projector.ProjectWithRecord(evidence, func() error {
+		// AppendNext rather than NextSequence and Append: reconciliation writes to
+		// the same log without holding s.mu, and the two-step form let an operator
+		// write and an engine write claim one sequence between them.
+		if _, err := s.log.AppendNext(control.Event{
+			At:   evidence.ObservedAt,
+			Type: control.EventObservationRecorded, Actor: actor,
+			GoalID: goalID, Target: target, Kind: evidence.Kind,
+			Message: message, Evidence: &evidence,
+		}); err != nil {
+			return fmt.Errorf("record observation: %w", err)
+		}
+		// Witnessed inline rather than through witnessHead, because callers already
+		// hold the mutex. An operator decision is exactly the kind of history worth
+		// anchoring: it is what authorizes public exposure and destroying data.
+		if s.anchor != nil {
+			if head := s.log.Head(); head.Hash != "" {
+				if err := s.anchor.Witness(head.Sequence, head.Hash); err != nil {
+					return fmt.Errorf("witness operator decision: %w", err)
+				}
 			}
 		}
-	}
-	return s.projector.Project(evidence)
+		return nil
+	})
 }
 
 // Revoke withdraws a grant before it expires.

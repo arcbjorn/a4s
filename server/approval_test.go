@@ -397,3 +397,32 @@ func revocationOf(t *testing.T, key ed25519.PrivateKey, grant control.ApprovalGr
 	}
 	return signed
 }
+
+func TestInvalidObservationDoesNotPoisonReplay(t *testing.T) {
+	s, path, _ := operatorServer(t)
+	before := s.World().Revision
+	s.mu.Lock()
+	err := s.appendObservation("operator:test", "", "bad", "invalid", control.Evidence{
+		Kind: control.EvidenceApprovalGranted, Target: "bad", Observed: map[string]string{"goal": "web", "scope": "unknown"},
+	})
+	s.mu.Unlock()
+	if err == nil || len(s.History()) != 0 || s.World().Revision != before {
+		t.Fatalf("invalid observation committed: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(Config{EventLog: path, Base: baseWorld()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if err := reopened.log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for id := range reopened.World().Nodes {
+		if err := reopened.Cordon(id, "maintenance", "test"); err == nil || reopened.World().Nodes[id].Cordoned {
+			t.Fatalf("failed write changed projection: %v", err)
+		}
+	}
+}
