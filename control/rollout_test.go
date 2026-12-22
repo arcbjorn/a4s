@@ -140,12 +140,19 @@ func TestRolloutClearsStoppedAllocationFirst(t *testing.T) {
 	}
 }
 
-// Placement must not consider a drifted allocation as filling its replica slot,
-// or the replacement would never be created after the rollout retires it.
+// Placement fills a slot once the rollout has emptied it, and not before. A
+// proposal that also names a slot still taken is refused as a whole, and the
+// availability floor then keeps the rollout from ever emptying that slot.
 func TestPlacementReplacesRetiredAllocation(t *testing.T) {
 	goal := validScenario().Goal
 	goal.Workload.Image = nextImage
-	world := rolloutWorld(goal, 1, testImage)
+	goal.Workload.Replicas = 2
+	world := rolloutWorld(goal, 2, testImage)
+
+	if proposal, err := (PlacementAgent{}).Propose(goal, world); err != nil || len(proposal.Actions) != 0 {
+		t.Fatalf("placement planned for slots that are taken: %+v, %v", proposal.Actions, err)
+	}
+	delete(world.Allocations, "app-0")
 
 	proposal, err := (PlacementAgent{}).Propose(goal, world)
 	if err != nil {
@@ -155,9 +162,101 @@ func TestPlacementReplacesRetiredAllocation(t *testing.T) {
 		t.Fatal("placement produced no replacement plan for a drifted allocation")
 	}
 	for _, action := range proposal.Actions {
-		if action.Kind == ActionCreateAllocation && action.Image != nextImage {
-			t.Fatalf("replacement used the old image: %+v", action)
+		if action.Kind == ActionCreateAllocation && (action.Image != nextImage || action.Target != "app-0") {
+			t.Fatalf("wrong replacement: %+v", action)
 		}
+	}
+	if err := (Kernel{Policy: DefaultPolicy()}).Authorize(
+		(PlacementAgent{}).Descriptor(), goal, world, proposal); err != nil {
+		t.Fatalf("the kernel refused the replacement: %v", err)
+	}
+}
+
+// An update has to reach every replica, whatever the count, without the number
+// serving ever falling below the floor.
+func TestRolloutReachesEveryReplica(t *testing.T) {
+	for _, replicas := range []int{1, 2, 3, 5} {
+		for _, perDomain := range []int{0, 2} {
+			h := newHarness(t, recoveryGoal(replicas, perDomain), recoveryWorld())
+			if err := h.converge(t, 10, time.Minute); err != nil {
+				t.Fatalf("%d replicas: %v", replicas, err)
+			}
+			h.goal.Workload.Image = strings.Replace(spreadImage, "33", "44", 1)
+			// A run may stop on pacing, so the update is a sequence of them.
+			var err error
+			for range 40 {
+				h.advance(20 * time.Second)
+				err = h.run(t)
+				if serving := servingAllocations(h.goal, h.world()); serving < (RolloutAgent{}).floor(h.goal) {
+					t.Fatalf("%d replicas: only %d serving during the update", replicas, serving)
+				}
+			}
+			if err != nil {
+				t.Fatalf("%d replicas, %d per domain: the update did not finish: %v", replicas, perDomain, err)
+			}
+			for id, allocation := range h.allocations() {
+				if allocation.Image != h.goal.Workload.Image {
+					t.Errorf("%d replicas: %s was not updated", replicas, id)
+				}
+			}
+		}
+	}
+}
+
+// A canary holds each step until the new version has served long enough, and must
+// still reach every replica.
+func TestCanaryRolloutFinishes(t *testing.T) {
+	goal := recoveryGoal(4, 0)
+	goal.Canary = &Canary{Steps: []int{25, 100}, HoldFor: Duration(time.Minute)}
+	h := newHarness(t, goal, recoveryWorld())
+	if err := h.converge(t, 10, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	h.goal.Workload.Image = strings.Replace(spreadImage, "33", "44", 1)
+	for range 60 {
+		h.advance(20 * time.Second)
+		_ = h.run(t)
+	}
+	if err := h.run(t); err != nil || rolling(h.goal, h.world()) {
+		t.Fatalf("the canary did not finish: %v", err)
+	}
+}
+
+// A replica that is not serving costs nothing to replace. Holding it to the
+// floor kept a workload that was already below it from being repaired.
+func TestRolloutReplacesBrokenReplicasFirst(t *testing.T) {
+	goal := validScenario().Goal
+	goal.Workload.Image = nextImage
+	goal.Workload.Replicas = 3
+	for name, broken := range map[string][]string{
+		"one": {"app-2"}, "all": {"app-0", "app-1", "app-2"},
+	} {
+		world := rolloutWorld(goal, 3, testImage)
+		for _, id := range broken {
+			world.Allocations[id].Ready = false
+		}
+		proposal, err := (RolloutAgent{}).Propose(goal, world)
+		if err != nil || len(proposal.Actions) == 0 || proposal.Actions[0].Target != broken[0] {
+			t.Errorf("%s broken: %+v, %v", name, proposal.Actions, err)
+			continue
+		}
+		if err := (Kernel{Policy: DefaultPolicy()}).Authorize(
+			(RolloutAgent{}).Descriptor(), goal, world, proposal); err != nil {
+			t.Errorf("%s broken: the kernel refused: %v", name, err)
+		}
+	}
+}
+
+// What an unreachable node holds cannot be retired through it. Trying ended the
+// run, so nothing after the rollout was ever asked.
+func TestRolloutPassesOverUnreachableNodes(t *testing.T) {
+	goal := validScenario().Goal
+	goal.Workload.Image = nextImage
+	world := rolloutWorld(goal, 1, testImage)
+	world.Allocations["app-0"].Ready = false
+	world.Nodes["base"].Healthy = false
+	if proposal, err := (RolloutAgent{}).Propose(goal, world); err != nil || len(proposal.Actions) != 0 {
+		t.Fatalf("proposed through a node that is not there: %+v, %v", proposal.Actions, err)
 	}
 }
 
