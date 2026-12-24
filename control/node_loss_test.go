@@ -495,7 +495,7 @@ func TestKernelGuardsAbandoned(t *testing.T) {
 	}
 	action := func(kind ActionKind, node string) Action {
 		return Action{ID: "x", Kind: kind, Target: "web-0", Workload: "web", Node: node,
-			Image: spreadImage, Resources: goal.Workload.Resources}
+			Image: spreadImage, Resources: goal.Workload.Resources, Port: goal.Workload.Port}
 	}
 	replaced := base()
 	replaced.Allocations["web-0"] = &Allocation{ID: "web-0", Workload: "web", Node: "b",
