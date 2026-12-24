@@ -174,6 +174,10 @@ func (c *cli) runNode(args []string) error {
 		}
 		return attachment.Namespace
 	}
+	runtime.NetworkFault = func(allocation string) error {
+		_, err := network.Attachment(ctx, allocation)
+		return err
+	}
 
 	ledger, err := a4snode.OpenFileLedger(*ledgerPath)
 	if err != nil {
