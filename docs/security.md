@@ -561,6 +561,13 @@ mechanisms exercised in isolation from the remaining production checks.
 - Scope checks compare action targets with the workload and resources of
   the supplied goal. A workload, a volume and a route host belong to one goal,
   checked when a goal is admitted, so no other goal can act on them.
+- Every further action of a plan is authorized again when it is about to be sent,
+  against the world and the goal as they are by then.
+- The addresses a gateway forwards to are worked out by the kernel, and a node
+  refuses one it did not hand out. A tailnet route answers only the tailnet's
+  address ranges and the node itself.
+- A route counts as served only after a request through the gateway was answered.
+- The kernel works out which run of a job is due, and under what terms.
 - A dry run, a missing firewall and a missing resolver are reported as what they
   are and never as installed. A declared policy that is not enforced blocks its
   goal.
@@ -600,9 +607,6 @@ mechanisms exercised in isolation from the remaining production checks.
 
 ### Still required
 
-- Recheck conflicting decisions before dispatch.
-- Require evidence of service reachability. A gateway configured to return 503
-  still counts as a published route.
 - Enforce network policy on container traffic. The rules sit on the host's own
   input and output hooks, which bridged container traffic does not pass.
 - Keep network policy in force across a reboot. A node has no rules until the
