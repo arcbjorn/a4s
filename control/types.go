@@ -521,11 +521,11 @@ type Node struct {
 	// round. It is Unverified once the node has connected again, because a
 	// resolver starts empty.
 	ZoneFingerprint string `json:"zone_fingerprint,omitempty"`
-	// PolicyFingerprint is the digest of the nftables ruleset this node last
-	// installed, used the same way as ZoneFingerprint.
+	// PolicyFingerprint is the digest of the network policy this node last
+	// reported enforcing, used the same way as ZoneFingerprint.
 	PolicyFingerprint string `json:"policy_fingerprint,omitempty"`
 	// ResolverMissing records that the node was sent a zone and serves no names.
-	// FirewallMissing records why it does not enforce a ruleset it was sent.
+	// FirewallMissing records why it does not enforce a policy it was sent.
 	// Both are asked again after the node has connected again.
 	ResolverMissing bool   `json:"resolver_missing,omitempty"`
 	FirewallMissing string `json:"firewall_missing,omitempty"`
@@ -961,9 +961,9 @@ const (
 	ActionPublishRoute     ActionKind = "publish_route"
 	// ActionRemoveRoute makes a gateway stop serving a host.
 	ActionRemoveRoute ActionKind = "remove_route"
-	// ActionApplyPolicy installs a compiled nftables ruleset on a node. The
-	// ruleset is compiled by the kernel from typed intent, so what a node
-	// applies is derived from what was authorized rather than supplied raw.
+	// ActionApplyPolicy tells a node what its workloads may connect to and who
+	// may connect to them. The kernel compiles it from typed intent, and the
+	// node makes the rules, so no script ever travels from one to the other.
 	ActionApplyPolicy ActionKind = "apply_policy"
 	// ActionPublishZone installs the service names a node's resolver answers.
 	// Like a route snapshot it carries the complete set, so a name the control
@@ -1051,7 +1051,7 @@ type Action struct {
 	// Route carries everything a publish_route action gives the gateway for its
 	// host, the addresses to forward to included.
 	Route *RouteSnapshot `json:"route,omitempty"`
-	// Policy carries the compiled ruleset an apply_policy action installs.
+	// Policy is what an apply_policy action has the node enforce.
 	Policy *CompiledPolicy `json:"policy,omitempty"`
 	// Protected lists the images a collect_images action must not reclaim. The
 	// set is computed by the kernel from the world and travels inside the
