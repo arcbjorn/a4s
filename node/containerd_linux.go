@@ -7,11 +7,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/containerd/v2/contrib/seccomp"
+	"github.com/containerd/containerd/v2/core/remotes"
+	"github.com/containerd/containerd/v2/core/remotes/docker"
 	"github.com/containerd/containerd/v2/pkg/cio"
 	"github.com/containerd/containerd/v2/pkg/oci"
 	"github.com/containerd/errdefs"
@@ -23,13 +27,26 @@ type ContainerdConfig struct {
 	Namespace   string
 	Snapshotter string
 	LogDir      string
+	// Logins finds the login for a private registry. Without it every pull is
+	// anonymous.
+	Logins *RegistryLogins
 }
 
 type containerdBackend struct {
 	client      *containerd.Client
 	snapshotter string
 	logDir      string
+	logins      *RegistryLogins
 }
+
+// Labels on every container a4s builds. The spec label is what tells a
+// container left from an interrupted start from the one now asked for.
+const (
+	labelManaged  = "a4s.io/managed"
+	labelWorkload = "a4s.io/workload"
+	labelImage    = "a4s.io/image"
+	labelSpec     = "a4s.io/spec"
+)
 
 func OpenContainerd(ctx context.Context, config ContainerdConfig) (*ContainerRuntime, error) {
 	config = defaultContainerdConfig(config)
@@ -57,6 +74,7 @@ func OpenContainerd(ctx context.Context, config ContainerdConfig) (*ContainerRun
 		client:      client,
 		snapshotter: config.Snapshotter,
 		logDir:      config.LogDir,
+		logins:      config.Logins,
 	}), nil
 }
 
@@ -74,7 +92,10 @@ func defaultContainerdConfig(config ContainerdConfig) ContainerdConfig {
 }
 
 func (b *containerdBackend) Pull(ctx context.Context, image string) (string, error) {
-	opts := []containerd.RemoteOpt{containerd.WithPullUnpack}
+	opts := []containerd.RemoteOpt{
+		containerd.WithPullUnpack,
+		containerd.WithResolver(registryResolver(ctx, b.logins)),
+	}
 	if b.snapshotter != "" {
 		opts = append(opts, containerd.WithPullSnapshotter(b.snapshotter))
 	}
@@ -85,17 +106,50 @@ func (b *containerdBackend) Pull(ctx context.Context, image string) (string, err
 	return pulled.Target().Digest.String(), nil
 }
 
-func (b *containerdBackend) Create(ctx context.Context, spec ContainerSpec) (bool, error) {
-	if existing, err := b.client.LoadContainer(ctx, spec.ID); err == nil {
-		labels, labelErr := existing.Labels(ctx)
-		if labelErr != nil {
-			return false, labelErr
-		}
-		if labels["a4s.io/managed"] != "true" || labels["a4s.io/workload"] != spec.Workload || labels["a4s.io/image"] != spec.Image {
-			return false, fmt.Errorf("container %q exists but is not the requested a4s allocation", spec.ID)
-		}
+// registryResolver reaches registries over TLS and logs in where the node has a
+// login for that host. The password goes to the registry's own token service
+// and nowhere else.
+func registryResolver(ctx context.Context, logins *RegistryLogins, more ...docker.RegistryOpt) remotes.Resolver {
+	authorizer := docker.NewDockerAuthorizer(docker.WithAuthCreds(func(host string) (string, string, error) {
+		return logins.Login(ctx, host)
+	}))
+	return docker.NewResolver(docker.ResolverOptions{
+		Hosts: docker.ConfigureDefaultRegistries(append(more, docker.WithAuthorizer(authorizer))...),
+	})
+}
+
+// keep reports whether the container that already has this name is the one asked
+// for. One from an earlier attempt with another spec is removed, unless it is
+// running: replacing a live task is a decision for the server.
+func (b *containerdBackend) keep(ctx context.Context, spec ContainerSpec) (bool, error) {
+	existing, err := b.client.LoadContainer(ctx, spec.ID)
+	if errdefs.IsNotFound(err) {
 		return false, nil
-	} else if !errdefs.IsNotFound(err) {
+	}
+	if err != nil {
+		return false, err
+	}
+	labels, err := existing.Labels(ctx)
+	if err != nil {
+		return false, err
+	}
+	if labels[labelManaged] != "true" || labels[labelWorkload] != spec.Workload || labels[labelImage] != spec.Image {
+		return false, fmt.Errorf("container %q exists but is not the requested a4s allocation", spec.ID)
+	}
+	if labels[labelSpec] == spec.Fingerprint() {
+		return true, nil
+	}
+	if state, err := b.Inspect(ctx, spec.ID); err != nil {
+		return false, err
+	} else if state.Running {
+		return true, nil
+	}
+	_, err = b.Delete(ctx, spec.ID)
+	return false, err
+}
+
+func (b *containerdBackend) Create(ctx context.Context, spec ContainerSpec) (bool, error) {
+	if kept, err := b.keep(ctx, spec); err != nil || kept {
 		return false, err
 	}
 
@@ -104,41 +158,23 @@ func (b *containerdBackend) Create(ctx context.Context, spec ContainerSpec) (boo
 		return false, err
 	}
 	opts := []oci.SpecOpts{
-		oci.WithImageConfig(image),
+		// Args replace the image's default arguments and follow its entrypoint.
+		oci.WithImageConfigArgs(image, spec.Args),
 		oci.WithHostname(spec.ID),
 		oci.WithNamespacedCgroup(),
 		oci.WithMemoryLimit(uint64(spec.Resources.MemoryMB) * 1024 * 1024),
 		oci.WithCPUCFS(int64(spec.Resources.CPUMillis)*100, 100000),
 		oci.WithPidsLimit(256),
 	}
-	for _, mount := range spec.VolumeMounts {
-		options := []string{"rbind", "nosuid", "nodev"}
-		if mount.ReadOnly {
-			options = append(options, "ro")
-		} else {
-			options = append(options, "rw")
-		}
-		opts = append(opts, oci.WithMounts([]specs.Mount{{
-			Source:      mount.Source,
-			Destination: mount.Destination,
-			Type:        "bind",
-			Options:     options,
-		}}))
+	if len(spec.Command) > 0 {
+		// A command replaces the entrypoint, and with it the image's default
+		// arguments, which were written for that entrypoint.
+		opts = append(opts, oci.WithProcessArgs(slices.Concat(spec.Command, spec.Args)...))
 	}
-	for _, mount := range spec.SecretMounts {
-		// Read-only so a compromised workload cannot rewrite its own
-		// credentials, and bound rather than copied so rotation is a remount.
-		opts = append(opts, oci.WithMounts([]specs.Mount{{
-			Source:      mount.Source,
-			Destination: mount.Destination,
-			Type:        "bind",
-			Options:     []string{"rbind", "ro", "nosuid", "nodev", "noexec"},
-		}}))
-	}
+	opts = append(opts, oci.WithEnv(spec.Env), oci.WithMounts(bindMounts(spec)))
 	if spec.Namespace != "" {
 		// Join the namespace CNI created for this allocation. Without this the
-		// container shares the host network and replicas of one workload
-		// collide on the same port.
+		// container gets a namespace of its own with no way in or out.
 		opts = append(opts, oci.WithLinuxNamespace(specs.LinuxNamespace{
 			Type: specs.NetworkNamespace, Path: spec.Namespace,
 		}))
@@ -156,15 +192,48 @@ func (b *containerdBackend) Create(ctx context.Context, spec ContainerSpec) (boo
 		containerd.WithNewSnapshot(spec.SnapshotKey, image),
 		containerd.WithNewSpec(opts...),
 		containerd.WithContainerLabels(map[string]string{
-			"a4s.io/managed":  "true",
-			"a4s.io/workload": spec.Workload,
-			"a4s.io/image":    spec.Image,
+			labelManaged:  "true",
+			labelWorkload: spec.Workload,
+			labelImage:    spec.Image,
+			labelSpec:     spec.Fingerprint(),
 		}),
 	)
 	if err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// bindMounts lists everything bound into a container, outer paths first. A
+// file declared inside a volume has to be mounted after the volume, or the
+// volume hides it.
+func bindMounts(spec ContainerSpec) []specs.Mount {
+	var mounts []specs.Mount
+	bind := func(source, destination string, options ...string) {
+		mounts = append(mounts, specs.Mount{
+			Source: source, Destination: destination, Type: "bind",
+			Options: append([]string{"rbind", "nosuid", "nodev"}, options...),
+		})
+	}
+	for _, mount := range spec.VolumeMounts {
+		if mount.ReadOnly {
+			bind(mount.Source, mount.Destination, "ro")
+		} else {
+			bind(mount.Source, mount.Destination, "rw")
+		}
+	}
+	for _, mount := range spec.SecretMounts {
+		// Read-only so a compromised workload cannot rewrite its own
+		// credentials, and bound rather than copied so rotation is a remount.
+		bind(mount.Source, mount.Destination, "ro", "noexec")
+	}
+	for _, mount := range spec.FileMounts {
+		bind(mount.Source, mount.Destination, "ro", "noexec")
+	}
+	slices.SortStableFunc(mounts, func(a, b specs.Mount) int {
+		return strings.Compare(filepath.Clean(a.Destination), filepath.Clean(b.Destination))
+	})
+	return mounts
 }
 
 func (b *containerdBackend) Start(ctx context.Context, id, logName string) (BackendTask, error) {
@@ -177,10 +246,18 @@ func (b *containerdBackend) Start(ctx context.Context, id, logName string) (Back
 		if statusErr != nil {
 			return BackendTask{}, statusErr
 		}
-		if status.Status == containerd.Running {
+		switch status.Status {
+		case containerd.Running:
 			return BackendTask{PID: task.Pid(), AlreadyRunning: true}, nil
+		case containerd.Stopped, containerd.Created:
+			// A container can have only one task, and one stays behind after its
+			// process exits. Clearing it is what makes a crash restartable.
+			if err := clearTask(ctx, task, status.Status); err != nil {
+				return BackendTask{}, err
+			}
+		default:
+			return BackendTask{}, fmt.Errorf("task %q exists in state %q", id, status.Status)
 		}
-		return BackendTask{}, fmt.Errorf("task %q exists in state %q", id, status.Status)
 	} else if !errdefs.IsNotFound(taskErr) {
 		return BackendTask{}, taskErr
 	}
@@ -190,12 +267,9 @@ func (b *containerdBackend) Start(ctx context.Context, id, logName string) (Back
 	if err != nil {
 		return BackendTask{}, err
 	}
-	if _, err := task.Wait(ctx); err != nil {
-		_, _ = task.Delete(ctx)
-		return BackendTask{}, err
-	}
 	if err := task.Start(ctx); err != nil {
-		_, _ = task.Delete(ctx)
+		// A retry clears it as well, if this does not succeed.
+		_, _ = task.Delete(ctx, containerd.WithProcessKill)
 		return BackendTask{}, err
 	}
 	return BackendTask{PID: task.Pid()}, nil
@@ -266,7 +340,7 @@ func (b *containerdBackend) Delete(ctx context.Context, id string) (bool, error)
 		return false, err
 	}
 	// Never delete a container a4s does not own.
-	if labels["a4s.io/managed"] != "true" {
+	if labels[labelManaged] != "true" {
 		return false, fmt.Errorf("container %q is not an a4s allocation", id)
 	}
 	if task, taskErr := container.Task(ctx, nil); taskErr == nil {
@@ -277,7 +351,7 @@ func (b *containerdBackend) Delete(ctx context.Context, id string) (bool, error)
 		if status.Status == containerd.Running {
 			return false, fmt.Errorf("container %q is still running", id)
 		}
-		if _, err := task.Delete(ctx); err != nil && !errdefs.IsNotFound(err) {
+		if err := clearTask(ctx, task, status.Status); err != nil {
 			return false, err
 		}
 	} else if !errdefs.IsNotFound(taskErr) {
@@ -287,6 +361,20 @@ func (b *containerdBackend) Delete(ctx context.Context, id string) (bool, error)
 		return false, err
 	}
 	return true, nil
+}
+
+// clearTask removes a task that is not running. One that was created and never
+// started, because this process ended in between, holds a waiting process that
+// has to be killed first.
+func clearTask(ctx context.Context, task containerd.Task, status containerd.ProcessStatus) error {
+	var opts []containerd.ProcessDeleteOpts
+	if status == containerd.Created {
+		opts = append(opts, containerd.WithProcessKill)
+	}
+	if _, err := task.Delete(ctx, opts...); err != nil && !errdefs.IsNotFound(err) {
+		return fmt.Errorf("clear task in state %q: %w", status, err)
+	}
+	return nil
 }
 
 func (b *containerdBackend) Inspect(ctx context.Context, id string) (BackendState, error) {
