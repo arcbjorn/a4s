@@ -42,7 +42,7 @@ go run ./cmd/a4s validate --file examples/web-service.json
 go run ./cmd/a4s simulate --file examples/web-service.json
 ```
 
-The simulation should finish with `goal.achieved` at world revision 7, with one
+The simulation should finish with `goal.achieved` at world revision 8, with one
 allocation, one published zone, and one route. It mutates only memory.
 
 To see replicas spread across failure domains, run the topology example. It
@@ -51,6 +51,14 @@ which share a rack, and finishes with one replica in each of the three racks:
 
 ```bash
 go run ./cmd/a4s simulate --file examples/spread-service.json
+```
+
+A scheduled job can be tried without waiting for it. The scenario says that it was
+observed at 03:00, which is when the job is due, so the simulation runs it and
+removes the copy that ended:
+
+```bash
+go run ./cmd/a4s simulate --file examples/scheduled-job.json
 ```
 
 Run the race suite before handing off a change:
