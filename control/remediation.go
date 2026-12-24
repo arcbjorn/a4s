@@ -194,7 +194,8 @@ func failedNodeHolding(world World, workload string) string {
 func retirableAllocation(world World, workload string) string {
 	var candidates []string
 	for id, allocation := range world.Allocations {
-		if allocation.Workload != workload || allocation.Phase != AllocationStopped {
+		// A copy of a job stops because it is done, and is not repaired.
+		if allocation.Workload != workload || allocation.Phase != AllocationStopped || !allocation.Slot.IsZero() {
 			continue
 		}
 		if node := world.Nodes[allocation.Node]; node != nil && !node.Healthy {
@@ -242,7 +243,14 @@ func evacuableAllocation(goal Goal, world World) (string, error) {
 		if node == nil || !node.Healthy || !node.Cordoned || node.CordonAutomatic {
 			continue
 		}
-		err := checkRoomElsewhere(goal, world, allocation)
+		// A job ends by itself, and moving it would mean starting it over.
+		err := checkJobStop(goal, world, allocation)
+		if allocation.Phase == AllocationCreated {
+			err = nil
+		}
+		if err == nil {
+			err = checkRoomElsewhere(goal, world, allocation)
+		}
 		if err == nil {
 			return id, nil
 		}
