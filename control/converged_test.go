@@ -240,25 +240,24 @@ func policyPair() (World, Goal, Goal) {
 func TestNodePolicyHoldsEveryGoal(t *testing.T) {
 	world, api, web := policyPair()
 	goals := []Goal{api, web}
-	first, _, err := nodePolicy(api, world.WithGoals(goals), "alpha")
+	first, err := nodePolicy(api, world.WithGoals(goals), "alpha")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, _, err := nodePolicy(web, world.WithGoals(goals), "alpha")
+	second, err := nodePolicy(web, world.WithGoals(goals), "alpha")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first.Fingerprint() != second.Fingerprint() {
 		t.Fatal("two goals on one node compute different rulesets, and would take turns installing them")
 	}
-	rules := strings.Join(first.Rules, "\n")
-	for _, want := range []string{"ip daddr 10.42.0.5/32 tcp dport 8000", "ip daddr 10.42.0.9/32 tcp dport 80"} {
-		if !strings.Contains(rules, want) {
-			t.Errorf("the ruleset has nothing for %q:\n%s", want, rules)
+	for workload, port := range map[string]int{"api": 8000, "web": 80} {
+		if rules, _ := first.For(workload); len(rules.Ingress) != 1 || rules.Ingress[0].Port != port {
+			t.Errorf("the policy opens %+v for %q, want port %d", rules, workload, port)
 		}
 	}
 	// The kernel derives the same one, and refuses the ruleset of one goal alone.
-	alone, _, err := nodePolicy(api, world, "alpha")
+	alone, err := nodePolicy(api, world, "alpha")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,13 +275,12 @@ func TestBrokenPolicyStaysItsOwnProblem(t *testing.T) {
 	world, api, web := policyPair()
 	web.Workload.Port = 0
 	world = world.WithGoals([]Goal{api, web})
-	compiled, _, err := nodePolicy(api, world, "alpha")
+	compiled, err := nodePolicy(api, world, "alpha")
 	if err != nil {
 		t.Fatalf("another goal's policy blocks this one: %v", err)
 	}
-	if rules := strings.Join(compiled.Rules, "\n"); strings.Contains(rules, "daddr 10.42.0.9/32") ||
-		!strings.Contains(rules, "policy drop") {
-		t.Errorf("the workload with the broken policy is reachable:\n%s", rules)
+	if rules, policed := compiled.For("web"); !policed || len(rules.Ingress)+len(rules.Egress) != 0 {
+		t.Errorf("the workload with the broken policy is not denied everything: %t %+v", policed, rules)
 	}
 	if _, err := (NetworkAgent{}).Propose(web, world); err == nil || !strings.Contains(err.Error(), "needs a declared port") {
 		t.Errorf("the goal with the broken policy is told %v", err)
@@ -304,46 +302,185 @@ func TestIngressWithoutAnyPortIsRefused(t *testing.T) {
 	}
 }
 
-// The rules deny what they do not list, so the last goal to drop its policy has
-// to take them off the node again. No goal may do so while another needs them.
-func TestUnusedRulesAreRemoved(t *testing.T) {
+// A workload whose goal dropped its policy stays cut off until the node hears of
+// it, and that goal asks for nothing any more. So whoever notices says it.
+func TestDroppedPolicyIsTakenOffTheNodes(t *testing.T) {
 	world, api, web := policyPair()
-	world.Nodes["alpha"].PolicyFingerprint = "installed-earlier"
-	web.Workload.Policy = nil
-	if actions := unusedPolicies(web, world.WithGoals([]Goal{api, web})); len(actions) != 0 {
-		t.Fatalf("a goal without a policy would remove the rules of another: %+v", actions)
-	}
-	api.Workload.Policy = nil
-	world = world.WithGoals([]Goal{api, web})
-	proposal, err := (NetworkAgent{}).Propose(web, world)
+	held, err := nodePolicy(api, world.WithGoals([]Goal{api, web}), "alpha")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Names come first; with them in place only the rules are left.
-	for len(proposal.Actions) == 1 && proposal.Actions[0].Kind == ActionPublishZone {
-		world.Nodes["alpha"].ZoneFingerprint = proposal.Actions[0].Zone.Fingerprint()
-		if proposal, err = (NetworkAgent{}).Propose(web, world); err != nil {
-			t.Fatal(err)
+	world.Nodes["alpha"].PolicyFingerprint = held.Fingerprint()
+	web.Workload.Policy = nil
+	for _, left := range []int{1, 0} {
+		if left == 0 {
+			api.Workload.Policy = nil
+		}
+		world = world.WithGoals([]Goal{api, web})
+		proposal, err := (NetworkAgent{}).Propose(web, world)
+		// Names come first; with them in place only the policy is left.
+		for err == nil && len(proposal.Actions) == 1 && proposal.Actions[0].Kind == ActionPublishZone {
+			world.Nodes["alpha"].ZoneFingerprint = proposal.Actions[0].Zone.Fingerprint()
+			proposal, err = (NetworkAgent{}).Propose(web, world)
+		}
+		if err != nil || len(proposal.Actions) != 1 || proposal.Actions[0].Kind != ActionApplyPolicy {
+			t.Fatalf("%d policies left: the node is not told: %v, %+v", left, err, proposal.Actions)
+		}
+		update := proposal.Actions[0]
+		if len(update.Policy.Workloads) != left {
+			t.Fatalf("%d policies left, sent %+v", left, update.Policy.Workloads)
+		}
+		if err := validateApplyPolicy(web, world, update); err != nil {
+			t.Fatalf("%d policies left: %v", left, err)
+		}
+		world.Nodes["alpha"].PolicyFingerprint = update.Policy.Fingerprint()
+		if actions := outdatedPolicies(web, world); len(actions) != 0 {
+			t.Fatalf("%d policies left: sent again in every round", left)
 		}
 	}
-	if len(proposal.Actions) != 1 || proposal.Actions[0].Kind != ActionApplyPolicy {
-		t.Fatalf("the unused rules stay: %+v", proposal.Actions)
-	}
-	removal := proposal.Actions[0]
-	if want := []string{"add table inet a4s", "delete table inet a4s"}; !slices.Equal(removal.Policy.Rules, want) {
-		t.Fatalf("removed with %q, want %q", removal.Policy.Rules, want)
-	}
-	if err := validateApplyPolicy(web, world, removal); err != nil {
-		t.Fatalf("the removal was refused: %v", err)
-	}
-	// The same script while a policy is still declared would open the node.
+	// Leaving out a policy that is still declared would open its workload.
+	empty := CompiledPolicy{Format: PolicyFormat, Node: "alpha", Workloads: []WorkloadRules{}}
 	_, api, _ = policyPair()
-	if err := validateApplyPolicy(web, world.WithGoals([]Goal{api, web}), removal); err == nil {
-		t.Fatal("rules another goal needs may be removed")
+	if err := validateApplyPolicy(web, world.WithGoals([]Goal{api, web}), applyPolicy(web, "alpha", empty)); err == nil {
+		t.Fatal("a policy another goal declares may be left out")
 	}
-	world.Nodes["alpha"].PolicyFingerprint = removal.Policy.Fingerprint()
-	if actions := unusedPolicies(web, world); len(actions) != 0 {
-		t.Fatal("the removal is repeated in every round")
+}
+
+// filteredWorld is two empty nodes, and a goal with a policy and an image that
+// is present on both.
+func filteredWorld() (World, Goal) {
+	goal := recoveryGoal(1, 0)
+	goal.Workload.Port = 8080
+	goal.Workload.Policy = &NetworkPolicy{Workload: goal.Workload.Name}
+	return lossWorld(), goal
+}
+
+// The policy is on the node before the copy is, so there is no moment in which
+// the process runs unfiltered.
+func TestPolicyIsInForceBeforeTheFirstStart(t *testing.T) {
+	world, goal := filteredWorld()
+	executor := NewMemoryExecutor(world)
+	engine := NewEngine(executor, RemediationAgent{}, RolloutAgent{}, PlacementAgent{}, NetworkAgent{})
+	if err := engine.Run(goal, 10); err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, event := range engine.Events {
+		if event.Type == EventActionCompleted {
+			order = append(order, event.Kind)
+		}
+	}
+	policy, create := slices.Index(order, string(ActionApplyPolicy)), slices.Index(order, string(ActionCreateAllocation))
+	if policy < 0 || create < policy {
+		t.Fatalf("order of actions: %v", order)
+	}
+	if count := strings.Count(strings.Join(order, " "), string(ActionApplyPolicy)); count != 1 {
+		t.Errorf("only the node that needs it is asked, and once: %d times", count)
+	}
+}
+
+// The kernel holds to it whoever proposes.
+func TestKernelStartsNothingUnfiltered(t *testing.T) {
+	world, goal := filteredWorld()
+	kernel := Kernel{Policy: DefaultPolicy()}
+	open := goal
+	open.Workload.Policy = nil
+	plan, err := (PlacementAgent{}).Propose(open, world)
+	if err != nil || len(plan.Actions) == 0 {
+		t.Fatalf("no plan to try: %v", err)
+	}
+	if err := kernel.Authorize((PlacementAgent{}).Descriptor(), open, world, plan); err != nil {
+		t.Fatal(err)
+	}
+	err = kernel.Authorize((PlacementAgent{}).Descriptor(), goal, world, plan)
+	if err == nil || !strings.Contains(err.Error(), "does not hold the current network policy") {
+		t.Fatalf("an unfiltered start: %v", err)
+	}
+}
+
+// A node without a firewall is passed over. If there is no other, the goal says
+// so and nothing runs, rather than running open.
+func TestFilteredWorkloadAvoidsNodesWithoutAFirewall(t *testing.T) {
+	world, goal := filteredWorld()
+	first, waiting, err := planPlacement(goal, world)
+	if err != nil || waiting == "" || len(first.Actions) != 0 {
+		t.Fatalf("placement does not wait for the policy: %v %q %+v", err, waiting, first.Actions)
+	}
+	world.Nodes[waiting].FirewallMissing = FirewallAbsent
+	_, other, err := planPlacement(goal, world)
+	if err != nil || other == "" || other == waiting {
+		t.Fatalf("went from %q to %q: %v", waiting, other, err)
+	}
+	for _, node := range world.Nodes {
+		node.FirewallMissing = FirewallAbsent
+	}
+	_, _, err = planPlacement(goal, world)
+	if unenforced := (*PolicyUnenforced)(nil); !errors.As(err, &unenforced) {
+		t.Fatalf("without any firewall: %v", err)
+	}
+	goal.Workload.Policy = nil
+	if plan, _, err := planPlacement(goal, world); err != nil || len(plan.Actions) == 0 {
+		t.Fatalf("a workload without a policy needs no firewall: %v", err)
+	}
+}
+
+// An update stops the only copy first. Where the new one could not start again
+// the old one is left alone.
+func TestUpdateKeepsACopyThatCouldNotComeBack(t *testing.T) {
+	world, goal := filteredWorld()
+	for id := range world.Nodes {
+		compiled, err := nodePolicy(goal, world, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		world.Nodes[id].PolicyFingerprint = compiled.Fingerprint()
+	}
+	executor := NewMemoryExecutor(world)
+	if err := NewEngine(executor, PlacementAgent{}, NetworkAgent{}).Run(goal, 10); err != nil {
+		t.Fatal(err)
+	}
+	world = executor.World()
+	goal.Workload.Env = []EnvVar{{Name: "CHANGED", Value: "yes"}}
+	if plan, err := (RolloutAgent{}).Propose(goal, world); err != nil || len(plan.Actions) == 0 {
+		t.Fatalf("an ordinary update is not made: %v", err)
+	}
+	for _, node := range world.Nodes {
+		node.PolicyFingerprint = Unverified
+	}
+	if plan, err := (RolloutAgent{}).Propose(goal, world); err != nil || len(plan.Actions) != 0 {
+		t.Fatalf("stopped before the node was asked again: %v %+v", err, plan.Actions)
+	}
+	for _, node := range world.Nodes {
+		node.FirewallMissing = FirewallAbsent
+	}
+	plan, err := (RolloutAgent{}).Propose(goal, world)
+	if unenforced := (*PolicyUnenforced)(nil); !errors.As(err, &unenforced) || len(plan.Actions) != 0 {
+		t.Fatalf("the running copy would be stopped for good: %v %+v", err, plan.Actions)
+	}
+}
+
+// A node of another version can accept a policy without understanding it.
+func TestPolicyAnswerHasToNameThePolicy(t *testing.T) {
+	world, api, _ := policyPair()
+	compiled, err := nodePolicy(api, world, "alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	action := applyPolicy(api, "alpha", compiled)
+	for name, test := range map[string]struct {
+		observed map[string]string
+		want     bool
+	}{
+		"the same":    {map[string]string{"fingerprint": compiled.Fingerprint()}, true},
+		"another":     {map[string]string{"fingerprint": "of an empty script"}, false},
+		"none":        {nil, false},
+		"no firewall": {map[string]string{"enforced": "false"}, true},
+		"rehearsal":   {map[string]string{"dry_run": "true"}, true},
+	} {
+		err := AdmitActionEvidence(action, Evidence{Kind: EvidencePolicyApplied, Target: "alpha", Observed: test.observed})
+		if (err == nil) != test.want {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
