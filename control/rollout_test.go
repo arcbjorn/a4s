@@ -102,12 +102,16 @@ func TestKernelRejectsDisruptionBelowFloor(t *testing.T) {
 	}
 }
 
-// A single-replica workload has no floor to preserve, so its update is allowed
-// to have a gap rather than being permanently blocked.
+// Where nothing fits beside a single replica its update is allowed to have a gap
+// rather than being permanently blocked.
 func TestSingleReplicaRolloutIsAllowed(t *testing.T) {
 	goal := validScenario().Goal
 	goal.Workload.Image = nextImage
 	world := rolloutWorld(goal, 1, testImage)
+	if proposal, err := (RolloutAgent{}).Propose(goal, world); err != nil || len(proposal.Actions) != 0 {
+		t.Fatalf("stopped although a new copy fits beside it: %+v, %v", proposal.Actions, err)
+	}
+	world.Nodes["base"].Capacity = goal.Workload.Resources
 
 	proposal, err := (RolloutAgent{}).Propose(goal, world)
 	if err != nil {
