@@ -242,8 +242,8 @@ type CompositeRuntime struct {
 	// RuntimeAPI is the workload-facing surface agents call. It holds the
 	// per-allocation credential, so it participates in allocation lifecycle.
 	RuntimeAPI *RuntimeAPI
-	// Firewall installs compiled nftables policy. Optional: without it the node
-	// runs unfiltered.
+	// Firewall enforces network policy on the containers. Without it the node
+	// answers that it has none.
 	Firewall *Firewall
 	// Resolver answers a4s service names for workloads on this node. Optional:
 	// without it the node runs, its workloads just cannot resolve each other
@@ -270,6 +270,8 @@ var lifecycleActions = map[control.ActionKind]bool{
 	control.ActionStopAllocation:   true,
 	control.ActionDeleteAllocation: true,
 	control.ActionRemoveAbandoned:  true,
+	// Rules are put into the namespaces that the others make and take away.
+	control.ActionApplyPolicy: true,
 }
 
 // Launch puts in place what one allocation's record names and starts it.
@@ -297,7 +299,24 @@ func (c *CompositeRuntime) launch(ctx context.Context, entry DesiredAllocation) 
 			return control.Evidence{}, err
 		}
 	}
+	// Last, when the network is there and nothing runs in it yet.
+	if c.Firewall != nil {
+		if err := c.Firewall.Protect(ctx, entry); err != nil {
+			return control.Evidence{}, err
+		}
+	}
 	return c.Containers.Launch(ctx, entry)
+}
+
+// SyncFirewall puts the network policy in force on everything that runs here.
+// A node that was restarted needs it, and so does a change that failed halfway.
+func (c *CompositeRuntime) SyncFirewall(ctx context.Context) error {
+	if c.Firewall == nil {
+		return nil
+	}
+	c.lifecycle.Lock()
+	defer c.lifecycle.Unlock()
+	return c.Firewall.Sync(ctx)
 }
 
 // errWithdrawn reports that the server withdrew an allocation while the node
