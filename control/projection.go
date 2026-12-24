@@ -643,6 +643,9 @@ func projectInto(world *World, evidence Evidence) error {
 		if evidence.Kind == EvidenceNodeReachable {
 			node.Healthy = true
 			node.UnhealthySince = time.Time{}
+			if identity := evidence.Observed["identity"]; identity != "" {
+				node.Identity = identity
+			}
 			node.forgetInstalled()
 			break
 		}
