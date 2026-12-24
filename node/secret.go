@@ -136,13 +136,17 @@ func (s *Secrets) Mount(ctx context.Context, allocation string, ref control.Secr
 	}
 	s.mu.Lock()
 	existing, ok := s.mounts[allocation][ref.Name]
-	s.mu.Unlock()
 	if ok && existing.Version == ref.Version {
 		// A replayed mount returns the existing one rather than re-fetching,
-		// which would ask the broker for material the node already holds.
+		// which would ask the broker for material the node already holds. Where
+		// the container finds it is not part of the material and may differ.
+		existing.MountPath = ref.MountPath
+		s.mounts[allocation][ref.Name] = existing
+		s.mu.Unlock()
 		existing.AlreadyMounted = true
 		return existing, nil
 	}
+	s.mu.Unlock()
 
 	material, err := s.broker.Fetch(ctx, ref)
 	if err != nil {
@@ -172,14 +176,15 @@ func (s *Secrets) Mount(ctx context.Context, allocation string, ref control.Secr
 
 // mountEvidence reports version and location only. Material never appears.
 func mountEvidence(allocation string, mount SecretMount) control.Evidence {
+	observed := map[string]string{
+		"secret":     mount.Name,
+		"version":    mount.Version,
+		"mount_path": mount.Path,
+		"repeated":   fmt.Sprintf("%t", mount.AlreadyMounted),
+	}
+	control.ObserveSecret(observed, control.SecretRef{MountPath: mount.MountPath})
 	return control.Evidence{
-		Kind: control.EvidenceSecretMounted, Target: allocation,
-		Observed: map[string]string{
-			"secret":     mount.Name,
-			"version":    mount.Version,
-			"mount_path": mount.Path,
-			"repeated":   fmt.Sprintf("%t", mount.AlreadyMounted),
-		},
+		Kind: control.EvidenceSecretMounted, Target: allocation, Observed: observed,
 	}
 }
 
