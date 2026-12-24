@@ -1,50 +1,45 @@
 #!/usr/bin/env bash
-# Apply a compiled a4s ruleset against a real Linux kernel and print the result.
+# Check network policy against a real Linux kernel, with real packets.
 #
-# The Go tests assert what the compiler renders; this asserts that a real nft
-# accepts it. A ruleset that is syntactically plausible but rejected by the
-# kernel would pass every unit test and fail on the first host that used it.
+# The Go tests assert which rules the node writes. This asserts that nft accepts
+# them, and that they permit and refuse what they should between containers on a
+# bridge. A plausible ruleset that the kernel rejects, or that no packet ever
+# passes, would survive every unit test.
 #
-# Requires Docker on a non-Linux workstation, or runs natively on Linux with
-# unshare and permission to create a network namespace. The check never
-# touches the host firewall.
+# Runs as root on Linux with nft, ip and unshare, or in Docker. Everything
+# happens in a network namespace made for it, so the host's network and firewall
+# are not touched.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ruleset="${1:-}"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
 
-if [ -z "$ruleset" ]; then
-  ruleset="$(mktemp)"
-  trap 'rm -f "$ruleset"' EXIT
-  # Render a representative ruleset from the compiler itself rather than a
-  # hand-written sample, so this checks what a4s actually emits.
-  (cd "$root" && go run ./scripts/emit-policy) > "$ruleset"
-fi
-
-echo "checking ruleset:"
-cat "$ruleset"
-echo
+(cd "$root" && CGO_ENABLED=0 GOOS=linux go test -c -o "$work/node.test" ./node)
+(cd "$root" && go run ./scripts/emit-policy) > "$work/rules.nft"
 
 check='
-  nft -f "$1"
-  echo "applied in isolated namespace"
+  # Fail here and not halfway if this is still the host network.
+  [ "$(ip -o link | wc -l)" = 1 ]
+  nft -f "$1/rules.nft"
   nft list table inet a4s
+  nft delete table inet a4s
+  cd "$1"
+  A4S_NETNS_TEST=1 ./node.test -test.v -test.run "^TestFirewallFiltersContainerTraffic$"
 '
 
-# These rules drop unmatched input and output. Fail closed if namespace
-# creation fails, even when running as root.
 if [ "$(id -u)" = "0" ] && command -v nft >/dev/null 2>&1 &&
-    command -v unshare >/dev/null 2>&1; then
-  unshare --net -- sh -ec "$check" sh "$ruleset"
+    command -v ip >/dev/null 2>&1 && command -v unshare >/dev/null 2>&1; then
+  unshare --net -- sh -ec "$check" sh "$work"
   exit 0
 fi
 
 if ! command -v docker >/dev/null 2>&1; then
-  echo "need docker, or root with nft and unshare" >&2
+  echo "need docker, or root with nft, ip and unshare" >&2
   exit 1
 fi
 
-docker run --rm --network=bridge --cap-add=NET_ADMIN -v "$ruleset":/ruleset.nft:ro alpine:3 sh -ec '
-  apk add --no-cache nftables >/dev/null
-  sh -ec "$1" sh /ruleset.nft
+docker run --rm --privileged -v "$work":/work alpine:3 sh -ec '
+  apk add --no-cache nftables iproute2 util-linux >/dev/null
+  exec unshare --net -- sh -ec "$1" sh /work
 ' sh "$check"
