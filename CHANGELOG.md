@@ -38,6 +38,31 @@ stable version and no compatibility guarantee, so everything below is under
 - Behaviour to check in existing goals: a create action must carry the goal's
   port and launch settings, so a plan made by an older build is refused.
 
+### A goal is met only when it is
+
+- A workload, a volume and a route host each belong to one goal. A second goal
+  for one of them is refused with the name of the first. Two goals for one
+  workload used to undo each other's work in turns, both reporting success. If
+  history holds such a pair, the older goal is driven and the other suspended.
+- A new secret version, another mount path, an added or removed secret or
+  volume, and an agent's changed budget or tools replace the running copies.
+  Previously the goal was reported as met and the old copies kept running.
+- A goal that declares a network policy is met only where the policy is
+  installed. On a node without `--nft`, or with `--nft-dry-run`, it is now
+  blocked with the reason.
+- Service names and firewall rules of a node are computed from every goal. Each
+  goal used to overwrite what the others had installed. Every node that serves
+  names gets them, and a node's rules go when no goal needs them.
+- A node is sent its names and rules again after every new session. They were
+  remembered as installed, so a node that restarted never got them back. The
+  node also keeps the names itself, in `--dns-state`.
+- A service with a volume can be updated, with a `destroy-stateful` approval. No
+  plan could do it before. Without the approval nothing is stopped.
+- Plans, the directory, routes and status no longer show an instance whose
+  readiness has run out while nothing else was recorded.
+- An accepted goal is a copy, so a caller cannot change what is being driven.
+- Goals in one git commit are accepted whatever order their files are in.
+
 ### December maintenance
 
 - Build with Go 1.26.12 or later. CI and releases use Go 1.27.5. Updated the
