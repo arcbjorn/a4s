@@ -145,7 +145,7 @@ func checkReplaceable(goal Goal, world World, allocation *Allocation) error {
 // copy that works, or may come back, for one that cannot start.
 func checkRoomElsewhere(goal Goal, world World, allocation *Allocation) error {
 	desired := desiredReplicas(goal, world)
-	if allocation.Replica >= desired {
+	if allocation.Replica >= desired || !allocation.Slot.IsZero() && !repeatable(world, allocation) {
 		return nil
 	}
 	without := cloneWorld(world)
@@ -214,7 +214,9 @@ func answeringCopies(goal Goal, world World) []*Allocation {
 // was away. Taking it back is quicker than starting another.
 func reclaimableCopy(goal Goal, world World) *Allocation {
 	for _, left := range answeringCopies(goal, world) {
-		if _, replaced := world.Allocations[left.ID]; !replaced && left.Replica < authorizedReplicas(goal, world) {
+		// A copy of a job was counted as failed when it was given up on.
+		if _, replaced := world.Allocations[left.ID]; !replaced && left.Slot.IsZero() &&
+			left.Replica < authorizedReplicas(goal, world) {
 			return left
 		}
 	}
@@ -325,6 +327,9 @@ func validateReclaimAllocation(goal Goal, world World, action Action) error {
 	if left.Replica >= authorizedReplicas(goal, world) {
 		return fmt.Errorf("replica index is outside goal")
 	}
+	if !left.Slot.IsZero() {
+		return fmt.Errorf("the copy of job %q was counted as failed and cannot be taken back", left.Workload)
+	}
 	return nil
 }
 
@@ -337,7 +342,8 @@ func validateRemoveAbandoned(goal Goal, world World, action Action) error {
 	if err != nil {
 		return err
 	}
-	if left.Replica >= authorizedReplicas(goal, world) {
+	// A job was given up on as a failed attempt, and serves nobody.
+	if left.Replica >= authorizedReplicas(goal, world) || !left.Slot.IsZero() {
 		return nil
 	}
 	if replacement := world.Allocations[action.Target]; replacement == nil || !replacement.ReadyAt(world.Now()) {
@@ -351,7 +357,7 @@ func validateRemoveAbandoned(goal Goal, world World, action Action) error {
 //
 // The node's capacity stays accounted for. The copy may still be using it, and
 // if the node is really gone the number does not matter.
-func abandonAllocation(world *World, node, id string) error {
+func abandonAllocation(world *World, node, id string, at time.Time) error {
 	allocation, ok := world.Allocations[id]
 	if !ok {
 		return fmt.Errorf("allocation %q does not exist", id)
@@ -366,6 +372,11 @@ func abandonAllocation(world *World, node, id string) error {
 	}
 	world.Abandoned[CopyKey(node, id)] = left
 	delete(world.Allocations, id)
+	// Whether a job got as far as finishing is on a machine nobody can ask. The
+	// attempt counts as failed, so repeating it is up to the job's retries.
+	if !allocation.Slot.IsZero() && allocation.Phase != AllocationStopped {
+		copyEnded(world, allocation, fmt.Sprintf("node %q stopped answering", node), at)
+	}
 	return nil
 }
 
