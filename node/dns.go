@@ -2,9 +2,12 @@ package node
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
+	"os"
 	"strings"
 	"sync"
 
@@ -36,6 +39,12 @@ const dnsTTL = 5
 // typo in a service name into a request to a stranger's server, which is a
 // data-exfiltration path disguised as a convenience.
 type Resolver struct {
+	// StatePath, when set, is where the zone is kept across a restart. The
+	// node brings its workloads back without the server, and they need to find
+	// each other just as they did before. The server sends the current zone as
+	// soon as it is back.
+	StatePath string
+
 	mu   sync.RWMutex
 	zone control.ServiceZone
 	conn net.PacketConn
@@ -53,10 +62,43 @@ func NewResolver(nodeID string) *Resolver {
 // Like the gateway, the resolver receives a complete zone and replaces its own;
 // it never merges. A name the control plane did not publish cannot survive in
 // the resolver through incremental drift.
-func (r *Resolver) Apply(zone control.ServiceZone) {
+func (r *Resolver) Apply(zone control.ServiceZone) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.StatePath != "" {
+		raw, err := json.Marshal(zone)
+		if err != nil {
+			return fmt.Errorf("encode service zone: %w", err)
+		}
+		if err := writeAtomic(r.StatePath, raw); err != nil {
+			return fmt.Errorf("keep service zone: %w", err)
+		}
+	}
 	r.zone = zone
+	return nil
+}
+
+// Restore serves the zone this node last accepted. Having none is normal for a
+// new node. A damaged one is reported and not served.
+func (r *Resolver) Restore() error {
+	raw, err := os.ReadFile(r.StatePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read service zone: %w", err)
+	}
+	var zone control.ServiceZone
+	if err := json.Unmarshal(raw, &zone); err != nil {
+		return fmt.Errorf("decode service zone %s: %w", r.StatePath, err)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if zone.Node != r.zone.Node {
+		return fmt.Errorf("service zone %s was built for node %q", r.StatePath, zone.Node)
+	}
+	r.zone = zone
+	return nil
 }
 
 // Zone returns the currently served zone.
