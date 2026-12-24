@@ -118,9 +118,15 @@ func (p *DurableProjector) ProjectWithRecord(evidence Evidence, record func(revi
 // clear, or a known-good version it would replace. What is lost on a restart is
 // therefore only the expiry, and the restarted server measures again before it
 // relies on it.
+//
+// The same goes for a route. Only the expiry and the details of a failure move,
+// and a change of the verdict is refused.
 func (p *DurableProjector) ExtendReadiness(evidence Evidence) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if evidence.Kind == EvidenceRouteReachable {
+		return extendRoute(&p.world, evidence)
+	}
 	allocation, ok := p.world.Allocations[evidence.Target]
 	if !ok || evidence.Observed["ready"] != "true" ||
 		!allocation.ReadyAt(evidence.ObservedAt) ||
