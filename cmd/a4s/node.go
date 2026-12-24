@@ -56,6 +56,7 @@ func (c *cli) runNode(args []string) error {
 	secretDir := flags.String("secret-dir", "/var/lib/a4s/secrets", "directory of sealed secrets for this node")
 	secretRoot := flags.String("secret-root", "/run/a4s/secrets", "tmpfs directory for decrypted material")
 	gatewayAdmin := flags.String("gateway-admin", "", "Caddy admin API address (empty disables the gateway)")
+	routeState := flags.String("route-state", "/var/lib/a4s/routes.json", "published routes kept across a restart")
 	gatewayConfig := flags.String("gateway-config", "/var/lib/a4s/gateway.json", "path for the applied gateway config")
 	acmeEmail := flags.String("acme-email", "", "contact address for certificate issuance")
 	tlsInternal := flags.Bool("tls-internal", false, "issue internal certificates instead of using ACME")
@@ -222,8 +223,13 @@ func (c *cli) runNode(args []string) error {
 			return err
 		}
 		router = a4snode.NewRouter(gateway)
-		// Routes resolve to allocations this node has attached and that a probe
-		// measured serving. An endpoint is never asserted, only observed.
+		router.StatePath = *routeState
+		if err := router.Restore(); err != nil {
+			// The server sends the current routes once it is connected.
+			logger.Warn("starting without published routes", slog.Any("error", err))
+		}
+		// The server says which copies are ready. This is what it is checked
+		// against: the ones this node runs, at the addresses it gave them.
 		router.Endpoints = func(workload string) []control.Endpoint {
 			var endpoints []control.Endpoint
 			for _, entry := range desired.List() {
@@ -312,7 +318,7 @@ func (c *cli) runNode(args []string) error {
 		// The observer routes each probe kind to the capability that owns it,
 		// so a database is asked whether it accepts connections rather than
 		// whether its port is open.
-		Observer:    &a4snode.CompositeObserver{Runtime: observer},
+		Observer:    &a4snode.CompositeObserver{Runtime: observer, Routes: router},
 		Ledger:      ledger,
 		Desired:     desired,
 		Now:         time.Now,
@@ -333,6 +339,10 @@ func (c *cli) runNode(args []string) error {
 	supervisorCtx, stopSupervisor := context.WithCancel(ctx)
 	defer stopSupervisor()
 	go superviseLoop(supervisorCtx, logger, supervisor, logs, *superviseInterval)
+
+	if router != nil {
+		go reassertRoutes(supervisorCtx, logger, router)
+	}
 
 	if *serverAddress == "" {
 		// Without a server address the node reads a local stream, which remains
@@ -433,6 +443,35 @@ func serveNames(ctx context.Context, logger *slog.Logger, resolver *a4snode.Reso
 		}
 	}
 }
+
+// reassertRoutes keeps the gateway serving this node's routes: at the start,
+// and whenever something else took their place, which is what a restarted
+// gateway looks like.
+func reassertRoutes(ctx context.Context, logger *slog.Logger, router *a4snode.Router) {
+	var reported string
+	for {
+		restored, err := router.Reassert(ctx)
+		message := ""
+		if err != nil {
+			message = err.Error()
+		}
+		if message != "" && message != reported {
+			logger.Warn("cannot tell whether the gateway serves the routes", slog.Any("error", err))
+		}
+		reported = message
+		if restored && err == nil {
+			logger.Info("gave the gateway its routes again")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(gatewayCheckInterval):
+		}
+	}
+}
+
+// gatewayCheckInterval bounds how long a restarted gateway serves nothing.
+const gatewayCheckInterval = 10 * time.Second
 
 // superviseLoop reconciles observed local state toward the node's last
 // server-authorized desired state, once at the start and then periodically.
