@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	types100 "github.com/containernetworking/cni/pkg/types/100"
 	"github.com/containernetworking/cni/pkg/version"
 )
 
@@ -26,6 +27,17 @@ type fakePlugins struct {
 	failAdd   string
 	failDel   bool
 	noAddress bool
+	// renamed is what udev does: these interfaces have another hardware address
+	// than the add reported.
+	renamed map[string]bool
+}
+
+// hardware is the address an interface has now, or had when it was added.
+func (f *fakePlugins) hardware(name string, now bool) string {
+	if now && f.renamed[name] {
+		return "8a:00:00:00:00:01"
+	}
+	return "8e:00:00:00:00:01"
 }
 
 func (f *fakePlugins) FindInPath(plugin string, _ []string) (string, error) { return plugin, nil }
@@ -58,6 +70,21 @@ func (f *fakePlugins) ExecPlugin(_ context.Context, plugin string, stdin []byte,
 	case "CHECK":
 		if len(config.PrevResult) == 0 {
 			return nil, errors.New("required prevResult missing")
+		}
+		var result types100.Result
+		if err := json.Unmarshal(config.PrevResult, &result); err != nil {
+			return nil, err
+		}
+		if len(result.Interfaces) != 3 || len(result.IPs) != 1 {
+			return nil, fmt.Errorf("incomplete result %s", config.PrevResult)
+		}
+		for _, held := range result.Interfaces {
+			if held.Mac != "" && held.Mac != f.hardware(held.Name, true) {
+				return nil, fmt.Errorf("Interface %s Mac doesn't match: %s not found", held.Name, held.Mac)
+			}
+			if held.Mac == "" && held.Sandbox != "" {
+				return nil, fmt.Errorf("nobody compares %s", held.Name)
+			}
 		}
 		return nil, nil
 	}
@@ -101,8 +128,9 @@ func (f *fakePlugins) ExecPlugin(_ context.Context, plugin string, stdin []byte,
 	}
 	f.addresses[id] = address
 	return []byte(fmt.Sprintf(`{"cniVersion":"1.0.0",
-		"interfaces":[{"name":"a4s0"},{"name":"veth1"},{"name":"eth0","sandbox":%q}],
-		"ips":[{"address":"%s/24","gateway":"10.42.0.1","interface":2}]}`, env["CNI_NETNS"], address)), nil
+		"interfaces":[{"name":"a4s0","mac":%[3]q},{"name":"veth1","mac":%[3]q},{"name":"eth0","mac":%[3]q,"sandbox":%[1]q}],
+		"ips":[{"address":"%[2]s/24","gateway":"10.42.0.1","interface":2}]}`,
+		env["CNI_NETNS"], address, f.hardware("", false))), nil
 }
 
 type fakeNamespaces map[string]bool
@@ -171,6 +199,41 @@ func TestCNIAttachIsKeptAcrossNodeRestart(t *testing.T) {
 	}
 	if other := r.attach("web-1", ""); other.Address == first.Address || other.Namespace == first.Namespace {
 		t.Fatalf("two allocations share a network: %+v", other)
+	}
+}
+
+// systemd-udevd gives a new interface another hardware address a moment after it was
+// made. A copy on a real server could not be started for as long as that was held
+// against its network, which worked.
+func TestCNICheckLeavesTheHostsAddressesToTheHost(t *testing.T) {
+	r := newCNIRig(t)
+	first := r.attach("web-0", "")
+	r.plugins.renamed = map[string]bool{"a4s0": true, "veth1": true}
+	checked, err := r.network.Attachment(context.Background(), "web-0")
+	if err != nil || checked.Address != first.Address {
+		t.Fatalf("a working network was refused: %+v, %v", checked, err)
+	}
+	// Nobody but the plugin changes what is inside the namespace.
+	r.plugins.renamed = map[string]bool{"eth0": true}
+	if _, err := r.network.Attachment(context.Background(), "web-0"); err == nil || !strings.Contains(err.Error(), "eth0") {
+		t.Fatalf("a changed interface inside the namespace went unnoticed: %v", err)
+	}
+}
+
+func TestWhatIsCheckedIsPassedOnAsItWas(t *testing.T) {
+	for given, want := range map[string]string{
+		`{"name":"a"}`:                         `{"name":"a"}`,
+		`{"name":"a","prevResult":{"ips":[]}}`: `{"name":"a","prevResult":{"ips":[]}}`,
+		`{"mtu":9007199254740993,"prevResult":{"interfaces":[{"mac":"1","name":"v","sandbox":""},{"mac":"2","mtu":1,"name":"e","sandbox":"/n"}],"x":1}}`: `{"mtu":9007199254740993,"prevResult":{"interfaces":[{"name":"v","sandbox":""},{"mac":"2","mtu":1,"name":"e","sandbox":"/n"}],"x":1}}`,
+	} {
+		if got, err := withoutHostAddresses([]byte(given)); err != nil || string(got) != want {
+			t.Errorf("%s became %s, %v", given, got, err)
+		}
+	}
+	for _, broken := range []string{`{`, `{"prevResult":3}`, `{"prevResult":{"interfaces":3}}`} {
+		if _, err := withoutHostAddresses([]byte(broken)); err == nil {
+			t.Errorf("%s was accepted", broken)
+		}
 	}
 }
 
