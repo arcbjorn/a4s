@@ -21,7 +21,10 @@ type Prober interface {
 // holds the intent; the node performs the measurement.
 type ProbeTarget struct {
 	Allocation string `json:"allocation"`
-	// Kind is "process", "tcp", "http", "database", or "agent".
+	// Host names the route to request, for a route probe. Such a probe has no
+	// allocation: the gateway chooses the copy.
+	Host string `json:"host,omitempty"`
+	// Kind is "process", "tcp", "http", "database", "agent", or "route".
 	Kind string `json:"kind"`
 	Port int    `json:"port,omitempty"`
 	Path string `json:"path,omitempty"`
@@ -38,6 +41,14 @@ type ProbeTarget struct {
 	Node string `json:"node,omitempty"`
 }
 
+// Subject is what the measurement is about: an allocation, or a route's host.
+func (t ProbeTarget) Subject() string {
+	if t.Kind == ProbeRoute {
+		return t.Host
+	}
+	return t.Allocation
+}
+
 const (
 	ProbeProcess = "process"
 	ProbeTCP     = "tcp"
@@ -51,6 +62,11 @@ const (
 	// unreachable or whose ceiling is spent, both of which mean no work can be
 	// done despite a healthy-looking container.
 	ProbeAgent = "agent"
+	// ProbeRoute makes a request through the gateway that serves a route, the
+	// way a client would. It shows that the gateway, its certificate, and a copy
+	// behind it work together. It does not show that the name resolves to the
+	// node, or that a firewall lets anybody in.
+	ProbeRoute = "route"
 )
 
 // ReadinessObserver measures whether an allocation is actually serving. It is
@@ -88,6 +104,14 @@ func (p *MeasuredProber) Probe(world World, check Check) (Evidence, bool) {
 	// than a port.
 	evidenceKind := EvidenceAllocationReady
 	switch check.Kind {
+	case CheckRouteReachable:
+		route := world.Routes[check.Target]
+		if route == nil || route.Fingerprint == "" {
+			return Evidence{}, false
+		}
+		return p.measure(EvidenceRouteReachable, "reachable", ProbeTarget{
+			Host: route.Host, Kind: ProbeRoute, Port: route.Port, Node: route.Node,
+		})
 	case CheckAllocationReady:
 	case CheckAgentReady:
 		evidenceKind = EvidenceAgentReady
@@ -114,6 +138,11 @@ func (p *MeasuredProber) Probe(world World, check Check) (Evidence, bool) {
 		// nowhere to measure.
 		target.Node = allocation.Node
 	}
+	return p.measure(evidenceKind, "ready", target)
+}
+
+// measure takes one measurement and reports its verdict under the given name.
+func (p *MeasuredProber) measure(kind, verdict string, target ProbeTarget) (Evidence, bool) {
 	ready, observed, err := p.Observer.ObserveReadiness(target)
 	if err != nil {
 		// A failed measurement is not evidence of failure, only absence of
@@ -123,7 +152,7 @@ func (p *MeasuredProber) Probe(world World, check Check) (Evidence, bool) {
 	if observed == nil {
 		observed = map[string]string{}
 	}
-	observed["ready"] = boolText(ready)
+	observed[verdict] = boolText(ready)
 	observed["probe"] = target.Kind
 
 	now := p.now()
@@ -132,7 +161,7 @@ func (p *MeasuredProber) Probe(world World, check Check) (Evidence, bool) {
 		ttl = DefaultReadinessTTL
 	}
 	return Evidence{
-		Kind: evidenceKind, Target: check.Target,
+		Kind: kind, Target: target.Subject(),
 		Source: "prober:" + target.Kind, ObservedAt: now,
 		ExpiresAt: now.Add(ttl), Observed: observed,
 	}, true
