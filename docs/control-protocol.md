@@ -609,8 +609,14 @@ Kernel rules:
   stopped while a new copy is there, or could be placed. See
   [updating a single copy](#updating-a-single-copy).
 - While another copy serves, no copy is stopped before every reachable gateway and
-  resolver was given the current ones. See
-  [updating several copies](#updating-several-copies).
+  resolver was given the current ones, and one that serves has to be left out of
+  those. See [updating several copies](#updating-several-copies).
+- Not to know is no reason to stop. While the last measurement of any copy that served
+  has run out, for instance because a slow action kept everybody waiting, no copy is
+  stopped until it was measured again.
+- With fewer copies serving than the availability floor, and never fewer than one, a
+  copy that does not serve stays while a new one is starting. It also stays for 30
+  seconds after it was first measured not to serve, in case it missed just that one.
 
 Availability is counted across every replica currently serving the workload,
 whatever image it runs. Counting only replicas matching the goal's new image
