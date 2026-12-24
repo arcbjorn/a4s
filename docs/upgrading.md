@@ -100,6 +100,21 @@ a4s version --json
 - A route whose node no longer holds a replica of its workload no longer counts
   as served, and is published again. A public one needs a live approval.
 
+## Network policy on container traffic
+
+- **Upgrade the nodes before the server**, and soon after each other. The two
+  understand each other's network policy only when both are new. In between, a
+  policy that changes is refused and its goal is blocked. Nothing that runs is
+  disturbed.
+- A policy filters now, which it did not before. Read the ones you have. A workload
+  with a policy reaches nothing its `egress` does not list, except the resolvers. A
+  wide `to_cidr` such as `0.0.0.0/0` leaves out private, tailnet and link-local
+  addresses.
+- A workload named in a rule means its copies on the same node.
+- `nft` is used wherever it is installed, without `--nft`. The host is not filtered.
+  An older build with `--nft` did filter it, and its rules stay until the next reboot
+  or until `nft delete table inet a4s` is run on the host.
+
 ## Order of operations
 
 Check action compatibility before a rolling upgrade. A new server can
