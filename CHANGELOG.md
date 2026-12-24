@@ -63,6 +63,35 @@ stable version and no compatibility guarantee, so everything below is under
 - An accepted goal is a copy, so a caller cannot change what is being driven.
 - Goals in one git commit are accepted whatever order their files are in.
 
+### Honest routes and scheduled jobs
+
+- A plan is authorized again before each further step. A node cordoned during an
+  image pull still got the container, and a goal withdrawn or changed in the
+  meantime was still carried out to the end.
+- A route counts as served when a request through the gateway was answered. A
+  gateway that was told to answer 503 used to count.
+- The gateway is told when a copy is replaced. It was given addresses once, when
+  the route was new, so every update of a service cut its route off.
+- Tailnet routes answer only the tailnet. They were open to every client that
+  could reach port 443, and asked a public authority for a certificate.
+- A restarted node or Caddy gets its routes back without the server. The next
+  route to change used to drop all others.
+- A route that a goal no longer asks for is removed from the gateway.
+- Canary weights reach the gateway.
+- Caddy's admin API stays where it was. The first configuration moved it to port
+  2019, so a Caddy set up differently could never be given a second one.
+- A goal with a `schedule` runs when it is due, once, and is judged by its exit
+  code, with retries and a deadline. It used to start at once, count as achieved
+  while it ran, and be started again by its node each time it ended.
+- Workloads without a port get a network. Jobs and agents had none, not even a
+  way out.
+- `a4s plan` shows the next run of a job. `a4s simulate` starts at the time the
+  scenario was observed.
+- Behaviour to check in existing goals: `concurrency: allow`, `completions` that
+  differ from `replicas`, and a route on a scheduled workload are refused.
+- Upgrade the nodes before the server, and read
+  [the upgrade notes](docs/upgrading.md#honest-routes-and-scheduled-jobs).
+
 ### December maintenance
 
 - Build with Go 1.26.12 or later. CI and releases use Go 1.27.5. Updated the
