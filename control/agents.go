@@ -67,7 +67,18 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 			proposal.Reasoning = fmt.Sprintf("start the run due at %s", terms.Slot.Format(time.RFC3339))
 		}
 	}
-	for replica := 0; replica < desiredReplicas; replica++ {
+	// The one copy of a service is replaced only once a stand-in serves. If none
+	// fits, the rollout stops the copy first, and its slot is then just free.
+	slots := desiredReplicas
+	if beside := standIn(goal, world); beside != nil {
+		slots++
+	} else if needsStandIn(goal, world) && theCopy(goal, world).ReadyAt(world.Now()) {
+		if _, err := standInNode(goal, world); err == nil {
+			slots++
+			proposal.Reasoning = "start the new version beside the copy that serves, which is stopped once requests go to the new one"
+		}
+	}
+	for replica := 0; replica < slots; replica++ {
 		allocationID := AllocationID(goal.Workload.Name, replica)
 		held := world.Allocations[allocationID]
 		// A failed copy waits before it is repeated, and does not hold up the
@@ -95,7 +106,7 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 			}
 			continue
 		}
-		node, err := selectNode(goal, world, reserved, reservedBudget, occupancy)
+		node, err := selectNear(goal, world, reserved, reservedBudget, occupancy)
 		if err != nil {
 			if placed > 0 {
 				// The rest can go ahead. What does not fit is reported once it
