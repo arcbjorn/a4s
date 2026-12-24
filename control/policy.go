@@ -1148,6 +1148,9 @@ func validateStopAllocation(goal Goal, world World, action Action) error {
 		}
 	}
 
+	if err := checkCovered(goal, world, allocation); err != nil {
+		return err
+	}
 	return checkRelieved(goal, world, allocation)
 }
 
@@ -1172,8 +1175,8 @@ func validateDeleteAllocation(goal Goal, world World, action Action) error {
 	// Destroying durable data is the one action that cannot be undone by
 	// reconciliation, so it requires a separately authenticated approval
 	// rather than an agent's judgement.
-	if allocation.Stateful && !hasApproval(world, goal.ID, "destroy-stateful") {
-		return fmt.Errorf("deleting stateful allocation %q requires destroy-stateful approval", action.Target)
+	if err := checkMayDelete(goal, world, allocation); err != nil {
+		return err
 	}
 
 	return nil
