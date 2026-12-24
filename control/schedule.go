@@ -33,12 +33,13 @@ type Schedule struct {
 	Deadline Duration `json:"deadline,omitempty"`
 	// Concurrency decides what happens when a run is due while one is active.
 	Concurrency ConcurrencyPolicy `json:"concurrency,omitempty"`
-	// Completions is how many successful exits make one run complete. Zero means
-	// one. A parallel batch job declares more.
+	// Completions is how many copies have to succeed to make one run complete.
+	// Zero means one. A parallel batch job declares more, and as many replicas:
+	// every copy has its own share and has to finish it.
 	Completions int `json:"completions,omitempty"`
-	// Retries is how many times a failed run may be restarted before the goal is
-	// blocked. Zero means a failure blocks immediately, which is the safe default:
-	// a job that failed for a real reason should not be retried silently.
+	// Retries is how many failed copies one run may replace before it has failed.
+	// Zero means the first failure ends it, which is the safe default: a job that
+	// failed for a real reason should not be repeated silently.
 	Retries int `json:"retries,omitempty"`
 }
 
@@ -50,9 +51,11 @@ const (
 	// overlaps itself is usually a bug rather than an intent: two copies of a
 	// nightly export writing the same file corrupt it.
 	ConcurrencyForbid ConcurrencyPolicy = "forbid"
-	// ConcurrencyAllow starts the due run alongside the active one.
+	// ConcurrencyAllow would start the due run alongside the active one. It is
+	// refused: copies are named after their workload, so two runs of one workload
+	// cannot exist side by side, and pretending to allow it would skip runs.
 	ConcurrencyAllow ConcurrencyPolicy = "allow"
-	// ConcurrencyReplace drains the active run and starts the due one.
+	// ConcurrencyReplace stops the active run and starts the due one.
 	ConcurrencyReplace ConcurrencyPolicy = "replace"
 )
 
@@ -109,7 +112,10 @@ func (s *Schedule) Validate() error {
 		return fmt.Errorf("schedule retries cannot be negative")
 	}
 	switch s.Concurrency {
-	case "", ConcurrencyForbid, ConcurrencyAllow, ConcurrencyReplace:
+	case "", ConcurrencyForbid, ConcurrencyReplace:
+	case ConcurrencyAllow:
+		return fmt.Errorf("concurrency %q is not supported: two runs of one workload cannot exist side by side; "+
+			"use %q or %q, or a second workload", ConcurrencyAllow, ConcurrencyForbid, ConcurrencyReplace)
 	default:
 		return fmt.Errorf("unknown concurrency policy %q", s.Concurrency)
 	}
@@ -238,22 +244,23 @@ func (c CronSchedule) Next(after time.Time) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// Due reports whether a run should start, given when the last one started.
-//
-// A zero lastRun means nothing has ever run, and the answer is the schedule's
-// own opinion at that instant: a job is not retroactively due for every slot
-// since the epoch. That keeps a newly submitted nightly job from firing
-// immediately at noon.
-func (c CronSchedule) Due(now, lastRun time.Time) bool {
-	now = now.UTC().Truncate(time.Minute)
-	if lastRun.IsZero() {
-		return c.Matches(now)
+// Latest reports the last matching time that is neither after now nor before
+// the earliest one the caller accepts. Like Next, it gives up after four years
+// and skips days that do not match whole.
+func (c CronSchedule) Latest(now, earliest time.Time) (time.Time, bool) {
+	candidate := now.UTC().Truncate(time.Minute)
+	earliest = later(earliest, candidate.AddDate(-4, 0, 0))
+	for !candidate.Before(earliest) {
+		if !c.matchesDate(candidate) {
+			candidate = candidate.Truncate(24 * time.Hour).Add(-time.Minute)
+			continue
+		}
+		if c.Matches(candidate) {
+			return candidate, true
+		}
+		candidate = candidate.Add(-time.Minute)
 	}
-	next, ok := c.Next(lastRun.UTC())
-	if !ok {
-		return false
-	}
-	return !next.After(now)
+	return time.Time{}, false
 }
 
 // parseCronField parses one field into the set of values it matches.
