@@ -105,8 +105,8 @@ Build:
 Avoid transparent cross-node allocation IP routing initially. Route named
 services through node gateways over Tailscale.
 
-Adapters exist and have run on one live node. Policy enforcement on container
-traffic remains open, and so does everything that takes a second node.
+Adapters exist and have run on two live nodes, with network policy between them.
+Certificates of a public authority remain open.
 
 The exit test uses two services on two nodes. Resolve both names, verify
 allowed and denied traffic, remove a route and recover certificates after
