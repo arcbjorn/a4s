@@ -31,7 +31,7 @@ and a denied client, were [run by hand](project-status.md#two-machines) since.
 | `create` reserves, `start` builds from the durable record | `node/container_runtime.go`, `node/desired.go` |
 | A start with something missing is refused | `containerSpec` in `node/container_runtime.go` |
 | One path for the first start, a crash, a lost container and a reboot | `Launch` and `Resume` in `node/router.go` |
-| Namespaces, plugin chains and kept results | `node/netns_linux.go`, `node/cni_linux.go` |
+| Namespaces, plugin chains and kept results | `node/netns_linux.go`, `node/cni_linux.go`, `node/cni_check_linux.go` |
 | Exited and never started tasks are cleared | `node/containerd_linux.go` |
 | One goal per workload, volume and host; accepted goals are copies | `control/ownership.go`, `server/goals.go` |
 | Secrets, volumes, mount paths, budget and tools count as drift | `runs` in `control/types.go` |
