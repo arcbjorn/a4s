@@ -138,7 +138,13 @@ func deriveState(events []Event, target string) TargetState {
 					state = StateFailed
 				}
 			case EvidenceRouteReachable:
-				state = StateServing
+				if event.Evidence.Observed["reachable"] == "false" {
+					state = StateFailed
+				} else {
+					state = StateServing
+				}
+			case EvidenceRoutePublished:
+				state = StatePending
 			case EvidenceAllocationRunning, EvidenceAllocationCreated, EvidenceImagePresent:
 				if state != StateServing {
 					state = StatePending
