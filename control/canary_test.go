@@ -29,7 +29,8 @@ func canaryWorld(newReady, oldReady int) World {
 		id := "web-" + string(rune('a'+index))
 		world.Allocations[id] = &Allocation{
 			ID: id, Workload: "web", Node: "base", Image: image,
-			Phase: AllocationRunning, Ready: true,
+			Phase: AllocationRunning, Ready: true, Replica: index, Port: 8080,
+			Resources:      Resources{CPUMillis: 100, MemoryMB: 128},
 			ReadyExpiresAt: now.Add(time.Minute),
 			Address:        "10.42.0." + string(rune('2'+index)),
 		}
