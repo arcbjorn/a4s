@@ -10,7 +10,7 @@ import (
 // A store at a higher version is refused rather than opened: a newer a4s may
 // have added columns this build would silently ignore, and the event log is the
 // one piece of state where silently ignoring something is unacceptable.
-const schemaVersion = 3
+const schemaVersion = 4
 
 // migrations are applied in order, each inside its own transaction.
 //
@@ -82,6 +82,13 @@ var migrations = []struct {
 		// second from the hash.
 		version: 3,
 		name:    "events record replaced replicas",
+	},
+	{
+		// The same again for routes, whose evidence now says what a gateway was
+		// given, and for the runs of jobs. An older build would replay neither,
+		// and would start a job again that has already run.
+		version: 4,
+		name:    "events record published routes and job runs",
 	},
 }
 
