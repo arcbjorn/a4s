@@ -336,6 +336,13 @@ func actionDomain(world World, action Action) string {
 func (k Kernel) checkDisruptionBudget(world World, proposal Proposal) error {
 	var disruptive []Action
 	for _, action := range proposal.Actions {
+		// Removing a copy of a job that has ended takes nothing away, and it
+		// happens after every run. A job must not wait for the budget, nor use
+		// it up for the services it exists to protect.
+		if allocation := world.Allocations[action.Target]; action.Kind == ActionDeleteAllocation &&
+			allocation != nil && allocation.Phase == AllocationStopped && !allocation.Slot.IsZero() {
+			continue
+		}
 		if disruptiveKinds[action.Kind] {
 			disruptive = append(disruptive, action)
 		}
