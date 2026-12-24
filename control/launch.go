@@ -84,9 +84,9 @@ func (l LaunchSpec) action() *LaunchSpec {
 	return &clone
 }
 
-// ObserveLaunch adds the port and the launch fingerprint of a create action to
-// the evidence that answers it. Only the fingerprint is reported: the content
-// is in the goal already.
+// ObserveLaunch adds the port, the launch fingerprint, and the terms of a job to
+// the evidence that answers a create action. Only the fingerprint is reported:
+// the content is in the goal already.
 func ObserveLaunch(observed map[string]string, action Action) {
 	if action.Port > 0 {
 		observed["port"] = fmt.Sprint(action.Port)
@@ -94,6 +94,7 @@ func ObserveLaunch(observed map[string]string, action Action) {
 	if action.Launch != nil && !action.Launch.IsZero() {
 		observed["launch"] = action.Launch.Fingerprint()
 	}
+	observeJobTerms(observed, action.Job)
 }
 
 // Bounds on what one goal may carry. A launch spec travels in a signed
