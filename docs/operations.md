@@ -273,6 +273,19 @@ stays as it was last published, so remove the route from the goal first if the
 host should no longer be served. No further run of a job is started. Withdrawal does not tear down resources. Submitting
 the goal again resumes it, and another goal may take the workload over.
 
+### Updating a service
+
+Submit the changed goal. A service with one copy keeps answering: the new version
+starts beside it as `NAME-1`, takes the requests over once it is ready, and is
+replaced by `NAME-0` in the new version. If the new version never becomes ready,
+the old one keeps serving and the goal says so. Submit a corrected goal, or the
+previous one to go back at once.
+
+This needs room for a second copy on a node that may run it. Without that the copy
+is stopped first and the service is away for a few seconds. So is one with
+`node_loss: "wait"`, which is the setting for work that must never run twice at
+once, such as a bot that polls for its messages.
+
 ### Updating a service that has a volume
 
 Its copy has to be stopped, let go of the volume, and be deleted before the new
@@ -664,7 +677,7 @@ These cases need an operator:
   because a duplicate writer is worse than an outage. Bring the node back, or
   recover through volume backup and an explicit ownership handoff.
 - **`node_loss: "wait"`.** The replica stays assigned until its node returns. Use
-  it for work that must never run twice at once.
+  it for work that must never run twice at once. Updates stop it first then.
 - **A job.** Whether a copy on the lost node finished cannot be known, so it counts
   as a failed attempt, and a retry may start elsewhere while it still runs.
 - **A public route.** It moves to the replacement's node only while a
