@@ -57,7 +57,10 @@ containerd, networking implementations, model SDKs, and transport libraries.
 | `shared.go` | One node's names and rules, computed from every goal |
 | `ownership.go` | Which goal a workload, a volume or a host belongs to |
 | `attest.go` | Node evidence signing and verification |
-| `schedule.go` | Cron parsing and scheduled-run evaluation |
+| `schedule.go` | Schedules and cron parsing |
+| `job.go` | Runs of scheduled workloads: when one is due, what it needs, how it ended |
+| `route.go` | What a gateway is given for a route, and whether the route is served |
+| `standing.go` | Checking the rest of a plan again before each step |
 | `canary.go` | Canary steps, hold durations, and endpoint traffic weights |
 | `launch.go` | How a process starts: command, arguments, environment, files, and what they may not hold |
 | `spread.go` | Failure domains and per-domain replica ceilings |
@@ -199,6 +202,7 @@ The node package owns the host mutation trust boundary.
 | `listen.go` / `remote.go` | Node enrollment, the session registry, and short-lived capability issuance |
 | `session.go` / `session_linux.go` | Session limits, dead-peer detection, and the node's reconnect loop |
 | `desired.go` / `supervisor.go` | Durable authorized intent and local reconciliation |
+| `job.go` | Starting a copy of a job at most once, and how it ended |
 | `container_runtime.go` | Runtime-neutral action-to-container contract, and the launch from the durable record |
 | `files.go` | Configuration, hosts and resolver files bound into containers |
 | `logs.go` | Allocation log rotation |
