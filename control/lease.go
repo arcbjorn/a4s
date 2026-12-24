@@ -96,6 +96,30 @@ func (m *LeaseManager) Acquire(goalID, proposalID string, targets []string) (str
 	return leaseID, nil
 }
 
+// Renew keeps a plan's claim on its targets for another full lease time.
+//
+// Pulling an image can take longer than a lease lasts. A claim that ran out is
+// taken up again if nobody else has made one since. If somebody has, this plan
+// no longer owns what it was about to change.
+func (m *LeaseManager) Renew(leaseID, goalID, proposalID string, targets []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.clock()
+	for _, target := range targets {
+		if held, ok := m.leases[target]; ok && held.ID != leaseID && now.Before(held.ExpiresAt) {
+			return fmt.Errorf("target %q is now leased by proposal %q of goal %q",
+				target, held.ProposalID, held.GoalID)
+		}
+	}
+	for _, target := range targets {
+		m.leases[target] = Lease{
+			Target: target, ProposalID: proposalID, GoalID: goalID,
+			ID: leaseID, ExpiresAt: now.Add(m.ttl),
+		}
+	}
+	return nil
+}
+
 // Release drops every lease held under a lease ID. Releasing is best effort:
 // expiry is the authoritative bound, so a missed release only delays reuse.
 func (m *LeaseManager) Release(leaseID string) {
@@ -134,7 +158,8 @@ func LeaseTargets(proposal Proposal) []string {
 	for _, action := range proposal.Actions {
 		switch action.Kind {
 		case ActionCreateAllocation, ActionStartAllocation,
-			ActionStopAllocation, ActionDeleteAllocation, ActionPublishRoute,
+			ActionStopAllocation, ActionDeleteAllocation,
+			ActionPublishRoute, ActionRemoveRoute,
 			ActionAbandonAllocation, ActionReclaimAllocation, ActionRemoveAbandoned:
 		default:
 			// Pulling an image mutates a node's content store, not a target
