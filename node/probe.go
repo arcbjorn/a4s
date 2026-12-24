@@ -232,6 +232,9 @@ func (o *RuntimeObserver) endpoint(target control.ProbeTarget) (string, error) {
 		if err == nil && attachment.Address != "" {
 			return net.JoinHostPort(attachment.Address, strconv.Itoa(target.Port)), nil
 		}
+		if err != nil {
+			return "", fmt.Errorf("allocation %q has no address to probe: %w", target.Allocation, err)
+		}
 	}
 	// Refusing is safer than guessing. A probe against the wrong address either
 	// reports a dead workload healthy or a healthy one dead.
