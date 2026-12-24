@@ -36,6 +36,10 @@ type CaddyConfig struct {
 	// ConfigPath is where the last applied snapshot is persisted, so a gateway
 	// restart can be reconciled against what was authorized.
 	ConfigPath string
+	// UpstreamDir is where the addresses of the copies are kept for Caddy to read,
+	// which must be able to. A copy is then replaced without a new configuration.
+	// Empty keeps them in the configuration.
+	UpstreamDir string
 	// ACMEEmail is the contact address for certificate issuance.
 	ACMEEmail string
 	// TLSInternal issues certificates of the gateway's own authority for public
@@ -49,7 +53,8 @@ type CaddyConfig struct {
 // CaddyGateway applies whole route snapshots to a local Caddy instance.
 //
 // The gateway is not a control plane. It receives a complete configuration and
-// replaces its own with it; it never merges, never decides, and never learns
+// replaces its own with it, and reads the addresses of copies where this node keeps
+// them; it never merges, never decides, and never learns
 // endpoints on its own. That keeps routing exactly as authorized: a config the
 // kernel did not approve cannot appear through incremental drift.
 //
@@ -65,7 +70,9 @@ type CaddyGateway struct {
 	// issuer is added to how a public certificate is asked for. Tests name an
 	// authority of their own with it.
 	issuer map[string]any
-	mu     sync.Mutex
+	// upstreams holds the addresses outside of the configuration. Nil keeps them in.
+	upstreams *upstreamFiles
+	mu        sync.Mutex
 }
 
 func NewCaddyGateway(config CaddyConfig) (*CaddyGateway, error) {
@@ -93,7 +100,13 @@ func NewCaddyGateway(config CaddyConfig) (*CaddyGateway, error) {
 			return nil, fmt.Errorf("create gateway config directory: %w", err)
 		}
 	}
-	return &CaddyGateway{config: config, admin: admin.Host}, nil
+	gateway := &CaddyGateway{config: config, admin: admin.Host}
+	if config.UpstreamDir != "" {
+		if gateway.upstreams, err = openUpstreamFiles(config.UpstreamDir); err != nil {
+			return nil, err
+		}
+	}
+	return gateway, nil
 }
 
 // Apply replaces the gateway's configuration with one built from the snapshot.
@@ -105,6 +118,15 @@ func (g *CaddyGateway) Apply(ctx context.Context, snapshots []control.RouteSnaps
 	if err != nil {
 		return err
 	}
+	// The addresses go first, so there is never a configuration that names a file
+	// which does not exist.
+	addresses, err := g.upstreams.wanted(snapshots)
+	if err != nil {
+		return err
+	}
+	if err := g.upstreams.write(addresses); err != nil {
+		return err
+	}
 	// Persist before pushing. If the push fails the operator can still see what
 	// was meant to be applied, and a restarted node can reconcile against it.
 	if g.config.ConfigPath != "" {
@@ -112,7 +134,10 @@ func (g *CaddyGateway) Apply(ctx context.Context, snapshots []control.RouteSnaps
 			return err
 		}
 	}
-	return g.push(ctx, document, false)
+	if err := g.push(ctx, document, false); err != nil {
+		return err
+	}
+	return g.upstreams.prune(addresses)
 }
 
 // tailnetSources are the addresses a tailnet route answers. The gateway listens
@@ -131,13 +156,17 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 		if snapshot.Host == "" {
 			return nil, fmt.Errorf("route snapshot has no host")
 		}
+		dials, err := g.dialsFor(snapshot)
+		if err != nil {
+			return nil, err
+		}
 		match := map[string]any{"host": []string{snapshot.Host}}
 		if snapshot.Exposure == "tailnet" {
 			match["remote_ip"] = map[string]any{"ranges": tailnetSources}
 		}
 		routes[snapshot.Port] = append(routes[snapshot.Port], map[string]any{
 			"match":  []map[string]any{match},
-			"handle": []map[string]any{forward(snapshot)},
+			"handle": []map[string]any{forward(snapshot, dials)},
 		})
 		if snapshot.Exposure == "tailnet" {
 			// Anybody else gets no answer. Without this Caddy would send an
@@ -204,8 +233,20 @@ func (g *CaddyGateway) internalCertificate(snapshot control.RouteSnapshot) bool 
 	return g.config.TLSInternal || snapshot.Exposure == "tailnet"
 }
 
-// forward renders the handler that passes a route's requests on.
-func forward(snapshot control.RouteSnapshot) map[string]any {
+// dialsFor lists where a route's requests go when no canary splits them.
+func (g *CaddyGateway) dialsFor(snapshot control.RouteSnapshot) ([]string, error) {
+	if g.upstreams.serves(snapshot) {
+		return g.upstreams.dials(snapshot)
+	}
+	dials := make([]string, 0, len(snapshot.Endpoints))
+	for _, endpoint := range snapshot.Endpoints {
+		dials = append(dials, endpoint.HostPort())
+	}
+	return dials, nil
+}
+
+// forward renders the handler that passes a route's requests on to these addresses.
+func forward(snapshot control.RouteSnapshot, dials []string) map[string]any {
 	// Caddy takes the weights of a canary by position. So the upstreams come
 	// from the weighted list then: a weight applied to the wrong one would send
 	// traffic to the version it was meant to hold back.
@@ -217,8 +258,8 @@ func forward(snapshot control.RouteSnapshot) map[string]any {
 		weights = append(weights, endpoint.Weight)
 	}
 	if len(weighted) == 0 {
-		for _, endpoint := range snapshot.Endpoints {
-			upstreams = append(upstreams, map[string]any{"dial": endpoint.HostPort()})
+		for _, dial := range dials {
+			upstreams = append(upstreams, map[string]any{"dial": dial})
 		}
 	}
 	if len(upstreams) == 0 {
@@ -247,15 +288,23 @@ func forward(snapshot control.RouteSnapshot) map[string]any {
 		"transport":      map[string]any{"protocol": "http", "dial_timeout": "2s"},
 	}
 	if len(upstreams) > 1 {
-		handler["health_checks"] = map[string]any{"passive": map[string]any{"fail_duration": "5s"}}
+		handler["health_checks"] = map[string]any{"passive": map[string]any{"fail_duration": failDuration}}
 	}
 	return handler
 }
 
-// InSync reports whether Caddy runs what these snapshots render to.
+// InSync reports whether Caddy runs what these snapshots render to, and finds the
+// addresses they name.
 func (g *CaddyGateway) InSync(ctx context.Context, snapshots []control.RouteSnapshot) (bool, error) {
 	document, err := g.render(snapshots)
 	if err != nil {
+		return false, err
+	}
+	addresses, err := g.upstreams.wanted(snapshots)
+	if err != nil {
+		return false, err
+	}
+	if same, err := g.upstreams.same(addresses); !same || err != nil {
 		return false, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, g.config.Timeout)
