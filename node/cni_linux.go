@@ -95,9 +95,12 @@ func openCNI(config CNIConfig, namespaces namespaceStore, exec invoke.Exec) (*Ne
 	if _, err := NewBridgeIPAM(config.Subnet); err != nil {
 		return nil, err
 	}
+	if exec == nil {
+		exec = defaultExec()
+	}
 	return NewNetwork(&cniBackend{
 		config: config, namespaces: namespaces,
-		cni: libcni.NewCNIConfigWithCacheDir([]string{config.BinDir}, config.CacheDir, exec),
+		cni: libcni.NewCNIConfigWithCacheDir([]string{config.BinDir}, config.CacheDir, checkExec{exec}),
 	}), nil
 }
 
