@@ -248,6 +248,50 @@ func TestNonAddressQueryIsNotAnswered(t *testing.T) {
 }
 
 // buildQuery encodes a minimal DNS question.
+// The response code decides what the caller's libc does next, so each case has
+// exactly one right answer.
+func TestResponseCodes(t *testing.T) {
+	resolver := NewResolver("alpha")
+	resolver.Apply(control.ServiceZone{Node: "alpha", Records: map[string][]control.ResolvedEndpoint{
+		"api.a4s.internal":  {{Address: "10.42.0.5", Port: 8000, Allocation: "api-0"}},
+		"down.a4s.internal": {},
+	}})
+	const a, aaaa = 1, 28
+	for _, test := range []struct {
+		name          string
+		qtype         byte
+		code, answers int
+		authoritative bool
+	}{
+		{"api.a4s.internal", a, 0, 1, true},
+		// musl discards the A answer when the AAAA answer is a name error.
+		{"api.a4s.internal", aaaa, 0, 0, true},
+		{"ghost.a4s.internal", a, 3, 0, true},
+		{"ghost.a4s.internal", aaaa, 3, 0, true},
+		{"down.a4s.internal", a, 3, 0, true},
+		{"a.b.a4s.internal", a, 3, 0, true},
+		{"a4s.internal", a, 3, 0, true},
+		// Refused, so libc asks the next server in resolv.conf.
+		{"example.com", a, 5, 0, false},
+		{"api.a4s.internal.example.com", a, 5, 0, false},
+		{"nota4s.internal", a, 5, 0, false},
+	} {
+		response, err := resolver.answer(buildQuery(t, test.name, test.qtype))
+		if err != nil {
+			t.Fatalf("%s: %v", test.name, err)
+		}
+		if code := int(response[3] & 0x0f); code != test.code {
+			t.Errorf("%s type %d: code %d, want %d", test.name, test.qtype, code, test.code)
+		}
+		if got := answerCount(response); got != test.answers {
+			t.Errorf("%s type %d: %d answers, want %d", test.name, test.qtype, got, test.answers)
+		}
+		if got := response[2]&0x04 != 0; got != test.authoritative {
+			t.Errorf("%s: authoritative %t, want %t", test.name, got, test.authoritative)
+		}
+	}
+}
+
 func buildQuery(t *testing.T, name string, qtype byte) []byte {
 	t.Helper()
 	query := []byte{0xAB, 0xCD, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0}
