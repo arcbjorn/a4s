@@ -327,6 +327,11 @@ route, so give it one that serves nothing else.
 - Tailnet hosts get a certificate of Caddy's own authority, which clients have to
   be told to trust. `--tls-internal` does the same for public hosts and is for
   tests.
+- Caddy gets public certificates and retries by itself, except when one was issued
+  and could not be downloaded twice in a row. The node then makes it start over after
+  5 minutes, an hour, 6 hours and from then on once a day, and logs that it did. Each
+  time can use up two certificates, and Let's Encrypt issues five for the same name in
+  a week. Starting over reloads Caddy, which ends open WebSocket connections.
 - Another host in the goal, or no route at all, takes the old one out of the
   gateway.
 - If the gateway answers with an error or not at all, the goal is unmet and
