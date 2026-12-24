@@ -63,6 +63,7 @@ func (c *cli) runNode(args []string) error {
 	identityKeyPath := flags.String("identity-key", "", "path to this node's base64 Ed25519 private key")
 	keysetPath := flags.String("keyset", "", "controller keyset to trust (supersedes --public-key)")
 	dnsListen := flags.String("dns", "", "address to answer a4s service names on (empty disables it)")
+	dnsState := flags.String("dns-state", "/var/lib/a4s/service-zone.json", "service names kept across a restart")
 	nftCommand := flags.String("nft", "", "nft binary for network policy (empty disables enforcement)")
 	nftDryRun := flags.Bool("nft-dry-run", false, "compile policy without installing it")
 	logLevel := flags.String("log-level", "info", "log verbosity: debug, info, warn, or error")
@@ -243,8 +244,7 @@ func (c *cli) runNode(args []string) error {
 	}
 
 	// Policy enforcement is opt-in per node. A node without it runs unfiltered
-	// rather than refusing work, which keeps a host the operator deliberately
-	// left open from blocking convergence.
+	// and says so, and a goal that declares a policy is then not met on it.
 	var firewall *a4snode.Firewall
 	if *nftCommand != "" {
 		firewall = a4snode.NewFirewall(a4snode.FirewallConfig{
@@ -260,6 +260,11 @@ func (c *cli) runNode(args []string) error {
 	var resolver *a4snode.Resolver
 	if *dnsListen != "" {
 		resolver = a4snode.NewResolver(*nodeID)
+		resolver.StatePath = *dnsState
+		if err := resolver.Restore(); err != nil {
+			// The server sends the current names once it is connected.
+			logger.Warn("starting without service names", slog.Any("error", err))
+		}
 		go serveNames(ctx, logger, resolver, *dnsListen)
 		defer resolver.Close()
 	}
