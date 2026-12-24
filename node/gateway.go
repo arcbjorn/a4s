@@ -3,11 +3,19 @@ package node
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,8 +36,9 @@ type CaddyConfig struct {
 	ConfigPath string
 	// ACMEEmail is the contact address for certificate issuance.
 	ACMEEmail string
-	// TLSInternal issues self-signed certificates instead of using ACME, for a
-	// tailnet-only route or a test environment with no public DNS.
+	// TLSInternal issues certificates of the gateway's own authority for public
+	// routes too, for a test environment with no public DNS. Tailnet routes
+	// always get those.
 	TLSInternal bool
 	Timeout     time.Duration
 	Client      *http.Client
@@ -46,7 +55,10 @@ type CaddyConfig struct {
 // collapses ingress and cert-manager into one component the node already needs.
 type CaddyGateway struct {
 	config CaddyConfig
-	mu     sync.Mutex
+	// roots are who may vouch for a public certificate. Nil means whoever this
+	// host trusts.
+	roots *x509.CertPool
+	mu    sync.Mutex
 }
 
 func NewCaddyGateway(config CaddyConfig) (*CaddyGateway, error) {
@@ -89,98 +101,250 @@ func (g *CaddyGateway) Apply(ctx context.Context, snapshots []control.RouteSnaps
 	return g.push(ctx, document)
 }
 
-// render builds a complete Caddy configuration from the snapshot.
+// tailnetSources are the addresses a tailnet route answers. The gateway listens
+// on every address of the node, so the source is what tells the tailnet from
+// the internet: Tailscale assigns from the first two ranges, and the last two
+// are the node itself.
+var tailnetSources = []string{"100.64.0.0/10", "fd7a:115c:a1e0::/48", "127.0.0.0/8", "::1/128"}
+
+// render builds a complete Caddy configuration from the snapshot, with one
+// server for each port that routes are published on.
 func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error) {
-	routes := make([]map[string]any, 0, len(snapshots))
-	var acmeHosts []string
+	routes := map[int][]map[string]any{}
+	var publicHosts, internalHosts []string
 
 	for _, snapshot := range snapshots {
 		if snapshot.Host == "" {
 			return nil, fmt.Errorf("route snapshot has no host")
 		}
-		upstreams := make([]map[string]any, 0, len(snapshot.Endpoints))
-		for _, endpoint := range snapshot.Endpoints {
-			upstreams = append(upstreams, map[string]any{"dial": endpoint.HostPort()})
+		match := map[string]any{"host": []string{snapshot.Host}}
+		if snapshot.Exposure == "tailnet" {
+			match["remote_ip"] = map[string]any{"ranges": tailnetSources}
 		}
-
-		handler := map[string]any{
-			"handler":   "reverse_proxy",
-			"upstreams": upstreams,
-		}
-		// A canary in progress carries per-endpoint weights. Caddy's weighted
-		// round-robin takes the weights positionally, so the upstream list is
-		// rebuilt from the weighted set rather than reordered: a weight applied to
-		// the wrong upstream would send traffic to the version it was meant to
-		// hold back.
-		if weights := weightedUpstreams(snapshot); len(weights) > 0 {
-			upstreams = upstreams[:0]
-			numbers := make([]any, 0, len(snapshot.Weighted))
-			for _, endpoint := range snapshot.Weighted {
-				upstreams = append(upstreams, map[string]any{"dial": endpoint.HostPort()})
-				numbers = append(numbers, endpoint.Weight)
-			}
-			handler["upstreams"] = upstreams
-			handler["load_balancing"] = map[string]any{
-				"selection_policy": map[string]any{
-					"policy":  "weighted_round_robin",
-					"weights": numbers,
-				},
-			}
-		}
-		if len(upstreams) == 0 {
-			// A route with no serving endpoint answers 503 rather than being
-			// dropped. Dropping it would make the hostname fall through to an
-			// unrelated site, which is a worse failure than an honest error.
-			handler = map[string]any{
-				"handler":     "static_response",
-				"status_code": 503,
-				"body":        "no healthy endpoint for " + snapshot.Workload,
-			}
-		}
-		routes = append(routes, map[string]any{
-			"match":  []map[string]any{{"host": []string{snapshot.Host}}},
-			"handle": []map[string]any{handler},
+		routes[snapshot.Port] = append(routes[snapshot.Port], map[string]any{
+			"match":  []map[string]any{match},
+			"handle": []map[string]any{forward(snapshot)},
 		})
-		if snapshot.Exposure == "public" && !g.config.TLSInternal {
-			acmeHosts = append(acmeHosts, snapshot.Host)
+		if snapshot.Exposure == "tailnet" {
+			// Anybody else gets no answer. Without this Caddy would send an
+			// empty page, which looks like a site.
+			routes[snapshot.Port] = append(routes[snapshot.Port], map[string]any{
+				"match":  []map[string]any{{"host": []string{snapshot.Host}}},
+				"handle": []map[string]any{{"handler": "static_response", "abort": true}},
+			})
+		}
+		if snapshot.Port == plainPort {
+			continue
+		}
+		if g.internalCertificate(snapshot) {
+			internalHosts = append(internalHosts, snapshot.Host)
+		} else {
+			publicHosts = append(publicHosts, snapshot.Host)
 		}
 	}
 
-	server := map[string]any{
-		"listen": []string{":443"},
-		"routes": routes,
-	}
-	apps := map[string]any{
-		"http": map[string]any{
-			"servers": map[string]any{"a4s": server},
-		},
-	}
-	if g.config.TLSInternal {
-		// Internal issuance keeps a tailnet-only route working without public
-		// DNS, which ACME would require.
-		apps["tls"] = map[string]any{
-			"automation": map[string]any{
-				"policies": []map[string]any{{
-					"issuers": []map[string]any{{"module": "internal"}},
-				}},
-			},
+	servers := map[string]any{}
+	for port, served := range routes {
+		servers[fmt.Sprintf("a4s-%d", port)] = map[string]any{
+			"listen": []string{fmt.Sprintf(":%d", port)},
+			"routes": served,
 		}
-	} else if len(acmeHosts) > 0 {
+	}
+	apps := map[string]any{"http": map[string]any{"servers": servers}}
+	// Every host is named in a policy. Caddy asks a public authority for the
+	// certificate of any host it was given no policy for.
+	var policies []map[string]any
+	if len(publicHosts) > 0 {
 		issuer := map[string]any{"module": "acme"}
 		if g.config.ACMEEmail != "" {
 			issuer["email"] = g.config.ACMEEmail
 		}
-		apps["tls"] = map[string]any{
-			"automation": map[string]any{
-				"policies": []map[string]any{{
-					"subjects": acmeHosts,
-					"issuers":  []map[string]any{issuer},
-				}},
-			},
+		policies = append(policies, map[string]any{
+			"subjects": publicHosts, "issuers": []map[string]any{issuer},
+		})
+	}
+	if len(internalHosts) > 0 {
+		policies = append(policies, map[string]any{
+			"subjects": internalHosts, "issuers": []map[string]any{{"module": "internal"}},
+		})
+	}
+	if len(policies) > 0 {
+		apps["tls"] = map[string]any{"automation": map[string]any{"policies": policies}}
+	}
+	return json.MarshalIndent(map[string]any{"apps": apps}, "", "  ")
+}
+
+// plainPort is the one port Caddy serves without TLS.
+const plainPort = 80
+
+// internalCertificate reports whether a route is served with a certificate of
+// the gateway's own authority. A tailnet name is not in public DNS, so no
+// public authority would issue one for it.
+func (g *CaddyGateway) internalCertificate(snapshot control.RouteSnapshot) bool {
+	return g.config.TLSInternal || snapshot.Exposure == "tailnet"
+}
+
+// forward renders the handler that passes a route's requests on.
+func forward(snapshot control.RouteSnapshot) map[string]any {
+	// Caddy takes the weights of a canary by position. So the upstreams come
+	// from the weighted list then: a weight applied to the wrong one would send
+	// traffic to the version it was meant to hold back.
+	weighted := weightedUpstreams(snapshot)
+	upstreams := make([]map[string]any, 0, len(snapshot.Endpoints))
+	weights := make([]any, 0, len(weighted))
+	for _, endpoint := range weighted {
+		upstreams = append(upstreams, map[string]any{"dial": endpoint.HostPort()})
+		weights = append(weights, endpoint.Weight)
+	}
+	if len(weighted) == 0 {
+		for _, endpoint := range snapshot.Endpoints {
+			upstreams = append(upstreams, map[string]any{"dial": endpoint.HostPort()})
+		}
+	}
+	if len(upstreams) == 0 {
+		// A route with no serving endpoint answers 503 rather than being
+		// dropped. Dropping it would make the hostname fall through to an
+		// unrelated site, which is a worse failure than an honest error.
+		return map[string]any{
+			"handler":     "static_response",
+			"status_code": http.StatusServiceUnavailable,
+			"body":        "no healthy endpoint for " + snapshot.Workload,
 		}
 	}
 
-	return json.MarshalIndent(map[string]any{"apps": apps}, "", "  ")
+	// A copy that stopped is still in this list until the server has noticed. A
+	// request that cannot connect is passed to another copy meanwhile.
+	balancing := map[string]any{"try_duration": "3s"}
+	if len(weights) > 0 {
+		balancing["selection_policy"] = map[string]any{
+			"policy": "weighted_round_robin", "weights": weights,
+		}
+	}
+	handler := map[string]any{
+		"handler":        "reverse_proxy",
+		"upstreams":      upstreams,
+		"load_balancing": balancing,
+		"transport":      map[string]any{"protocol": "http", "dial_timeout": "2s"},
+	}
+	if len(upstreams) > 1 {
+		handler["health_checks"] = map[string]any{"passive": map[string]any{"fail_duration": "5s"}}
+	}
+	return handler
+}
+
+// InSync reports whether Caddy runs what these snapshots render to.
+func (g *CaddyGateway) InSync(ctx context.Context, snapshots []control.RouteSnapshot) (bool, error) {
+	document, err := g.render(snapshots)
+	if err != nil {
+		return false, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, g.config.Timeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, g.config.AdminAddress+"/config/", nil)
+	if err != nil {
+		return false, fmt.Errorf("build gateway request: %w", err)
+	}
+	response, err := g.config.Client.Do(request)
+	if err != nil {
+		return false, fmt.Errorf("read gateway config: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("read gateway config: %s", response.Status)
+	}
+	var running, wanted any
+	if err := json.NewDecoder(response.Body).Decode(&running); err != nil {
+		return false, fmt.Errorf("read gateway config: %w", err)
+	}
+	if err := json.Unmarshal(document, &wanted); err != nil {
+		return false, err
+	}
+	return reflect.DeepEqual(running, wanted), nil
+}
+
+// Check requests a route from the gateway on this node, by the name and the
+// port a client uses, and verifies its certificate as one would.
+//
+// Any answer of the workload will do, an error page included: whether the
+// workload is well is what its readiness says. The three statuses with which
+// the gateway reports that it got no answer will not.
+func (g *CaddyGateway) Check(ctx context.Context, route control.RouteSnapshot) string {
+	// A request for a wildcard route has to name something.
+	host := strings.Replace(route.Host, "*", "a4s-probe", 1)
+	scheme := "https"
+	if route.Port == plainPort {
+		scheme = "http"
+	}
+	settings := &tls.Config{ServerName: host, RootCAs: g.roots}
+	if g.internalCertificate(route) {
+		// Nobody but the gateway itself vouches for these, so what is left to
+		// verify is that it has one for this host.
+		settings.InsecureSkipVerify = true
+		settings.VerifyConnection = func(state tls.ConnectionState) error {
+			return state.PeerCertificates[0].VerifyHostname(host)
+		}
+	}
+	client := &http.Client{
+		Transport: &http.Transport{
+			DisableKeepAlives: true,
+			TLSClientConfig:   settings,
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort("127.0.0.1", strconv.Itoa(route.Port)))
+			},
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	// Right after a reload the certificate may not be there yet, so a request
+	// that gets no answer at all is made again for a moment.
+	for giveUp := time.Now().Add(routeCheckLimit / 2); ; time.Sleep(checkInterval) {
+		status, err := head(ctx, client, scheme+"://"+net.JoinHostPort(host, strconv.Itoa(route.Port))+"/")
+		switch {
+		case err != nil:
+			var wrong *tls.CertificateVerificationError
+			var other x509.HostnameError
+			if ctx.Err() != nil || time.Now().After(giveUp) ||
+				errors.As(err, &wrong) || errors.As(err, &other) {
+				return failure(err)
+			}
+		case status == http.StatusBadGateway || status == http.StatusServiceUnavailable ||
+			status == http.StatusGatewayTimeout:
+			return fmt.Sprintf("the gateway answers %d", status)
+		default:
+			return ""
+		}
+	}
+}
+
+// failure names what went wrong with a request without the parts that differ
+// every time, such as the local port. The same fault then reads the same, and
+// is recorded once.
+func failure(err error) string {
+	var operation *net.OpError
+	if errors.As(err, &operation) {
+		return operation.Op + ": " + operation.Err.Error()
+	}
+	var request *url.Error
+	if errors.As(err, &request) {
+		return request.Err.Error()
+	}
+	return err.Error()
+}
+
+// checkInterval separates the attempts of one measurement.
+const checkInterval = time.Second
+
+func head(ctx context.Context, client *http.Client, url string) (int, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
+	if err != nil {
+		return 0, err
+	}
+	request.Header.Set("User-Agent", "a4s-route-probe")
+	response, err := client.Do(request)
+	if err != nil {
+		return 0, err
+	}
+	_ = response.Body.Close()
+	return response.StatusCode, nil
 }
 
 // push replaces the running configuration through Caddy's admin API.
