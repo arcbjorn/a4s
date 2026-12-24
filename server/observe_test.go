@@ -1,6 +1,9 @@
 package server
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"path/filepath"
 	"testing"
 
@@ -91,5 +94,25 @@ func TestBriefOutageDoesNotCordon(t *testing.T) {
 	}
 	if node := server.World().Nodes["base"]; !node.Schedulable() {
 		t.Fatalf("a brief outage left the node out of service: %+v", node)
+	}
+}
+
+// Other nodes are told the key a node proved to hold, and not one from a file.
+func TestConnectedNodeIsRecordedWithItsKey(t *testing.T) {
+	key, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := Open(Config{EventLog: filepath.Join(t.TempDir(), "events.jsonl"), Base: baseWorld(),
+		NodeKeys: map[string]ed25519.PublicKey{"base": key}}, control.PlacementAgent{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	if err := server.ObserveSessions(map[string]uint64{"base": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if got := server.World().Nodes["base"].Identity; got != base64.StdEncoding.EncodeToString(key) {
+		t.Fatalf("recorded %q", got)
 	}
 }
