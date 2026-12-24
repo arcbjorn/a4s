@@ -192,12 +192,15 @@ func TestDispatcherRejectsIdempotencyKeyReuse(t *testing.T) {
 	}
 }
 
-// A held target is handed on within one goal and to nobody else.
+// A held target is handed on within one goal and to nobody else. The names and
+// rules of a node belong to no goal, so there the newer plan is enough.
 func TestHeldTargetHandover(t *testing.T) {
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
+	names := control.Action{ID: "names", Kind: control.ActionPublishZone, Target: "base", Node: "base",
+		Zone: &control.ServiceZone{Node: "base"}}
 	for name, test := range map[string]struct {
 		change  func(*ActionEnvelope)
 		after   time.Duration
@@ -209,6 +212,12 @@ func TestHeldTargetHandover(t *testing.T) {
 		"late action of an older plan": {func(e *ActionEnvelope) { e.WorldRevision = 6 }, 0, true},
 		"another goal":                 {func(e *ActionEnvelope) { e.GoalID, e.WorldRevision = "other", 9 }, 0, true},
 		"another goal after expiry":    {func(e *ActionEnvelope) { e.GoalID = "other" }, time.Minute, false},
+		"newer names of another goal": {func(e *ActionEnvelope) {
+			e.GoalID, e.WorldRevision, e.Action = "other", 9, names
+		}, 0, false},
+		"older names of another goal": {func(e *ActionEnvelope) {
+			e.GoalID, e.WorldRevision, e.Action = "other", 6, names
+		}, 0, true},
 	} {
 		now := time.Unix(1000, 0).UTC()
 		runtime := &fakeRuntime{}
@@ -224,13 +233,15 @@ func TestHeldTargetHandover(t *testing.T) {
 			_, err = dispatcher.Dispatch(context.Background(), signed)
 			return err
 		}
-		if err := dispatch(validEnvelope(now)); err != nil {
+		next := validEnvelope(now.Add(test.after))
+		next.ID, next.IdempotencyKey, next.LeaseID = "action-2", "idempotent-2", "lease-2"
+		test.change(&next)
+		first := validEnvelope(now)
+		first.Action = next.Action
+		if err := dispatch(first); err != nil {
 			t.Fatal(err)
 		}
 		now = now.Add(test.after)
-		next := validEnvelope(now)
-		next.ID, next.IdempotencyKey, next.LeaseID = "action-2", "idempotent-2", "lease-2"
-		test.change(&next)
 		err := dispatch(next)
 		if test.refused != (err != nil) || (err != nil && !strings.Contains(err.Error(), "held by lease")) {
 			t.Errorf("%s: refused should be %t, got %v", name, test.refused, err)
