@@ -29,7 +29,8 @@ const DefaultGatewayTimeout = 10 * time.Second
 
 // CaddyConfig describes how the node talks to its local gateway.
 type CaddyConfig struct {
-	// AdminAddress is Caddy's admin API, conventionally localhost-only.
+	// AdminAddress is Caddy's admin API, conventionally localhost-only: a host
+	// and port, or an http URL with nothing else in it.
 	AdminAddress string
 	// ConfigPath is where the last applied snapshot is persisted, so a gateway
 	// restart can be reconciled against what was authorized.
@@ -55,6 +56,8 @@ type CaddyConfig struct {
 // collapses ingress and cert-manager into one component the node already needs.
 type CaddyGateway struct {
 	config CaddyConfig
+	// admin is where Caddy's admin API listens.
+	admin string
 	// roots are who may vouch for a public certificate. Nil means whoever this
 	// host trusts.
 	roots *x509.CertPool
@@ -63,7 +66,14 @@ type CaddyGateway struct {
 
 func NewCaddyGateway(config CaddyConfig) (*CaddyGateway, error) {
 	if config.AdminAddress == "" {
-		config.AdminAddress = "http://127.0.0.1:2019"
+		config.AdminAddress = "127.0.0.1:2019"
+	}
+	if !strings.Contains(config.AdminAddress, "://") {
+		config.AdminAddress = "http://" + config.AdminAddress
+	}
+	admin, err := url.Parse(config.AdminAddress)
+	if err != nil || admin.Scheme != "http" || admin.Port() == "" || admin.Host+admin.Path != admin.Host {
+		return nil, fmt.Errorf("the gateway's admin API is given as host:port, not %q", config.AdminAddress)
 	}
 	if config.Timeout <= 0 {
 		config.Timeout = DefaultGatewayTimeout
@@ -79,7 +89,7 @@ func NewCaddyGateway(config CaddyConfig) (*CaddyGateway, error) {
 			return nil, fmt.Errorf("create gateway config directory: %w", err)
 		}
 	}
-	return &CaddyGateway{config: config}, nil
+	return &CaddyGateway{config: config, admin: admin.Host}, nil
 }
 
 // Apply replaces the gateway's configuration with one built from the snapshot.
@@ -171,7 +181,12 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 	if len(policies) > 0 {
 		apps["tls"] = map[string]any{"automation": map[string]any{"policies": policies}}
 	}
-	return json.MarshalIndent(map[string]any{"apps": apps}, "", "  ")
+	// The admin API is named as well, because this replaces everything Caddy
+	// runs. Left out, Caddy goes back to its default address, and one that was
+	// started on another could never be given a second configuration.
+	return json.MarshalIndent(map[string]any{
+		"admin": map[string]any{"listen": g.admin}, "apps": apps,
+	}, "", "  ")
 }
 
 // plainPort is the one port Caddy serves without TLS.
