@@ -584,9 +584,13 @@ func (s *Services) peer(id string) (*servicePeer, error) {
 	if !ok || known.Address == "" || known.Port <= 0 {
 		return nil, errors.New("nobody said where it is")
 	}
-	if peer := s.peers[id]; peer != nil {
-		return peer, nil
+	if s.peers[id] == nil {
+		s.peers[id] = s.newPeer(id, known)
 	}
+	return s.peers[id], nil
+}
+
+func (s *Services) newPeer(id string, known control.ServicePeer) *servicePeer {
 	protocols := new(http.Protocols)
 	protocols.SetHTTP2(true)
 	peer := &servicePeer{ServicePeer: known}
@@ -612,8 +616,7 @@ func (s *Services) peer(id string) (*servicePeer, error) {
 			},
 		},
 	}
-	s.peers[id] = peer
-	return peer, nil
+	return peer
 }
 
 // refusal is an answer of the other node, which is there and says no.
@@ -635,7 +638,7 @@ func (s *Services) open(ctx context.Context, id, caller, workload string, conn *
 
 	stream, reused, err := s.request(ctx, peer, caller, workload, port, conn)
 	var refused *refusal
-	if err != nil && reused && !errors.As(err, &refused) {
+	if err != nil && reused && !errors.As(err, &refused) && !errors.Is(err, errSilent) {
 		// The connection was from before and may have died since, as it does when
 		// the other node restarts. That says nothing about the node now.
 		stream, _, err = s.request(ctx, peer, caller, workload, port, conn)
@@ -643,10 +646,22 @@ func (s *Services) open(ctx context.Context, id, caller, workload string, conn *
 	if err != nil && !errors.As(err, &refused) {
 		s.mu.Lock()
 		peer.failedAt = time.Now()
+		if s.peers[id] == peer {
+			// Whoever comes next starts with a connection of its own, and not on
+			// the one that got no answer. Streams that are on it stay there until
+			// it is found dead.
+			s.peers[id] = s.newPeer(id, peer.ServicePeer)
+			s.peers[id].failedAt = peer.failedAt
+			peer.client.CloseIdleConnections()
+		}
 		s.mu.Unlock()
 	}
 	return stream, err
 }
+
+// errSilent means that a node was asked and said nothing. Asking again would only
+// make the caller wait as long once more.
+var errSilent = errors.New("no answer in time")
 
 // request makes one attempt, and reports whether it was on a connection that was
 // there already.
@@ -670,9 +685,11 @@ func (s *Services) request(ctx context.Context, peer *servicePeer, caller, workl
 	// The other node has to answer in time as well, not only to be there.
 	limit := time.AfterFunc(2*serviceDialTimeout, cancel)
 	response, err := peer.client.RoundTrip(request)
-	if !limit.Stop() && err == nil {
-		_ = response.Body.Close()
-		err = errors.New("no answer in time")
+	if !limit.Stop() {
+		if err == nil {
+			_ = response.Body.Close()
+		}
+		err = errSilent
 	}
 	if err == nil && response.StatusCode != http.StatusOK {
 		reason, _ := io.ReadAll(io.LimitReader(response.Body, 512))
