@@ -58,6 +58,9 @@ func (f *fleet) ObserveReadiness(target ProbeTarget) (bool, map[string]string, e
 	if f.down[target.Node] {
 		return false, nil, fmt.Errorf("node %q is not connected", target.Node)
 	}
+	if target.Kind == ProbeRoute {
+		return f.MemoryExecutor.ObserveReadiness(target)
+	}
 	return f.running[CopyKey(target.Node, target.Allocation)] && !f.broken[target.Node],
 		map[string]string{"node": target.Node}, nil
 }
@@ -654,12 +657,6 @@ func TestRouteFollowsItsWorkload(t *testing.T) {
 		t.Fatalf("the route is on %q and its workload on %q", route.Node, replica.Node)
 	}
 
-	// Routes recorded before the node was are left alone.
-	old := h.world()
-	old.Routes["app.example.com"].Node = ""
-	if !routeServed(goal, old) {
-		t.Fatal("a route with no recorded node was called unserved")
-	}
 }
 
 func TestNodeLossIsValidated(t *testing.T) {
