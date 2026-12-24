@@ -76,6 +76,22 @@ func TestSimulateConvergesWebService(t *testing.T) {
 	}
 }
 
+// A scenario says when it was observed, so a job can be tried without waiting
+// for it to be due.
+func TestSimulateRunsAScheduledJob(t *testing.T) {
+	stdout := mustRun(t, "simulate", "--file", example("scheduled-job.json"))
+	for _, want := range []string{"start the run due at 2026-07-01T03:00:00Z", "job.observed", "delete_allocation",
+		"goal.achieved", ": 0 allocations"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("simulation output is missing %q:\n%s", want, stdout)
+		}
+	}
+	stdout = mustRun(t, "plan", "--file", example("scheduled-job.json"))
+	if !strings.Contains(stdout, "next run is due at 2026-07-02T03:00:00Z") {
+		t.Errorf("the plan does not name the next run:\n%s", stdout)
+	}
+}
+
 func TestSimulateJSONEmitsOneEventPerLine(t *testing.T) {
 	stdout := mustRun(t, "simulate", "--json", "--file", example("web-service.json"))
 	var events []control.Event
