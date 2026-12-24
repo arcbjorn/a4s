@@ -112,7 +112,7 @@ func (e *Engine) observedWorld() World {
 	if now := e.now().UTC(); now.After(world.ObservedAt) {
 		world.ObservedAt = now
 	}
-	world.retries = e.Retries
+	world.retries, world.limits = e.Retries, &e.Kernel.Policy
 	if e.Goals != nil {
 		world = world.WithGoals(e.Goals())
 	}
@@ -528,7 +528,7 @@ func (e *Engine) ensureProbeTarget(goal Goal, allocation string) {
 	existing, held := e.probeTargets[allocation]
 	if held && (existing.Kind == ProbeJob) == (goal.Workload.Schedule != nil) {
 		if placed, ok := e.World.World().Allocations[allocation]; ok {
-			existing.Node = placed.Node
+			existing.Node, existing.Port = placed.Node, placed.servedPort(existing.Port)
 		}
 		e.probeTargets[allocation] = existing
 		return
@@ -555,12 +555,12 @@ func (e *Engine) ensureProbeTarget(goal Goal, allocation string) {
 	// The node is read from the world rather than from the action, because a
 	// target registered once has to stay correct after the allocation is
 	// replaced somewhere else.
-	node := ""
+	node, port := "", goal.Workload.Port
 	if held, ok := e.World.World().Allocations[allocation]; ok {
-		node = held.Node
+		node, port = held.Node, held.servedPort(port)
 	}
 	e.probeTargets[allocation] = ProbeTarget{
-		Allocation: allocation, Kind: kind, Port: goal.Workload.Port,
+		Allocation: allocation, Kind: kind, Port: port,
 		Engine: goal.Workload.Engine, Provider: provider, Node: node,
 	}
 }
@@ -870,9 +870,15 @@ func goalAchieved(goal Goal, world World) bool {
 	if goal.Workload.Schedule != nil {
 		return jobSettled(goal, world) && policyEnforced(goal, world)
 	}
-	ready := matchingReadyAllocations(goal, world)
-	if ready < desiredReplicas(goal, world) || ready > authorizedReplicas(goal, world) {
+	if matchingReadyAllocations(goal, world) < desiredReplicas(goal, world) {
 		return false
+	}
+	// One copy too many is not what the goal asks for either: it serves a version
+	// that may be outdated, and takes room.
+	for _, allocation := range world.Allocations {
+		if allocation.Workload == goal.Workload.Name && allocation.Replica >= authorizedReplicas(goal, world) {
+			return false
+		}
 	}
 	return policyEnforced(goal, world) && routeServed(goal, world)
 }
