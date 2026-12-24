@@ -508,13 +508,18 @@ type Node struct {
 	Absent bool `json:"absent,omitempty"`
 	// Address is where other nodes reach this one, conventionally its tailnet
 	// address. Allocation addresses are node-local: an allocation IP on one
-	// node means nothing on another, so a cross-node service name resolves to
-	// the owning node's gateway rather than to the allocation directly.
+	// node means nothing on another, so a cross-node service name leads to the
+	// owning node rather than to the allocation directly.
 	Address string `json:"address,omitempty"`
-	// GatewayPort is where this node's gateway accepts forwarded traffic for
-	// its local workloads. Zero means the node exposes no gateway, which makes
-	// its allocations reachable only from the node itself.
+	// GatewayPort is where this node's service gateway takes connections of other
+	// nodes for its workloads. Zero means it takes none, which makes its
+	// allocations reachable by name only from the node itself. It has nothing to
+	// do with the gateway that serves routes.
 	GatewayPort int `json:"gateway_port,omitempty"`
+	// Identity is the public key this node proved to hold when it enrolled. Other
+	// nodes are given it, so that they can tell this one from anything else that
+	// can reach them. It is recorded when the node connects.
+	Identity string `json:"identity,omitempty"`
 	// ZoneFingerprint is the digest of the service zone this node's resolver
 	// last accepted. Comparing it against the zone the world currently implies
 	// is what stops the network agent from republishing an unchanged zone every
