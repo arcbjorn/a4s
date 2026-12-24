@@ -210,7 +210,7 @@ The node package owns the host mutation trust boundary.
 | `registry.go` | Which sealed login belongs to which image registry |
 | `containerd_linux.go` | Linux containerd implementation and OCI profile |
 | `containerd_other.go` | Explicit unsupported-platform behavior |
-| `cni_linux.go` / `network.go` | Allocation addressing through CNI, called with `libcni` |
+| `cni_linux.go` / `cni_check_linux.go` / `network.go` | Allocation addressing through CNI, called with `libcni` |
 | `netns_linux.go` | Creating, finding and removing network namespaces |
 | `dns.go` | Node-local resolver serving only the a4s zone, never forwarding |
 | `services.go` / `services_linux.go` | Addresses for services on other nodes, and the mutual TLS connections that carry callers there |
