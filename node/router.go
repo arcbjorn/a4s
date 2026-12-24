@@ -2,10 +2,15 @@ package node
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
+	"io/fs"
+	"maps"
+	"os"
+	"slices"
 	"sync"
+	"time"
 
 	"github.com/arcbjorn/a4s/control"
 )
@@ -17,6 +22,16 @@ type RouteBackend interface {
 	Apply(context.Context, []control.RouteSnapshot) error
 }
 
+// RouteInspector is a gateway that can be asked what it does, and not only told
+// what to do.
+type RouteInspector interface {
+	// InSync reports whether the gateway runs exactly these routes.
+	InSync(context.Context, []control.RouteSnapshot) (bool, error)
+	// Check makes a request for a route the way a client would. It returns what
+	// is wrong, or nothing if the request was answered.
+	Check(context.Context, control.RouteSnapshot) string
+}
+
 // Router handles route actions on the node. It is separate from the container
 // runtime because publishing a route and starting a container are different
 // capabilities that should not share an implementation or a blast radius.
@@ -24,79 +39,188 @@ type RouteBackend interface {
 // The gateway consumes a whole snapshot rather than incremental edits, so a
 // partially applied change cannot leave routing in a state no one authorized.
 type Router struct {
+	// Endpoints lists the copies of a workload this node runs. The server says
+	// which of them are ready, and the node forwards only to its own: an
+	// address it did not hand out is refused, whoever signed for it.
+	Endpoints func(workload string) []control.Endpoint
+	// StatePath, when set, is where the routes are kept across a restart. The
+	// gateway forgets them when it restarts, and the node has to be able to
+	// give them back without the server.
+	StatePath string
+
 	mu      sync.Mutex
 	backend RouteBackend
-	routes  map[string]control.Route
-	// Endpoints resolves a workload to the instances currently observed
-	// serving it. Without it a route is published with no upstream, which the
-	// gateway answers honestly rather than silently dropping.
-	Endpoints func(workload string) []control.Endpoint
+	routes  map[string]control.RouteSnapshot
 }
 
 func NewRouter(backend RouteBackend) *Router {
-	return &Router{backend: backend, routes: make(map[string]control.Route)}
+	return &Router{backend: backend, routes: make(map[string]control.RouteSnapshot)}
 }
 
 func (r *Router) Execute(ctx context.Context, action control.Action) (control.Evidence, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	next := maps.Clone(r.routes)
+	evidence := control.Evidence{Target: action.Target, Observed: map[string]string{}}
 	switch action.Kind {
 	case control.ActionPublishRoute:
-		if action.Target == "" || action.Workload == "" {
-			return control.Evidence{}, fmt.Errorf("publish route requires target and workload")
+		if err := r.accept(action); err != nil {
+			return control.Evidence{}, err
 		}
-		previous, existed := r.routes[action.Target]
-		r.routes[action.Target] = control.Route{
-			Host: action.Target, Workload: action.Workload,
-			Port: action.Port, Exposure: action.Exposure,
+		next[action.Target] = *action.Route
+		evidence.Kind = control.EvidenceRoutePublished
+		evidence.Observed["workload"] = action.Workload
+		evidence.Observed["port"] = fmt.Sprint(action.Port)
+		evidence.Observed["exposure"] = action.Exposure
+		evidence.Observed["fingerprint"] = action.Route.Fingerprint()
+	case control.ActionRemoveRoute:
+		if action.Target == "" {
+			return control.Evidence{}, fmt.Errorf("remove route requires a target")
 		}
-		if err := r.apply(ctx); err != nil {
-			// Restore the prior snapshot so a failed apply does not leave the
-			// node believing in a route the gateway never accepted.
-			if existed {
-				r.routes[action.Target] = previous
-			} else {
-				delete(r.routes, action.Target)
-			}
-			return control.Evidence{}, fmt.Errorf("publish route %q: %w", action.Target, err)
-		}
-		return control.Evidence{
-			Kind: control.EvidenceRouteReachable, Target: action.Target,
-			Observed: map[string]string{
-				"workload": action.Workload,
-				"port":     fmt.Sprint(action.Port),
-				"exposure": action.Exposure,
-			},
-		}, nil
-
+		delete(next, action.Target)
+		evidence.Kind = control.EvidenceRouteRemoved
 	default:
 		return control.Evidence{}, fmt.Errorf("router does not support action kind %q", action.Kind)
 	}
+
+	if err := r.apply(ctx, next); err != nil {
+		return control.Evidence{}, fmt.Errorf("%s %q: %w", action.Kind, action.Target, err)
+	}
+	if err := r.keep(next); err != nil {
+		return control.Evidence{}, err
+	}
+	// Only now, so a failed apply does not leave the node believing in a route
+	// the gateway never accepted.
+	r.routes = next
+	return evidence, nil
 }
 
-func (r *Router) apply(ctx context.Context) error {
+// accept checks a route against what this node knows by itself.
+func (r *Router) accept(action control.Action) error {
+	route := action.Route
+	if action.Target == "" || action.Workload == "" || route == nil {
+		return fmt.Errorf("publish route requires a target, a workload, and a route")
+	}
+	if route.Host != action.Target || route.Workload != action.Workload ||
+		route.Port != action.Port || route.Exposure != action.Exposure {
+		return fmt.Errorf("route %q differs from the action that publishes it", route.Host)
+	}
+	if len(route.Endpoints) == 0 {
+		return fmt.Errorf("route %q has no copy to forward to", route.Host)
+	}
+	forwarded := slices.Clone(route.Endpoints)
+	for _, weighted := range route.Weighted {
+		forwarded = append(forwarded, weighted.Endpoint)
+	}
+	if r.Endpoints == nil {
+		return nil
+	}
+	local := r.Endpoints(route.Workload)
+	for _, endpoint := range forwarded {
+		if !slices.Contains(local, endpoint) {
+			return fmt.Errorf("route %q forwards to %q at %s, which this node does not run",
+				route.Host, endpoint.Allocation, endpoint.HostPort())
+		}
+	}
+	return nil
+}
+
+func ordered(routes map[string]control.RouteSnapshot) []control.RouteSnapshot {
+	snapshot := make([]control.RouteSnapshot, 0, len(routes))
+	for _, host := range slices.Sorted(maps.Keys(routes)) {
+		snapshot = append(snapshot, routes[host])
+	}
+	return snapshot
+}
+
+func (r *Router) apply(ctx context.Context, routes map[string]control.RouteSnapshot) error {
 	if r.backend == nil {
 		return nil
 	}
-	hosts := make([]string, 0, len(r.routes))
-	for host := range r.routes {
-		hosts = append(hosts, host)
+	return r.backend.Apply(ctx, ordered(routes))
+}
+
+func (r *Router) keep(routes map[string]control.RouteSnapshot) error {
+	if r.StatePath == "" {
+		return nil
 	}
-	sort.Strings(hosts)
-	snapshot := make([]control.RouteSnapshot, 0, len(hosts))
-	for _, host := range hosts {
-		route := r.routes[host]
-		entry := control.RouteSnapshot{
-			Host: route.Host, Workload: route.Workload,
-			Port: route.Port, Exposure: route.Exposure,
-		}
-		if r.Endpoints != nil {
-			entry.Endpoints = r.Endpoints(route.Workload)
-		}
-		snapshot = append(snapshot, entry)
+	raw, err := json.Marshal(ordered(routes))
+	if err != nil {
+		return fmt.Errorf("encode routes: %w", err)
 	}
-	return r.backend.Apply(ctx, snapshot)
+	if err := writeAtomic(r.StatePath, raw); err != nil {
+		return fmt.Errorf("keep routes: %w", err)
+	}
+	return nil
+}
+
+// Restore reads the routes this node last published. Having none is normal for
+// a new node. A damaged file is reported and nothing of it is used.
+func (r *Router) Restore() error {
+	raw, err := os.ReadFile(r.StatePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read routes: %w", err)
+	}
+	var snapshots []control.RouteSnapshot
+	if err := json.Unmarshal(raw, &snapshots); err != nil {
+		return fmt.Errorf("decode routes %s: %w", r.StatePath, err)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, snapshot := range snapshots {
+		r.routes[snapshot.Host] = snapshot
+	}
+	return nil
+}
+
+// Reassert gives the gateway its routes again if it does not have them, and
+// reports whether it had to.
+//
+// A gateway that restarted runs whatever its own package configured, and
+// answers for none of the hosts. The server need not be there for this. A node
+// without routes leaves its gateway alone.
+func (r *Router) Reassert(ctx context.Context) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	inspector, ok := r.backend.(RouteInspector)
+	if !ok || len(r.routes) == 0 {
+		return false, nil
+	}
+	if same, err := inspector.InSync(ctx, ordered(r.routes)); same || err != nil {
+		return false, err
+	}
+	return true, r.apply(ctx, r.routes)
+}
+
+// routeCheckLimit bounds one measurement of a route.
+const routeCheckLimit = 8 * time.Second
+
+// ObserveReadiness makes a request for one route through this node's gateway.
+// What the gateway was given is reported beside the result, so that the server
+// notices if it is not what the server believes.
+func (r *Router) ObserveReadiness(target control.ProbeTarget) (bool, map[string]string, error) {
+	inspector, ok := r.backend.(RouteInspector)
+	if !ok {
+		return false, nil, fmt.Errorf("the gateway of this node cannot be measured")
+	}
+	r.mu.Lock()
+	route, held := r.routes[target.Host]
+	r.mu.Unlock()
+	if !held {
+		return false, map[string]string{"problem": "the gateway was not given this route"}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), routeCheckLimit)
+	defer cancel()
+	observed := map[string]string{"fingerprint": route.Fingerprint()}
+	if problem := inspector.Check(ctx, route); problem != "" {
+		observed["problem"] = problem
+		return false, observed, nil
+	}
+	return true, observed, nil
 }
 
 func (r *Router) Close() error { return nil }
@@ -203,7 +327,7 @@ func (c *CompositeRuntime) Execute(ctx context.Context, action control.Action) (
 
 func (c *CompositeRuntime) execute(ctx context.Context, action control.Action) (control.Evidence, error) {
 	switch action.Kind {
-	case control.ActionPublishRoute:
+	case control.ActionPublishRoute, control.ActionRemoveRoute:
 		if c.Routes == nil {
 			return control.Evidence{}, fmt.Errorf("node has no routing capability")
 		}
