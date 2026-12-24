@@ -157,12 +157,38 @@ func TestMountWritesMaterialAndReportsVersionOnly(t *testing.T) {
 	if string(written) != secretValue {
 		t.Fatal("mounted material does not match the sealed value")
 	}
-	info, err := os.Stat(path)
+	// The workload runs as its image's own user and has to be able to read the
+	// file. Everyone else on the host is stopped at the directories above it.
+	for name, want := range map[string]os.FileMode{
+		path: 0o444, filepath.Dir(path): 0o700, filepath.Dir(filepath.Dir(path)): 0o700,
+	} {
+		info, err := os.Stat(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := info.Mode().Perm(); mode != want {
+			t.Errorf("%s has mode %v, want %v", name, mode, want)
+		}
+	}
+}
+
+// The directory is the protection, so one that already existed with an open
+// mode is closed rather than trusted.
+func TestSecretRootIsClosed(t *testing.T) {
+	broker, _, _ := sealedFixture(t, secretValue)
+	root := filepath.Join(t.TempDir(), "secrets")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewSecrets(broker, root); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mode := info.Mode().Perm(); mode != 0o400 {
-		t.Fatalf("secret file has permissive mode %v", mode)
+	if mode := info.Mode().Perm(); mode != 0o700 {
+		t.Fatalf("an existing secret root kept mode %v", mode)
 	}
 }
 
@@ -303,12 +329,10 @@ func TestContainerReceivesSecretMountsReadOnly(t *testing.T) {
 		return []SecretMountSpec{{Source: "/run/a4s/secrets/web-0/db", Destination: "/run/secrets/db"}}
 	}
 
-	if _, err := runtime.Execute(context.Background(), control.Action{
+	createAndStart(t, runtime, control.Action{
 		Kind: control.ActionCreateAllocation, Target: "web-0", Workload: "web",
 		Image: testImage, Resources: control.Resources{CPUMillis: 100, MemoryMB: 128},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	if len(backend.created.SecretMounts) != 1 {
 		t.Fatalf("container spec omitted secret mounts: %+v", backend.created)
 	}
