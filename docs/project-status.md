@@ -787,9 +787,10 @@ static page, public over IPv6.
 
 Not tried there: a reboot, and removal, which was tried on an emulated machine only.
 
-Open: Caddy ended its attempts after the second failed download, and nothing asked again
-in the minute until the route was withdrawn. Publishing it anew got the certificate. Five
-identical certificates a week is the limit, so a retry must not run in a loop.
+Caddy ended its attempts after the second failed download, and publishing the route anew
+got the certificate. Since then the node makes Caddy ask again by itself. That was tried
+with a real Caddy and an authority that loses certificates, on an emulated machine
+(`TestCaddyGivesUpAndIsMadeToAskAgain`), and not yet with Let's Encrypt.
 
 ## Next milestone
 
