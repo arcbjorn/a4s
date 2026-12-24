@@ -171,6 +171,7 @@ func projectInto(world *World, evidence Evidence) error {
 			ID: evidence.Target, Workload: evidence.Observed["workload"],
 			Replica: observedInt(evidence, "replica"), Node: node.ID,
 			Image: evidence.Observed["image"], Resources: resources,
+			Port: observedInt(evidence, "port"), Launch: evidence.Observed["launch"],
 			Phase: AllocationCreated, Budget: budget,
 		}
 		node.Used = node.Used.Add(resources)
