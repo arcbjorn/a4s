@@ -67,6 +67,10 @@ type Engine struct {
 	Sink   EventSink
 	// Retries, when set, paces actions that keep failing.
 	Retries *Retries
+	// Goals, when set, lists the goals whose workloads share the nodes with the
+	// one being driven. Names and firewall rules are replaced for a whole node
+	// at a time, so what is right for one goal depends on the others.
+	Goals func() []Goal
 	// Runs, when set, leaves out of the record a run that changed nothing and
 	// said only what the goal's previous run said.
 	Runs *RunHistory
@@ -105,7 +109,33 @@ func (e *Engine) observedWorld() World {
 		world.ObservedAt = now
 	}
 	world.retries = e.Retries
+	if e.Goals != nil {
+		world = world.WithGoals(e.Goals())
+	}
 	return world
+}
+
+// refreshSharing measures the other goals' workloads again if what is known
+// about them has run out, or is about to.
+//
+// Goals are driven one after another, and pulling an image for one can take
+// minutes. Nobody measures the others in the meantime. Publishing names or
+// rules from what is left would withdraw services that never stopped.
+func (e *Engine) refreshSharing(goal Goal) error {
+	if e.Goals == nil || len(e.Probers) == 0 {
+		return nil
+	}
+	world := e.observedWorld()
+	for _, other := range world.sharing(goal)[1:] {
+		if !lapsing(world, other.Workload.Name) {
+			continue
+		}
+		effective, _, _ := CompensatedGoal(other, world)
+		if err := e.refreshReadiness(effective); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // memoryProjector is the default projection used when an engine is built
@@ -243,15 +273,20 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 			return err
 		}
 		// A goal that is met still needs looking after: nothing about a node
-		// being drained, or one that came back with superseded copies, makes
-		// any goal unmet. So the agents that do upkeep are asked first, and the
-		// rest only once that has changed something. Asking all of them would
-		// have goals that share a node take turns overwriting its names.
+		// being drained, one that came back with superseded copies, or one that
+		// lost its service names makes any goal unmet. So the agents that do
+		// upkeep are asked first, and the rest only once that has changed
+		// something.
 		achieved := goalAchieved(effective, e.observedWorld())
 		progress := false
 		for _, agent := range e.Agents {
 			if achieved && !progress && !agent.Descriptor().Upkeep {
 				continue
+			}
+			if agent.Descriptor().Shared {
+				if err := e.refreshSharing(effective); err != nil {
+					return err
+				}
 			}
 			world := e.observedWorld()
 			proposal, err := agent.Propose(effective, world)
@@ -728,6 +763,9 @@ func (e *Engine) write(event Event) error {
 func goalAchieved(goal Goal, world World) bool {
 	ready := matchingReadyAllocations(goal, world)
 	if ready < desiredReplicas(goal, world) || ready > authorizedReplicas(goal, world) {
+		return false
+	}
+	if !policyEnforced(goal, world) {
 		return false
 	}
 	if goal.Route == nil {
