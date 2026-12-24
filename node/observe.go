@@ -25,7 +25,8 @@ import (
 // holding the allocation, over the same authenticated channel actions already
 // use.
 
-// RegistryObserver measures readiness on whichever node holds the allocation.
+// RegistryObserver measures readiness on whichever node holds the allocation, or
+// serves the route.
 //
 // It is the observer counterpart of RegistryExecutor and deliberately mirrors
 // it: one connection per node, resolved on demand, reusing the enrolled session
@@ -67,7 +68,7 @@ func NewRegistryObserver(registry *Registry, keyID string, key ed25519.PrivateKe
 func (o *RegistryObserver) ObserveReadiness(target control.ProbeTarget) (bool, map[string]string, error) {
 	if target.Node == "" {
 		return false, nil, fmt.Errorf(
-			"probe target %q does not name a node to measure on", target.Allocation)
+			"probe target %q does not name a node to measure on", target.Subject())
 	}
 	executor, err := o.executorFor(target.Node)
 	if err != nil {
@@ -80,14 +81,14 @@ func (o *RegistryObserver) ObserveReadiness(target control.ProbeTarget) (bool, m
 	// carried out, and the event log should say so.
 	o.mu.Lock()
 	o.sequence++
-	probeID := fmt.Sprintf("probe-%s-%d", target.Allocation, o.sequence)
+	probeID := fmt.Sprintf("probe-%s-%d", target.Subject(), o.sequence)
 	o.mu.Unlock()
 	executor.Bind("readiness", probeID, 0, probeID)
 
 	probe := target
 	evidence, err := executor.Execute(control.Action{
 		ID: probeID, Kind: control.ActionProbeReadiness,
-		Target: target.Allocation, Node: target.Node, Probe: &probe,
+		Target: target.Subject(), Node: target.Node, Probe: &probe,
 	})
 	if err != nil {
 		return false, nil, err
