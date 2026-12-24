@@ -612,8 +612,9 @@ mechanisms exercised in isolation from the remaining production checks.
 
 - Filter workloads that declare no policy, or decide that they may reach the host
   and the provider's metadata service. Only a declared policy denies anything.
-- Tell callers on another node apart. They arrive through the gateway, so a policy
-  sees the node and not the workload.
+- Check what a node says about its callers. The keys prove which node a connection
+  comes from, and that node names the calling workload. A compromised node can name
+  any workload.
 - Verify restart and recovery after effects that precede ledger writes,
   including a lost reply older than the attestation limit.
 - Server authentication during the node handshake. The server signs nothing
