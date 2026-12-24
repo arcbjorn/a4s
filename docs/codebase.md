@@ -214,6 +214,7 @@ The node package owns the host mutation trust boundary.
 | `netns_linux.go` | Creating, finding and removing network namespaces |
 | `dns.go` | Node-local resolver serving only the a4s zone, never forwarding |
 | `services.go` / `services_linux.go` | Addresses for services on other nodes, and the mutual TLS connections that carry callers there |
+| `gateway_upstreams.go` | The addresses of copies in files that Caddy reads for each request, so that replacing one does not reload it |
 | `router.go` / `gateway.go` | Routing each action to its capability and serializing allocation changes; atomic route snapshots applied to the Caddy gateway |
 | `firewall.go` | nftables rules in each container's network namespace, before its process starts |
 | `volume.go` / `snapshot.go` / `backup.go` / `handoff.go` | Fenced volumes, checksummed snapshots, off-host backup, ownership moves |
