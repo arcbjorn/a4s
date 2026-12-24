@@ -608,8 +608,9 @@ Kernel rules:
 - The only ready copy of a service that can be updated beside itself is not
   stopped while a new copy is there, or could be placed. See
   [updating a single copy](#updating-a-single-copy).
-- A copy that is no longer needed is not stopped while a reachable gateway or
-  resolver still holds its address.
+- While another copy serves, no copy is stopped before every reachable gateway and
+  resolver was given the current ones. See
+  [updating several copies](#updating-several-copies).
 
 Availability is counted across every replica currently serving the workload,
 whatever image it runs. Counting only replicas matching the goal's new image
@@ -643,6 +644,22 @@ The copy is stopped first, with a gap, when no node has room for a second one or
 cluster ceiling forbids it, and for a workload that has durable data, is an agent,
 or sets `node_loss` to `wait`. A workload that must never run twice at once needs
 that setting. If the new version would fit nowhere even then, nothing is stopped.
+
+#### Updating several copies
+
+With two replicas or more nothing is started in addition. One replica is replaced
+after the other, and each time in this order:
+
+1. As soon as enough others are measured ready to keep the availability floor, the
+   replica that is next is left out of the route and of the names. The ones that are
+   ready are all in there, also one that was replaced a moment ago.
+2. Once the gateways and resolvers in reach were given that, it is stopped and created
+   again in the new version.
+
+If one of the others fails between the two steps, requests go to the replica again. It
+also keeps them while it cannot be stopped: a stateful one without an approval, after
+a version that crashed, or when no node could filter its successor. A node that is
+being emptied gives up its copies in the same order.
 
 Node behavior:
 
