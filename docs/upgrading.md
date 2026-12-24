@@ -110,10 +110,23 @@ a4s version --json
   with a policy reaches nothing its `egress` does not list, except the resolvers. A
   wide `to_cidr` such as `0.0.0.0/0` leaves out private, tailnet and link-local
   addresses.
-- A workload named in a rule means its copies on the same node.
+- A workload named in a rule means its copies on every node. Before, it did not cover
+  a caller or a copy on another node.
 - `nft` is used wherever it is installed, without `--nft`. The host is not filtered.
   An older build with `--nft` did filter it, and its rules stay until the next reboot
   or until `nft delete table inet a4s` is run on the host.
+
+## Services on other nodes
+
+- **Upgrade the nodes before the server**, and soon after each other. The names a
+  node serves have new content, and an older node cannot confirm it. Its names stay
+  the ones it had until it is upgraded.
+- A name that has copies only on another node used to resolve to that node's address,
+  where nothing answered. It now resolves to an address in `--service-subnet`,
+  `10.43.0.0/24` unless you say otherwise. Choose another range if the host already
+  uses that one.
+- `address` and `gateway_port` in the inventory switch it on. The gateway port must be
+  free on the host. Only other nodes need to reach it.
 
 ## Order of operations
 
