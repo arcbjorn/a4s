@@ -192,6 +192,52 @@ func TestDispatcherRejectsIdempotencyKeyReuse(t *testing.T) {
 	}
 }
 
+// A held target is handed on within one goal and to nobody else.
+func TestHeldTargetHandover(t *testing.T) {
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, test := range map[string]struct {
+		change  func(*ActionEnvelope)
+		after   time.Duration
+		refused bool
+	}{
+		"next plan of the goal":        {func(e *ActionEnvelope) { e.WorldRevision = 9 }, 0, false},
+		"same plan":                    {func(e *ActionEnvelope) { e.LeaseID = "lease" }, 0, false},
+		"plan on the same revision":    {func(e *ActionEnvelope) {}, 0, true},
+		"late action of an older plan": {func(e *ActionEnvelope) { e.WorldRevision = 6 }, 0, true},
+		"another goal":                 {func(e *ActionEnvelope) { e.GoalID, e.WorldRevision = "other", 9 }, 0, true},
+		"another goal after expiry":    {func(e *ActionEnvelope) { e.GoalID = "other" }, time.Minute, false},
+	} {
+		now := time.Unix(1000, 0).UTC()
+		runtime := &fakeRuntime{}
+		dispatcher := Dispatcher{
+			NodeID: "base", Keys: map[string]ed25519.PublicKey{"server-1": publicKey},
+			Runtime: runtime, Ledger: NewMemoryLedger(), Now: func() time.Time { return now },
+		}
+		dispatch := func(envelope ActionEnvelope) error {
+			signed, err := Sign(envelope, "server-1", privateKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = dispatcher.Dispatch(context.Background(), signed)
+			return err
+		}
+		if err := dispatch(validEnvelope(now)); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(test.after)
+		next := validEnvelope(now)
+		next.ID, next.IdempotencyKey, next.LeaseID = "action-2", "idempotent-2", "lease-2"
+		test.change(&next)
+		err := dispatch(next)
+		if test.refused != (err != nil) || (err != nil && !strings.Contains(err.Error(), "held by lease")) {
+			t.Errorf("%s: refused should be %t, got %v", name, test.refused, err)
+		}
+	}
+}
+
 func validEnvelope(now time.Time) ActionEnvelope {
 	return ActionEnvelope{
 		Version: EnvelopeVersion, ID: "action-1", NodeID: "base",
