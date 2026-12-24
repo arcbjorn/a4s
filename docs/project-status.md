@@ -614,9 +614,17 @@ The following defects remain open after December maintenance. See the
 - The node harness reports rejected and failed envelopes per message and keeps
   running. It still exits on an undecodable frame, because a malformed frame
   desynchronizes the stream.
-- An update of a single replica stops the old copy before it starts the new one,
-  so the service is away for as long as both take. A process that ignores
-  SIGTERM alone takes 30 seconds of that.
+- A single replica that cannot be updated through a stand-in is away for as long
+  as stopping it and starting the new one take. That is one with durable data, with
+  `node_loss: "wait"`, or without room for a second copy. A process that ignores
+  SIGTERM alone takes 30 seconds of that. Draining a cordoned node stops a single
+  replica first as well.
+- A stand-in makes an update start the new version twice, and count as two
+  disruptions. Connections that are still open when a copy is stopped are cut
+  unless the process finishes them on SIGTERM, and a caller that caches a service
+  name can hold the old address for five seconds.
+- With several replicas a rollout still stops a copy before the gateway is told.
+  The gateway passes requests that cannot connect to another copy.
 - One dispatcher serializes all actions. There are no per-target concurrent
   leases yet.
 - The file ledger records success after host mutation. Recovery in that
