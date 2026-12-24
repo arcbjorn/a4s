@@ -120,6 +120,21 @@ and cannot report one on another node's behalf.
 is ready. Readiness must come from a separate process, TCP, or HTTP probe and
 be returned as independent evidence before a route or rollout is authorized.
 
+## Jobs
+
+A copy of a job runs once. The node starts its process at most once, never
+restarts it, and records how it ended, because containerd forgets an exit code
+with a reboot.
+
+- The attempt is written to the desired-state file before the start. If the node
+  ends in between, the record says that the job may have run, and it is not
+  started again.
+- When the start fails and there is no process, the record is taken back and the
+  start may be repeated.
+- A copy that was started, has no process and left no exit code was cut short by a
+  restart. It is reported as ended, with that as the reason.
+- Whether to make another attempt is for the control plane, which counts them.
+
 ## Allocation networking
 
 Every allocation gets its own network namespace and address from CNI before it
