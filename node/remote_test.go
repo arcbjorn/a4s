@@ -46,9 +46,12 @@ func newRoundTripAt(t *testing.T, ledgerPath, desiredPath string, backend *super
 	if err != nil {
 		t.Fatal(err)
 	}
+	runtime := NewContainerRuntime(backend)
+	// Stands in for the network capability, which has a rig of its own.
+	runtime.Namespaces = func(allocation string) string { return "/run/netns/" + allocation }
 	dispatcher := &Dispatcher{
 		NodeID: "base", Keys: map[string]ed25519.PublicKey{"control-1": publicKey},
-		Runtime: NewContainerRuntime(backend), Ledger: ledger, Desired: desired,
+		Runtime: runtime, Ledger: ledger, Desired: desired,
 		Now: time.Now,
 	}
 
@@ -235,8 +238,8 @@ func TestRetryWithFreshEnvelopeReturnsStoredResult(t *testing.T) {
 	if first.Target != second.Target || first.Kind != second.Kind {
 		t.Fatalf("retry returned different evidence: first=%+v second=%+v", first, second)
 	}
-	if rig.backend.created.ID != "web-0" {
-		t.Fatalf("unexpected backend state: %+v", rig.backend.created)
+	if entries := rig.desired.List(); len(entries) != 1 || entries[0].ID != "web-0" {
+		t.Fatalf("unexpected node record: %+v", entries)
 	}
 }
 
