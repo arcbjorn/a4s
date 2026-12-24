@@ -112,8 +112,10 @@ func (n *launchNode) assemble(memory *MemoryNetwork, tmpfs string) {
 		NodeID: "base", Keys: map[string]ed25519.PublicKey{"control-1": n.public},
 		Runtime: n.runtime, Ledger: ledger, Desired: n.desired, Now: time.Now,
 	}
+	jobs := NewJobs(containers, n.desired)
+	n.dispatcher.Jobs, n.dispatcher.Observer = jobs, &CompositeObserver{Jobs: jobs}
 	n.supervisor = NewSupervisor(containers, n.desired)
-	n.supervisor.Backoff = 0
+	n.supervisor.Backoff, n.supervisor.Jobs = 0, jobs
 	n.supervisor.Resume = func(ctx context.Context, id string) (control.Evidence, error) {
 		return n.runtime.Resume(ctx, n.desired, id)
 	}
