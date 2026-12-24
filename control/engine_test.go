@@ -105,7 +105,7 @@ func TestKernelDeniesPublicRouteWithoutApproval(t *testing.T) {
 	world.Allocations["app-0"] = &Allocation{
 		ID: "app-0", Workload: "app", Node: "base", Replica: 0,
 		Image: testImage, Resources: scenario.Goal.Workload.Resources,
-		Phase: AllocationRunning, Ready: true,
+		Phase: AllocationRunning, Ready: true, Address: "10.42.0.2",
 	}
 	proposal, err := (NetworkAgent{}).Propose(scenario.Goal, world)
 	if err != nil {
