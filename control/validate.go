@@ -515,5 +515,13 @@ func validateNetworkPolicy(goal *Goal) error {
 	if err := policy.Validate(); err != nil {
 		return fmt.Errorf("network policy: %w", err)
 	}
+	// What cannot be compiled later is refused now. The workload would start,
+	// and stay without the rules it was declared with.
+	for index, rule := range policy.Ingress {
+		if rule.Port == 0 && goal.Workload.Port == 0 {
+			return fmt.Errorf("network policy: ingress rule %d names no port, and workload %q declares none",
+				index, goal.Workload.Name)
+		}
+	}
 	return nil
 }
