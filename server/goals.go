@@ -196,16 +196,24 @@ func (s *Server) acceptGoal(source string, goal control.Goal) error {
 	if err := control.CheckOwnership(goal, s.standing(goal.ID)); err != nil {
 		return fmt.Errorf("reject goal %q: %w", goal.ID, err)
 	}
+	var previous *control.Goal
+	if current, ok := s.goals[goal.ID]; ok {
+		previous = &current
+	}
+	// The same moment is recorded and used, so a restart finds the schedule
+	// accepted exactly when it was.
+	at := time.Now().UTC()
+	goal = goal.AcceptedAfter(previous, at)
 	err := s.appendDecision(control.Event{
-		Type: control.EventGoalSubmitted, Actor: source, GoalID: goal.ID,
+		At: at, Type: control.EventGoalSubmitted, Actor: source, GoalID: goal.ID,
 		Target: goal.Workload.Name, Message: goal.Objective, Goal: &goal,
 	})
 	var unwitnessed *witnessError
 	if err != nil && !errors.As(err, &unwitnessed) {
 		return err
 	}
-	if previous, ok := s.goals[goal.ID]; ok {
-		s.retired[previous.Workload.Name] = previous
+	if previous != nil {
+		s.retired[previous.Workload.Name] = *previous
 	}
 	s.goals[goal.ID] = goal
 	delete(s.retired, goal.Workload.Name)
@@ -268,7 +276,8 @@ func (e *witnessError) Error() string {
 }
 func (e *witnessError) Unwrap() error { return e.err }
 
-// appendDecision records a decision about a goal. The caller holds the mutex.
+// appendDecision records a decision about a goal, made now unless the event says
+// otherwise. The caller holds the mutex.
 func (s *Server) appendDecision(event control.Event) error {
 	if s.log == nil {
 		return fmt.Errorf("event log is closed")
@@ -276,7 +285,9 @@ func (s *Server) appendDecision(event control.Event) error {
 	if err := s.sole(); err != nil {
 		return err
 	}
-	event.At = time.Now().UTC()
+	if event.At.IsZero() {
+		event.At = time.Now().UTC()
+	}
 	event.WorldRevision = s.projector.World().Revision
 	if _, err := s.log.AppendNext(event); err != nil {
 		return fmt.Errorf("record %s: %w", event.Type, err)
@@ -315,12 +326,14 @@ func (s *Server) recoverGoals(events []control.Event) {
 			if event.Goal == nil {
 				continue
 			}
+			var before *control.Goal
 			if standing {
 				s.retired[previous.Workload.Name] = previous
+				before = &previous
 			} else {
 				since[event.GoalID] = index
 			}
-			current[event.GoalID] = *event.Goal
+			current[event.GoalID] = event.Goal.AcceptedAfter(before, event.At)
 			if event.Actor == SourceFile {
 				if document, err := json.Marshal(event.Goal); err == nil {
 					s.fileGoals[event.GoalID] = document
