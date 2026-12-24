@@ -13,6 +13,26 @@ accepted goal, running task, service endpoints and evidence describe the
 same deployment. Introducing more planners or a replicated control plane
 would leave these failures intact.
 
+## Since this review
+
+The text below describes `acd6926` and stays as it was. The first finding,
+[assemble the workload before starting it](#1-assemble-the-workload-before-starting-it),
+has been repaired since. `FirstStartIncludesPreparedResources` passes without a
+change to the test, so the suite stands at **4 passes and 12 failures**. The
+other findings are open, and the recommendation to hold migration has not
+changed.
+
+| Part of the repair | Where |
+| --- | --- |
+| `create` reserves, `start` builds from the durable record | `node/container_runtime.go`, `node/desired.go` |
+| A start with something missing is refused | `containerSpec` in `node/container_runtime.go` |
+| One path for the first start, a crash, a lost container and a reboot | `Launch` and `Resume` in `node/router.go` |
+| Namespaces, plugin chains and kept results | `node/netns_linux.go`, `node/cni_linux.go` |
+| Exited and never started tasks are cleared | `node/containerd_linux.go` |
+
+The source links in the findings point at current files. Line numbers have
+moved since.
+
 ## What counts as success
 
 The [originating workload mix](architecture.md#why-build-this-instead-of-another-kubernetes-distribution)
