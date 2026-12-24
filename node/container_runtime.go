@@ -173,6 +173,10 @@ type BackendState struct {
 	Running  bool
 	PID      uint32
 	ExitCode uint32
+	// Exited says that the process ran and ended, which is when ExitCode and
+	// ExitedAt mean something. A container without a process never exited.
+	Exited   bool
+	ExitedAt time.Time
 }
 
 type ContainerRuntime struct {
@@ -358,6 +362,7 @@ func reservation(action control.Action) DesiredAllocation {
 		Probe: control.ProbeTarget{
 			Allocation: action.Target, Kind: probeKindFor(action.Port), Port: action.Port,
 		},
+		Job: action.Job != nil,
 	}
 	return entry.clone()
 }
@@ -422,6 +427,9 @@ func (r *ContainerRuntime) containerSpec(entry DesiredAllocation) (ContainerSpec
 	}
 	if entry.Probe.Port > 0 && spec.Namespace == "" {
 		return ContainerSpec{}, fmt.Errorf("it serves port %d and has no network", entry.Probe.Port)
+	}
+	if entry.Address != "" && spec.Namespace == "" {
+		return ContainerSpec{}, fmt.Errorf("it has address %s and no network", entry.Address)
 	}
 	for _, ref := range entry.Volumes {
 		if !slices.ContainsFunc(spec.VolumeMounts, func(m VolumeMountSpec) bool { return m.Destination == ref.MountPath }) {
