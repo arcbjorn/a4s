@@ -489,6 +489,12 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 							slog.Time("until", pacing.Until))
 						continue
 					}
+					// Nor is one that an operator changed in the meantime.
+					var changed *control.GoalChanged
+					if errors.As(err, &changed) {
+						outcomes.report(goal.ID, slog.LevelInfo, changed.Error())
+						continue
+					}
 					metrics.Count("a4s_reconcile_failures_total")
 					outcomes.report(goal.ID, slog.LevelWarn, "reconcile failed",
 						slog.Any("error", err))
