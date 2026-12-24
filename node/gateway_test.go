@@ -378,3 +378,33 @@ func dialOrder(t *testing.T, document map[string]any) []string {
 	}
 	return dials
 }
+
+// Every load replaces the whole configuration, the admin API's address included.
+// A load that does not name it moves the API back to Caddy's default.
+func TestCaddyKeepsItsAdminAddress(t *testing.T) {
+	for address, want := range map[string]string{
+		"": "127.0.0.1:2019", "127.0.0.1:2020": "127.0.0.1:2020", "http://localhost:2020": "localhost:2020",
+	} {
+		gateway, err := NewCaddyGateway(CaddyConfig{AdminAddress: address})
+		if err != nil {
+			t.Fatalf("%q: %v", address, err)
+		}
+		document, err := gateway.render(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var config struct {
+			Admin struct {
+				Listen string `json:"listen"`
+			} `json:"admin"`
+		}
+		if err := json.Unmarshal(document, &config); err != nil || config.Admin.Listen != want {
+			t.Errorf("%q was given to Caddy as %q, %v", address, config.Admin.Listen, err)
+		}
+	}
+	for _, address := range []string{"127.0.0.1", "https://127.0.0.1:2019", "http://127.0.0.1:2019/config", "unix//run/caddy"} {
+		if _, err := NewCaddyGateway(CaddyConfig{AdminAddress: address}); err == nil {
+			t.Errorf("%q was accepted", address)
+		}
+	}
+}
