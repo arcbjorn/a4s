@@ -274,9 +274,7 @@ func driftedAllocations(goal Goal, world World) []*Allocation {
 			continue
 		}
 		node := world.Nodes[allocation.Node]
-		matches := node != nil &&
-			allocation.Image == goal.Workload.Image &&
-			allocation.Resources == goal.Workload.Resources &&
+		matches := node != nil && allocation.runs(goal.Workload) &&
 			nodeAllowed(goal.Constraints, *node)
 		// An agent that spent its ceiling is finished, whatever image it runs. It
 		// cannot do further work, so retiring it is what frees the budget for a
