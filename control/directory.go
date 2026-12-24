@@ -57,7 +57,7 @@ func BuildDirectory(world World, ports map[string]int) map[string]Service {
 		service.Name = allocation.Workload
 		service.Endpoints = append(service.Endpoints, Endpoint{
 			Allocation: allocation.ID, Node: allocation.Node,
-			Address: allocation.Address, Port: port,
+			Address: allocation.Address, Port: allocation.servedPort(port),
 		})
 		services[allocation.Workload] = service
 	}
@@ -125,13 +125,17 @@ func BuildWeightedRouteSnapshots(world World, ports map[string]int,
 }
 
 // snapshotRoute renders one route for the gateway on its node. The goal, when
-// there is one, supplies the canary.
+// there is one, supplies the canary, and tells which copies are on their way out.
 func snapshotRoute(world World, ports map[string]int, goal *Goal, route Route) RouteSnapshot {
 	snapshot := RouteSnapshot{
 		Host: route.Host, Workload: route.Workload,
 		Port: route.Port, Exposure: route.Exposure,
 	}
-	for _, endpoint := range BuildDirectory(world, ports)[route.Workload].Endpoints {
+	serving := world
+	if goal != nil {
+		serving = withoutSuperseded(world, *goal)
+	}
+	for _, endpoint := range BuildDirectory(serving, ports)[route.Workload].Endpoints {
 		if route.Node == "" || endpoint.Node == route.Node {
 			snapshot.Endpoints = append(snapshot.Endpoints, endpoint)
 		}
