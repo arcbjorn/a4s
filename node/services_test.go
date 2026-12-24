@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/netip"
 	"path/filepath"
@@ -335,6 +336,72 @@ func TestCopyThatIsNotHereIsNotDialed(t *testing.T) {
 }
 
 // The next node is asked before anything of the caller is used up.
+// A cable that is cut says nothing. The caller has to be told in time all the
+// same, and the next one must not wait on the connection that is dead.
+func TestSilentNodeHoldsNobodyUp(t *testing.T) {
+	p := newServicePair(t, echoServer)
+	front, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer front.Close()
+	var cut atomic.Bool
+	go func() {
+		for {
+			conn, err := front.Accept()
+			if err != nil {
+				return
+			}
+			back, err := net.Dial("tcp4", net.JoinHostPort(p.beta.peer.Address, netPort(p.beta.peer.Port)))
+			if err != nil {
+				return
+			}
+			dead := &cut
+			if cut.Load() {
+				dead = new(atomic.Bool) // the cable is mended, the old connection is not
+			}
+			pass := func(to, from net.Conn) {
+				buffer := make([]byte, 32<<10)
+				for {
+					n, err := from.Read(buffer)
+					if err != nil {
+						return
+					}
+					if !dead.Load() {
+						_, _ = to.Write(buffer[:n])
+					}
+				}
+			}
+			go pass(back, conn)
+			go pass(conn, back)
+			t.Cleanup(func() { conn.Close(); back.Close() })
+		}
+	}()
+	zone := p.alpha.zone
+	peers := maps.Clone(zone.Peers)
+	peers["beta"] = control.ServicePeer{Address: "127.0.0.1", Port: front.Addr().(*net.TCPAddr).Port, Identity: p.beta.peer.Identity}
+	zone.Peers = peers
+	if err := p.alpha.Apply(zone); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.say(web); err != nil {
+		t.Fatal(err)
+	}
+
+	cut.Store(true)
+	begun := time.Now()
+	if err := p.say(web); err == nil {
+		t.Fatal("got through a dead connection")
+	}
+	if took := time.Since(begun); took > 8*time.Second {
+		t.Fatalf("waited %s for a node that says nothing", took)
+	}
+	begun = time.Now()
+	if err := p.say(web); err != nil || time.Since(begun) > 2*time.Second {
+		t.Fatalf("the next caller, after %s: %v", time.Since(begun), err)
+	}
+}
+
 func TestNodeThatIsGoneIsSkipped(t *testing.T) {
 	p := newServicePair(t, echoServer)
 	name := control.ServiceName("api")
