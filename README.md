@@ -68,14 +68,18 @@ node-runtime boundary:
   node can still misreport its own observations.
 - An audit chain anchored outside its own store, which detects wholesale
   replacement of a log whose internal chain still verifies.
-- Goals from a versioned Git repository, UTC schedule validation and canary
-  weight calculation. Due-time enforcement and delivery of weights to the
-  gateway remain open.
+- Routes through Caddy that lead to the copies serving now, count only while a
+  request through them is answered, and survive a restart. Tailnet hosts answer
+  the tailnet only.
+- Scheduled jobs that run when they are due and are judged by their exit code,
+  with retries and a deadline.
+- Goals from a versioned Git repository, and canary weights.
 
 Earlier revisions ran against live containerd on linux/amd64 and linux/arm64.
 This one ran a service on linux/amd64 by hand, through a kill, restarts, and a
-reboot. The current checks still find a route reported reachable while
-configured for HTTP 503. See [project status](docs/project-status.md) and [security](docs/security.md).
+reboot, a site behind a real Caddy, and scheduled jobs. Network policy does not
+filter container traffic yet, and nothing has run on two live nodes. See
+[project status](docs/project-status.md) and [security](docs/security.md).
 
 The example is an ordinary public web service and exercises only general
 infrastructure primitives.
