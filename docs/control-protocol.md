@@ -88,12 +88,42 @@ submits the file goal on first use and when that goal changes. With
 | `port` | 1 through 65535 |
 | `resources.cpu_millis` | Positive integer |
 | `resources.memory_mb` | Positive integer |
+| `command`, `args`, `env`, `files` | Optional. See [starting the process](#starting-the-process) |
 | `privileged` | Must be false in v1alpha1 |
 | `stateful` | Requires a declared volume and exactly one replica |
 | `node_loss` | `replace` or `wait`. Empty means `replace` for a workload without durable data. A workload with durable data always waits and refuses `replace` |
 
 `objective` is preserved in the accepted-goal event and can guide an agent, but
 hard authorization derives from structured fields and policy.
+
+### Starting the process
+
+| Field | Meaning |
+|---|---|
+| `command` | Replaces the image's entrypoint, and with it the image's default arguments |
+| `args` | Replaces the image's default arguments and follows the entrypoint |
+| `env` | List of `{"name", "value"}` added to the image's environment |
+| `files` | List of `{"path", "content"}` bound read-only at an absolute path |
+
+Each list holds at most 128 entries, and the four together at most 64 KiB.
+Names and paths may not repeat. A file may not sit under `/proc`, `/sys` or
+`/dev`, and may not replace `/etc/hosts` or `/etc/resolv.conf`, which the node
+writes. No two of a workload's files, secrets and volumes may share a path.
+
+**None of these may hold a secret.** A goal is kept in plain text in the event
+log for as long as the log exists, and the container runtime keeps the
+environment on disk. Validation refuses variable names that say they hold one
+(`DB_PASSWORD`, `API_TOKEN`), URLs with a password in them, and private keys.
+That catches a mistake. It cannot recognize every secret, so it is not a
+control to lean on. Put the value in a [secret](#mount_secret) and give the
+application the path of its file. An application that reads nothing but the
+environment needs a command that sets it at the last moment:
+
+```json
+{"command": ["/bin/sh", "-c", "export DB_PASSWORD=\"$(cat /run/secrets/db)\"; exec /app"]}
+```
+
+Changing any of the four replaces the allocation, like a new image does.
 
 ### Scheduled workloads
 
@@ -212,29 +242,26 @@ Node behavior:
 ### `create_allocation`
 
 Required semantic fields: `id`, `kind`, `target`, `workload`, `node`, `image`,
-`replica`, and `resources`.
+`replica`, `resources`, and `port` and `launch` when the goal has them.
 
 Kernel rules:
 
 - Allocation does not already exist in the simulated world.
 - Node is healthy and satisfies allowed-node and label constraints.
 - Image is present on that node and equals the goal image.
-- Workload and resource request equal the goal.
+- Workload, resource request, port, and launch settings equal the goal.
 - Node has remaining capacity.
 - Replica index is within the goal's desired replica count.
 
 Node behavior:
 
-- Accept a matching existing a4s-managed container as an idempotent repeat.
-- Reject an existing container that does not have the requested ownership,
-  workload, and image labels.
-- Create an OCI container and snapshot with hardened defaults.
-- Return `allocation.created` evidence.
-
-The current adapter fixes the spec at creation. Resources staged in later
-actions can be missing from the task even when their individual actions
-succeed. Check the [first launch finding](architecture-verification.md#1-assemble-the-workload-before-starting-it)
-before relying on mounts or network attachment.
+- Record the allocation durably: image, resources, port, and launch settings.
+  The actions that follow add its volumes, secrets, and address to that record.
+- Build no container. A container's mounts and namespace are fixed when it is
+  built, and none of them exist yet.
+- Return `allocation.created` evidence with the port and a fingerprint of the
+  launch settings, which is what later shows that a goal has changed. The
+  settings themselves are not in the evidence.
 
 ### `create_volume`, `attach_volume`, `detach_volume`
 
@@ -391,8 +418,10 @@ Node behavior:
 
 - Fetch node-scoped sealed material from the broker and decrypt it with the
   node's identity key.
-- Write it to a tmpfs directory at mode `0400` and bind it read-only into the
-  container.
+- Write it to a tmpfs directory and bind it read-only into the container. The
+  file is readable by any uid, because an image that does not run as root could
+  not read it otherwise. The directory above it is open to root alone, so no
+  other user of the host gets to the file.
 - Return the existing mount as an idempotent repeat rather than re-fetching.
 - Return `secret.mounted` evidence carrying name, version, and mount path.
 
@@ -416,11 +445,13 @@ Kernel rules:
 
 Node behavior:
 
-- Invoke CNI `ADD` to create the allocation's namespace and address.
+- Create the allocation's network namespace with a working loopback, then run
+  the configured CNI plugins in order to give it an interface and an address.
 - Return the existing attachment as an idempotent repeat rather than creating a
-  second namespace, which would strand the first.
-- Release the reserved address if the plugin fails, so a failed attach does not
-  leak one.
+  second namespace, which would strand the first. This holds after a restart of
+  the node process too.
+- Clear what an interrupted attach left before trying again, and leave nothing
+  behind when a plugin fails.
 - Reject an empty or malformed address rather than recording it.
 - Return `network.attached` evidence carrying the address and namespace.
 
@@ -448,10 +479,21 @@ Kernel rules:
 
 Node behavior:
 
+- Read the allocation's record and check that everything in it is in place: the
+  network when it has a port, each volume, each secret, each file. Refuse to
+  start when something is missing. A workload that runs without its volume
+  writes its data into a container that will be deleted.
+- Build the container from that record and start it. A container left by an
+  earlier attempt is kept when its spec is the same and replaced when it is
+  not. One a4s does not own is refused.
+- Clear a task that has exited, or was never started, and start a new one.
 - Return the existing running task as an idempotent repeat.
-- Create and start a task when none exists. An existing non-running task
-  currently returns an error.
 - Return `allocation.running`, which is not readiness evidence.
+
+A node repeats exactly this without the server when a task has exited, when a
+container is gone, and for every allocation after a reboot. It asks for the
+address the allocation had before and fails if it cannot get it, because routes,
+service names and firewall rules all hold the old one.
 
 No executor returns readiness. The memory executor reports `allocation.running`
 exactly as the real node does; an independent prober supplies
@@ -499,7 +541,7 @@ Kernel rules:
 Node behavior:
 
 - Refuse to delete a container a4s does not own.
-- Remove the container and its snapshot.
+- Remove the container and its snapshot, and the files the node wrote for it.
 - Succeed when the container is already absent, so a replayed delete is safe.
 - Forget local desired state for the allocation.
 
@@ -868,7 +910,11 @@ plan while another holds the rest.
 
 The node keeps a local backstop that refuses an envelope contradicting a live
 lease it already accepted for the same target. That catches a controller which
-lost track of its own leases; it does not replace kernel-side exclusion.
+lost track of its own leases; it does not replace kernel-side exclusion. One
+other lease is accepted before the first expires: that of the same goal, for a
+plan built on a newer world revision. Such a plan was made after the earlier one
+ended. A plan of another goal, or one built on the same or an older revision, is
+refused.
 
 ## Dispatch response
 
