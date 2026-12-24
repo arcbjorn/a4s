@@ -136,10 +136,39 @@ week begins with `*`, both must match, including any step. Otherwise either
 day field can match. For example, `0 0 */2 * 1` runs on Mondays with an odd
 day of month and `0 0 1-31 * 1` runs every day at midnight.
 
+### Ownership
+
+A workload name, a volume, and a route host each belong to one goal. A goal
+that names one another goal has is refused at admission, whichever way it was
+submitted, with the name of that goal. The first one keeps it until it is
+withdrawn or changed to no longer name it. A suspended goal keeps what it names
+too.
+
+History from before this rule can hold two goals for one workload. On start the
+goal that has stood longest is driven and the other is suspended, with the
+reason in the server's log. A goal that no longer validates does not take part in
+that, so it cannot keep a valid one from being driven.
+
+The server keeps a copy of what it accepted. Nothing that happens to the
+submitted document afterwards changes it.
+
+### When a goal is met
+
+- Enough replicas are measured ready and match the workload: image, resources,
+  port, launch settings, secret versions, and where each secret and volume is
+  mounted. For an agent, its budget and its tools too.
+- Every reachable node that runs one has reported installing the ruleset the
+  goals imply now, if this goal declares a network policy.
+- The route is recorded on a node that serves it, if the goal declares one.
+
+A copy that does not match is drift, and the rollout agent replaces it. An
+attachment that was recorded before nodes reported its place is taken to be
+where the goal wants it, so an upgrade does not restart every service.
+
 ### Network policy ports
 
 An omitted ingress port resolves to the workload's declared TCP port.
-Compilation fails if neither is available. CIDR egress requires an explicit
+A goal with neither is refused at admission. CIDR egress requires an explicit
 port unless the entire IPv4 prefix belongs to one of the private ranges
 `10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`.
 
@@ -423,12 +452,14 @@ Node behavior:
   not read it otherwise. The directory above it is open to root alone, so no
   other user of the host gets to the file.
 - Return the existing mount as an idempotent repeat rather than re-fetching.
-- Return `secret.mounted` evidence carrying name, version, and mount path.
+- Return `secret.mounted` evidence carrying name, version, and the path inside
+  the container as `mounted_at`.
 
 The action carries a reference, never material, so a proposal remains safe to
 log in full and to show a model. A workload cannot start until every declared
-secret is mounted at the declared version; rotating a secret means changing the
-goal, which registers as drift.
+secret is mounted at the declared version and path; rotating a secret means
+changing the goal, which registers as drift and replaces the copies one at a
+time.
 
 Releasing happens as part of `delete_allocation`, because a deleted workload
 must not leave credentials readable on the node.
@@ -537,6 +568,10 @@ Kernel rules:
 - Workload equals the allocation's workload.
 - Attaching a volume marks the allocation stateful. This survives detach,
   so deletion still requires `destroy-stateful` approval.
+- The rollout agent proposes stop, detach and delete as one plan. A plan is
+  authorized as a whole, so without that approval nothing is stopped and the
+  old version keeps running. The volume itself is never deleted, and the
+  replacement attaches it again.
 
 Node behavior:
 
@@ -725,7 +760,8 @@ Node-reported values are bounded before use: `network.attached` must observe an
 IPv4 address, stored canonically; `agent.tools_granted` counts are limited to
 0 through the tool-grant maximum; `agent.spent` takes the larger reading in each
 dimension independently; and dry-run `volume.snapshots_pruned` and
-`images.collected` evidence changes nothing.
+`images.collected` evidence changes nothing. A dry-run `policy.applied` never
+counts as an installed ruleset.
 
 `Project` is pure and idempotent. It never mutates its input world, and applying
 the same evidence twice yields the same result. That property is what makes
@@ -763,7 +799,9 @@ Implemented evidence kinds:
 | `abandoned.removed` | Executor | Forgets the abandoned copy and releases its capacity once |
 | `node.cordoned` | Control plane or operator | Stops new placement; records whether the cordon was automatic |
 | `node.uncordoned` | Control plane or operator | Returns the node to placement |
-| `node.reachable` / `node.unreachable` | Server | Records whether the node has a session, and since when it has not |
+| `node.reachable` / `node.unreachable` | Server | Records whether the node has a session, and since when it has not. A new session also makes what the node had installed unverified |
+| `zone.published` | Resolver | Records the fingerprint of the names a node serves, or that it serves none |
+| `policy.applied` | Firewall | Records the fingerprint of the installed ruleset, or that the node has no firewall or only rehearses it |
 | `route.reachable` | Router or gateway | Records the route and the node serving it |
 | `route.removed` | Router | Removes the route |
 | `agent.tools_granted` | Agents | Records that an envelope was installed, and its size only |
@@ -913,8 +951,9 @@ lease it already accepted for the same target. That catches a controller which
 lost track of its own leases; it does not replace kernel-side exclusion. One
 other lease is accepted before the first expires: that of the same goal, for a
 plan built on a newer world revision. Such a plan was made after the earlier one
-ended. A plan of another goal, or one built on the same or an older revision, is
-refused.
+ended. A newer `publish_zone` or `apply_policy` is accepted from any goal,
+because names and rules are computed from all of them. Any other plan of another
+goal, and any plan built on the same or an older revision, is refused.
 
 ## Dispatch response
 
@@ -1086,10 +1125,10 @@ mutation. A wrong diagnosis misleads an operator; it cannot break anything.
 
 ## Service discovery
 
-The directory evaluates readiness at the supplied world's timestamp.
-The live directory and plan can therefore retain expired observations
-when no new events arrive. A published zone can omit another goal's
-services, and a node can report publication with no resolver enabled.
+The directory evaluates readiness at the supplied world's timestamp. The
+server supplies the present one for the live directory, plan, routes and
+status, so an observation that ran out is gone from them even if nothing was
+recorded since.
 
 A directory maps each workload to the endpoints currently serving it. Three
 conditions must all hold for an allocation to appear:
@@ -1106,6 +1145,30 @@ observed serving is exactly how a rollout becomes an outage.
 The workload port and the route port are deliberately different. The workload
 port is what an endpoint is dialed on inside its namespace; the route port is
 what the gateway listens on.
+
+### Names and firewall rules of a node
+
+A node has one set of service names and one ruleset, and each is replaced as a
+whole. Both are computed from every goal that shares the cluster, never from
+one alone, by the agent that proposes them and again by the kernel. A goal
+whose own policy cannot be compiled is blocked with the reason. It does not
+block the others, and its workload is denied by the ruleset.
+
+- A withdrawn goal still counts until another goal takes its workload over,
+  because the workload was left running.
+- Before names are computed, the other workloads are measured again if what is
+  known about them is about to run out. A long image pull for one goal does not
+  take the names of the others away.
+- Rules are removed from a node once no goal's policy applies there.
+- What a node reported is believed for one session. Names and rules live in the
+  node's processes and its kernel, so after a new session it is sent both again.
+  This is also why the network agent is asked when a goal is already met.
+- A node with no resolver says so and is not asked again in that session. That
+  meets a goal, since serving names is optional per node.
+- A node with no firewall, or with `--nft-dry-run`, says so too. That does not
+  meet a goal that declares a policy. The goal is blocked and names the node. The
+  copies on that node keep running unfiltered, and get neither a service name nor
+  a route.
 
 ## Gateway snapshots
 
