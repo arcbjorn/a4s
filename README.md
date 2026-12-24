@@ -61,8 +61,9 @@ node-runtime boundary:
 - An authenticated operator API. Each request carries a signed envelope bound
   to its method, path, and body. A process-local nonce ledger rejects repeats.
   The server needs a trusted base inventory to accept goals.
-- Service directory generation, typed network policy compiled to nftables,
-  verified backup and restore of controller state, and controller key rotation
+- Typed network policy, enforced with nftables in each container's own network
+  before its process starts.
+- Service directory generation, verified backup and restore of controller state, and controller key rotation
   without a fleet restart.
 - Signed evidence binds a report to the node that produced it. A compromised
   node can still misreport its own observations.
@@ -77,8 +78,8 @@ node-runtime boundary:
 
 Earlier revisions ran against live containerd on linux/amd64 and linux/arm64.
 This one ran a service on linux/amd64 by hand, through a kill, restarts, and a
-reboot, a site behind a real Caddy, and scheduled jobs. Network policy does not
-filter container traffic yet, and nothing has run on two live nodes. See
+reboot, a site behind a real Caddy, scheduled jobs, and network policy. Nothing has
+run on two live nodes yet. See
 [project status](docs/project-status.md) and [security](docs/security.md).
 
 The example is an ordinary public web service and exercises only general
