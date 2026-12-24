@@ -750,7 +750,7 @@ called each other by name.
 
 | What was done | Result |
 | --- | --- |
-| A service on the other machine | Reached by its name and port, over HTTP and over a plain TCP echo. 30 MiB sent and returned at once came back identical |
+| A service on the other machine | Reached by its name and port, over HTTP and over a plain TCP echo. 30 MiB sent and returned at once came back identical, and so did 10 MiB in the other direction |
 | A policy on the called service | The named workload got through. Another on the same machine was refused |
 | A container that connects to the port between the nodes | Got nowhere, for want of a key. One with a policy could not even connect |
 | A permission taken away during a connection | The connection ended in the same second |
