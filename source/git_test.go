@@ -309,3 +309,35 @@ func TestWatchReportsAndKeepsRunning(t *testing.T) {
 	}
 	cancel()
 }
+
+// oneOwner gives each workload to one goal, the way the server does.
+type oneOwner map[string]string
+
+func (o oneOwner) Submit(goal control.Goal) error {
+	for id, workload := range o {
+		if id != goal.ID && workload == goal.Workload.Name {
+			return errRefused{}
+		}
+	}
+	o[goal.ID] = goal.Workload.Name
+	return nil
+}
+
+// Handing a workload from one goal to another is one commit. The goal taking it
+// over may well come first by name.
+func TestSyncDoesNotDependOnFileOrder(t *testing.T) {
+	running := func(id, workload string) string {
+		return strings.Replace(goalJSON(id, 1), `"name": "`+id+`"`, `"name": "`+workload+`"`, 1)
+	}
+	git, remote := upstream(t, map[string]string{
+		"goals/a.json": running("a", "web"), "goals/b.json": running("b", "api"),
+	})
+	owner := oneOwner{"b": "web"}
+	result, err := newRepository(t, git, remote, owner).Sync(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Goals) != 2 || len(result.Rejected) != 0 || owner["a"] != "web" || owner["b"] != "api" {
+		t.Fatalf("accepted %v, rejected %v, owners %v", result.Goals, result.Rejected, owner)
+	}
+}
