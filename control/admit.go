@@ -62,7 +62,8 @@ var actionEvidence = map[ActionKind]evidenceRule{
 	// A drain either completes or reports the instance still finishing its
 	// task; both are honest answers to the same request.
 	ActionDrainAllocation: allocationRule(EvidenceAllocationDrained, EvidenceAgentDraining),
-	ActionPublishRoute:    allocationRule(EvidenceRouteReachable),
+	ActionPublishRoute:    allocationRule(EvidenceRoutePublished),
+	ActionRemoveRoute:     allocationRule(EvidenceRouteRemoved),
 	ActionCordonNode:      allocationRule(EvidenceNodeCordoned),
 	ActionUncordonNode:    allocationRule(EvidenceNodeUncordoned),
 
@@ -142,6 +143,12 @@ func admitProbe(world World, check Check, evidence Evidence) error {
 	// Two nodes can hold a copy under one id while a lost node's replica is
 	// being replaced. Only the one the world counts may vouch for it.
 	node := evidence.Observed["node"]
+	if route := world.Routes[evidence.Target]; check.Kind == CheckRouteReachable {
+		if route == nil || node != "" && node != route.Node {
+			return fmt.Errorf("route %q was measured on node %q, which does not serve it", evidence.Target, node)
+		}
+		return nil
+	}
 	if allocation := world.Allocations[evidence.Target]; allocation != nil && node != "" && node != allocation.Node {
 		return fmt.Errorf("measured on node %q, but it runs on node %q", node, allocation.Node)
 	}
