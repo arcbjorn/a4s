@@ -1,6 +1,7 @@
 package control
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -23,22 +24,24 @@ func TestApplyPolicyAcceptsTheKernelsCompilation(t *testing.T) {
 	}
 }
 
-// The ruleset is piped to nft as root. Any statement the kernel did not
-// compile itself must be refused, however well-formed the envelope.
+// A node enforces what it is sent. Any permission the kernel did not compile
+// itself must be refused, however well-formed the envelope.
 func TestApplyPolicyRefusesRulesTheKernelDidNotCompile(t *testing.T) {
 	world, _ := policyWorld()
 	compiled := stalePolicies(apiPolicyGoal(), world)[0].Policy
 
-	injected := *compiled
-	injected.Rules = append(append([]string(nil), compiled.Rules...), "flush ruleset")
 	widened := *compiled
-	widened.Rules = append(append([]string(nil), compiled.Rules...),
-		"add rule inet a4s input accept")
+	widened.Workloads = []WorkloadRules{{Workload: "api",
+		Ingress: []Opening{{CIDR: "0.0.0.0/0", Port: 8000}}}}
+	added := *compiled
+	added.Workloads = append(slices.Clone(compiled.Workloads), WorkloadRules{Workload: "web"})
+	emptied := *compiled
+	emptied.Workloads = nil
 
 	for name, policy := range map[string]CompiledPolicy{
-		"arbitrary script":   {Node: "alpha", Table: PolicyTable, Rules: []string{"flush ruleset"}},
-		"appended statement": injected,
-		"widened rule":       widened,
+		"widened rule":        widened,
+		"undeclared workload": added,
+		"nothing filtered":    emptied,
 	} {
 		t.Run(name, func(t *testing.T) {
 			policy := policy
@@ -66,7 +69,7 @@ func TestApplyPolicyRefusedForGoalWithoutPolicy(t *testing.T) {
 }
 
 // The whole path through Authorize, as the network agent would reach it.
-func TestAuthorizeRefusesArbitraryNftScript(t *testing.T) {
+func TestAuthorizeRefusesAnUndeclaredPolicy(t *testing.T) {
 	scenario := validScenario()
 	if err := scenario.NormalizeAndValidate(); err != nil {
 		t.Fatal(err)
@@ -74,7 +77,7 @@ func TestAuthorizeRefusesArbitraryNftScript(t *testing.T) {
 	proposal := Proposal{ID: "p", AgentID: "network-agent", GoalID: scenario.Goal.ID,
 		BasedOnRevision: scenario.World.Revision,
 		Actions: []Action{{ID: "fw", Kind: ActionApplyPolicy, Target: "base", Node: "base",
-			Policy: &CompiledPolicy{Node: "base", Table: PolicyTable, Rules: []string{"flush ruleset"}}}}}
+			Policy: &CompiledPolicy{Format: PolicyFormat, Node: "base"}}}}
 	kernel := Kernel{Policy: DefaultPolicy()}
 	if err := kernel.Authorize(AgentDescriptor{ID: "network-agent"}, scenario.Goal,
 		scenario.World, proposal); err == nil {
