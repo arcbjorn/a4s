@@ -39,6 +39,9 @@ type Supervisor struct {
 	// node, so metering has to reach the world view on the same schedule as
 	// every other supervised fact.
 	Agents *Agents
+	// Jobs records how copies that run once have ended, while the runtime still
+	// knows. The supervisor never restarts one.
+	Jobs *Jobs
 	// Providers measures egress to model providers. The scheduler refuses to
 	// place an agent on a node that cannot reach its provider, so a node that
 	// never reports reachability attracts no agent workloads at all.
@@ -135,6 +138,9 @@ func (s *Supervisor) refreshProviders(ctx context.Context) []control.Evidence {
 }
 
 func (s *Supervisor) reconcileOne(ctx context.Context, entry DesiredAllocation) ([]control.Evidence, error) {
+	if entry.Job {
+		return s.settleJob(ctx, entry)
+	}
 	state, err := s.Runtime.Inspect(ctx, entry.ID)
 	if err != nil {
 		return nil, fmt.Errorf("inspect %q: %w", entry.ID, err)
@@ -190,6 +196,25 @@ func (s *Supervisor) reconcileOne(ctx context.Context, entry DesiredAllocation) 
 	}
 	s.emit(restarted)
 	return append(observations, restarted), nil
+}
+
+// settleJob looks after a copy of a job, which is to say that it takes note of
+// its end. Whether to repeat it is for the control plane to decide.
+func (s *Supervisor) settleJob(ctx context.Context, entry DesiredAllocation) ([]control.Evidence, error) {
+	if s.Jobs == nil {
+		return nil, nil
+	}
+	exit, found, err := s.Jobs.Settle(ctx, entry.ID)
+	if err != nil || !found {
+		return nil, err
+	}
+	evidence := control.Evidence{
+		Kind: control.EvidenceJobObserved, Target: entry.ID,
+		Source: "node-supervisor", ObservedAt: s.now(), Observed: exit.observed(),
+	}
+	evidence.Observed["finished"] = "true"
+	s.emit(evidence)
+	return []control.Evidence{evidence}, nil
 }
 
 func (s *Supervisor) resume(ctx context.Context, entry DesiredAllocation) error {
