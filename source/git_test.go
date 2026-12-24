@@ -286,7 +286,11 @@ func TestWatchReportsAndKeepsRunning(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	reports := make(chan Result, 4)
+	ended := make(chan struct{})
+	// Its git may still be writing into the directory that the test removes.
+	defer func() { cancel(); <-ended }()
 	go func() {
+		defer close(ended)
 		_ = repository.Watch(ctx, 20*time.Millisecond, func(result Result, err error) {
 			if err == nil {
 				select {
@@ -304,10 +308,8 @@ func TestWatchReportsAndKeepsRunning(t *testing.T) {
 			t.Fatal("the first watch report showed no change")
 		}
 	case <-time.After(5 * time.Second):
-		cancel()
 		t.Fatal("watch produced no report")
 	}
-	cancel()
 }
 
 // oneOwner gives each workload to one goal, the way the server does.
