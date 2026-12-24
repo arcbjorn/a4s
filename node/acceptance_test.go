@@ -145,13 +145,15 @@ func newAcceptanceRig(t *testing.T) *acceptanceRig {
 	}
 
 	// Readiness is measured on the node, exactly as it will be in production.
-	observer := &CompositeObserver{Runtime: NewRuntimeObserver(NewContainerRuntime(backend)), Routes: router}
+	jobs := NewJobs(containers, desired)
+	observer := &CompositeObserver{Runtime: NewRuntimeObserver(containers), Routes: router, Jobs: jobs}
+	dispatcher.Jobs, dispatcher.Observer = jobs, observer
 	prober := control.NewMeasuredProber(observer, map[string]control.ProbeTarget{
 		"web-0": {Allocation: "web-0", Kind: control.ProbeProcess},
 	})
 
 	engine := control.NewEngineWith(executor, projector,
-		control.PlacementAgent{}, control.NetworkAgent{})
+		control.RolloutAgent{}, control.PlacementAgent{}, control.NetworkAgent{})
 	engine.WithProbers(prober)
 
 	// The node forwards only to copies it runs itself, at the addresses it gave
