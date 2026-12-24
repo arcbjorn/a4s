@@ -22,3 +22,7 @@ type CNIConfig struct {
 func OpenCNI(CNIConfig) (*Network, error) {
 	return nil, fmt.Errorf("the cni network adapter requires Linux")
 }
+
+func inNetworkNamespace(string, func() error) error {
+	return fmt.Errorf("network namespaces require Linux")
+}
