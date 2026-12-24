@@ -210,9 +210,12 @@ directions. One without a policy is not filtered.
 
 - Always open: the workload to itself, the node to the workload (probes and the
   gateway come from there), and the node's resolvers on port 53.
-- A workload is named, never its addresses. The name means its copies **on the same
-  node**. A copy on another node arrives through the gateway, and is reached
-  through that node's gateway, which needs a `to_cidr` rule.
+- A workload is named, never its addresses. The name means all its copies, wherever
+  they run. The caller's node says which workload is calling, and the node with the
+  copy decides. See
+  [services on other nodes](node-runtime.md#services-on-other-nodes).
+- `from_cidr` is matched against the address of the caller's node when the caller is
+  on another one.
 - A rule with a port is about TCP.
 - A wide `to_cidr` leaves out private networks, the tailnet (`100.64.0.0/10`) and
   link-local addresses, where cloud providers hand out credentials. `0.0.0.0/0`
@@ -888,8 +891,8 @@ Implemented evidence kinds:
 | `abandoned.removed` | Executor | Forgets the abandoned copy and releases its capacity once |
 | `node.cordoned` | Control plane or operator | Stops new placement; records whether the cordon was automatic |
 | `node.uncordoned` | Control plane or operator | Returns the node to placement |
-| `node.reachable` / `node.unreachable` | Server | Records whether the node has a session, and since when it has not. A new session also makes what the node had installed unverified |
-| `zone.published` | Resolver | Records the fingerprint of the names a node serves, or that it serves none |
+| `node.reachable` / `node.unreachable` | Server | Records whether the node has a session, and since when it has not. A new session also makes what the node had installed unverified, and carries as `identity` the key the node proved to hold |
+| `zone.published` | Resolver | Records the fingerprint of the names a node serves, or that it serves none. An answer with another fingerprint than the one sent is refused |
 | `policy.applied` | Firewall | Records the fingerprint of the policy in force, or that the node has no firewall or only rehearses it |
 | `job.observed` | Prober | Records how a copy of a job ended, once it has, and counts it towards its run |
 | `route.published` | Router | Records what a gateway was given for a host. Whether it answers is not known yet |
