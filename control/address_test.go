@@ -1,12 +1,9 @@
 package control
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
 // A node reports allocation addresses, and those addresses are rendered into
-// other nodes' firewall rules. Anything but an address must be refused.
+// service zones and gateway routes. Anything but an address must be refused.
 func TestNetworkEvidenceRefusesNonAddress(t *testing.T) {
 	for name, address := range map[string]string{
 		"nft injection": "10.42.1.5/32 accept\nflush ruleset\n#",
@@ -37,21 +34,6 @@ func TestNetworkEvidenceStoresCanonicalAddress(t *testing.T) {
 	}
 	if got := world.Allocations["api-0"].Address; got != "10.42.0.7" {
 		t.Fatalf("address = %q", got)
-	}
-}
-
-// Defense in depth: an address that reached the world some other way, such as
-// a hand-written base world, must still never reach rule text.
-func TestCompilerSkipsMalformedAddresses(t *testing.T) {
-	world, ports := policyWorld()
-	world.Allocations["web-0"].Address = "10.42.0.9/32 accept\nflush ruleset\n#"
-	policy := NetworkPolicy{Workload: "api", Ingress: []IngressRule{{FromWorkload: "web", Port: 8000}}}
-	compiled, err := CompilePolicies(world, ports, []NetworkPolicy{policy}, "alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if script := compiled.Script(); strings.Contains(script, "flush ruleset") {
-		t.Fatalf("a malformed address injected a statement:\n%s", script)
 	}
 }
 
