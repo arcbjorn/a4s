@@ -474,6 +474,9 @@ func validateCreateAllocation(goal Goal, world World, action Action) error {
 	if err := checkJobCreate(goal, world, action); err != nil {
 		return err
 	}
+	if err := checkFiltered(goal, world, action.Node); err != nil {
+		return err
+	}
 	// A queue-backed agent workload may exceed the goal's replica count, but
 	// only up to the ceiling the queue declares. The kernel recomputes that
 	// bound itself rather than trusting the agent's arithmetic.
@@ -760,12 +763,7 @@ func validatePruneSnapshots(goal Goal, world World, action Action) error {
 	return nil
 }
 
-// validateApplyPolicy authorizes installing a compiled firewall ruleset.
-//
-// The ruleset must be compiled for the node receiving it, because allocation
-// addresses are node-local: a ruleset built for another node would either match
-// nothing or, worse, match a different workload that happens to share an
-// address on this host.
+// validateApplyPolicy authorizes what a node has to enforce for its workloads.
 func validateApplyPolicy(goal Goal, world World, action Action) error {
 	if action.Node == "" {
 		return fmt.Errorf("apply policy requires a node")
@@ -774,38 +772,26 @@ func validateApplyPolicy(goal Goal, world World, action Action) error {
 		return fmt.Errorf("node %q does not exist", action.Node)
 	}
 	if action.Policy == nil {
-		return fmt.Errorf("apply policy requires a compiled ruleset")
+		return fmt.Errorf("apply policy requires a compiled policy")
 	}
 	if action.Policy.Node != action.Node {
 		return fmt.Errorf("policy was compiled for node %q but is addressed to %q",
 			action.Policy.Node, action.Node)
 	}
-	if action.Policy.Table != PolicyTable {
-		// a4s owns exactly one table and flushes it wholesale. A ruleset naming
-		// another table would let a proposal edit firewall state outside the
-		// boundary a4s is allowed to manage.
-		return fmt.Errorf("policy must target the %q table, not %q",
-			PolicyTable, action.Policy.Table)
-	}
-	if len(action.Policy.Rules) == 0 {
-		return fmt.Errorf("compiled policy holds no rules")
-	}
-	// The rules are piped to nft as root, so the kernel does not trust the
-	// proposal's text at all. It recompiles the goal's declared intent itself
-	// and authorizes only an exact match. Checking the table name alone would
-	// admit "flush ruleset", or any statement an agent cared to write.
-	expected, needed, err := nodePolicy(goal, world, action.Node)
+	// The kernel does not trust the proposal's permissions at all. It compiles
+	// the declared intent of every goal itself and authorizes only an exact
+	// match, so an agent can neither widen a policy nor leave one out.
+	expected, err := nodePolicy(goal, world, action.Node)
 	if err != nil {
 		return fmt.Errorf("apply policy: %w", err)
 	}
-	matches := action.Policy.Fingerprint() == expected.Fingerprint()
-	if goal.Workload.Policy == nil && (needed || !matches) {
-		// All such a goal may do is have a ruleset removed that no goal needs.
+	if goal.Workload.Policy == nil && world.Nodes[action.Node].PolicyFingerprint == "" {
+		// Such a goal may only bring a node up to date that holds a policy.
 		return fmt.Errorf("goal %q declares no network policy", goal.ID)
 	}
-	if !matches {
-		return fmt.Errorf("policy for node %q differs from the ruleset the kernel compiles for goal %q "+
-			"and the goals it shares the node with", action.Node, goal.ID)
+	if action.Policy.Fingerprint() != expected.Fingerprint() {
+		return fmt.Errorf("policy for node %q differs from what the kernel compiles for goal %q "+
+			"and the goals beside it", action.Node, goal.ID)
 	}
 	return nil
 }
@@ -1093,6 +1079,9 @@ func validateStartAllocation(goal Goal, world World, action Action) error {
 	// that serves no port still has to call others.
 	if allocation.Address == "" {
 		return fmt.Errorf("allocation %q has no network address", action.Target)
+	}
+	if err := checkFiltered(goal, world, allocation.Node); err != nil {
+		return err
 	}
 	// An agent workload that declared tools must hold its envelope before it
 	// runs. Starting without it would leave the runtime to decide its own
