@@ -21,9 +21,11 @@ const ServiceDomain = "a4s.internal"
 //
 // It differs from Endpoint in that it has already been translated for the
 // caller's vantage point. An allocation address is only meaningful on the node
-// that owns it, so a caller elsewhere gets its owning node's gateway instead.
+// that owns it, so a caller elsewhere gets the owning node instead. The caller's
+// node carries the connection there and names the service it is for.
 type ResolvedEndpoint struct {
-	// Address and Port are what the caller dials.
+	// Address and Port are what is dialed: the allocation itself on its own
+	// node, and the service gateway of its node from any other.
 	Address string `json:"address"`
 	Port    int    `json:"port"`
 	// Allocation and Node name what is ultimately being reached, so an
@@ -34,6 +36,9 @@ type ResolvedEndpoint struct {
 	// endpoint is dialed directly, which is both faster and one less component
 	// that can fail.
 	Local bool `json:"local"`
+	// ServicePort is the port the service has under its name, where that is not
+	// Port. Callers never see the port of a gateway.
+	ServicePort int `json:"service_port,omitempty"`
 }
 
 // HostPort renders the endpoint as a dialable address.
@@ -74,14 +79,15 @@ func ParseServiceName(name string) (string, bool) {
 // service.
 //
 // Endpoints on the caller's own node are returned first and dialed directly.
-// Everything else is reached through the owning node's gateway, because an
-// allocation address assigned by CNI is only routable on the node that assigned
-// it. That indirection is what makes a service name mean the same thing from
-// anywhere in the cluster.
+// Everything else is reached through the owning node's service gateway, because
+// an allocation address assigned by CNI is only routable on the node that
+// assigned it. That indirection is what makes a service name mean the same thing
+// from anywhere in the cluster.
 //
-// A node with no reachable address contributes no endpoints. Returning an
-// address that cannot be dialed would turn a resolvable name into a connection
-// timeout, which is strictly worse than an honest empty answer.
+// A node that cannot be reached, or cannot prove who it is, contributes no
+// endpoints. Returning an address that cannot be dialed would turn a resolvable
+// name into a connection timeout, which is strictly worse than an honest empty
+// answer.
 func Resolve(world World, ports map[string]int, workload, fromNode string) []ResolvedEndpoint {
 	directory := BuildDirectory(world, ports)
 	service, known := directory[workload]
@@ -99,7 +105,7 @@ func Resolve(world World, ports map[string]int, workload, fromNode string) []Res
 			continue
 		}
 		node, ok := world.Nodes[endpoint.Node]
-		if !ok || node.Address == "" || node.GatewayPort <= 0 {
+		if !ok || !node.servesOthers() {
 			// Nothing off-node can reach this allocation, so it is not an
 			// endpoint from here even though it is serving.
 			continue
@@ -107,6 +113,7 @@ func Resolve(world World, ports map[string]int, workload, fromNode string) []Res
 		resolved = append(resolved, ResolvedEndpoint{
 			Address: node.Address, Port: node.GatewayPort,
 			Allocation: endpoint.Allocation, Node: endpoint.Node,
+			ServicePort: endpoint.Port,
 		})
 	}
 
@@ -130,7 +137,47 @@ func ResolveName(world World, ports map[string]int, name, fromNode string) ([]Re
 	return Resolve(world, ports, workload, fromNode), nil
 }
 
-// ServiceZone is the complete set of names a node's resolver should answer.
+// ServicePeer is what one node has to know about another to carry connections to
+// it, and to tell that a connection is from it.
+type ServicePeer struct {
+	// Address and Port are where its service gateway listens. Both are empty for
+	// a node that only calls others.
+	Address string `json:"address,omitempty"`
+	Port    int    `json:"port,omitempty"`
+	// Identity is the public key the node enrolled with.
+	Identity string `json:"identity"`
+}
+
+// servesOthers reports whether callers on other nodes can reach this one.
+func (n *Node) servesOthers() bool {
+	return n.Address != "" && n.GatewayPort > 0 && n.Identity != "" && !n.ResolverMissing
+}
+
+// servicePeers lists the nodes that may connect to each other. A node that is out
+// of contact with the server stays on it: the server not seeing it is no reason
+// to end what its workloads are doing. One that was retired is gone.
+func servicePeers(world World) map[string]ServicePeer {
+	peers := make(map[string]ServicePeer, len(world.Nodes))
+	reachable := false
+	for id, node := range world.Nodes {
+		if node.Identity == "" || node.Absent {
+			continue
+		}
+		peer := ServicePeer{Identity: node.Identity}
+		if node.Address != "" && node.GatewayPort > 0 {
+			peer.Address, peer.Port, reachable = node.Address, node.GatewayPort, true
+		}
+		peers[id] = peer
+	}
+	if !reachable {
+		// Nobody takes connections, so there is nobody to authenticate.
+		return nil
+	}
+	return peers
+}
+
+// ServiceZone is the complete set of names a node's resolver should answer, and
+// the nodes it exchanges connections with.
 //
 // It is built from the same directory the gateway consumes, so a name resolves
 // exactly when the route layer would also route it. Two independently derived
@@ -141,6 +188,9 @@ type ServiceZone struct {
 	Node string `json:"node"`
 	// Records maps a fully qualified name to its resolved endpoints.
 	Records map[string][]ResolvedEndpoint `json:"records"`
+	// Peers are the nodes that carry connections for each other, by id. This node
+	// is one of them, which tells it where to listen.
+	Peers map[string]ServicePeer `json:"peers,omitempty"`
 }
 
 // Fingerprint is a stable digest of everything the zone publishes.
@@ -162,7 +212,14 @@ func (z ServiceZone) Fingerprint() string {
 		for _, endpoint := range z.Records[name] {
 			fmt.Fprintf(hash, "  %s %s %s\n",
 				endpoint.HostPort(), endpoint.Allocation, endpoint.Node)
+			if endpoint.ServicePort > 0 {
+				fmt.Fprintf(hash, "  as %d\n", endpoint.ServicePort)
+			}
 		}
+	}
+	for _, id := range sortedNames(z.Peers) {
+		peer := z.Peers[id]
+		fmt.Fprintf(hash, "peer=%q %q %d %q\n", id, peer.Address, peer.Port, peer.Identity)
 	}
 	return hex.EncodeToString(hash.Sum(nil))
 }
@@ -170,7 +227,10 @@ func (z ServiceZone) Fingerprint() string {
 // BuildServiceZone renders every service name resolvable from one node.
 func BuildServiceZone(world World, ports map[string]int, fromNode string) ServiceZone {
 	directory := BuildDirectory(world, ports)
-	zone := ServiceZone{Node: fromNode, Records: make(map[string][]ResolvedEndpoint, len(directory))}
+	zone := ServiceZone{
+		Node: fromNode, Records: make(map[string][]ResolvedEndpoint, len(directory)),
+		Peers: servicePeers(world),
+	}
 	for workload := range directory {
 		endpoints := Resolve(world, ports, workload, fromNode)
 		if len(endpoints) == 0 {
