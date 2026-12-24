@@ -126,7 +126,7 @@ Usage:
            [--read-only-root] [--user-namespace]
            [--dns 127.0.0.1:53] [--keyset /path/keyset.json]
            [--nft /usr/sbin/nft] [--nft-dry-run]
-           [--gateway-admin http://127.0.0.1:2019 --acme-email you@example.com]
+           [--gateway-admin 127.0.0.1:2019 --acme-email you@example.com]
   a4s server --event-log /path [--file scenario.json] [--status]
              [--listen host:port --signing-key /path --node-keys /dir]
              [--api host:port --operator-keys /dir] [--require-encryption]
