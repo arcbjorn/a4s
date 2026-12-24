@@ -24,7 +24,7 @@ type ProbeTarget struct {
 	// Host names the route to request, for a route probe. Such a probe has no
 	// allocation: the gateway chooses the copy.
 	Host string `json:"host,omitempty"`
-	// Kind is "process", "tcp", "http", "database", "agent", or "route".
+	// Kind is "process", "tcp", "http", "database", "agent", "job", or "route".
 	Kind string `json:"kind"`
 	Port int    `json:"port,omitempty"`
 	Path string `json:"path,omitempty"`
@@ -49,6 +49,15 @@ func (t ProbeTarget) Subject() string {
 	return t.Allocation
 }
 
+// Verdict names what a node answers about the target: that it is ready, or for a
+// job that it has finished.
+func (t ProbeTarget) Verdict() string {
+	if t.Kind == ProbeJob {
+		return "finished"
+	}
+	return "ready"
+}
+
 const (
 	ProbeProcess = "process"
 	ProbeTCP     = "tcp"
@@ -62,6 +71,9 @@ const (
 	// unreachable or whose ceiling is spent, both of which mean no work can be
 	// done despite a healthy-looking container.
 	ProbeAgent = "agent"
+	// ProbeJob asks whether a copy of a job has finished, and how. Its verdict is
+	// "finished" and not "ready", because an exit is what a job is for.
+	ProbeJob = "job"
 	// ProbeRoute makes a request through the gateway that serves a route, the
 	// way a client would. It shows that the gateway, its certificate, and a copy
 	// behind it work together. It does not show that the name resolves to the
@@ -102,7 +114,7 @@ func (p *MeasuredProber) Probe(world World, check Check) (Evidence, bool) {
 	// Agent readiness is measured the same way, but reported as its own evidence
 	// kind so the projection knows a provider and budget were checked rather
 	// than a port.
-	evidenceKind := EvidenceAllocationReady
+	evidenceKind, verdict := EvidenceAllocationReady, "ready"
 	switch check.Kind {
 	case CheckRouteReachable:
 		route := world.Routes[check.Target]
@@ -115,6 +127,8 @@ func (p *MeasuredProber) Probe(world World, check Check) (Evidence, bool) {
 	case CheckAllocationReady:
 	case CheckAgentReady:
 		evidenceKind = EvidenceAgentReady
+	case CheckJobStarted:
+		evidenceKind, verdict = EvidenceJobObserved, "finished"
 	default:
 		return Evidence{}, false
 	}
@@ -138,7 +152,7 @@ func (p *MeasuredProber) Probe(world World, check Check) (Evidence, bool) {
 		// nowhere to measure.
 		target.Node = allocation.Node
 	}
-	return p.measure(evidenceKind, "ready", target)
+	return p.measure(evidenceKind, verdict, target)
 }
 
 // measure takes one measurement and reports its verdict under the given name.
