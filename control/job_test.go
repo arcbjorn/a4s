@@ -3,6 +3,8 @@ package control
 import (
 	"errors"
 	"fmt"
+	"math/rand"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -513,5 +515,155 @@ func TestJobValidation(t *testing.T) {
 		if test.want == "" && err != nil || test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)) {
 			t.Errorf("a job %s: %v", test.name, err)
 		}
+	}
+}
+
+// Random outages, cordons and changed goals around a job, with answers lost on
+// the way and the server restarted from its history. A run never makes more
+// attempts than it may, and once the trouble is over the next run succeeds.
+func TestRandomOutagesAroundAJob(t *testing.T) {
+	seeds, runs := int64(40), 0
+	for seed := range seeds {
+		random := rand.New(rand.NewSource(seed))
+		goal := jobGoal()
+		goal.Workload.Schedule.Cron = "*/10 * * * *"
+		shape := func() {
+			goal.Workload.Replicas = 1 + random.Intn(2)
+			goal.Workload.Schedule.Completions = goal.Workload.Replicas
+			goal.Workload.Schedule.Retries = random.Intn(3)
+			goal.Workload.Schedule.Deadline = Duration(time.Duration(2+random.Intn(20)) * time.Minute)
+			goal.Workload.Schedule.Concurrency = []ConcurrencyPolicy{ConcurrencyForbid, ConcurrencyReplace}[random.Intn(2)]
+		}
+		shape()
+		h := newJobHarness(t, goal)
+		h.goal = goal.AcceptedAfter(nil, h.clock)
+		unreliable := &losingAnswers{fleet: h.fleet, random: random, lose: seed%2 == 0}
+		h.engine.Executor = unreliable
+		calm := false
+		exits := func(Allocation) (bool, int) {
+			if calm {
+				return true, 0
+			}
+			return random.Intn(6) == 0, random.Intn(2)
+		}
+		h.executor.JobExit = exits
+
+		tick := func(d time.Duration) {
+			for end := h.clock.Add(d); h.clock.Before(end); {
+				h.advance(20 * time.Second)
+				_ = h.engine.Run(h.goal, 12)
+				checkCopies(t, seed, h.lossHarness)
+			}
+		}
+		cordoned := map[string]bool{}
+		for range 25 {
+			node := string(rune('a' + random.Intn(3)))
+			switch random.Intn(5) {
+			case 0:
+				if !h.fleet.down[node] {
+					h.lose(t, node)
+				}
+			case 1:
+				if h.fleet.down[node] {
+					h.restore(t, node)
+				}
+			case 2:
+				shape()
+				h.goal = goal.AcceptedAfter(&h.goal, h.clock)
+			case 3:
+				kind := EvidenceNodeCordoned
+				if cordoned[node] {
+					kind = EvidenceNodeUncordoned
+				}
+				cordoned[node] = !cordoned[node]
+				h.observe(t, Evidence{Kind: kind, Target: node, Observed: map[string]string{"node": node}})
+			case 4:
+				projector, err := NewDurableProjector(h.base, evidenceSource(h.engine.Events))
+				if err != nil {
+					t.Fatalf("seed %d: %v", seed, err)
+				}
+				replayed, live := projector.World(), h.world()
+				if !reflect.DeepEqual(replayed.Jobs, live.Jobs) || !reflect.DeepEqual(replayed.Allocations, live.Allocations) {
+					t.Fatalf("seed %d: replay does not rebuild the run:\n%+v\n%+v", seed, replayed.Jobs["export"], live.Jobs["export"])
+				}
+				h.executor.world = replayed
+			}
+			tick(time.Duration(random.Intn(8)) * time.Minute)
+		}
+		runs += checkAttempts(t, seed, h)
+
+		calm, unreliable.lose = true, false
+		for node := range h.base.Nodes {
+			if h.fleet.down[node] {
+				h.restore(t, node)
+			}
+			if cordoned[node] {
+				h.observe(t, Evidence{Kind: EvidenceNodeUncordoned, Target: node})
+			}
+		}
+		tick(40 * time.Minute)
+		if err := h.engine.Run(h.goal, 12); err != nil {
+			t.Fatalf("seed %d: the job did not recover: %v\n%s", seed, err, h.describe())
+		}
+		run, world := h.latest(), h.world()
+		if !run.Done() || h.clock.Sub(run.Slot) > 11*time.Minute || run.Slot.Before(h.goal.AcceptedAt.Truncate(time.Minute)) {
+			t.Fatalf("seed %d: at %s the latest run is %+v", seed, h.clock, run)
+		}
+		if len(world.Abandoned) != 0 || len(world.Allocations) != 0 || len(h.fleet.running) != 0 {
+			t.Fatalf("seed %d: left behind %v, %d abandoned\n%s", seed, h.fleet.copies(), len(world.Abandoned), h.describe())
+		}
+	}
+	if runs < 3*int(seeds) {
+		t.Fatalf("only %d runs, so little was tried", runs)
+	}
+}
+
+// checkAttempts reads from history how many copies each run started, and holds
+// that against the terms it was started under. It returns the number of runs.
+func checkAttempts(t *testing.T, seed int64, h *jobHarness) int {
+	t.Helper()
+	allowed, started := map[string]int{}, map[string]int{}
+	slot := map[string]string{}
+	latest := ""
+	for _, event := range h.engine.Events {
+		evidence := event.Evidence
+		if evidence == nil {
+			continue
+		}
+		switch evidence.Kind {
+		case EvidenceAllocationCreated:
+			at := evidence.Observed["slot"]
+			if at < latest {
+				t.Fatalf("seed %d: the run of %s began after that of %s", seed, at, latest)
+			}
+			latest, slot[evidence.Target] = at, at
+			if allowed[at] == 0 {
+				allowed[at] = observedInt(*evidence, "completions") + observedInt(*evidence, "retries")
+			}
+		case EvidenceAllocationRunning:
+			at := slot[evidence.Target]
+			if started[at]++; started[at] > allowed[at] {
+				t.Fatalf("seed %d: the run of %s started %d copies and may start %d", seed, at, started[at], allowed[at])
+			}
+		}
+	}
+	return len(started)
+}
+
+// A job that failed and then finds no node has a new problem, and the old one
+// must not hide it.
+func TestFailedRunDoesNotHideWhyTheNextCannotStart(t *testing.T) {
+	h := newJobHarness(t, jobGoal())
+	h.exits["export-0"] = 3
+	if err := h.until(t, "13:30"); err == nil || !strings.Contains(err.Error(), "exited with code 3") {
+		t.Fatalf("got %v", err)
+	}
+	for node := range h.base.Nodes {
+		h.observe(t, Evidence{Kind: EvidenceNodeCordoned, Target: node, Observed: map[string]string{"reason": "maintenance"}})
+	}
+	err := h.until(t, "14:05")
+	got := (LogDiagnoser{}).Diagnose(h.goal.ID, h.engine.Events, h.world()).String()
+	if err == nil || strings.Contains(err.Error(), "exited") || !strings.Contains(got, "no healthy node") {
+		t.Fatalf("reports %v\n%s", err, got)
 	}
 }
