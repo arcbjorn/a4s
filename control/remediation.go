@@ -136,10 +136,16 @@ func (RemediationAgent) Propose(goal Goal, world World) (Proposal, error) {
 	// the only rung that removes something that is working, which is why it is
 	// last and why it moves one allocation at a time.
 	target, staying := evacuableAllocation(goal, world)
-	if target != "" && world.Allocations[target].Phase == AllocationRunning &&
-		checkRelieved(goal, world, world.Allocations[target]) != nil {
-		// The network agent tells the gateways and the nodes in this round.
-		return proposal, nil
+	if target != "" && world.Allocations[target].Phase == AllocationRunning {
+		if err := checkCovered(goal, world, world.Allocations[target]); err != nil {
+			return proposal, err
+		}
+		// Without an approval it is proposed and refused, which says what is needed.
+		if checkMayDelete(goal, world, world.Allocations[target]) == nil &&
+			checkRelieved(goal, world, world.Allocations[target]) != nil {
+			// The network agent tells the gateways and the nodes in this round.
+			return proposal, nil
+		}
 	}
 	if target != "" {
 		stopID := "stop-" + target
