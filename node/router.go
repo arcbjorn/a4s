@@ -51,10 +51,15 @@ type Router struct {
 	mu      sync.Mutex
 	backend RouteBackend
 	routes  map[string]control.RouteSnapshot
+	// uncertified are the hosts whose certificate the gateway lacks.
+	uncertified map[string]certificateWait
 }
 
 func NewRouter(backend RouteBackend) *Router {
-	return &Router{backend: backend, routes: make(map[string]control.RouteSnapshot)}
+	return &Router{
+		backend: backend, routes: make(map[string]control.RouteSnapshot),
+		uncertified: make(map[string]certificateWait),
+	}
 }
 
 func (r *Router) Execute(ctx context.Context, action control.Action) (control.Evidence, error) {
@@ -138,6 +143,8 @@ func (r *Router) apply(ctx context.Context, routes map[string]control.RouteSnaps
 	if r.backend == nil {
 		return nil
 	}
+	// Before it is known whether it worked, for the reason ObtainCertificates has.
+	r.reloaded(time.Now())
 	return r.backend.Apply(ctx, ordered(routes))
 }
 
