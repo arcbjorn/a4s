@@ -140,7 +140,7 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 			Kind: EvidenceVolumeAttached, Target: action.Volume.Name,
 			Observed: map[string]string{
 				"allocation": action.Target,
-				"mount_path": action.Volume.MountPath,
+				"mounted_at": volumeMount(*action.Volume),
 			},
 		}, nil
 
@@ -341,7 +341,7 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 			Observed: map[string]string{
 				"secret":     action.Secret.Name,
 				"version":    action.Secret.Version,
-				"mount_path": action.Secret.MountPath,
+				"mounted_at": secretMount(*action.Secret),
 			},
 		}, nil
 
@@ -397,7 +397,9 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 		// action; echoing names back would invite trusting the node's copy.
 		return Evidence{
 			Kind: EvidenceToolsGranted, Target: action.Target,
-			Observed: map[string]string{"count": fmt.Sprint(len(action.Tools))},
+			Observed: map[string]string{
+				"count": fmt.Sprint(len(action.Tools)), "envelope": ToolFingerprint(action.Tools),
+			},
 		}, nil
 
 	case ActionDrainAllocation:
@@ -487,6 +489,7 @@ func simulateAction(world *World, action Action) error {
 			allocation.Volumes = make(map[string]uint64)
 		}
 		allocation.Volumes[action.Volume.Name] = volume.Generation
+		allocation.mounted(volumeKey(action.Volume.Name), volumeMount(*action.Volume))
 
 	case ActionCordonNode:
 		node, ok := world.Nodes[action.Target]
@@ -509,6 +512,7 @@ func simulateAction(world *World, action Action) error {
 		if volume, ok := world.Volumes[action.Volume.Name]; ok {
 			if allocation, ok := world.Allocations[volume.Owner]; ok {
 				delete(allocation.Volumes, action.Volume.Name)
+				allocation.mounted(volumeKey(action.Volume.Name), "")
 			}
 			volume.Owner = ""
 			volume.Generation++
@@ -631,6 +635,7 @@ func simulateAction(world *World, action Action) error {
 			allocation.Secrets = make(map[string]string)
 		}
 		allocation.Secrets[action.Secret.Name] = action.Secret.Version
+		allocation.mounted(secretKey(action.Secret.Name), secretMount(*action.Secret))
 
 	case ActionAttachNetwork:
 		allocation, ok := world.Allocations[action.Target]
@@ -677,6 +682,7 @@ func simulateAction(world *World, action Action) error {
 			return fmt.Errorf("allocation %q does not exist", action.Target)
 		}
 		allocation.Tools = append([]ToolGrant(nil), action.Tools...)
+		allocation.Envelope = ToolFingerprint(action.Tools)
 
 	case ActionDrainAllocation:
 		allocation, ok := world.Allocations[action.Target]
