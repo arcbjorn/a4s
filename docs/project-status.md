@@ -602,9 +602,10 @@ The following defects remain open after December maintenance. See the
 
 ## Known implementation constraints
 
-- Every change of a route reloads Caddy, and a connection that arrives in the few
-  milliseconds of a reload can be closed without an answer. An update of a single copy
-  changes its route twice.
+- A connection that arrives in the few milliseconds of a Caddy reload can be closed
+  without an answer. Replacing copies does not reload it if the node runs with
+  `--gateway-upstreams`. New routes, more copies than before and the steps of a canary
+  still do.
 - Go 1.26.12 is the minimum and Go 1.27.5 is the CI and release pin. The
   containerd client is v2.3.8, x/crypto is v0.62.0 and modernc.org/sqlite is
   v1.64.0 (SQLite 3.54.1). The dependency and Go updates grew the unstripped
@@ -627,7 +628,9 @@ The following defects remain open after December maintenance. See the
   unless the process finishes them on SIGTERM, and a caller that caches a service
   name can hold the old address for five seconds.
 - With several replicas a rollout still stops a copy before the gateway is told.
-  The gateway passes requests that cannot connect to another copy.
+  The gateway passes requests that cannot connect to another copy. If that one has
+  only just become ready, neither gateway nor names may know it yet, and requests fail
+  until they are told.
 - One dispatcher serializes all actions. There are no per-target concurrent
   leases yet.
 - The file ledger records success after host mutation. Recovery in that
