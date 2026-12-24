@@ -195,8 +195,8 @@ func prepareAndStart(proposal *Proposal, goal Goal, world World, allocationID, n
 	// comes up and writes to an empty directory that is not its volume.
 	for _, ref := range goal.Workload.Volumes {
 		existing := world.Volumes[ref.Name]
-		if generation, attached := held.Volumes[ref.Name]; attached && existing != nil &&
-			existing.Owner == allocationID && existing.Generation == generation {
+		if held.hasVolume(ref) && existing != nil && existing.Owner == allocationID &&
+			existing.Generation == held.Volumes[ref.Name] {
 			continue
 		}
 		volume := ref
@@ -221,7 +221,7 @@ func prepareAndStart(proposal *Proposal, goal Goal, world World, allocationID, n
 	// workload comes up without them and fails in a way that looks like an
 	// application bug rather than a missing mount.
 	for _, ref := range goal.Workload.Secrets {
-		if held.Secrets[ref.Name] == ref.Version {
+		if held.hasSecret(ref) {
 			continue
 		}
 		mountID := "mount-" + ref.Name + "-" + allocationID
@@ -329,7 +329,10 @@ type NetworkAgent struct{}
 func (NetworkAgent) Descriptor() AgentDescriptor {
 	return AgentDescriptor{
 		ID: "network-agent", Role: "publish approved workload routes and service names",
-		Capabilities: []ActionKind{ActionPublishRoute, ActionPublishZone},
+		Capabilities: []ActionKind{ActionPublishRoute, ActionPublishZone, ActionApplyPolicy},
+		// Names and rules are lost with the node that held them, and they change
+		// with the workloads of other goals. Neither makes a goal unmet.
+		Upkeep: true, Shared: true,
 	}
 }
 
@@ -340,6 +343,21 @@ func (NetworkAgent) Propose(goal Goal, world World) (Proposal, error) {
 		GoalID: goal.ID, BasedOnRevision: world.Revision,
 		Reasoning: "publish the requested route only after every desired replica is ready",
 	}
+
+	// Firewall rules are installed before names are published. A workload
+	// reachable by name before its policy is enforced is briefly open to
+	// callers the operator never permitted.
+	if rules := stalePolicies(goal, world); len(rules) > 0 {
+		proposal.Reasoning = "install network policy on nodes whose rules are out of date"
+		proposal.Actions = rules
+		return proposal, nil
+	}
+	// The same holds where the rules cannot be installed at all: the workload
+	// runs, and gets neither a name nor a route.
+	if err := policyObstacle(goal, world); err != nil {
+		return proposal, err
+	}
+
 	// Service names are published independently of routes. A workload with no
 	// external route still needs to be reachable by name from other workloads,
 	// which is the whole point of internal service discovery.
@@ -350,26 +368,16 @@ func (NetworkAgent) Propose(goal Goal, world World) (Proposal, error) {
 	// appeared.
 	zones := staleZones(goal, world)
 
-	// Firewall rules are installed before names are published. A workload
-	// reachable by name before its policy is enforced is briefly open to
-	// callers the operator never permitted.
-	if rules := stalePolicies(goal, world); len(rules) > 0 {
-		proposal.Reasoning = "install network policy on nodes whose rules are out of date"
-		proposal.Actions = rules
-		return proposal, nil
-	}
-
-	if goal.Route == nil || routeServed(goal, world) {
+	if goal.Route == nil || routeServed(goal, world) ||
+		matchingReadyAllocations(goal, world) < goal.Workload.Replicas {
 		if len(zones) > 0 {
 			proposal.Reasoning = "publish service names to nodes whose resolver is out of date"
 			proposal.Actions = zones
+			return proposal, nil
 		}
-		return proposal, nil
-	}
-	if matchingReadyAllocations(goal, world) < goal.Workload.Replicas {
-		if len(zones) > 0 {
-			proposal.Reasoning = "publish service names to nodes whose resolver is out of date"
-			proposal.Actions = zones
+		if unused := unusedPolicies(goal, world); len(unused) > 0 {
+			proposal.Reasoning = "remove firewall rules from nodes where no goal needs them"
+			proposal.Actions = unused
 		}
 		return proposal, nil
 	}
@@ -385,58 +393,84 @@ func (NetworkAgent) Propose(goal Goal, world World) (Proposal, error) {
 	return proposal, nil
 }
 
-// stalePolicies proposes a compiled ruleset for every node running this
-// workload whose installed rules no longer match the declared intent.
+// stalePolicies proposes a compiled ruleset for a node running this workload
+// whose installed rules no longer match what the goals declare.
 //
 // Only nodes holding an allocation are targeted: a ruleset for a workload that
-// is not present compiles to no local rules, so sending it would be churn.
+// is not present compiles to no local rules, so sending it would be churn. One
+// node per round, like every other rollout step.
 func stalePolicies(goal Goal, world World) []Action {
 	if goal.Workload.Policy == nil {
 		return nil
 	}
-
-	nodes := make([]string, 0, len(world.Nodes))
-	for id, node := range world.Nodes {
-		if node.Healthy && len(localAddresses(world, goal.Workload.Name, id)) > 0 {
-			nodes = append(nodes, id)
-		}
-	}
-	sort.Strings(nodes)
-
-	actions := make([]Action, 0, len(nodes))
-	for _, id := range nodes {
-		compiled, err := compileGoalPolicy(goal, world, id)
-		if err != nil {
-			// An intent that cannot be compiled is a goal-level error, and the
-			// kernel will report it when the action is validated. Proposing
-			// nothing here would hide it.
+	for _, id := range policedNodes(goal, world) {
+		compiled, _, err := nodePolicy(goal, world, id)
+		// What cannot be compiled, or cannot be enforced, is reported by
+		// policyObstacle once nothing else is left to install.
+		if err != nil || world.Nodes[id].FirewallMissing != "" ||
+			world.Nodes[id].PolicyFingerprint == compiled.Fingerprint() {
 			continue
 		}
-		if world.Nodes[id].PolicyFingerprint == compiled.Fingerprint() {
-			continue
-		}
-		compiledCopy := compiled
-		actions = append(actions, Action{
-			ID: "apply-policy-" + id, Kind: ActionApplyPolicy,
-			Target: id, Node: id, Workload: goal.Workload.Name, Policy: &compiledCopy,
-		})
+		return []Action{applyPolicy(goal, id, compiled)}
 	}
-	// One node per round, like every other rollout step.
-	if len(actions) > 1 {
-		actions = actions[:1]
-	}
-	return actions
+	return nil
 }
 
-// staleZones proposes a zone for every node whose resolver has not yet been
-// told about the currently serving endpoints.
+// policyObstacle reports why this goal's policy cannot hold on a node that
+// already runs its workload.
+func policyObstacle(goal Goal, world World) error {
+	if goal.Workload.Policy == nil {
+		return nil
+	}
+	for _, id := range policedNodes(goal, world) {
+		if _, _, err := nodePolicy(goal, world, id); err != nil {
+			return fmt.Errorf("network policy of workload %q: %w", goal.Workload.Name, err)
+		}
+		if why := world.Nodes[id].FirewallMissing; why != "" {
+			return &PolicyUnenforced{Workload: goal.Workload.Name, Node: id, Why: why}
+		}
+	}
+	return nil
+}
+
+// unusedPolicies proposes removing the ruleset of a node where no goal's
+// policy applies any more. The table denies what it does not list, so one left
+// behind would go on blocking the host for a policy nobody declares.
+func unusedPolicies(goal Goal, world World) []Action {
+	ids := make([]string, 0, len(world.Nodes))
+	for id, node := range world.Nodes {
+		if node.Healthy && node.FirewallMissing == "" && node.PolicyFingerprint != "" {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		compiled, needed, err := nodePolicy(goal, world, id)
+		if err != nil || needed || world.Nodes[id].PolicyFingerprint == compiled.Fingerprint() {
+			continue
+		}
+		return []Action{applyPolicy(goal, id, compiled)}
+	}
+	return nil
+}
+
+func applyPolicy(goal Goal, node string, compiled CompiledPolicy) Action {
+	return Action{
+		ID: "apply-policy-" + node, Kind: ActionApplyPolicy,
+		Target: node, Node: node, Workload: goal.Workload.Name, Policy: &compiled,
+	}
+}
+
+// staleZones proposes a zone for a node whose resolver has not yet been told
+// about the currently serving endpoints.
 //
 // Publishing to every healthy node rather than only those running the workload
 // is deliberate: a caller anywhere in the cluster must be able to resolve the
-// name, including from a node that holds no replica of it.
+// name, including from a node that holds no replica of it. One node per round
+// keeps each proposal small and lets a failure be observed before the next node
+// is touched.
 func staleZones(goal Goal, world World) []Action {
-	ports := map[string]int{goal.Workload.Name: goal.Workload.Port}
-	directory := BuildDirectory(world, ports)
+	directory := BuildDirectory(world, WorkloadPorts(world.sharing(goal)))
 	if len(directory[goal.Workload.Name].Endpoints) == 0 {
 		// Nothing is serving yet, so there is no name worth publishing.
 		return nil
@@ -444,16 +478,16 @@ func staleZones(goal Goal, world World) []Action {
 
 	nodes := make([]string, 0, len(world.Nodes))
 	for id, node := range world.Nodes {
-		if node.Healthy {
+		if node.Healthy && !node.ResolverMissing {
 			nodes = append(nodes, id)
 		}
 	}
 	sort.Strings(nodes)
 
-	actions := make([]Action, 0, len(nodes))
 	for _, id := range nodes {
-		zone := goalZone(goal, world, id)
-		if len(zone.Records) == 0 {
+		zone := nodeZone(goal, world, id)
+		if len(zone.Records) == 0 && world.Nodes[id].ZoneFingerprint == "" {
+			// Nothing to serve, and nothing served before that has to go.
 			continue
 		}
 		if world.Nodes[id].ZoneFingerprint == zone.Fingerprint() {
@@ -461,18 +495,12 @@ func staleZones(goal Goal, world World) []Action {
 			// churn the gateway and resolver both have to absorb.
 			continue
 		}
-		zoneCopy := zone
-		actions = append(actions, Action{
+		return []Action{{
 			ID: "publish-zone-" + id, Kind: ActionPublishZone,
-			Target: id, Node: id, Workload: goal.Workload.Name, Zone: &zoneCopy,
-		})
+			Target: id, Node: id, Workload: goal.Workload.Name, Zone: &zone,
+		}}
 	}
-	// One node per round keeps each proposal small and lets a failure be
-	// observed before the next node is touched.
-	if len(actions) > 1 {
-		actions = actions[:1]
-	}
-	return actions
+	return nil
 }
 
 // routeNode picks the node that will serve a route. Routes are published by the
@@ -566,27 +594,4 @@ func volumeInFlight(goal Goal, world World) string {
 		}
 	}
 	return ""
-}
-
-// compileGoalPolicy renders the ruleset a goal's declared policy implies for
-// one node. The network agent proposes it and the kernel recompiles it to
-// authorize the proposal, so both sides must derive it identically; that is
-// why it lives in one place.
-func compileGoalPolicy(goal Goal, world World, node string) (CompiledPolicy, error) {
-	if goal.Workload.Policy == nil {
-		return CompiledPolicy{}, fmt.Errorf("goal %q declares no network policy", goal.ID)
-	}
-	policy := *goal.Workload.Policy
-	if policy.Workload == "" {
-		policy.Workload = goal.Workload.Name
-	}
-	ports := map[string]int{goal.Workload.Name: goal.Workload.Port}
-	return CompilePolicies(world, ports, []NetworkPolicy{policy}, node)
-}
-
-// goalZone renders the service names a goal publishes to one node, shared by
-// the agent that proposes the zone and the kernel that authorizes it.
-func goalZone(goal Goal, world World, node string) ServiceZone {
-	ports := map[string]int{goal.Workload.Name: goal.Workload.Port}
-	return BuildServiceZone(world, ports, node)
 }
