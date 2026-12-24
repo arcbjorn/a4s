@@ -105,8 +105,8 @@ Build:
 Avoid transparent cross-node allocation IP routing initially. Route named
 services through node gateways over Tailscale.
 
-Adapters exist. Namespace creation, multi-goal composition, policy
-enforcement and independent route measurement remain open.
+Adapters exist and have run on one live node. Policy enforcement on container
+traffic remains open, and so does everything that takes a second node.
 
 The exit test uses two services on two nodes. Resolve both names, verify
 allowed and denied traffic, remove a route and recover certificates after
@@ -125,8 +125,8 @@ Build:
 - Canary rollout and operator-approved rollback.
 
 Git ingestion, schedule validation, secret staging, canary calculations,
-logs, metrics and operator tools exist. Due-time gating, job completion,
-mount verification and live traffic weighting remain open.
+logs, metrics, operator tools and scheduled jobs exist. Mount verification
+remains open.
 
 Rollback requires operator approval. The recipe format and Kubernetes
 importer are deprioritized per [ADR 0003](decisions/0003-no-kubernetes-api-compatibility.md).
