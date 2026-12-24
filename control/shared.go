@@ -160,6 +160,7 @@ func (w World) ServiceZone(node string) ServiceZone { return zoneFor(w, w.goals,
 // A node that had rules and has connected again since is not one of them: it is
 // sent the rules at once, and a name must not vanish with every reconnect.
 func zoneFor(world World, goals []Goal, node string) ServiceZone {
+	world = withoutSuperseded(world, goals...)
 	policed := make(map[string]bool)
 	for _, goal := range goals {
 		policed[goal.Workload.Name] = goal.Workload.Policy != nil
