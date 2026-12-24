@@ -2,9 +2,14 @@ package node
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
@@ -26,6 +31,15 @@ type ContainerSpec struct {
 	LogPath         string
 	NoNewPrivileges bool
 	Capabilities    []string
+	// Command replaces the image's entrypoint and its default arguments, Args
+	// replaces the default arguments, and Env holds NAME=value pairs that add to
+	// the image's environment or override it.
+	Command []string
+	Args    []string
+	Env     []string
+	// FileMounts are the node's own files bound read-only into the container:
+	// the workload's configuration, and the resolver and hosts files.
+	FileMounts []FileMountSpec
 	// VolumeMounts are durable storage bound into the container.
 	VolumeMounts []VolumeMountSpec
 	// SecretMounts are host paths bound read-only into the container. Material
@@ -33,7 +47,7 @@ type ContainerSpec struct {
 	// passed through the control plane.
 	SecretMounts []SecretMountSpec
 	// Namespace is the CNI-created network namespace the container must join.
-	// Empty means the container keeps the runtime default, which is only
+	// Empty means a new namespace with nothing in it but loopback, which is only
 	// appropriate for a workload that serves no port.
 	Namespace string
 	// Seccomp requests the runtime's default seccomp profile, which blocks the
@@ -59,6 +73,16 @@ type ContainerSpec struct {
 	UserNamespace bool
 	HostUIDBase   uint32
 	UIDMapSize    uint32
+}
+
+// Fingerprint identifies a spec. The backend records it on the container it
+// builds, which is how a container left from an interrupted start is told from
+// the one now asked for.
+func (s ContainerSpec) Fingerprint() string {
+	// Strings, numbers, and lists of them always marshal.
+	raw, _ := json.Marshal(s)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
 
 // SandboxProfile is the host-level container hardening the node applies to every
@@ -103,6 +127,12 @@ type SecretMountSpec struct {
 	Destination string
 }
 
+// FileMountSpec binds one file the node wrote into a container.
+type FileMountSpec struct {
+	Source      string
+	Destination string
+}
+
 type BackendTask struct {
 	PID            uint32
 	AlreadyRunning bool
@@ -110,7 +140,12 @@ type BackendTask struct {
 
 type ContainerBackend interface {
 	Pull(context.Context, string) (string, error)
+	// Create makes sure a container built from exactly this spec exists, and
+	// reports whether it had to build one. A container left with another spec is
+	// replaced unless its task is running.
 	Create(context.Context, ContainerSpec) (bool, error)
+	// Start starts the container's task. A task that already exited is cleared
+	// first, so this also restarts a crashed one.
 	Start(context.Context, string, string) (BackendTask, error)
 	// Stop signals the task and waits up to the kill deadline before killing it.
 	// It reports the observed exit code and whether the task was already absent.
@@ -155,6 +190,17 @@ type ContainerRuntime struct {
 	// Sandbox is the host hardening applied to every container this runtime
 	// creates. The zero value means DefaultSandboxProfile.
 	Sandbox SandboxProfile
+	// FileRoot is where the node writes the files it binds into containers.
+	// Without it a workload that declares files is refused.
+	FileRoot string
+	// Nameservers are the resolvers every allocation is given, in order.
+	Nameservers []string
+
+	mu sync.Mutex
+	// reserved holds allocations that were created here, for a node that keeps
+	// no desired state. A dispatcher with desired state starts from that record
+	// instead, which survives a restart of this process.
+	reserved map[string]DesiredAllocation
 }
 
 func NewContainerRuntime(backend ContainerBackend) *ContainerRuntime {
@@ -218,36 +264,28 @@ func (r *ContainerRuntime) Execute(ctx context.Context, action control.Action) (
 		if action.Resources.CPUMillis <= 0 || action.Resources.MemoryMB <= 0 {
 			return control.Evidence{}, fmt.Errorf("create allocation requires positive resource limits")
 		}
-		created, err := r.backend.Create(ctx, ContainerSpec{
-			VolumeMounts:    r.volumeMounts(action.Target),
-			SecretMounts:    r.secretMounts(action.Target),
-			Namespace:       r.Namespace(action.Target),
-			ID:              action.Target,
-			Workload:        action.Workload,
-			Image:           action.Image,
-			Resources:       action.Resources,
-			SnapshotKey:     action.Target + "-rootfs",
-			LogPath:         action.Target + ".log",
-			NoNewPrivileges: true,
-			Capabilities:    []string{},
-			// Hardening comes from the node's profile, never from the action, so
-			// an authorized proposal cannot ask to be confined less.
-			Seccomp:       r.Sandbox.Seccomp,
-			AppArmor:      r.Sandbox.AppArmor,
-			User:          r.Sandbox.User,
-			ReadOnlyRoot:  r.Sandbox.ReadOnlyRoot,
-			UserNamespace: r.Sandbox.UserNamespace,
-			HostUIDBase:   r.Sandbox.HostUIDBase,
-			UIDMapSize:    r.Sandbox.UIDMapSize,
-		})
-		if err != nil {
-			return control.Evidence{}, fmt.Errorf("create allocation %q: %w", action.Target, err)
+		if _, err := imageDigest(action.Image); err != nil {
+			return control.Evidence{}, err
 		}
+		if action.Launch != nil && len(action.Launch.Files) > 0 && r.FileRoot == "" {
+			return control.Evidence{}, fmt.Errorf("allocation %q declares files, and this node has nowhere to write them", action.Target)
+		}
+		// Creating reserves the identity and nothing more. A container's mounts
+		// and namespace are fixed when it is built, and they do not exist yet:
+		// the steps that make them name this allocation. Building it here was
+		// how a workload came to run without its network, data, and secrets.
+		r.mu.Lock()
+		if r.reserved == nil {
+			r.reserved = make(map[string]DesiredAllocation)
+		}
+		_, repeated := r.reserved[action.Target]
+		r.reserved[action.Target] = reservation(action)
+		r.mu.Unlock()
 		return control.Evidence{
 			Kind:   "allocation.created",
 			Target: action.Target,
 			Observed: map[string]string{
-				"created": fmt.Sprintf("%t", created),
+				"created": fmt.Sprintf("%t", !repeated),
 				"image":   action.Image,
 			},
 		}, nil
@@ -256,18 +294,13 @@ func (r *ContainerRuntime) Execute(ctx context.Context, action control.Action) (
 		if action.Target == "" {
 			return control.Evidence{}, fmt.Errorf("start allocation requires target")
 		}
-		task, err := r.backend.Start(ctx, action.Target, action.Target+".log")
-		if err != nil {
-			return control.Evidence{}, fmt.Errorf("start allocation %q: %w", action.Target, err)
+		r.mu.Lock()
+		entry, ok := r.reserved[action.Target]
+		r.mu.Unlock()
+		if !ok {
+			return control.Evidence{}, fmt.Errorf("allocation %q was never created on this node", action.Target)
 		}
-		return control.Evidence{
-			Kind:   "allocation.running",
-			Target: action.Target,
-			Observed: map[string]string{
-				"pid":             fmt.Sprintf("%d", task.PID),
-				"already_running": fmt.Sprintf("%t", task.AlreadyRunning),
-			},
-		}, nil
+		return r.Launch(ctx, entry)
 
 	case control.ActionStopAllocation:
 		if action.Target == "" {
@@ -295,6 +328,12 @@ func (r *ContainerRuntime) Execute(ctx context.Context, action control.Action) (
 		if err != nil {
 			return control.Evidence{}, fmt.Errorf("delete allocation %q: %w", action.Target, err)
 		}
+		if err := r.removeFiles(action.Target); err != nil {
+			return control.Evidence{}, err
+		}
+		r.mu.Lock()
+		delete(r.reserved, action.Target)
+		r.mu.Unlock()
 		return control.Evidence{
 			Kind:   control.EvidenceAllocationDeleted,
 			Target: action.Target,
@@ -309,6 +348,103 @@ func (r *ContainerRuntime) Execute(ctx context.Context, action control.Action) (
 	default:
 		return control.Evidence{}, fmt.Errorf("container runtime does not support action kind %q", action.Kind)
 	}
+}
+
+// reservation is the node's record of an authorized create action.
+func reservation(action control.Action) DesiredAllocation {
+	entry := DesiredAllocation{
+		ID: action.Target, Workload: action.Workload, Image: action.Image,
+		Resources: action.Resources, Launch: action.Launch,
+		Probe: control.ProbeTarget{
+			Allocation: action.Target, Kind: probeKindFor(action.Port), Port: action.Port,
+		},
+	}
+	return entry.clone()
+}
+
+// Launch builds the container from the node's record and starts it.
+//
+// It is the only way a task comes to run: the server's start, the restart after
+// a crash, and the return after a reboot all end here, so none of them can
+// assemble something the others would not. Repeating it is safe. A container
+// that already matches is kept, and a running task is reported as it is.
+func (r *ContainerRuntime) Launch(ctx context.Context, entry DesiredAllocation) (control.Evidence, error) {
+	if r == nil || r.backend == nil {
+		return control.Evidence{}, fmt.Errorf("container runtime is not initialized")
+	}
+	spec, err := r.containerSpec(entry)
+	if err != nil {
+		return control.Evidence{}, fmt.Errorf("start allocation %q: %w", entry.ID, err)
+	}
+	if _, err := r.backend.Create(ctx, spec); err != nil {
+		return control.Evidence{}, fmt.Errorf("start allocation %q: build container: %w", entry.ID, err)
+	}
+	task, err := r.backend.Start(ctx, entry.ID, spec.LogPath)
+	if err != nil {
+		return control.Evidence{}, fmt.Errorf("start allocation %q: %w", entry.ID, err)
+	}
+	return control.Evidence{
+		Kind:   "allocation.running",
+		Target: entry.ID,
+		Observed: map[string]string{
+			"pid":             fmt.Sprintf("%d", task.PID),
+			"already_running": fmt.Sprintf("%t", task.AlreadyRunning),
+		},
+	}, nil
+}
+
+// containerSpec assembles what the container is built from, and refuses when
+// anything the server authorized for it is not in place. A workload that starts
+// without its data writes to a directory nobody keeps, and one that starts
+// without its network is running and unreachable.
+func (r *ContainerRuntime) containerSpec(entry DesiredAllocation) (ContainerSpec, error) {
+	spec := ContainerSpec{
+		VolumeMounts:    r.volumeMounts(entry.ID),
+		SecretMounts:    r.secretMounts(entry.ID),
+		Namespace:       r.Namespace(entry.ID),
+		ID:              entry.ID,
+		Workload:        entry.Workload,
+		Image:           entry.Image,
+		Resources:       entry.Resources,
+		SnapshotKey:     entry.ID + "-rootfs",
+		LogPath:         entry.ID + ".log",
+		NoNewPrivileges: true,
+		Capabilities:    []string{},
+		// Hardening comes from the node's profile, never from the action, so
+		// an authorized proposal cannot ask to be confined less.
+		Seccomp:       r.Sandbox.Seccomp,
+		AppArmor:      r.Sandbox.AppArmor,
+		User:          r.Sandbox.User,
+		ReadOnlyRoot:  r.Sandbox.ReadOnlyRoot,
+		UserNamespace: r.Sandbox.UserNamespace,
+		HostUIDBase:   r.Sandbox.HostUIDBase,
+		UIDMapSize:    r.Sandbox.UIDMapSize,
+	}
+	if entry.Probe.Port > 0 && spec.Namespace == "" {
+		return ContainerSpec{}, fmt.Errorf("it serves port %d and has no network", entry.Probe.Port)
+	}
+	for _, ref := range entry.Volumes {
+		if !slices.ContainsFunc(spec.VolumeMounts, func(m VolumeMountSpec) bool { return m.Destination == ref.MountPath }) {
+			return ContainerSpec{}, fmt.Errorf("volume %q is not attached to it", ref.Name)
+		}
+	}
+	for _, ref := range entry.Secrets {
+		if !slices.ContainsFunc(spec.SecretMounts, func(m SecretMountSpec) bool { return m.Destination == ref.MountPath }) {
+			return ContainerSpec{}, fmt.Errorf("secret %q is not mounted for it", ref.Name)
+		}
+	}
+	if launch := entry.Launch; launch != nil {
+		spec.Command, spec.Args = slices.Clone(launch.Command), slices.Clone(launch.Args)
+		for _, variable := range launch.Env {
+			spec.Env = append(spec.Env, variable.Name+"="+variable.Value)
+		}
+	}
+	files, err := r.writeFiles(entry)
+	if err != nil {
+		return ContainerSpec{}, err
+	}
+	spec.FileMounts = files
+	return spec, nil
 }
 
 // ImageCollector is the optional backend capability that reclaims image
