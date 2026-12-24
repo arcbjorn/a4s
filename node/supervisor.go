@@ -30,6 +30,10 @@ const (
 type Supervisor struct {
 	Runtime *ContainerRuntime
 	Desired *DesiredState
+	// Resume starts an allocation again after putting back what it needs. The
+	// node sets it to its composite runtime, which owns the network and the
+	// secrets. Without it only the container is started.
+	Resume func(context.Context, string) (control.Evidence, error)
 	// Agents reports agent spend, which the supervisor forwards as evidence. A
 	// budget the control plane never hears about cannot bound anything above the
 	// node, so metering has to reach the world view on the same schedule as
@@ -152,13 +156,9 @@ func (s *Supervisor) reconcileOne(ctx context.Context, entry DesiredAllocation) 
 	if state.Running {
 		return observations, nil
 	}
-	if !state.Exists {
-		// The container is gone entirely. Recreating it would require pulling and
-		// building a spec, which is the control plane's job, so the node reports
-		// the fact and waits rather than inventing a replacement.
-		return append(observations, s.failure(entry, state, "container is absent")), nil
-	}
-
+	// A container that is gone entirely is built again. The record holds
+	// everything the server authorized for it, so nothing here is invented, and
+	// the same path repairs a start that was interrupted halfway.
 	now := s.now()
 	// An agent that spent its ceiling did not crash; it finished. Restarting it
 	// would burn a fresh ceiling to reach the same exhausted state, so the node
@@ -172,7 +172,9 @@ func (s *Supervisor) reconcileOne(ctx context.Context, entry DesiredAllocation) 
 		return append(observations, s.failure(entry, state, "restart budget exhausted")), nil
 	}
 
-	if _, err := s.Runtime.backend.Start(ctx, entry.ID, entry.ID+".log"); err != nil {
+	if err := s.resume(ctx, entry); errors.Is(err, errWithdrawn) {
+		return observations, nil
+	} else if err != nil {
 		return append(observations, s.failure(entry, state, "restart failed: "+err.Error())), nil
 	}
 	if err := s.Desired.recordRestart(entry.ID); err != nil {
@@ -188,6 +190,15 @@ func (s *Supervisor) reconcileOne(ctx context.Context, entry DesiredAllocation) 
 	}
 	s.emit(restarted)
 	return append(observations, restarted), nil
+}
+
+func (s *Supervisor) resume(ctx context.Context, entry DesiredAllocation) error {
+	if s.Resume != nil {
+		_, err := s.Resume(ctx, entry.ID)
+		return err
+	}
+	_, err := s.Runtime.Launch(ctx, entry)
+	return err
 }
 
 // observeQueues measures the depth of every queue this node serves.
