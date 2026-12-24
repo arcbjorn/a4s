@@ -197,7 +197,7 @@ ExecStart=/opt/a4s/bin/a4s node --node-id $NODE_ID \\
     --ledger /var/lib/a4s/node-ledger.jsonl --desired-state /var/lib/a4s/desired-state.jsonl \\
     --log-dir /var/log/a4s/allocations --cni-bin /opt/a4s/cni --cni-conf /etc/a4s/cni \\
     --subnet $SUBNET --service-subnet $SERVICE_SUBNET \\
-    --gateway-admin 127.0.0.1:2019 --seccomp --log-format json
+    --gateway-admin 127.0.0.1:2019 --gateway-upstreams /run/a4s-gateway --seccomp --log-format json
 StateDirectory=a4s
 StateDirectoryMode=0700
 LogsDirectory=a4s/allocations
