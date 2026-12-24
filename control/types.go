@@ -378,6 +378,9 @@ type World struct {
 	retries *Retries
 	// goals are the accepted goals that share this world's nodes. See WithGoals.
 	goals []Goal
+	// limits is the policy plans will be judged by, for a choice that depends on
+	// whether something would be allowed at all. Not an observation either.
+	limits *Policy
 	// ObservedAt is the time this snapshot represents. Freshness checks compare
 	// perishable observations against it, so evaluation is deterministic and
 	// does not depend on a hidden call to the system clock.
@@ -801,6 +804,15 @@ func (a *Allocation) ReadyFor(now time.Time) time.Duration {
 		return 0
 	}
 	return now.Sub(a.ReadySince)
+}
+
+// servedPort is the port this allocation listens on. The goal's may already be
+// another one, for the copy that is to replace it.
+func (a *Allocation) servedPort(declared int) int {
+	if a.Port > 0 {
+		return a.Port
+	}
+	return declared
 }
 
 type AllocationPhase string
