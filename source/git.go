@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -104,6 +105,8 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 	}
 
 	result := Result{Commit: commit, Message: message, Changed: true}
+	goals := make(map[string]control.Goal)
+	var pending []string
 	sort.Strings(files)
 	for _, file := range files {
 		if !isGoalDocument(file) {
@@ -119,11 +122,29 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 			result.reject(file, err.Error())
 			continue
 		}
-		if err := r.Submitter.Submit(goal); err != nil {
-			result.reject(file, err.Error())
-			continue
+		goals[file] = goal
+		pending = append(pending, file)
+	}
+	// Whether a goal is accepted can depend on another one in the same commit:
+	// one gives a workload up and the other takes it over. File order must not
+	// decide that, so what was refused is tried again for as long as something
+	// else is still being accepted.
+	for len(pending) > 0 {
+		refused := make(map[string]error)
+		for _, file := range pending {
+			if err := r.Submitter.Submit(goals[file]); err != nil {
+				refused[file] = err
+				continue
+			}
+			result.Goals = append(result.Goals, goals[file].ID)
 		}
-		result.Goals = append(result.Goals, goal.ID)
+		if len(refused) == len(pending) {
+			for file, err := range refused {
+				result.reject(file, err.Error())
+			}
+			break
+		}
+		pending = slices.DeleteFunc(pending, func(file string) bool { return refused[file] == nil })
 	}
 
 	if len(result.Goals) == 0 && len(result.Rejected) > 0 {
