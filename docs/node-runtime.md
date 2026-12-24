@@ -181,10 +181,32 @@ The names are kept in the file named by `--dns-state`. After a restart the node
 serves them again at once, without the server, just as it brings its workloads
 back. The server sends the current ones when it is connected.
 
-Firewall rules are not kept. After a reboot the node has none until the server
-has sent them again, and the workloads that are already running are unfiltered
-until then. The present ruleset also denies traffic to the host itself, so
-loading it at boot without a server could lock an operator out for good.
+## Network policy
+
+The rules of an allocation are in its own network namespace, in the table
+`inet a4s`. Everything it sends or receives passes there, whatever network
+`--cni-conf` describes, and a container has no capability to change them. The
+host's own firewall is not involved. Nothing here can lock an operator out, and
+reloading the host's rules does not open a workload.
+
+`--nft` is the path or name of nft, and `nft` by default. With `--nft ""`, or where
+it is not installed, the node says that it has no firewall and gets no workload that
+has a policy. `--nft-dry-run` accepts a policy and enforces nothing.
+
+The rules are put in place after the network is attached and before the process
+starts, on every start. The same step gives the neighbours the new address, so an
+address that changes hands is trusted by nobody for its former owner. If any of
+this fails, the process is not started.
+
+The policy is kept in the file named by `--policy-state`. After a reboot the node
+filters its workloads without the server. If the file is damaged, no workload is
+started until the server has sent the policy again.
+
+To see what a workload may do, and how many packets were refused:
+
+```bash
+nsenter --net=/run/a4s/netns/web-0 nft list table inet a4s
+```
 
 ## Private registries
 
