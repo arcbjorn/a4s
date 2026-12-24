@@ -767,8 +767,8 @@ emulated processor a start took 40 seconds, most of it for loading seccomp, and 
 answer from a service was too slow for a probe. With 1000 it was ready at once.
 
 Not covered: more than two machines, a real tailnet, a public certificate, canary
-weights in Caddy, user namespaces, load, and hardware that is not emulated. It was done by hand and is
-not in CI, except for the packet test of the network policy.
+weights in Caddy, user namespaces, load, and hardware that is not emulated. It was
+done by hand and is not in CI, except for the packet test of the network policy.
 
 ## Next milestone
 
