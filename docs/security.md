@@ -205,7 +205,8 @@ schemas. Each a4s adapter exposes a smaller contract.
   so a retry with fresh timestamps is recognized while a key reused for
   different work is refused.
 - A local lease check rejects a different lease on a held target until
-  envelope expiry. The table is process-local.
+  envelope expiry, except for the same goal's next plan, built on a newer
+  world revision. The table is process-local.
 
 ### Node enrollment
 
@@ -404,6 +405,9 @@ Secret values must never appear in:
 - Evidence maps.
 - Events, log messages, filenames, or labels.
 - Container command-line arguments when avoidable.
+- A goal's `env`, `args`, `command`, or `files`. The event log keeps goals in
+  plain text forever, and containerd keeps the environment on disk. Validation
+  refuses the obvious cases, which catches mistakes and not intent.
 
 This is implemented. `SecretRef` carries a name, version, and mount path, and
 has no field capable of holding a value: a struct with nowhere to put a secret
@@ -418,8 +422,12 @@ performs this encryption; it reads the material from a file rather than an
 argument, because a command line is visible in shell history and process
 listings.
 
-The node decrypts into a tmpfs directory at mode `0400` and binds it read-only,
-`nosuid`, `nodev`, `noexec` into the container. Deleting an allocation removes
+The node decrypts into a tmpfs directory that only root may enter, and binds the
+file read-only, `nosuid`, `nodev`, `noexec` into the container. The file itself
+has mode `0444`: containers run without the capability to override file
+permissions, so an image with its own user could not read a file of root's.
+Every process in the container can read it, and no other user of the host can
+reach it. Deleting an allocation removes
 its material. Evidence reports the name, version, and mount path only.
 
 `SecretMaterial` refuses to marshal and renders as `[redacted]` under every
@@ -430,6 +438,11 @@ Redaction is tested by running a real reconciliation with a secret and scanning
 every serialized artifact — goal, world, events, plan, explanation, diagnosis —
 for the value. That catches a future field that carries material, not just
 today's paths.
+
+The login for a private image registry is a sealed secret of the node, named in
+its `--registry-logins` file and never in a goal. A goal could otherwise ask for
+an image with a login that belongs to another workload. A login that cannot be
+read fails the pull. It never falls back to an anonymous one.
 
 Remaining gaps: material is not zeroed from process memory after writing, and
 rotation replaces the allocation rather than remounting in place.
