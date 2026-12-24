@@ -46,7 +46,7 @@ type RecordingProjector interface {
 }
 
 // ReadinessExtender is implemented by projections that can prolong a readiness
-// observation without recording it.
+// observation, or one of a route, without recording it.
 //
 // It reports false for an observation that would change anything else, which
 // then has to be projected and recorded like any other.
@@ -71,6 +71,10 @@ type Engine struct {
 	// one being driven. Names and firewall rules are replaced for a whole node
 	// at a time, so what is right for one goal depends on the others.
 	Goals func() []Goal
+	// Standing, when set, reports why the goal being driven should not be driven
+	// any further. An operator can withdraw or change it while a plan made for
+	// it is still being carried out.
+	Standing func() error
 	// Runs, when set, leaves out of the record a run that changed nothing and
 	// said only what the goal's previous run said.
 	Runs *RunHistory
@@ -243,6 +247,9 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 		return err
 	}
 	for round := 0; round < maxRounds; round++ {
+		if err := e.standing(); err != nil {
+			return err
+		}
 		// An operator-approved rollback changes which image the goal means. It
 		// is resolved once per round, before anything reads the goal, so every
 		// agent and validator in the round works from the same version.
@@ -278,7 +285,7 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 		// upkeep are asked first, and the rest only once that has changed
 		// something.
 		achieved := goalAchieved(effective, e.observedWorld())
-		progress := false
+		progress, stopped := false, false
 		for _, agent := range e.Agents {
 			if achieved && !progress && !agent.Descriptor().Upkeep {
 				continue
@@ -342,13 +349,22 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 			if bound, ok := e.Executor.(BoundExecutor); ok {
 				bound.Bind(goal.ID, proposal.ID, proposal.BasedOnRevision, leaseID)
 			}
-			executed, err := e.executeProposal(effective, proposal, leaseID)
+			executed, err := e.executeProposal(goal, effective, proposal, leaseID)
 			if executed {
 				progress = true
+			}
+			// The world moved under the plan. What is left of it is dropped, and
+			// the next round plans from the world as it is now.
+			var overtaken *PlanStopped
+			if stopped = errors.As(err, &overtaken); stopped {
+				break
 			}
 			if err != nil {
 				return err
 			}
+		}
+		if stopped {
+			continue
 		}
 		if !progress && achieved {
 			return e.record(Event{Type: EventGoalAchieved, Actor: "verifier", GoalID: goal.ID, Message: "goal conditions verified from current world evidence"})
@@ -381,12 +397,19 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 
 // executeProposal runs an authorized plan and reports whether it mutated
 // anything. The lease is released on every exit path, so a failed plan does not
-// strand its targets until expiry.
-func (e *Engine) executeProposal(goal Goal, proposal Proposal, leaseID string) (bool, error) {
+// strand its targets until expiry. The accepted goal is given as well as the
+// one the plan was made for, which an approved rollback can make differ.
+func (e *Engine) executeProposal(accepted, goal Goal, proposal Proposal, leaseID string) (bool, error) {
 	defer e.Leases.Release(leaseID)
 
 	progress := false
 	for _, action := range proposal.Actions {
+		if err := e.stillAuthorized(accepted, goal, proposal, action, leaseID); err != nil {
+			if recordErr := e.record(Event{Type: EventProposalDenied, Actor: "policy-kernel", GoalID: goal.ID, ProposalID: proposal.ID, ActionID: action.ID, Target: action.Target, Kind: string(action.Kind), Message: err.Error()}); recordErr != nil {
+				return progress, recordErr
+			}
+			return progress, err
+		}
 		// An action whose node is known to be out of contact is not dispatched.
 		// Recording it as though it were would leave a dispatch with no
 		// completion, which history reads as a node that may have acted without
@@ -598,6 +621,45 @@ func (e *Engine) refreshReadiness(goal Goal) error {
 			}
 		}
 	}
+	return e.refreshRoute(goal)
+}
+
+// refreshRoute makes another request through the gateway that serves a goal's
+// route. Like readiness, the answer is only good for a while, and only a change
+// of the verdict is worth recording.
+func (e *Engine) refreshRoute(goal Goal) error {
+	if goal.Route == nil {
+		return nil
+	}
+	check := Check{Kind: CheckRouteReachable, Target: goal.Route.Host, Want: "true"}
+	for _, prober := range e.Probers {
+		before := e.observedWorld()
+		route := before.Routes[check.Target]
+		if route == nil || route.Workload != goal.Workload.Name {
+			return nil
+		}
+		evidence, ok := prober.Probe(before, check)
+		if !ok {
+			continue
+		}
+		if err := admitProbe(before, check, evidence); err != nil {
+			return fmt.Errorf("refuse measurement of route %q: %w", check.Target, err)
+		}
+		if extender, ok := e.World.(ReadinessExtender); ok && extender.ExtendReadiness(evidence) {
+			continue
+		}
+		projectErr, recordErr := e.accept(Event{
+			Type: EventObservationRecorded, Actor: "prober", GoalID: goal.ID,
+			Target: check.Target, Kind: evidence.Kind, Message: evidence.Kind,
+			Evidence: &evidence,
+		})
+		if projectErr != nil {
+			return fmt.Errorf("project measurement of route %q: %w", check.Target, projectErr)
+		}
+		if recordErr != nil {
+			return recordErr
+		}
+	}
 	return nil
 }
 
@@ -673,8 +735,12 @@ func verifyChecks(world World, checks []Check) error {
 				return fmt.Errorf("check %s for %s: observed %t, want %s", check.Kind, check.Target, observed, check.Want)
 			}
 		case CheckRouteReachable:
-			observed := world.Routes[check.Target] != nil
+			route := world.Routes[check.Target]
+			observed := route.ReachableAt(world.Now())
 			if fmt.Sprint(observed) != check.Want {
+				if route != nil && route.Problem != "" {
+					return routeProblem(route)
+				}
 				return fmt.Errorf("check %s for %s: observed %t, want %s", check.Kind, check.Target, observed, check.Want)
 			}
 		default:
@@ -765,35 +831,5 @@ func goalAchieved(goal Goal, world World) bool {
 	if ready < desiredReplicas(goal, world) || ready > authorizedReplicas(goal, world) {
 		return false
 	}
-	if !policyEnforced(goal, world) {
-		return false
-	}
-	if goal.Route == nil {
-		return true
-	}
-	return routeServed(goal, world)
-}
-
-// routeServed reports whether a goal's route is published as declared, from a
-// node that has something to serve it with.
-//
-// A gateway only forwards to replicas on its own node. A route left on a node
-// that no longer holds one answers nothing, however ready the workload is
-// elsewhere, so it has to be published again from where the workload went.
-func routeServed(goal Goal, world World) bool {
-	route := world.Routes[goal.Route.Host]
-	if route == nil || route.Workload != goal.Workload.Name ||
-		route.Port != goal.Route.Port || route.Exposure != goal.Route.Exposure {
-		return false
-	}
-	if route.Node == "" {
-		return true
-	}
-	for _, allocation := range world.Allocations {
-		if allocation.Workload == route.Workload && allocation.Node == route.Node &&
-			allocation.Phase != AllocationStopped {
-			return true
-		}
-	}
-	return false
+	return policyEnforced(goal, world) && routeServed(goal, world)
 }
