@@ -31,6 +31,14 @@ func (PlacementAgent) Descriptor() AgentDescriptor {
 }
 
 func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
+	proposal, _, err := planPlacement(goal, world)
+	return proposal, err
+}
+
+// planPlacement proposes the copies that are missing. If the next one has to
+// wait because its node does not hold the workload's network policy yet, that
+// node is returned, and the network agent sends the policy there.
+func planPlacement(goal Goal, world World) (Proposal, string, error) {
 	descriptor := (PlacementAgent{}).Descriptor()
 	proposal := Proposal{
 		ID: fmt.Sprintf("%s-r%d", descriptor.ID, world.Revision), AgentID: descriptor.ID,
@@ -78,6 +86,9 @@ func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
 		// node may have dropped the connection, or a later step have failed.
 		first := len(proposal.Actions)
 		if held != nil {
+			if checkFiltered(goal, world, held.Node) != nil {
+				return proposal, held.Node, nil
+			}
 			prepareAndStart(&proposal, goal, world, allocationID, held.Node, held, nil)
 			if placed++; trimToLimit(&proposal, first) || placed >= MaxReplicasPerProposal {
 				break
@@ -91,7 +102,7 @@ func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
 				// is all that is left.
 				break
 			}
-			return proposal, err
+			return proposal, "", err
 		}
 		// Durable data does not move. A workload whose volume already exists is
 		// pinned to that node, whatever placement would otherwise prefer.
@@ -99,7 +110,7 @@ func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
 			// A workload must not be placed while its data is in flight. The
 			// move will settle on one node, and starting before it does could
 			// attach a copy that is about to be superseded.
-			return proposal, fmt.Errorf(
+			return proposal, "", fmt.Errorf(
 				"volume %q for workload %q is being moved; wait for the handoff to finish",
 				moving, goal.Workload.Name)
 		}
@@ -110,11 +121,14 @@ func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
 				// one is. Both mean the data has to move before the workload
 				// can run, and moving it is an approved decision rather than
 				// something placement may do on its own.
-				return proposal, fmt.Errorf(
+				return proposal, "", fmt.Errorf(
 					"volume for workload %q lives on node %q, which is not available",
 					goal.Workload.Name, home)
 			}
 			node = pinned
+		}
+		if checkFiltered(goal, world, node.ID) != nil {
+			return proposal, node.ID, nil
 		}
 		var pullID string
 		if !node.Images[goal.Workload.Image] {
@@ -157,7 +171,7 @@ func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
 			break
 		}
 	}
-	return proposal, nil
+	return proposal, "", nil
 }
 
 // trimToLimit cuts a proposal down to what the kernel accepts, and reports
@@ -288,6 +302,7 @@ func selectNode(goal Goal, world World, reserved map[string]Resources,
 	bestFreeMemory := -1
 	unreachable := 0
 	crowded := 0
+	var unfiltered *PolicyUnenforced
 	for _, id := range ids {
 		node := world.Nodes[id]
 		if !node.Schedulable() || !nodeAllowed(goal.Constraints, *node) {
@@ -298,6 +313,11 @@ func selectNode(goal Goal, world World, reserved map[string]Resources,
 			// failure say "spread" rather than "capacity", which are different
 			// problems with different fixes.
 			crowded++
+			continue
+		}
+		// A workload that is to be filtered does not go where nothing filters.
+		if goal.Workload.Policy != nil && node.FirewallMissing != "" {
+			unfiltered = &PolicyUnenforced{Workload: goal.Workload.Name, Node: id, Why: node.FirewallMissing}
 			continue
 		}
 		used := node.Used.Add(reserved[id]).Add(goal.Workload.Resources)
@@ -333,6 +353,9 @@ func selectNode(goal Goal, world World, reserved map[string]Resources,
 				"every candidate failure domain already holds %d replicas of workload %q",
 				ceiling, goal.Workload.Name)
 		}
+		if unfiltered != nil {
+			return nil, unfiltered
+		}
 		return nil, fmt.Errorf("no healthy node satisfies placement and capacity constraints")
 	}
 	return selected, nil
@@ -358,11 +381,10 @@ func (NetworkAgent) Propose(goal Goal, world World) (Proposal, error) {
 		Reasoning: "publish the requested route only after every desired replica is ready",
 	}
 
-	// Firewall rules are installed before names are published. A workload
-	// reachable by name before its policy is enforced is briefly open to
-	// callers the operator never permitted.
+	// The policy goes first. A copy waits for it before it is created, and one
+	// that was already running gets no name before it is filtered.
 	if rules := stalePolicies(goal, world); len(rules) > 0 {
-		proposal.Reasoning = "install network policy on nodes whose rules are out of date"
+		proposal.Reasoning = "send the network policy to a node that does not hold the current one"
 		proposal.Actions = rules
 		return proposal, nil
 	}
@@ -401,9 +423,9 @@ func (NetworkAgent) Propose(goal Goal, world World) (Proposal, error) {
 	if len(proposal.Actions) > 0 {
 		return proposal, nil
 	}
-	if unused := unusedPolicies(goal, world); len(unused) > 0 {
-		proposal.Reasoning = "remove firewall rules from nodes where no goal needs them"
-		proposal.Actions = unused
+	if outdated := outdatedPolicies(goal, world); len(outdated) > 0 {
+		proposal.Reasoning = "bring the network policy of another node up to date"
+		proposal.Actions = outdated
 		return proposal, nil
 	}
 	// Nothing is left to do, and still nobody gets an answer.
@@ -415,18 +437,19 @@ func (NetworkAgent) Propose(goal Goal, world World) (Proposal, error) {
 	return proposal, nil
 }
 
-// stalePolicies proposes a compiled ruleset for a node running this workload
-// whose installed rules no longer match what the goals declare.
-//
-// Only nodes holding an allocation are targeted: a ruleset for a workload that
-// is not present compiles to no local rules, so sending it would be churn. One
-// node per round, like every other rollout step.
+// stalePolicies proposes the current policy for a node that runs this workload,
+// or is about to, and does not hold it. One node per round, like every other
+// rollout step.
 func stalePolicies(goal Goal, world World) []Action {
 	if goal.Workload.Policy == nil {
 		return nil
 	}
-	for _, id := range policedNodes(goal, world) {
-		compiled, _, err := nodePolicy(goal, world, id)
+	nodes := policedNodes(goal, world)
+	if _, waiting, _ := planPlacement(goal, world); waiting != "" {
+		nodes = append(nodes, waiting)
+	}
+	for _, id := range nodes {
+		compiled, err := nodePolicy(goal, world, id)
 		// What cannot be compiled, or cannot be enforced, is reported by
 		// policyObstacle once nothing else is left to install.
 		if err != nil || world.Nodes[id].FirewallMissing != "" ||
@@ -445,7 +468,7 @@ func policyObstacle(goal Goal, world World) error {
 		return nil
 	}
 	for _, id := range policedNodes(goal, world) {
-		if _, _, err := nodePolicy(goal, world, id); err != nil {
+		if _, err := nodePolicy(goal, world, id); err != nil {
 			return fmt.Errorf("network policy of workload %q: %w", goal.Workload.Name, err)
 		}
 		if why := world.Nodes[id].FirewallMissing; why != "" {
@@ -455,10 +478,10 @@ func policyObstacle(goal Goal, world World) error {
 	return nil
 }
 
-// unusedPolicies proposes removing the ruleset of a node where no goal's
-// policy applies any more. The table denies what it does not list, so one left
-// behind would go on blocking the host for a policy nobody declares.
-func unusedPolicies(goal Goal, world World) []Action {
+// outdatedPolicies proposes the current policy for any node that holds another
+// one. Whoever notices sends it, because the goal concerned may have dropped its
+// policy and ask for nothing any more, while its workload stays cut off.
+func outdatedPolicies(goal Goal, world World) []Action {
 	ids := make([]string, 0, len(world.Nodes))
 	for id, node := range world.Nodes {
 		if node.Healthy && node.FirewallMissing == "" && node.PolicyFingerprint != "" {
@@ -467,8 +490,8 @@ func unusedPolicies(goal Goal, world World) []Action {
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
-		compiled, needed, err := nodePolicy(goal, world, id)
-		if err != nil || needed || world.Nodes[id].PolicyFingerprint == compiled.Fingerprint() {
+		compiled, err := nodePolicy(goal, world, id)
+		if err != nil || world.Nodes[id].PolicyFingerprint == compiled.Fingerprint() {
 			continue
 		}
 		return []Action{applyPolicy(goal, id, compiled)}
