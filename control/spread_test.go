@@ -64,7 +64,7 @@ func TestKernelRefusesOverfillingAFailureDomain(t *testing.T) {
 	err := validateAction(goal, world, Action{
 		ID: "create-web-1", Kind: ActionCreateAllocation, Target: "web-1",
 		Workload: "web", Node: "node-b", Image: spreadImage, Replica: 1,
-		Resources: goal.Workload.Resources,
+		Resources: goal.Workload.Resources, Port: goal.Workload.Port,
 	})
 	if err == nil || !strings.Contains(err.Error(), "failure domain") {
 		t.Fatalf("expected a failure-domain denial, got %v", err)
@@ -87,7 +87,7 @@ func TestStoppedReplicaReleasesItsDomain(t *testing.T) {
 	if err := validateAction(goal, world, Action{
 		ID: "create-web-1", Kind: ActionCreateAllocation, Target: "web-1",
 		Workload: "web", Node: "node-a", Image: spreadImage, Replica: 1,
-		Resources: goal.Workload.Resources,
+		Resources: goal.Workload.Resources, Port: goal.Workload.Port,
 	}); err != nil {
 		t.Fatalf("replacing into a vacated domain was refused: %v", err)
 	}
