@@ -13,7 +13,7 @@ run by hand; it does not imply production readiness. See
 | containerd | 2.3.x, 2.4.x | The node uses the official v2 Go client. A service, its restart and a reboot were run by hand on 2.4.4. v1 is not supported: the client API differs. |
 | runc | 1.1 or later | Whatever containerd is configured to use. a4s does not invoke runc directly. |
 | CNI plugins | 1.4 or later | The node invokes the plugin binaries in `--cni-bin` through `libcni`, with its own `bridge` and `host-local` configuration unless `--cni-conf` has one. The bridge plugin needs `iptables` or `nft` for outbound NAT. Run by hand with 1.10.0. |
-| nftables | 1.0 or later | Only when `--nft` is set. The compiled ruleset uses `inet` tables and `ct state` matching. |
+| nftables | 1.0 or later | Needed for workloads with a network policy, and used where `nft` is found. The rules use an `inet` table, `ct state`, `ct direction` and `reject`. Run by hand with 1.0.9. |
 | Caddy | 2.7 or later | Only when `--gateway-admin` is set. The node drives the admin API. Weighted upstreams need the `weighted_round_robin` policy. Run by hand with 2.11.9. |
 | git | 2.30 or later | Only when `--git-remote` is set. The server invokes the binary; there is no shell involved and every call is timed out. |
 | SQLite | embedded 3.54.1 | Provided by `modernc.org/sqlite`, a pure-Go implementation. No system SQLite is used and no CGO is required. |
@@ -41,7 +41,7 @@ The node needs these when the corresponding feature is enabled:
 | --- | --- |
 | Containers | cgroup v2, overlayfs or the configured snapshotter |
 | Allocation networking | network namespaces, veth, bridge, IP forwarding |
-| Network policy | nftables with `inet` family support and `NET_ADMIN` |
+| Network policy | nftables with `inet` family support and connection tracking, `NET_ADMIN` and `SYS_ADMIN` to enter a container's network |
 | Volumes | a filesystem supporting the configured volume root |
 
 ## Verifying a host
@@ -50,14 +50,13 @@ The node needs these when the corresponding feature is enabled:
 # Toolchain and platform of a built binary.
 a4s version --json
 
-# Compile a representative ruleset and apply it to a real kernel.
+# Install network policy on a real kernel and send packets through it.
 ./scripts/check-nftables.sh
 ```
 
 The firewall test runs in a temporary network namespace. It requires root
-with `nft` and `unshare` on Linux, or Docker with bridge networking and
-permission to grant `NET_ADMIN` to a disposable container. A namespace
-creation failure stops the check.
+with `nft`, `ip` and `unshare` on Linux, or Docker with permission to run a
+disposable privileged container. A namespace creation failure stops the check.
 
 ## What is not supported
 
