@@ -1,6 +1,8 @@
 package control
 
 import (
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,68 +30,102 @@ func policyWorld() (World, map[string]int) {
 	return world, map[string]int{"api": 8000, "web": 80}
 }
 
-// The base ruleset must deny by default, or a policy that fails to compile a
-// rule would leave the workload open rather than closed.
-func TestCompiledPolicyDeniesByDefault(t *testing.T) {
+func compileOne(t *testing.T, policy NetworkPolicy) WorkloadRules {
+	t.Helper()
 	world, ports := policyWorld()
-	compiled, err := CompilePolicies(world, ports, nil, "alpha")
+	compiled, err := CompilePolicies(world, ports, []NetworkPolicy{policy}, "alpha")
 	if err != nil {
 		t.Fatalf("compile: %v", err)
 	}
-	script := compiled.Script()
-	for _, want := range []string{
-		"add table inet a4s",
-		"flush table inet a4s",
-		"policy drop",
+	if err := compiled.Validate(); err != nil {
+		t.Fatalf("the node would refuse what the kernel compiled: %v", err)
+	}
+	rules, known := compiled.For(policy.Workload)
+	if !known {
+		t.Fatalf("nothing was compiled for %q", policy.Workload)
+	}
+	return rules
+}
+
+// A policy without rules is an entry without openings, which the node denies
+// everything. Leaving the workload out would leave it open instead.
+func TestEmptyPolicyIsStillAnEntry(t *testing.T) {
+	if rules := compileOne(t, NetworkPolicy{Workload: "api"}); len(rules.Ingress)+len(rules.Egress) != 0 {
+		t.Fatalf("an empty policy opens %+v", rules)
+	}
+}
+
+// A workload is named and not resolved. Only the node knows which addresses its
+// copies have, and the same address on another node belongs to somebody else.
+func TestPolicyNamesWorkloadsAndNoAddresses(t *testing.T) {
+	policy := NetworkPolicy{Workload: "api",
+		Ingress: []IngressRule{{FromWorkload: "web", Port: 8000}},
+		Egress:  []EgressRule{{ToWorkload: "db"}}}
+	rules := compileOne(t, policy)
+	if want := []Opening{{Workload: "web", Port: 8000}}; !reflect.DeepEqual(rules.Ingress, want) {
+		t.Errorf("ingress %+v, want %+v", rules.Ingress, want)
+	}
+	if want := []Opening{{Workload: "db"}}; !reflect.DeepEqual(rules.Egress, want) {
+		t.Errorf("egress %+v, want %+v", rules.Egress, want)
+	}
+	// So where copies run is no reason to send anything again.
+	world, ports := policyWorld()
+	before, _ := CompilePolicies(world, ports, []NetworkPolicy{policy}, "alpha")
+	world.Allocations["web-0"].Node, world.Allocations["api-0"].Address = "beta", "10.42.0.77"
+	after, _ := CompilePolicies(world, ports, []NetworkPolicy{policy}, "alpha")
+	if before.Fingerprint() != after.Fingerprint() {
+		t.Error("moving a copy changes the policy of a node")
+	}
+}
+
+// "Anywhere" is the internet. The machines beside this one, the tailnet, and the
+// provider's metadata service have to be asked for by name.
+func TestWideEgressLeavesTheInsideOut(t *testing.T) {
+	for cidr, want := range map[string][]string{
+		"0.0.0.0/0":          {"10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"},
+		"10.0.0.0/7":         {"10.0.0.0/8"},
+		"10.0.0.0/8":         nil,
+		"10.1.2.0/24":        nil,
+		"169.254.169.254/32": nil,
+		"100.64.0.0/10":      nil,
+		"203.0.113.0/24":     nil,
 	} {
-		if !strings.Contains(script, want) {
-			t.Fatalf("ruleset missing %q:\n%s", want, script)
+		rules := compileOne(t, NetworkPolicy{Workload: "api", Egress: []EgressRule{{ToCIDR: cidr, Port: 443}}})
+		if got := rules.Egress[0]; got.CIDR != cidr || !slices.Equal(got.Except, want) {
+			t.Errorf("%s: got %+v, want everything but %v", cidr, got, want)
 		}
 	}
-	// Established traffic must still be allowed or nothing works at all.
-	if !strings.Contains(script, "ct state established,related accept") {
-		t.Fatalf("ruleset drops reply traffic:\n%s", script)
+	// Bits below the mask mean nothing and would only make two spellings differ.
+	rules := compileOne(t, NetworkPolicy{Workload: "api", Egress: []EgressRule{{ToCIDR: "10.1.2.3/24"}}})
+	if rules.Egress[0].CIDR != "10.1.2.0/24" {
+		t.Errorf("not canonical: %+v", rules.Egress[0])
 	}
 }
 
-// A rule naming a workload must expand to the addresses observed serving it,
-// so the rule survives replacement without being rewritten.
-func TestPolicyExpandsWorkloadNameToEndpoints(t *testing.T) {
-	world, ports := policyWorld()
-	compiled, err := CompilePolicies(world, ports, []NetworkPolicy{{
-		Workload: "api",
-		Ingress:  []IngressRule{{FromWorkload: "web", Port: 8000}},
-	}}, "alpha")
-	if err != nil {
-		t.Fatalf("compile: %v", err)
+// The node renders these values as root. It checks them although they are signed.
+func TestNodeRefusesAMalformedPolicy(t *testing.T) {
+	in := func(o Opening) CompiledPolicy {
+		return CompiledPolicy{Format: PolicyFormat, Node: "alpha",
+			Workloads: []WorkloadRules{{Workload: "api", Ingress: []Opening{o}}}}
 	}
-
-	script := compiled.Script()
-	if !strings.Contains(script, "ip saddr 10.42.0.9/32 ip daddr 10.42.0.5/32 tcp dport 8000 accept") {
-		t.Fatalf("ruleset did not expand the workload name:\n%s", script)
+	if err := in(Opening{Workload: "web", Port: 80}).Validate(); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// This is the property that makes the compiler safe: a rule naming a workload
-// with nothing serving compiles to no permission, not to a wildcard.
-func TestPolicyFailsClosedForAbsentWorkload(t *testing.T) {
-	world, ports := policyWorld()
-	compiled, err := CompilePolicies(world, ports, []NetworkPolicy{{
-		Workload: "api",
-		Ingress:  []IngressRule{{FromWorkload: "ghost", Port: 8000}},
-	}}, "alpha")
-	if err != nil {
-		t.Fatalf("compile: %v", err)
-	}
-
-	script := compiled.Script()
-	if strings.Contains(script, "accept") && strings.Contains(script, "ghost") {
-		t.Fatalf("a rule for an absent workload produced a permission:\n%s", script)
-	}
-	// Only the two established-state rules should accept anything.
-	if got := strings.Count(script, "accept"); got != 2 {
-		t.Fatalf("ruleset holds %d accepts, want only the established-state pair:\n%s",
-			got, script)
+	for name, policy := range map[string]CompiledPolicy{
+		"another format":    {Node: "alpha"},
+		"no name":           {Format: PolicyFormat, Workloads: []WorkloadRules{{}}},
+		"named twice":       {Format: PolicyFormat, Workloads: []WorkloadRules{{Workload: "a"}, {Workload: "a"}}},
+		"no peer":           in(Opening{Port: 80}),
+		"two peers":         in(Opening{Workload: "web", CIDR: "10.0.0.0/8", Port: 80}),
+		"no port":           in(Opening{Workload: "web"}),
+		"port out of range": in(Opening{Workload: "web", Port: 70000}),
+		"a statement":       in(Opening{CIDR: "10.0.0.0/8 accept\nflush ruleset\n#", Port: 80}),
+		"in an exception":   in(Opening{CIDR: "0.0.0.0/0", Except: []string{"} accept #"}, Port: 80}),
+		"exception alone":   in(Opening{Workload: "web", Except: []string{"10.0.0.0/8"}, Port: 80}),
+	} {
+		if err := policy.Validate(); err == nil {
+			t.Errorf("%s: accepted %+v", name, policy)
+		}
 	}
 }
 
@@ -116,7 +152,7 @@ func TestIngressDefaultsToDeclaredPort(t *testing.T) {
 	world, ports := policyWorld()
 	policies := []NetworkPolicy{{Workload: "api", Ingress: []IngressRule{{FromCIDR: "10.0.0.0/8"}}}}
 	got, err := CompilePolicies(world, ports, policies, "alpha")
-	if err != nil || !strings.Contains(got.Script(), "ip daddr 10.42.0.5/32 tcp dport 8000 accept") {
+	if err != nil || got.Workloads[0].Ingress[0].Port != 8000 {
 		t.Fatalf("expected only the declared port: %v, %v", got, err)
 	}
 	delete(ports, "api")
@@ -125,41 +161,8 @@ func TestIngressDefaultsToDeclaredPort(t *testing.T) {
 	}
 }
 
-func TestPolicyCompilesEgressToCIDR(t *testing.T) {
-	world, ports := policyWorld()
-	compiled, err := CompilePolicies(world, ports, []NetworkPolicy{{
-		Workload: "api",
-		Egress:   []EgressRule{{ToCIDR: "10.0.0.0/8", Port: 5432}},
-	}}, "alpha")
-	if err != nil {
-		t.Fatalf("compile: %v", err)
-	}
-	if !strings.Contains(compiled.Script(),
-		"ip saddr 10.42.0.5/32 ip daddr 10.0.0.0/8 tcp dport 5432 accept") {
-		t.Fatalf("egress rule not compiled:\n%s", compiled.Script())
-	}
-}
-
-// A workload with no allocation here produces no local rules, so a node is not
-// asked to enforce policy for something it does not run.
-func TestPolicyForRemoteWorkloadCompilesNoLocalRules(t *testing.T) {
-	world, ports := policyWorld()
-	world.Allocations["api-0"].Node = "beta"
-
-	compiled, err := CompilePolicies(world, ports, []NetworkPolicy{{
-		Workload: "api",
-		Ingress:  []IngressRule{{FromWorkload: "web", Port: 8000}},
-	}}, "alpha")
-	if err != nil {
-		t.Fatalf("compile: %v", err)
-	}
-	if strings.Contains(compiled.Script(), "10.42.0.5") {
-		t.Fatalf("compiled a rule for an allocation on another node:\n%s", compiled.Script())
-	}
-}
-
 // A malformed CIDR must be refused at compile time. Passing it through would
-// make nft reject the whole ruleset, taking every other policy down with it.
+// have the node refuse the policy of every workload.
 func TestPolicyRefusesMalformedCIDR(t *testing.T) {
 	world, ports := policyWorld()
 	_, err := CompilePolicies(world, ports, []NetworkPolicy{{
@@ -206,8 +209,7 @@ func TestCompilationIsDeterministic(t *testing.T) {
 			t.Fatal(err)
 		}
 		if next.Fingerprint() != first.Fingerprint() {
-			t.Fatalf("compilation is not deterministic:\n%s\nvs\n%s",
-				first.Script(), next.Script())
+			t.Fatalf("compilation is not deterministic:\n%+v\nvs\n%+v", first, next)
 		}
 	}
 }
@@ -228,38 +230,26 @@ func TestFingerprintChangesWithPolicy(t *testing.T) {
 	}
 }
 
-// The kernel must refuse a ruleset compiled for another node, since allocation
-// addresses are node-local.
-func TestApplyPolicyRefusesForeignRuleset(t *testing.T) {
+// A policy goes to the node it was compiled for.
+func TestApplyPolicyRefusesForeignPolicy(t *testing.T) {
 	world, _ := policyWorld()
-	err := validateApplyPolicy(Goal{ID: "g"}, world, Action{
-		ID: "apply", Kind: ActionApplyPolicy, Node: "alpha",
-		Policy: &CompiledPolicy{Node: "beta", Table: PolicyTable, Rules: []string{"x"}},
-	})
-	if err == nil {
-		t.Fatal("expected a ruleset compiled for another node to be refused")
+	world.Nodes["beta"] = &Node{ID: "beta", Healthy: true}
+	compiled, err := nodePolicy(apiPolicyGoal(), world, "beta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = validateApplyPolicy(apiPolicyGoal(), world, applyPolicy(apiPolicyGoal(), "alpha", compiled))
+	if err == nil || !strings.Contains(err.Error(), `compiled for node "beta"`) {
+		t.Fatalf("a policy for another node: %v", err)
 	}
 }
 
-// a4s owns exactly one table. A ruleset naming another would edit firewall
-// state outside the boundary a4s is allowed to manage.
-func TestApplyPolicyRefusesForeignTable(t *testing.T) {
-	world, _ := policyWorld()
-	err := validateApplyPolicy(Goal{ID: "g"}, world, Action{
-		ID: "apply", Kind: ActionApplyPolicy, Node: "alpha",
-		Policy: &CompiledPolicy{Node: "alpha", Table: "filter", Rules: []string{"x"}},
-	})
-	if err == nil {
-		t.Fatal("expected a ruleset targeting another table to be refused")
-	}
-}
-
-func TestApplyPolicyRequiresACompiledRuleset(t *testing.T) {
+func TestApplyPolicyRequiresACompiledPolicy(t *testing.T) {
 	world, _ := policyWorld()
 	if err := validateApplyPolicy(Goal{ID: "g"}, world, Action{
 		ID: "apply", Kind: ActionApplyPolicy, Node: "alpha",
 	}); err == nil {
-		t.Fatal("expected an action with no ruleset to be refused")
+		t.Fatal("expected an action with no policy to be refused")
 	}
 }
 
