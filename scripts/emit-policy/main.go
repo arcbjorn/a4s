@@ -1,46 +1,40 @@
-// Command emit-policy renders a representative compiled ruleset.
+// Command emit-policy renders a representative set of firewall rules.
 //
-// It exists so the nftables check exercises what the compiler actually emits
+// It exists so the nftables check exercises what the node actually installs
 // rather than a sample that could drift from it.
 package main
 
 import (
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/arcbjorn/a4s/control"
+	"github.com/arcbjorn/a4s/node"
 )
 
 func main() {
-	now := time.Now().UTC()
-	world := control.World{
-		Revision:   1,
-		ObservedAt: now,
-		Nodes:      map[string]*control.Node{"alpha": {ID: "alpha", Healthy: true}},
-		Allocations: map[string]*control.Allocation{
-			"api-0": {
-				ID: "api-0", Workload: "api", Node: "alpha", Address: "10.42.0.5",
-				Phase: control.AllocationRunning, Ready: true,
-				ReadyExpiresAt: now.Add(time.Hour),
-			},
-			"web-0": {
-				ID: "web-0", Workload: "web", Node: "alpha", Address: "10.42.0.9",
-				Phase: control.AllocationRunning, Ready: true,
-				ReadyExpiresAt: now.Add(time.Hour),
-			},
-		},
-	}
-	ports := map[string]int{"api": 8000, "web": 80}
-
-	compiled, err := control.CompilePolicies(world, ports, []control.NetworkPolicy{{
-		Workload: "api",
-		Ingress:  []control.IngressRule{{FromWorkload: "web", Port: 8000}},
-		Egress:   []control.EgressRule{{ToCIDR: "10.0.0.0/8", Port: 5432}},
-	}}, "alpha")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "compile:", err)
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	fmt.Print(compiled.Script())
+}
+
+func run() error {
+	compiled, err := control.CompilePolicies(control.World{}, map[string]int{"api": 8000}, []control.NetworkPolicy{{
+		Workload: "api",
+		Ingress:  []control.IngressRule{{FromWorkload: "web"}, {FromCIDR: "0.0.0.0/0", Port: 9000}},
+		Egress: []control.EgressRule{{ToWorkload: "db"}, {ToCIDR: "10.0.0.0/8", Port: 5432},
+			{ToCIDR: "0.0.0.0/0", Port: 443}},
+	}}, "alpha")
+	if err != nil {
+		return err
+	}
+	rules, _ := compiled.For("api")
+	script, err := node.RenderRules(rules, "10.42.0.1", []string{"10.42.0.1", "9.9.9.9"},
+		map[string][]string{"web": {"10.42.0.9", "10.42.0.7"}, "db": {"10.42.0.4"}})
+	if err != nil {
+		return err
+	}
+	fmt.Print(script)
+	return nil
 }
