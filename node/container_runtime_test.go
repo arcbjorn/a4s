@@ -65,6 +65,18 @@ func (f *fakeBackend) Close() error {
 	return nil
 }
 
+// createAndStart runs a create action and the start that follows it.
+func createAndStart(t *testing.T, runtime Runtime, create control.Action) {
+	t.Helper()
+	for _, action := range []control.Action{
+		create, {Kind: control.ActionStartAllocation, Target: create.Target, Workload: create.Workload},
+	} {
+		if _, err := runtime.Execute(context.Background(), action); err != nil {
+			t.Fatalf("%s: %v", action.Kind, err)
+		}
+	}
+}
+
 func TestContainerRuntimeContract(t *testing.T) {
 	backend := &fakeBackend{}
 	runtime := NewContainerRuntime(backend)
@@ -88,11 +100,13 @@ func TestContainerRuntimeContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if create.Kind != "allocation.created" || !backend.created.NoNewPrivileges || len(backend.created.Capabilities) != 0 {
-		t.Fatalf("unsafe or incorrect create contract: %+v %+v", create, backend.created)
+	if create.Kind != "allocation.created" {
+		t.Fatalf("unexpected create evidence: %+v", create)
 	}
-	if backend.created.SnapshotKey != "web-0-rootfs" {
-		t.Fatalf("unexpected snapshot key %q", backend.created.SnapshotKey)
+	// Creating reserves. The container's mounts and namespace do not exist yet,
+	// so a container built now could only be built without them.
+	if backend.created.ID != "" {
+		t.Fatalf("a container was built before the allocation was prepared: %+v", backend.created)
 	}
 
 	start, err := runtime.Execute(ctx, control.Action{Kind: control.ActionStartAllocation, Target: "web-0"})
@@ -101,6 +115,12 @@ func TestContainerRuntimeContract(t *testing.T) {
 	}
 	if start.Kind != "allocation.running" || backend.startedID != "web-0" || backend.startLog != "web-0.log" {
 		t.Fatalf("unexpected start contract: %+v", start)
+	}
+	if !backend.created.NoNewPrivileges || len(backend.created.Capabilities) != 0 {
+		t.Fatalf("unsafe container contract: %+v", backend.created)
+	}
+	if backend.created.SnapshotKey != "web-0-rootfs" {
+		t.Fatalf("unexpected snapshot key %q", backend.created.SnapshotKey)
 	}
 	if err := runtime.Close(); err != nil || !backend.closed {
 		t.Fatalf("close: err=%v closed=%t", err, backend.closed)
@@ -154,12 +174,10 @@ func TestCreateAppliesDefaultSandboxProfile(t *testing.T) {
 	backend := &fakeBackend{}
 	runtime := NewContainerRuntime(backend)
 
-	if _, err := runtime.Execute(context.Background(), control.Action{
+	createAndStart(t, runtime, control.Action{
 		Kind: control.ActionCreateAllocation, Target: "web-0", Workload: "web",
 		Image: testImage, Resources: control.Resources{CPUMillis: 100, MemoryMB: 128},
-	}); err != nil {
-		t.Fatalf("create: %v", err)
-	}
+	})
 	if !backend.created.Seccomp {
 		t.Fatal("the default profile did not request seccomp")
 	}
@@ -175,12 +193,10 @@ func TestCreateAppliesConfiguredSandboxProfile(t *testing.T) {
 		ReadOnlyRoot: true, UserNamespace: true, HostUIDBase: 100000, UIDMapSize: 65536,
 	}
 
-	if _, err := runtime.Execute(context.Background(), control.Action{
+	createAndStart(t, runtime, control.Action{
 		Kind: control.ActionCreateAllocation, Target: "web-0", Workload: "web",
 		Image: testImage, Resources: control.Resources{CPUMillis: 100, MemoryMB: 128},
-	}); err != nil {
-		t.Fatalf("create: %v", err)
-	}
+	})
 	got := backend.created
 	if !got.Seccomp || got.AppArmor != "a4s-default" || got.User != "65532:65532" {
 		t.Fatalf("confinement did not reach the backend: %+v", got)
