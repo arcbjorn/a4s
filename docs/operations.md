@@ -185,7 +185,19 @@ never the host.
 ```
 
 Two options are worth adding on most nodes. `--dns 10.42.0.1:53`, the bridge's
-address, makes service names work inside containers. `--registry-logins` names
+address, makes service names work inside containers, and lets services on
+[other nodes](node-runtime.md#services-on-other-nodes) be reached. For that, give each
+node its tailnet `address` and a free `gateway_port` in the server's inventory. Where
+the host has a firewall that denies by default, open the names and the services to
+the bridge, and the gateway port to the tailnet only:
+
+```bash
+ufw allow in on a4s0 to 10.42.0.1 port 53
+ufw allow in on a4s0 to 10.43.0.0/24
+ufw allow in on tailscale0 to any port 7443 proto tcp
+```
+
+`--registry-logins` names
 the login for each private registry; see
 [private registries](node-runtime.md#private-registries):
 
