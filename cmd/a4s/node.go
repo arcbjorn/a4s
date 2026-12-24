@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -65,8 +66,9 @@ func (c *cli) runNode(args []string) error {
 	keysetPath := flags.String("keyset", "", "controller keyset to trust (supersedes --public-key)")
 	dnsListen := flags.String("dns", "", "address to answer a4s service names on (empty disables it)")
 	dnsState := flags.String("dns-state", "/var/lib/a4s/service-zone.json", "service names kept across a restart")
-	nftCommand := flags.String("nft", "", "nft binary for network policy (empty disables enforcement)")
-	nftDryRun := flags.Bool("nft-dry-run", false, "compile policy without installing it")
+	nftCommand := flags.String("nft", "nft", "nft binary for network policy (empty disables enforcement)")
+	nftDryRun := flags.Bool("nft-dry-run", false, "accept network policy without enforcing it")
+	policyState := flags.String("policy-state", "/var/lib/a4s/network-policy.json", "network policy kept across a restart")
 	logLevel := flags.String("log-level", "info", "log verbosity: debug, info, warn, or error")
 	logFormat := flags.String("log-format", "text", "log format: text or json")
 	if err := flags.Parse(args); err != nil {
@@ -249,15 +251,32 @@ func (c *cli) runNode(args []string) error {
 		}
 	}
 
-	// Policy enforcement is opt-in per node. A node without it runs unfiltered
-	// and says so, and a goal that declares a policy is then not met on it.
-	var firewall *a4snode.Firewall
-	if *nftCommand != "" {
-		firewall = a4snode.NewFirewall(a4snode.FirewallConfig{
-			Command: *nftCommand, DryRun: *nftDryRun,
-		})
-		logger.Info("network policy enforcement enabled",
-			slog.String("nft", *nftCommand), slog.Bool("dry_run", *nftDryRun))
+	// A node without nft says so, and gets no workload that has a policy.
+	nft, err := findNft(*nftCommand)
+	if err != nil {
+		logger.Warn("this node cannot enforce network policy", slog.Any("error", err))
+	}
+	firewall := a4snode.NewFirewall(a4snode.FirewallConfig{
+		Command: nft, DryRun: *nftDryRun, Absent: nft == "",
+		StatePath: *policyState, Resolvers: containerNameservers,
+		Allocations: func() []a4snode.FilteredAllocation {
+			entries := desired.List()
+			allocations := make([]a4snode.FilteredAllocation, 0, len(entries))
+			for _, entry := range entries {
+				allocations = append(allocations, a4snode.FilteredAllocation{
+					ID: entry.ID, Workload: entry.Workload, Address: entry.Address,
+					Namespace: network.Namespace(entry.ID),
+				})
+			}
+			return allocations
+		},
+	})
+	if err := firewall.Restore(*nodeID); err != nil {
+		logger.Error("starting without network policy, and starting no workload before the server is back",
+			slog.Any("error", err))
+	} else {
+		logger.Info("network policy", slog.Int("workloads", firewall.Policed()),
+			slog.String("nft", nft), slog.Bool("dry_run", *nftDryRun))
 	}
 
 	// The resolver is what makes a service name mean the same thing from this
@@ -309,6 +328,11 @@ func (c *cli) runNode(args []string) error {
 	// where that is. Without it no service with a port ever becomes ready.
 	observer := a4snode.NewRuntimeObserver(runtime)
 	observer.Network = network
+	// What kept running while the node was away is filtered before anything else
+	// happens. What fails here is tried again with every pass of the supervisor.
+	if err := composite.SyncFirewall(ctx); err != nil {
+		logger.Warn("network policy is not in force everywhere", slog.Any("error", err))
+	}
 	jobs := a4snode.NewJobs(runtime, desired)
 
 	dispatcher := a4snode.Dispatcher{
@@ -341,7 +365,7 @@ func (c *cli) runNode(args []string) error {
 	logs := a4snode.LogRotator{Dir: *logDir, MaxBytes: *logBytes, Keep: *logKeep}
 	supervisorCtx, stopSupervisor := context.WithCancel(ctx)
 	defer stopSupervisor()
-	go superviseLoop(supervisorCtx, logger, supervisor, logs, *superviseInterval)
+	go superviseLoop(supervisorCtx, logger, composite, supervisor, logs, *superviseInterval)
 
 	if router != nil {
 		go reassertRoutes(supervisorCtx, logger, router)
@@ -397,6 +421,14 @@ func volumeRefsFor(allocation string, desired *a4snode.DesiredState) []control.V
 		return nil
 	}
 	return entry.Volumes
+}
+
+// findNft returns the path of nft, or nothing and the reason.
+func findNft(command string) (string, error) {
+	if command == "" {
+		return "", fmt.Errorf("--nft is empty")
+	}
+	return exec.LookPath(command)
 }
 
 // nameserversFor decides what containers use to look up names. This node's own
@@ -479,7 +511,7 @@ const gatewayCheckInterval = 10 * time.Second
 // superviseLoop reconciles observed local state toward the node's last
 // server-authorized desired state, once at the start and then periodically.
 // After a reboot nothing runs, so the first pass does not wait for a tick.
-func superviseLoop(ctx context.Context, logger *slog.Logger,
+func superviseLoop(ctx context.Context, logger *slog.Logger, composite *a4snode.CompositeRuntime,
 	supervisor *a4snode.Supervisor, logs a4snode.LogRotator, interval time.Duration) {
 	if interval <= 0 {
 		return
@@ -487,6 +519,9 @@ func superviseLoop(ctx context.Context, logger *slog.Logger,
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
+		if err := composite.SyncFirewall(ctx); err != nil {
+			logger.Warn("network policy is not in force everywhere", slog.Any("error", err))
+		}
 		// A pass that failed for one allocation still reports what it did for
 		// the others, so the observations are logged either way.
 		observations, err := supervisor.Reconcile(ctx)
