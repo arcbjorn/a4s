@@ -65,6 +65,9 @@ func (s *Scenario) NormalizeAndValidate() error {
 	if err := validateCanary(s.Goal); err != nil {
 		return err
 	}
+	if err := validateJobRoute(s.Goal); err != nil {
+		return err
+	}
 	if err := validateSpread(s.Goal, s.World); err != nil {
 		return err
 	}
@@ -454,12 +457,22 @@ func validateSchedule(w WorkloadSpec) error {
 	if w.Stateful || len(w.Volumes) > 0 {
 		return fmt.Errorf("a scheduled workload cannot be stateful")
 	}
-	// More completions than replicas can never be satisfied: each replica exits
-	// once per run, so the goal would be permanently unreachable.
-	if w.Schedule.RequiredCompletions() > w.Replicas {
+	// Each copy exits once per run, so more completions than replicas could never
+	// be reached. Fewer would leave open which copies have to succeed.
+	if w.Schedule.RequiredCompletions() != w.Replicas {
 		return fmt.Errorf(
-			"schedule requires %d completions but the workload runs %d replicas",
+			"schedule requires %d completions but the workload runs %d replicas; "+
+				"every copy of a job has to succeed once, so the two must be equal",
 			w.Schedule.RequiredCompletions(), w.Replicas)
+	}
+	return nil
+}
+
+// validateJobRoute refuses a route to a workload that is not there most of the
+// time.
+func validateJobRoute(goal Goal) error {
+	if goal.Workload.Schedule != nil && goal.Route != nil {
+		return fmt.Errorf("a scheduled workload cannot have a route; it runs only when it is due")
 	}
 	return nil
 }
