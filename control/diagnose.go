@@ -352,6 +352,10 @@ func suggestFor(message string, world World) string {
 		return "check that node's log; a daemon from before event log schema 3 has to be upgraded first"
 	case strings.Contains(message, "next attempt at"):
 		return "fix what the node reported; the action is tried again by itself, less often after each failure"
+	case strings.Contains(message, "the run of job"):
+		return "read the log of the copy on its node; the run is not repeated, and the next one starts when it is due"
+	case strings.Contains(message, "still working on the run"):
+		return "nothing yet; the drain goes on once the job has ended, at its deadline at the latest"
 	case strings.Contains(message, "its goal sets node_loss"):
 		return "bring the node back, or submit the goal with node_loss set to replace"
 	case strings.Contains(message, "stays on cordoned node"):
