@@ -1,6 +1,7 @@
 package control
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -75,9 +76,9 @@ func TestKernelRefusesStartWithoutAddress(t *testing.T) {
 	}
 }
 
-// A workload with no port needs no address, so it must not be blocked by the
-// network requirement.
-func TestPortlessWorkloadNeedsNoAddress(t *testing.T) {
+// A workload with no port is reached by nobody and still has to reach others: a
+// job its data, an agent its provider. Without an address it can do neither.
+func TestPortlessWorkloadGetsAnAddress(t *testing.T) {
 	scenario := validScenario()
 	scenario.Goal.Route = nil
 	if err := scenario.NormalizeAndValidate(); err != nil {
@@ -92,10 +93,8 @@ func TestPortlessWorkloadNeedsNoAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, action := range proposal.Actions {
-		if action.Kind == ActionAttachNetwork {
-			t.Fatalf("a portless workload was given a network attachment: %+v", action)
-		}
+	if !slices.ContainsFunc(proposal.Actions, func(a Action) bool { return a.Kind == ActionAttachNetwork }) {
+		t.Fatalf("a portless workload was started without a network: %+v", proposal.Actions)
 	}
 	if err := (Kernel{Policy: DefaultPolicy()}).Authorize(
 		(PlacementAgent{}).Descriptor(), goal, scenario.World, proposal); err != nil {
