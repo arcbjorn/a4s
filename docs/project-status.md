@@ -281,8 +281,9 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   set computed by the kernel from the world and checked against it, and a
   dry-run mode that reports exactly what a real run would reclaim.
 - Service directory and zone compilation for local allocation addresses
-  and remote gateway addresses. Publication across multiple goals and
-  nodes remains incomplete.
+  and remote gateway addresses. A zone holds the services of every goal and is
+  sent to each node that serves names, again after every new session. The node
+  keeps it across a restart.
 - A node-local DNS resolver serving only that zone. It never forwards, so a
   name it does not know fails rather than escaping to public DNS. Oversized
   answers set the truncation flag and count only complete A records.
@@ -290,8 +291,9 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   egress rules naming workloads or CIDRs; the compiler expands names to
   observed endpoints and fails closed when nothing is serving. Ingress
   defaults to the workload port. Only private CIDRs permit unrestricted
-  egress. The table is replaced per node, but the agent compiles one
-  goal at a time. A dry run can count as installed.
+  egress. The table is replaced per node, compiled from the policies of every
+  goal on it, and removed when none is left. A goal that declares a policy is
+  met only where it is really installed.
 - Canary weights are computed from measured readiness and hold time.
   The node router does not pass them to the gateway.
 - UTC cron parsing and schedule validation cover deadline, completions,
@@ -391,7 +393,11 @@ pair.
 
 - Durable event log opened at startup and world projection rebuilt from it, so
   recovery is the normal startup path rather than a special case.
-- Goal admission validated before acceptance.
+- Goal admission validated before acceptance. A workload, a volume and a route
+  host each belong to one goal, and a second goal for one of them is refused.
+- Changes to image, resources, launch settings, secrets, volumes, mount paths,
+  and an agent's budget and tools all replace the running copies. A goal is not
+  reported as met before that.
 - Goals held in durable history. A submission records the whole document and who
   it came from before it takes effect, so a restarted server and a promoted
   standby drive what the last one did. A goal can be withdrawn, which leaves its
@@ -521,8 +527,8 @@ a route configured to return 503.
 - Model-backed storage scheduling. The storage agent is deterministic, and its
   cadence would come from reconciliation frequency rather than an internal timer.
 - Secret rotation without a workload restart, and a Vault-backed broker. The
-  file broker and staging path exist. Changing only a secret version can
-  leave the old allocation running while the engine reports success.
+  file broker and staging path exist. Changing a secret version replaces the
+  copies that use it.
 - Kubernetes manifest importer.
 - Distributed tracing. Structured logs and metrics exist; spans do not.
 - IPv6 allocation addressing. The CNI configuration and the policy compiler
@@ -535,20 +541,15 @@ The following defects remain open after December maintenance. See the
 
 ### Kernel
 
-- Firewall rulesets and service zones are compiled per goal but installed per
-  node, so two goals with workloads on one node overwrite each other every
-  round, and a rule naming another workload never resolves.
-- Service names reach one node per goal. A zone is published to a single node each
-  round and publishing stops once the goal is met, so on a cluster with several
-  addressed nodes only the first resolves the name. A node that returns after an
-  outage can also keep an outdated zone.
-- Default-drop chains on the host's input and output hooks need verification
-  on a real host.
+- Network policy does not do its job yet. The rules sit on the host's input and
+  output hooks with a default of drop, so they deny traffic to and from the host
+  and do not see most traffic between containers. Do not use `--nft` on a host
+  that serves anything else.
+- A node has no firewall rules between a reboot and the server's next contact.
 - The server never runs the storage agent, and nothing proposes a first backup.
   Backups are not taken or re-verified on their own.
-- A workload with a volume cannot be updated to another image or moved. The old
-  replica has to release its volume before it can be deleted, and no agent
-  proposes that, even with a `destroy-stateful` approval.
+- A workload with a volume is updated only with a `destroy-stateful` approval,
+  although an update destroys no data. It cannot be moved to another node.
 - A replica that is recorded as running and keeps measuring unready is not
   replaced. That includes one whose stop was carried out but whose answer was
   lost, if the goal is changed back before the stop is tried again.
@@ -611,9 +612,9 @@ The following defects remain open after December maintenance. See the
   leases yet.
 - The file ledger records success after host mutation. Recovery in that
   interval depends on how each adapter detects a prior effect.
-- A workload without a port is never attached to a network, so a network
-  policy it declares is admitted but never applied. The container gets an
-  empty network namespace rather than the host's.
+- A workload without a port is never attached to a network, so egress rules it
+  declares are admitted but never applied. The container gets an empty network
+  namespace rather than the host's.
 - An allocation's settings may not hold a secret, and an application that takes
   its password only from the environment needs a command that reads the file.
 - Containers have no Linux capabilities, so an image that starts as root and
