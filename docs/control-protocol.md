@@ -127,14 +127,45 @@ Changing any of the four replaces the allocation, like a new image does.
 
 ### Scheduled workloads
 
-The following rules describe the parser. The reconciliation loop currently
-ignores due times and job completion. A plan may start a scheduled workload
-immediately. See the [schedule check](../verification/architecture_test.go).
+A workload with a `schedule` is a job. It is started when it is due, and what
+counts is how it ends: exit code 0 is a success and anything else is not.
 
-The parser evaluates five cron fields in UTC. If the day of month or day of
-week begins with `*`, both must match, including any step. Otherwise either
-day field can match. For example, `0 0 */2 * 1` runs on Mondays with an odd
-day of month and `0 0 1-31 * 1` runs every day at midnight.
+| Field | Meaning |
+|---|---|
+| `cron` | When a run is due, in UTC |
+| `deadline` | How long one run may take, retries included. One hour unless set |
+| `retries` | How many failed copies one run may replace. None unless set |
+| `completions` | How many copies have to succeed. One unless set, and equal to `replicas`: every copy has its own share of the work |
+| `concurrency` | What happens when a run is due during another. `forbid`, the default, skips it. `replace` stops the old one. `allow` is refused, because copies are named after their workload |
+
+- **When a run is due.** From the moment the schedule was accepted. A time that
+  passed while nobody was looking is made up for, once, however many passed.
+  Updating the goal does not change that moment. Another `cron`, or withdrawing
+  the goal, does.
+- **What it runs under.** Deadline, retries and completions are fixed when the run
+  starts, and a goal that changes them applies to the next one. A retry uses the
+  image and settings the goal has by then. Nothing stops a running copy except its
+  deadline or `replace`: not a changed goal, and not a cordon, which waits for it.
+- **What a failure is.** Another exit code, or an end nobody saw: the node was
+  restarted or lost in the meantime. The copy is replaced while the run has
+  retries and time left, 15 seconds later and twice as long after each failure.
+- **What remains.** A copy is removed as soon as it has ended, and its log stays
+  on the node. The world keeps the latest run of each job.
+- **When the goal is met.** While nothing is due, during a run, and after a
+  success. After a failed run it is not, until a later run succeeds.
+
+The kernel works out which run is due and holds the plan to it, so an agent
+cannot start a job early, twice, or with more retries.
+
+The process of a copy is started at most once, whatever is lost on the way. A run
+can still do its work twice, because a retry follows a copy that failed late, or
+one on a lost node that is running there still. A job that must not be repeated
+sets `retries` to 0. A scheduled workload cannot have a route, a volume, a
+database engine or an agent runtime.
+
+If the day of month or day of week begins with `*`, both must match, including
+any step. Otherwise either day field can match. For example, `0 0 */2 * 1` runs
+on Mondays with an odd day of month and `0 0 1-31 * 1` runs every day at midnight.
 
 ### Ownership
 
@@ -281,6 +312,8 @@ Kernel rules:
 - Workload, resource request, port, and launch settings equal the goal.
 - Node has remaining capacity.
 - Replica index is within the goal's desired replica count.
+- For a job, a run is due or going on, it still needs this replica, and `job`
+  names its time, completions, retries and deadline.
 
 Node behavior:
 
@@ -502,16 +535,20 @@ Required semantic fields: `id`, `kind`, `target`, and `workload`.
 Kernel rules:
 
 - Allocation exists in `created` phase.
-- A workload with a port must already have an address. Starting first would
-  leave it either unreachable or, without a namespace, contending with its own
-  replicas for a host port.
+- The allocation must already have an address, also without a port. Starting
+  first would leave it unreachable, and a job or an agent that serves nothing
+  would have no way to reach what it works with.
 - Workload equals both the goal and allocation workload.
-- Proposal declares an `allocation_ready` check for the target.
+- Proposal declares an `allocation_ready` check for the target, `agent_ready` for
+  an agent, or `job_started` for a job.
+- A copy of a job belongs to a run that is going on.
 
 Node behavior:
 
+- For a job, record the attempt before starting anything. A second start of the
+  same copy starts nothing.
 - Read the allocation's record and check that everything in it is in place: the
-  network when it has a port, each volume, each secret, each file. Refuse to
+  network, each volume, each secret, each file. Refuse to
   start when something is missing. A workload that runs without its volume
   writes its data into a container that will be deleted.
 - Build the container from that record and start it. A container left by an
@@ -545,6 +582,9 @@ Kernel rules:
 Availability is counted across every replica currently serving the workload,
 whatever image it runs. Counting only replicas matching the goal's new image
 would read as zero availability at the start of every rollout.
+
+A copy of a job has no floor. It may be stopped only when its run is over or
+replaced.
 
 The kernel applies this floor independently of the proposing agent. An agent
 that respects its own budget is convenient; an agent that cannot exceed the
@@ -636,32 +676,51 @@ succeed when there is nothing left to do, so a replay is safe.
 
 ### `publish_route`
 
-Required semantic fields: `id`, `kind`, `target`, `workload`, `port`, and
-`exposure`.
+Required semantic fields: `id`, `kind`, `target`, `workload`, `node`, `port`,
+`exposure`, and `route`, which lists the copies to forward to.
 
 Kernel rules:
 
 - Goal requests the exact route.
-- Workload equals the goal workload.
-- Every desired allocation is ready.
-- Public exposure has a granted `public-route` approval.
+- Workload equals the goal workload, and no other workload has the host.
+- `route` names exactly the copies that are ready on that node. The kernel works
+  the list out again and never takes it from the proposal.
+- Every desired allocation is ready, for a route that is not served yet. One that
+  is served is brought up to date with whatever is ready.
+- Public exposure has a granted `public-route` approval. Giving a gateway that
+  serves the route already the new addresses needs none.
 - Proposal declares a `route_reachable` check for the host.
 
-The node's router owns this action, separately from the container runtime, so
-publishing a route and starting a container are distinct capabilities with
-distinct blast radius. The router hands the gateway a complete route snapshot
-rather than an incremental edit, and restores the previous snapshot if the
-gateway refuses the new one. A Caddy backend is available through
-`--gateway-admin`. The current `route_reachable` check tests for a projected
-route. It can succeed with a static HTTP 503 response. Independent TLS and
-service validation remain open.
+Node behavior:
+
+- Refuse an address this node did not hand out itself.
+- Hand the gateway a complete snapshot of all routes rather than an incremental
+  edit, and keep the previous one if the gateway refuses it. The router owns this
+  action, separately from the container runtime.
+- Keep the routes in `--route-state`, so that they can be given back to a gateway
+  that restarted, without the server.
+- Return `route.published` with the fingerprint of what the gateway was given.
+
+That a gateway accepted a route says nothing about whether it answers. The
+`route_reachable` check has the node make a request for the host through its own
+gateway, the way a client would, with the certificate checked for a public name.
+Any answer below 500 counts. The measurement expires like readiness does.
+
+### `remove_route`
+
+Required semantic fields: `id`, `kind`, `target`, `workload`, and `node`.
+
+It is proposed when a goal no longer asks for the host, and for a node that still
+serves a route which has moved to another one. The kernel refuses it for a route
+the goal still asks for and for a host of another workload. Withdrawing a goal
+does not remove its route.
 
 ## Current capability grants
 
 | Agent ID | Granted actions |
 |---|---|
 | `placement-agent` | `pull_image`, `create_allocation`, `create_volume`, `attach_volume`, `mount_secret`, `attach_network`, `grant_tools`, `start_allocation` |
-| `network-agent` | `publish_route`, `apply_policy`, `publish_zone` |
+| `network-agent` | `publish_route`, `remove_route`, `apply_policy`, `publish_zone` |
 | `rollout-agent` | `stop_allocation`, `delete_allocation`, `detach_volume`, `drain_allocation` |
 | `remediation-agent` | `cordon_node`, `uncordon_node`, `abandon_allocation`, `reclaim_allocation`, `stop_allocation`, `delete_allocation` |
 | `cleanup-agent` | `remove_abandoned` |
@@ -725,6 +784,12 @@ mutation batch small and forces re-observation before the next replica. A replic
 that was created and never started is finished where it is, starting from the step
 it got to. That covers a node that dropped out half way and a replica that needs
 more steps than one proposal holds.
+
+A plan is authorized as a whole, and carrying it out takes time, minutes if it
+pulls an image. So before each further action the same rules are applied again to
+the world as it is by then. If a node was cordoned, an approval revoked, or the
+goal changed or withdrawn, the rest of the plan is not carried out, and the next
+plan starts from what was done. An action already sent is finished.
 
 An update retires replicas one at a time. One that is not serving goes first and
 needs no availability budget. Replicas beyond the count a goal asks for are
@@ -802,8 +867,10 @@ Implemented evidence kinds:
 | `node.reachable` / `node.unreachable` | Server | Records whether the node has a session, and since when it has not. A new session also makes what the node had installed unverified |
 | `zone.published` | Resolver | Records the fingerprint of the names a node serves, or that it serves none |
 | `policy.applied` | Firewall | Records the fingerprint of the installed ruleset, or that the node has no firewall or only rehearses it |
-| `route.reachable` | Router or gateway | Records the route and the node serving it |
-| `route.removed` | Router | Removes the route |
+| `job.observed` | Prober | Records how a copy of a job ended, once it has, and counts it towards its run |
+| `route.published` | Router | Records what a gateway was given for a host. Whether it answers is not known yet |
+| `route.reachable` | Prober | Records whether a request through the gateway was answered, with an expiry |
+| `route.removed` | Router | Removes the route from the node that served it |
 | `agent.tools_granted` | Agents | Records that an envelope was installed, and its size only |
 | `agent.ready` | Prober | Sets readiness from provider reachability and remaining budget |
 | `agent.spent` | Node runtime | Records consumed budget; never decreases |
@@ -1172,15 +1239,22 @@ block the others, and its workload is denied by the ruleset.
 
 ## Gateway snapshots
 
-The server can build weighted snapshots from the directory. The running
-node instead builds a separate snapshot from its in-memory routes, desired
-running allocations and network attachments. It does not pass canary
-weights to Caddy. A successful load replaces the gateway configuration.
+The server renders what a gateway is given for a route: the copies that are ready
+on that node, and their weights during a canary. The node checks the addresses
+and passes them to Caddy, whose whole configuration is replaced each time. A copy
+that is replaced has a new address, so the route is published again.
 
-A route with no endpoints gets a static 503 response. Public hosts can use
-ACME. Internal issuance is controlled by node configuration. Public and
-tailnet routes share a listener on port 443. Validate access from both sides
-of the intended network boundary before relying on the exposure setting.
+- A gateway forwards only to copies on its own node. The route is served by the
+  node that serves it already, if it still has a ready copy.
+- Every 10 seconds the node compares what Caddy runs with what it should. After a
+  restart of either, the routes are given back without the server.
+- Public and tailnet routes share the listener on port 443. For a tailnet host
+  only Tailscale's address ranges and the node itself get an answer. Any other
+  client's connection is closed. This rests on the client address Caddy sees, so
+  nothing that hides it may stand in front.
+- Public hosts get a certificate over ACME. Tailnet hosts always get one of
+  Caddy's own authority, since no public one would vouch for them.
+- Port 80 is served without TLS, for a route that asks for that port.
 
 ## Cross-node volume handoff
 
