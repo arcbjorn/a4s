@@ -143,6 +143,10 @@ stable version and no compatibility guarantee, so everything below is under
   copies beyond the count running the old version.
 - A copy is measured and routed at the port it was started with. A changed port
   made the old copy look broken before the new one was there.
+- The same holds for a service with several copies, and for emptying a node. The copy
+  that is replaced next first loses its requests, and is stopped once gateways and
+  names lead to the others. Previously the last old copy could be stopped while they
+  knew no other, and requests failed until they were told.
 - Set `node_loss` to `wait` for a service of which two copies must never run at
   once. It is still stopped first.
 
