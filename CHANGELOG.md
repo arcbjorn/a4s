@@ -146,6 +146,11 @@ stable version and no compatibility guarantee, so everything below is under
 - Set `node_loss` to `wait` for a service of which two copies must never run at
   once. It is still stopped first.
 
+- A copy no longer fails to start because the host renumbered its own end of the
+  network. `systemd-udevd` gives a new interface another hardware address, sometimes
+  after the plugin has read it, and the check then refused a network that worked.
+  Any new copy could meet this. The start now also says why it has no network.
+
 ### December maintenance
 
 - Build with Go 1.26.12 or later. CI and releases use Go 1.27.5. Updated the
