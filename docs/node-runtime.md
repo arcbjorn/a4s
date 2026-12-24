@@ -162,6 +162,15 @@ once, so those containers also send service names to the other resolvers.
 The bridge address exists only once the first allocation is attached. Until then
 the resolver cannot listen, says so once, and tries again every five seconds.
 
+The names are kept in the file named by `--dns-state`. After a restart the node
+serves them again at once, without the server, just as it brings its workloads
+back. The server sends the current ones when it is connected.
+
+Firewall rules are not kept. After a reboot the node has none until the server
+has sent them again, and the workloads that are already running are unfiltered
+until then. The present ruleset also denies traffic to the host itself, so
+loading it at boot without a server could lock an operator out for good.
+
 ## Private registries
 
 `--registry-logins` names a JSON file that maps a registry host to a secret sealed
