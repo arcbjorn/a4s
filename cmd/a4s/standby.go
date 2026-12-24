@@ -71,11 +71,10 @@ func (c *cli) standby(args []string) error {
 	// facts, which is a quiet failure rather than a loud one.
 	base := control.World{}
 	if *file != "" {
-		scenario, err := loadScenario(*file)
-		if err != nil {
+		var err error
+		if base, _, err = loadInventory(*file); err != nil {
 			return err
 		}
-		base = scenario.World
 	} else {
 		logger.Warn("no base scenario supplied; a promoted replica will have no node inventory")
 	}
