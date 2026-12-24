@@ -217,6 +217,28 @@ Once running, a rejected or failed action produces a per-message result rather
 than terminating the node. In the stdin harness it still exits on an undecodable
 frame, because a malformed frame desynchronizes the stream.
 
+## Install beside something else
+
+`scripts/install-beside.sh` puts server, node, containerd and Caddy on one Linux host
+that already runs containers of its own, for example a K3s node. Use it to try a4s on a
+machine you know. It is not a production layout: server and node share the host.
+
+```bash
+# a4s, caddy, runc, containerd.tar.gz and cni.tar.gz, with their checksums verified
+sudo ./scripts/install-beside.sh ./parts
+sudo ./scripts/remove-beside.sh --yes      # takes all of it away, with its data
+```
+
+- a4s gets its own containerd, CNI plugins and networks (`SUBNET`, `SERVICE_SUBNET`). It
+  refuses to start on a host that already uses those networks, paths or ports.
+- a4s itself may use `MEMORY_MAX`, 400 MB by default, and is the first to be stopped when
+  the host runs out. Workloads have the limits of their goals.
+- It opens nothing in the firewall. The bridge plugin adds one outbound NAT rule per
+  container, and removal takes them away. Where the host forwards nothing by default, a
+  container can be reached by the node and the gateway, and has no way out.
+- Ports 80 and 443 have to be free on the host. A K3s load balancer takes its own IPv4
+  address before the host sees it, so a gateway of a4s can have IPv6 on the same machine.
+
 ## Submit a goal
 
 Submit additional goals through the operator API. The workload and node
