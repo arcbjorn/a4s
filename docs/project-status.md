@@ -289,13 +289,14 @@ See [production wiring](architecture-verification.md#5-separate-available-action
 - A node-local DNS resolver serving only that zone. It never forwards, so a
   name it does not know fails rather than escaping to public DNS. Oversized
   answers set the truncation flag and count only complete A records.
-- Typed network policy compiled to nftables. Intent is declared as ingress and
-  egress rules naming workloads or CIDRs; the compiler expands names to
-  observed endpoints and fails closed when nothing is serving. Ingress
-  defaults to the workload port. Only private CIDRs permit unrestricted
-  egress. The table is replaced per node, compiled from the policies of every
-  goal on it, and removed when none is left. A goal that declares a policy is
-  met only where it is really installed.
+- Typed network policy on container traffic. Intent is declared as ingress and
+  egress rules naming workloads or CIDRs. The kernel compiles it to permissions,
+  and the node writes nftables rules into each container's own network namespace,
+  with the addresses it handed out itself. They are there before the process
+  starts, and after a reboot without the server. Ingress defaults to the workload
+  port. Only private CIDRs permit unrestricted egress, and a wide one leaves
+  the private ranges out. A goal that declares a policy is met only where it is
+  really enforced, and its copies go nowhere else.
 - Routes name the copies they lead to. The kernel works them out, the gateway is
   given them again when a copy is replaced, and a goal is met only while a request
   through the gateway is answered. Tailnet hosts answer the tailnet only. A node
@@ -501,8 +502,8 @@ pair.
   run locally rather than on every push.
 - Build-time version, commit, and date stamping, with a release script
   producing checksummed binaries for four platforms.
-- CI runs `scripts/check-nftables.sh`, which applies the compiler's own output to a
-  real Linux kernel inside a separate network namespace.
+- CI runs `scripts/check-nftables.sh`, which sends real packets between containers'
+  worth of network namespaces on a real Linux kernel, with and without a policy.
 - Generic web-service example with an explicit public-route approval.
 
 ## Simulated in `a4s simulate`
@@ -551,11 +552,9 @@ The following defects remain open after December maintenance. See the
 
 ### Kernel
 
-- Network policy does not do its job yet. The rules sit on the host's input and
-  output hooks with a default of drop, so they deny traffic to and from the host
-  and do not see most traffic between containers. Do not use `--nft` on a host
-  that serves anything else.
-- A node has no firewall rules between a reboot and the server's next contact.
+- A workload without a network policy is not filtered. It reaches the host, its
+  neighbours, and the internet.
+- A network policy sees a caller on another node as the gateway it came through.
 - The server never runs the storage agent, and nothing proposes a first backup.
   Backups are not taken or re-verified on their own.
 - A workload with a volume is updated only with a `destroy-stateful` approval,
@@ -649,7 +648,7 @@ run on a disposable machine, see [development](development.md).
 
 ## Next milestone
 
-First make network policy work on container traffic, and verify the
+First verify the
 [release gates](architecture-verification.md#release-gates-in-dependency-order)
 on disposable Linux nodes. Resolve the [open defects](#open-defects-from-the-november-2026-review)
 and the remaining [security requirements](security.md#required-before-production)
