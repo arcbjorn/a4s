@@ -212,8 +212,8 @@ func TestOrdinaryWorkloadMayNotReserveBudget(t *testing.T) {
 		Actions: []Action{{
 			ID: "create", Kind: ActionCreateAllocation, Target: "app-0",
 			Workload: goal.Workload.Name, Node: "base", Image: testImage,
-			Resources: goal.Workload.Resources,
-			Budget:    Budget{Tokens: 10, CostMillis: 10, WallSeconds: 10, ToolCalls: 10},
+			Resources: goal.Workload.Resources, Port: goal.Workload.Port,
+			Budget: Budget{Tokens: 10, CostMillis: 10, WallSeconds: 10, ToolCalls: 10},
 		}},
 	}
 	err := (Kernel{Policy: DefaultPolicy()}).Authorize(
