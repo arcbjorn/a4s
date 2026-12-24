@@ -112,6 +112,7 @@ func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
 			ID: createID, Kind: ActionCreateAllocation, Target: allocationID,
 			Workload: goal.Workload.Name, Node: node.ID, Image: goal.Workload.Image,
 			Replica: replica, Resources: goal.Workload.Resources,
+			Port: goal.Workload.Port, Launch: goal.Workload.LaunchSpec.action(),
 		}
 		if runtime := goal.Workload.Runtime; runtime != nil {
 			create.Budget = runtime.Budget
@@ -165,8 +166,7 @@ func trimToLimit(proposal *Proposal, first int) bool {
 func unfinished(goal Goal, world World, allocation *Allocation) bool {
 	node := world.Nodes[allocation.Node]
 	return allocation.Phase == AllocationCreated && node != nil && node.Healthy &&
-		allocation.Workload == goal.Workload.Name && allocation.Image == goal.Workload.Image &&
-		allocation.Resources == goal.Workload.Resources && nodeAllowed(goal.Constraints, *node)
+		allocation.runs(goal.Workload) && nodeAllowed(goal.Constraints, *node)
 }
 
 // prepareAndStart appends every step between creating an allocation and it
