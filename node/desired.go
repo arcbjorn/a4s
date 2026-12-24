@@ -207,9 +207,8 @@ func (s *DesiredState) SetAddress(id, address string) error {
 // AddVolume records that the server authorized a volume for an allocation.
 func (s *DesiredState) AddVolume(id string, ref control.VolumeRef) error {
 	return s.update(id, func(entry *DesiredAllocation) {
-		if !slices.ContainsFunc(entry.Volumes, func(v control.VolumeRef) bool { return v.Name == ref.Name }) {
-			entry.Volumes = append(entry.Volumes, ref)
-		}
+		entry.Volumes = slices.DeleteFunc(entry.Volumes, func(v control.VolumeRef) bool { return v.Name == ref.Name })
+		entry.Volumes = append(entry.Volumes, ref)
 	})
 }
 
