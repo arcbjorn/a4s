@@ -54,6 +54,8 @@ containerd, networking implementations, model SDKs, and transport libraries.
 | `probe.go` | Readiness declarations and observation freshness |
 | `directory.go` / `resolve.go` | Service discovery and cluster-wide name zones |
 | `netpolicy.go` | Typed network intent compiled toward nftables |
+| `shared.go` | One node's names and rules, computed from every goal |
+| `ownership.go` | Which goal a workload, a volume or a host belongs to |
 | `attest.go` | Node evidence signing and verification |
 | `schedule.go` | Cron parsing and scheduled-run evaluation |
 | `canary.go` | Canary steps, hold durations, and endpoint traffic weights |
