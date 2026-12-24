@@ -20,6 +20,8 @@ import (
 type Registry struct {
 	mu    sync.Mutex
 	nodes map[string]*NodeConnection
+	// accepted counts every session, so that one can be told from the next.
+	accepted uint64
 }
 
 func NewRegistry() *Registry {
@@ -30,6 +32,8 @@ func (r *Registry) add(connection *NodeConnection) {
 	r.mu.Lock()
 	replaced := r.nodes[connection.NodeID]
 	r.nodes[connection.NodeID] = connection
+	r.accepted++
+	connection.session = r.accepted
 	r.mu.Unlock()
 	// A reconnecting node replaces its prior session; the old connection is
 	// closed so a stale peer cannot keep receiving capabilities. Closing reports
@@ -66,6 +70,19 @@ func (r *Registry) Nodes() []string {
 		ids = append(ids, id)
 	}
 	return ids
+}
+
+// Sessions names the session each connected node holds. A node that went away
+// and came back between two looks has another one, which is the only sign that
+// it may have restarted.
+func (r *Registry) Sessions() map[string]uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	sessions := make(map[string]uint64, len(r.nodes))
+	for id, connection := range r.nodes {
+		sessions[id] = connection.session
+	}
+	return sessions
 }
 
 func (r *Registry) CloseAll() {
