@@ -278,6 +278,11 @@ func replicaSlots(goal Goal, world World) []string {
 		seen[id] = true
 		slots = append(slots, id)
 	}
+	// A stand-in that failed is gone as well, and only while it is needed does
+	// its backoff hold anything back.
+	if needsStandIn(goal, world) {
+		slots = append(slots, AllocationID(goal.Workload.Name, goal.Workload.Replicas))
+	}
 	for id, allocation := range world.Allocations {
 		if allocation.Workload == goal.Workload.Name && !seen[id] {
 			seen[id] = true
