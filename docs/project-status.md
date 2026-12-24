@@ -627,10 +627,11 @@ The following defects remain open after December maintenance. See the
   disruptions. Connections that are still open when a copy is stopped are cut
   unless the process finishes them on SIGTERM, and a caller that caches a service
   name can hold the old address for five seconds.
-- With several replicas a rollout still stops a copy before the gateway is told.
-  The gateway passes requests that cannot connect to another copy. If that one has
-  only just become ready, neither gateway nor names may know it yet, and requests fail
-  until they are told.
+- With several replicas one of them gets no requests while it waits to be replaced, so
+  an update runs on one replica less than the goal asks for, as it always did.
+- A canary's `hold_for` limits the share of requests, not the rollout. The rollout goes
+  on as soon as replicas are ready, and once the last old one is gone the new version
+  has everything, however short it has been held.
 - One dispatcher serializes all actions. There are no per-target concurrent
   leases yet.
 - The file ledger records success after host mutation. Recovery in that
