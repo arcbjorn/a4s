@@ -3,10 +3,10 @@ package control
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"sort"
-	"strings"
 )
 
 // NetworkPolicy is the typed network intent for one workload.
@@ -16,6 +16,10 @@ import (
 // an intended rule from a mistake. Declaring intent in terms a4s understands
 // means the kernel can check it and the node can compile it, so the thing that
 // gets authorized is the thing a human can reason about.
+//
+// What a4s itself requires is always open: the workload talking to itself, the
+// node it runs on connecting to it, for probes and for the gateway, and the
+// node's resolvers. Rules with a port are about TCP.
 type NetworkPolicy struct {
 	// Workload names what this policy applies to.
 	Workload string `json:"workload"`
@@ -30,9 +34,10 @@ type NetworkPolicy struct {
 
 // IngressRule permits inbound traffic from one source.
 type IngressRule struct {
-	// FromWorkload permits other allocations of a named a4s workload. This is
-	// the common case, and it is expressed by name rather than by address so
-	// the rule survives replacement and rescheduling.
+	// FromWorkload permits the copies of a named a4s workload that run on the
+	// same node. This is the common case, and it is expressed by name rather
+	// than by address so the rule survives replacement and rescheduling. A copy
+	// on another node arrives through the gateway.
 	FromWorkload string `json:"from_workload,omitempty"`
 	// FromCIDR permits a literal network range, for traffic that does not
 	// originate from an a4s workload.
@@ -45,9 +50,12 @@ type IngressRule struct {
 
 // EgressRule permits outbound traffic to one destination.
 type EgressRule struct {
-	// ToWorkload permits connecting to a named a4s workload.
+	// ToWorkload permits connecting to the copies of a named a4s workload that
+	// run on the same node.
 	ToWorkload string `json:"to_workload,omitempty"`
-	// ToCIDR permits a literal destination range.
+	// ToCIDR permits a literal destination range. A range wider than a private
+	// one does not include it: "anywhere" means the internet, and an address
+	// inside the machine room has to be named.
 	ToCIDR string `json:"to_cidr,omitempty"`
 	// Port is the destination port. Zero means any port, which is why a rule
 	// naming a CIDR without a port is refused for anything but a private range.
@@ -118,8 +126,7 @@ func privatePrefix(prefix netip.Prefix) bool {
 // parseIPv4Prefix refuses anything that is not a well-formed IPv4 prefix.
 //
 // A malformed CIDR compiled into a rule set is not a syntax error the kernel
-// catches later: nft would reject the whole ruleset, taking every other
-// workload's policy down with it.
+// catches later: nft would reject the rules, and the workload could not start.
 func parseIPv4Prefix(value string) (netip.Prefix, error) {
 	prefix, err := netip.ParsePrefix(value)
 	if err != nil {
@@ -127,8 +134,8 @@ func parseIPv4Prefix(value string) (netip.Prefix, error) {
 	}
 	// Is4 rather than a To4 conversion: an IPv4-mapped IPv6 prefix such as
 	// ::ffff:10.0.0.0/104 converts cleanly, renders as an ip6 address, and
-	// makes nft reject the whole script. The compiler emits an IPv4 table, so
-	// anything else would either never match or take every policy down.
+	// makes nft reject the script. Allocations are addressed by IPv4, so
+	// anything else would never match.
 	if !prefix.Addr().Is4() {
 		return netip.Prefix{}, fmt.Errorf("%q is not an IPv4 CIDR", value)
 	}
@@ -137,7 +144,7 @@ func parseIPv4Prefix(value string) (netip.Prefix, error) {
 
 // canonicalIPv4 returns an address in canonical dotted form, or an error for
 // anything else. Addresses come from node evidence and are rendered into
-// firewall rules and zones verbatim, so nothing but an address may pass.
+// zones and routes verbatim, so nothing but an address may pass.
 func canonicalIPv4(value string) (string, error) {
 	address, err := netip.ParseAddr(value)
 	if err != nil || !address.Is4() {
@@ -146,168 +153,180 @@ func canonicalIPv4(value string) (string, error) {
 	return address.String(), nil
 }
 
-// hostPrefix renders one allocation address as a /32, or reports false for a
-// value that is not an address. Callers skip what fails, which fails closed: a
-// missing source denies, and a missing local address leaves that allocation
-// under the default-drop policy.
-func hostPrefix(address string) (string, bool) {
-	canonical, err := canonicalIPv4(address)
-	if err != nil {
-		return "", false
+// innerRanges are the addresses that are not the internet: private networks, the
+// tailnet, and link-local, where cloud providers answer with credentials.
+var innerRanges = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+}
+
+// innerWithin lists the inner ranges a wider range happens to cover.
+func innerWithin(prefix netip.Prefix) []string {
+	var within []string
+	for _, inner := range innerRanges {
+		if prefix.Bits() < inner.Bits() && prefix.Contains(inner.Addr()) {
+			within = append(within, inner.String())
+		}
 	}
-	return canonical + "/32", true
+	return within
 }
 
-// CompiledPolicy is the nftables ruleset one node should install.
+// PolicyFormat is the version of CompiledPolicy a node has to understand. It
+// changes when a node that ignored the difference would open too much.
+const PolicyFormat = 1
+
+// CompiledPolicy is what one node has to enforce: for each workload that has a
+// policy, who may connect to it and where it may connect.
 //
-// The rules are rendered rather than applied here, so the compilation is
-// reviewable, diffable, and testable without a kernel. The node applies exactly
-// these bytes, which means what a test asserts is what a host receives.
+// It says nothing about how. The node turns it into rules for the containers it
+// runs, and fills in the two things only it knows: the addresses it gave them,
+// and its own. So an address never goes stale on its way through the control
+// plane, no other node's address can be mistaken for a local one, and what the
+// server signs is a permission and not a script that runs as root.
 type CompiledPolicy struct {
-	// Node names which node this ruleset was compiled for. Addresses are
-	// node-local, so a ruleset is only meaningful on the node it was built for.
+	Format int `json:"format"`
+	// Node names the node this policy was compiled for.
 	Node string `json:"node"`
-	// Table is the nftables table name the ruleset owns entirely.
-	Table string `json:"table"`
-	// Rules is the complete nft script, one statement per line.
-	Rules []string `json:"rules"`
+	// Workloads is every workload with a policy, also those that do not run on
+	// this node. One that is placed here later is then filtered from its start.
+	Workloads []WorkloadRules `json:"workloads"`
 }
 
-// PolicyTable is the nftables table a4s owns.
-//
-// a4s manages this table exclusively and flushes it on every apply, which is
-// what makes the applied state equal the authorized state. Sharing a table with
-// another tool would make that guarantee impossible.
-const PolicyTable = "a4s"
+// WorkloadRules is everything one workload may do. Without an opening it is
+// denied all that a4s itself does not require.
+type WorkloadRules struct {
+	Workload string    `json:"workload"`
+	Ingress  []Opening `json:"ingress,omitempty"`
+	Egress   []Opening `json:"egress,omitempty"`
+}
 
-// CompilePolicies renders typed intent into an nftables ruleset for one node.
-//
-// Endpoints are resolved through the directory, so a rule naming a workload
-// expands to the addresses actually observed serving it. A rule that named a
-// workload with nothing running compiles to no addresses, which denies rather
-// than permits: failing closed is the only safe direction for a firewall.
+// Opening is one permission. The peer is the copies of a workload on the same
+// node, or an address range.
+type Opening struct {
+	Workload string `json:"workload,omitempty"`
+	CIDR     string `json:"cidr,omitempty"`
+	// Except lists parts of the range that stay closed.
+	Except []string `json:"except,omitempty"`
+	// Port is the TCP port. Zero means everything, and is only for egress.
+	Port int `json:"port,omitempty"`
+}
+
+// CompilePolicies turns typed intent into what one node has to enforce. It
+// depends on the goals alone, so placing or losing a copy changes nothing.
 func CompilePolicies(world World, ports map[string]int,
 	policies []NetworkPolicy, node string) (CompiledPolicy, error) {
 
-	compiled := CompiledPolicy{Node: node, Table: PolicyTable}
-	directory := BuildDirectory(world, ports)
-
-	// A fresh table on every apply. Incremental edits would let a rule nobody
-	// authorized survive because no one remembered to remove it.
-	compiled.Rules = append(compiled.Rules,
-		fmt.Sprintf("add table inet %s", PolicyTable),
-		fmt.Sprintf("flush table inet %s", PolicyTable),
-		fmt.Sprintf("add chain inet %s input { type filter hook input priority 0 ; policy drop ; }", PolicyTable),
-		fmt.Sprintf("add chain inet %s output { type filter hook output priority 0 ; policy drop ; }", PolicyTable),
-		// Established traffic is always permitted. Without this every reply
-		// packet would be dropped and nothing would work at all.
-		fmt.Sprintf("add rule inet %s input ct state established,related accept", PolicyTable),
-		fmt.Sprintf("add rule inet %s output ct state established,related accept", PolicyTable),
-	)
-
-	sorted := append([]NetworkPolicy(nil), policies...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Workload < sorted[j].Workload })
-
-	for _, policy := range sorted {
+	compiled := CompiledPolicy{Format: PolicyFormat, Node: node, Workloads: []WorkloadRules{}}
+	for _, policy := range policies {
 		if err := policy.Validate(); err != nil {
 			return CompiledPolicy{}, err
 		}
-		local := localAddresses(world, policy.Workload, node)
-		if len(local) == 0 {
-			// This workload has no allocation on this node, so its policy
-			// produces no local rules.
-			continue
-		}
-
-		for _, address := range local {
-			for _, rule := range policy.Ingress {
-				port := rule.Port
-				if port == 0 {
-					port = ports[policy.Workload]
-					if port <= 0 || port > 65535 {
-						return CompiledPolicy{}, fmt.Errorf("ingress for %q needs a declared port", policy.Workload)
-					}
-				}
-				sources := ruleAddresses(directory, rule.FromWorkload, rule.FromCIDR)
-				for _, source := range sources {
-					compiled.Rules = append(compiled.Rules,
-						ingressRule(address, source, port))
+		rules := WorkloadRules{Workload: policy.Workload}
+		for _, rule := range policy.Ingress {
+			opening := Opening{Workload: rule.FromWorkload, Port: rule.Port}
+			if opening.Port == 0 {
+				opening.Port = ports[policy.Workload]
+				if opening.Port <= 0 || opening.Port > 65535 {
+					return CompiledPolicy{}, fmt.Errorf("ingress for %q needs a declared port", policy.Workload)
 				}
 			}
-			for _, rule := range policy.Egress {
-				destinations := ruleAddresses(directory, rule.ToWorkload, rule.ToCIDR)
-				for _, destination := range destinations {
-					compiled.Rules = append(compiled.Rules,
-						egressRule(address, destination, rule.Port))
+			if rule.FromCIDR != "" {
+				prefix, err := parseIPv4Prefix(rule.FromCIDR)
+				if err != nil {
+					return CompiledPolicy{}, err
 				}
+				opening.CIDR = prefix.Masked().String()
 			}
+			rules.Ingress = append(rules.Ingress, opening)
 		}
+		for _, rule := range policy.Egress {
+			opening := Opening{Workload: rule.ToWorkload, Port: rule.Port}
+			if rule.ToCIDR != "" {
+				prefix, err := parseIPv4Prefix(rule.ToCIDR)
+				if err != nil {
+					return CompiledPolicy{}, err
+				}
+				opening.CIDR, opening.Except = prefix.Masked().String(), innerWithin(prefix.Masked())
+			}
+			rules.Egress = append(rules.Egress, opening)
+		}
+		compiled.Workloads = append(compiled.Workloads, rules)
 	}
+	sort.Slice(compiled.Workloads, func(i, j int) bool {
+		return compiled.Workloads[i].Workload < compiled.Workloads[j].Workload
+	})
 	return compiled, nil
 }
 
-func ingressRule(destination, source string, port int) string {
-	return fmt.Sprintf("add rule inet %s input ip saddr %s ip daddr %s tcp dport %d accept",
-		PolicyTable, source, destination, port)
-}
-
-func egressRule(source, destination string, port int) string {
-	rule := fmt.Sprintf("add rule inet %s output ip saddr %s ip daddr %s",
-		PolicyTable, source, destination)
-	if port > 0 {
-		rule += fmt.Sprintf(" tcp dport %d", port)
+// Validate checks a policy before a node acts on it. The node renders these
+// values into rules, so nothing but a range, a name, and a port may pass.
+func (c CompiledPolicy) Validate() error {
+	if c.Format != PolicyFormat {
+		return fmt.Errorf("network policy has format %d, and this version enforces format %d", c.Format, PolicyFormat)
 	}
-	return rule + " accept"
-}
-
-// localAddresses lists the addresses of a workload's allocations on one node.
-func localAddresses(world World, workload, node string) []string {
-	var addresses []string
-	for _, allocation := range world.Allocations {
-		if allocation.Workload != workload || allocation.Node != node {
-			continue
+	seen := make(map[string]bool, len(c.Workloads))
+	for _, rules := range c.Workloads {
+		if rules.Workload == "" || seen[rules.Workload] {
+			return fmt.Errorf("network policy needs one entry with a name per workload, got %q", rules.Workload)
 		}
-		if allocation.Address == "" || allocation.Phase == AllocationStopped {
-			continue
+		seen[rules.Workload] = true
+		for _, opening := range rules.Ingress {
+			if err := opening.validate(); err != nil {
+				return fmt.Errorf("ingress of %q: %w", rules.Workload, err)
+			}
+			if opening.Port == 0 {
+				return fmt.Errorf("ingress of %q names no port", rules.Workload)
+			}
 		}
-		prefix, ok := hostPrefix(allocation.Address)
-		if !ok {
-			continue
-		}
-		addresses = append(addresses, prefix)
-	}
-	sort.Strings(addresses)
-	return addresses
-}
-
-// ruleAddresses expands a rule's peer into concrete prefixes.
-func ruleAddresses(directory map[string]Service, workload, cidr string) []string {
-	if cidr != "" {
-		return []string{cidr}
-	}
-	service, known := directory[workload]
-	if !known {
-		return nil
-	}
-	addresses := make([]string, 0, len(service.Endpoints))
-	for _, endpoint := range service.Endpoints {
-		if prefix, ok := hostPrefix(endpoint.Address); ok {
-			addresses = append(addresses, prefix)
+		for _, opening := range rules.Egress {
+			if err := opening.validate(); err != nil {
+				return fmt.Errorf("egress of %q: %w", rules.Workload, err)
+			}
 		}
 	}
-	sort.Strings(addresses)
-	return addresses
+	return nil
 }
 
-// Script renders the ruleset as an nft script.
-func (c CompiledPolicy) Script() string {
-	return strings.Join(c.Rules, "\n") + "\n"
+func (o Opening) validate() error {
+	if (o.Workload == "") == (o.CIDR == "") {
+		return fmt.Errorf("an opening names either a workload or a range")
+	}
+	if o.Port < 0 || o.Port > 65535 {
+		return fmt.Errorf("port %d is outside 0-65535", o.Port)
+	}
+	ranges := o.Except
+	if o.CIDR != "" {
+		ranges = append([]string{o.CIDR}, o.Except...)
+	} else if len(o.Except) > 0 {
+		return fmt.Errorf("only a range has exceptions")
+	}
+	for _, value := range ranges {
+		if _, err := parseIPv4Prefix(value); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// Fingerprint digests the compiled ruleset, so a node can tell an unchanged
-// policy from one that needs reapplying.
+// For returns the rules of one workload, and whether it has a policy at all.
+func (c CompiledPolicy) For(workload string) (WorkloadRules, bool) {
+	for _, rules := range c.Workloads {
+		if rules.Workload == workload {
+			return rules, true
+		}
+	}
+	return WorkloadRules{}, false
+}
+
+// Fingerprint digests the policy, so that the server can tell a node that
+// enforces the current one from a node that does not.
 func (c CompiledPolicy) Fingerprint() string {
-	return digestOf(c.Script())
+	// Strings, numbers, and slices of them always encode.
+	raw, _ := json.Marshal(c)
+	return digestOf(string(raw))
 }
 
 // digestOf is the shared content digest used for change detection.
