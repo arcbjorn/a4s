@@ -74,7 +74,7 @@ const (
 	EvidenceAllocationDrained = "allocation.drained"
 	EvidenceQueueObserved     = "queue.observed"
 	EvidenceProviderReachable = "provider.reachable"
-	// EvidencePolicyApplied records that a node installed a compiled ruleset.
+	// EvidencePolicyApplied records that a node enforces a compiled policy.
 	EvidencePolicyApplied = "policy.applied"
 	// EvidenceZonePublished records that a node's resolver accepted a zone. It
 	// observes the resolver, not the workloads, so it changes no allocation.
