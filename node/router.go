@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -124,9 +125,83 @@ type CompositeRuntime struct {
 	// without it the node runs, its workloads just cannot resolve each other
 	// by name.
 	Resolver *Resolver
+
+	// lifecycle admits one change to an allocation at a time. The supervisor
+	// works on its own schedule beside the server's actions. Without this it
+	// could give a network to an allocation in the middle of being deleted, and
+	// nothing would ever take that network away again.
+	lifecycle sync.Mutex
+}
+
+// lifecycleActions are the ones that change what an allocation has or whether
+// it runs. The others may take minutes, a pull or a backup, and must not hold
+// up the restart of a crashed service.
+var lifecycleActions = map[control.ActionKind]bool{
+	control.ActionCreateAllocation: true,
+	control.ActionAttachNetwork:    true,
+	control.ActionMountSecret:      true,
+	control.ActionAttachVolume:     true,
+	control.ActionDetachVolume:     true,
+	control.ActionStartAllocation:  true,
+	control.ActionStopAllocation:   true,
+	control.ActionDeleteAllocation: true,
+	control.ActionRemoveAbandoned:  true,
+}
+
+// Launch puts in place what one allocation's record names and starts it.
+//
+// Most of it is there already: the server's earlier actions made it, or the
+// container only crashed. After a reboot the namespace and the decrypted
+// secrets are gone, and this brings them back from the record alone.
+func (c *CompositeRuntime) Launch(ctx context.Context, entry DesiredAllocation) (control.Evidence, error) {
+	c.lifecycle.Lock()
+	defer c.lifecycle.Unlock()
+	return c.launch(ctx, entry)
+}
+
+func (c *CompositeRuntime) launch(ctx context.Context, entry DesiredAllocation) (control.Evidence, error) {
+	if c.Containers == nil {
+		return control.Evidence{}, fmt.Errorf("node has no container capability")
+	}
+	for _, ref := range entry.Secrets {
+		if _, err := c.Secrets.Mount(ctx, entry.ID, ref); err != nil {
+			return control.Evidence{}, err
+		}
+	}
+	if entry.Probe.Port > 0 || entry.Address != "" {
+		if err := c.Networks.Ensure(ctx, entry); err != nil {
+			return control.Evidence{}, err
+		}
+	}
+	return c.Containers.Launch(ctx, entry)
+}
+
+// errWithdrawn reports that the server withdrew an allocation while the node
+// was about to restart it.
+var errWithdrawn = errors.New("allocation is no longer meant to run")
+
+// Resume restarts an allocation on the node's own initiative. The record is
+// read again under the lock: the server may have stopped or deleted the
+// allocation since the caller looked.
+func (c *CompositeRuntime) Resume(ctx context.Context, desired *DesiredState, id string) (control.Evidence, error) {
+	c.lifecycle.Lock()
+	defer c.lifecycle.Unlock()
+	entry, ok := desired.Get(id)
+	if !ok || !entry.Running {
+		return control.Evidence{}, errWithdrawn
+	}
+	return c.launch(ctx, entry)
 }
 
 func (c *CompositeRuntime) Execute(ctx context.Context, action control.Action) (control.Evidence, error) {
+	if lifecycleActions[action.Kind] {
+		c.lifecycle.Lock()
+		defer c.lifecycle.Unlock()
+	}
+	return c.execute(ctx, action)
+}
+
+func (c *CompositeRuntime) execute(ctx context.Context, action control.Action) (control.Evidence, error) {
 	switch action.Kind {
 	case control.ActionPublishRoute:
 		if c.Routes == nil {
@@ -202,7 +277,7 @@ func (c *CompositeRuntime) Execute(ctx context.Context, action control.Action) (
 		} {
 			step := action
 			step.Kind = kind
-			if _, err := c.Execute(ctx, step); err != nil {
+			if _, err := c.execute(ctx, step); err != nil {
 				return control.Evidence{}, err
 			}
 		}
