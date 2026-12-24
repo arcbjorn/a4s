@@ -147,6 +147,8 @@ stable version and no compatibility guarantee, so everything below is under
   that is replaced next first loses its requests, and is stopped once gateways and
   names lead to the others. Previously the last old copy could be stopped while they
   knew no other, and requests failed until they were told.
+- A copy is no longer taken for broken because its last measurement ran out, or because
+  it missed a single one while no other copy served.
 - Set `node_loss` to `wait` for a service of which two copies must never run at
   once. It is still stopped first.
 
