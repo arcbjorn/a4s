@@ -5,8 +5,10 @@ package server
 
 import (
 	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"sync"
 	"time"
@@ -31,6 +33,9 @@ type Config struct {
 	// default: a server that has not been told who its operators are must not
 	// authorize public exposure or destroying data.
 	OperatorKeys map[string]ed25519.PublicKey
+	// NodeKeys are the public keys the nodes enroll with. A node that connects has
+	// proved to hold its own, and the others are told which one that is.
+	NodeKeys map[string]ed25519.PublicKey
 	// Anchor is an absolute path to the external witness of the chain head. The
 	// hash chain catches an edit; only an outside record catches replacement of
 	// the whole store. Empty disables it, which leaves that gap open.
@@ -73,6 +78,7 @@ type Server struct {
 	retired map[string]control.Goal
 	// sessions is the last session seen from each node; see ObserveSessions.
 	sessions map[string]uint64
+	nodeKeys map[string]ed25519.PublicKey
 	// fileGoals is what the scenario file last said about each goal, so that
 	// reading the same file at every start does not undo later decisions.
 	fileGoals map[string][]byte
@@ -157,6 +163,7 @@ func Open(config Config, agents ...control.Agent) (*Server, error) {
 		leases: control.NewLeaseManager(), maxRounds: rounds,
 		goals: make(map[string]control.Goal), suspended: make(map[string]suspendedGoal),
 		retired: make(map[string]control.Goal), sessions: make(map[string]uint64),
+		nodeKeys:  maps.Clone(config.NodeKeys),
 		fileGoals: make(map[string][]byte), operatorKeys: keys,
 		anchor: anchor, policy: policy, runs: control.NewRunHistory(),
 		retries: &control.Retries{},
@@ -628,6 +635,9 @@ func (s *Server) ObserveSessions(sessions map[string]uint64) error {
 			Kind: kind, Target: id, Source: "controller",
 			ObservedAt: time.Now().UTC(),
 			Observed:   map[string]string{"node": id},
+		}
+		if key := s.nodeKeys[id]; connected && len(key) == ed25519.PublicKeySize {
+			evidence.Observed["identity"] = base64.StdEncoding.EncodeToString(key)
 		}
 		if err := s.appendObservation("controller", "", id, message, evidence); err != nil {
 			return err
