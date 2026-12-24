@@ -131,6 +131,21 @@ stable version and no compatibility guarantee, so everything below is under
   only a few for the same name.
 - `a4s diagnose` says that the gateway has no certificate, instead of a TLS error.
 
+### Updates without a gap
+
+- A service with one copy keeps answering while it is updated. The new version is
+  started beside it, takes over once it is ready, and only then is the old one
+  stopped. Previously the old copy was stopped first, and a version that did not
+  start, or whose image could not be fetched, took the service down.
+- No copy that is no longer needed is stopped before the gateways and names lead
+  elsewhere, also when a goal asks for fewer replicas.
+- Lowering the replica count together with another change no longer leaves the
+  copies beyond the count running the old version.
+- A copy is measured and routed at the port it was started with. A changed port
+  made the old copy look broken before the new one was there.
+- Set `node_loss` to `wait` for a service of which two copies must never run at
+  once. It is still stopped first.
+
 ### December maintenance
 
 - Build with Go 1.26.12 or later. CI and releases use Go 1.27.5. Updated the
