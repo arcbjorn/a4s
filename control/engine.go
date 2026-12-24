@@ -179,6 +179,13 @@ func NewEngineWith(executor Executor, world Projector, agents ...Agent) *Engine 
 	}
 }
 
+// WithClock makes the engine take the time from somewhere else, for a simulation
+// of another moment.
+func (e *Engine) WithClock(now func() time.Time) *Engine {
+	e.now = now
+	return e
+}
+
 func (e *Engine) WithEventSink(sink EventSink) *Engine {
 	e.Sink = sink
 	return e
@@ -370,6 +377,17 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 			return e.record(Event{Type: EventGoalAchieved, Actor: "verifier", GoalID: goal.ID, Message: "goal conditions verified from current world evidence"})
 		}
 		if !progress {
+			// Nothing is held back about a run that failed: it is over, and what
+			// went wrong matters more than what any safeguard is waiting for.
+			if failed := failedRun(effective, e.observedWorld()); failed != nil {
+				if err := e.record(Event{
+					Type: EventGoalBlocked, Actor: "verifier", GoalID: goal.ID,
+					Target: goal.Workload.Name, Message: failed.Error(),
+				}); err != nil {
+					return err
+				}
+				return failed
+			}
 			// A safeguard that is merely waiting is reported as pacing rather
 			// than as a blockage. Both stop the round; only one of them means
 			// something is wrong, and a caller that cannot tell them apart
@@ -507,7 +525,8 @@ func (e *Engine) ensureProbeTarget(goal Goal, allocation string) {
 	if e.probeTargets == nil || allocation == "" {
 		return
 	}
-	if existing, held := e.probeTargets[allocation]; held {
+	existing, held := e.probeTargets[allocation]
+	if held && (existing.Kind == ProbeJob) == (goal.Workload.Schedule != nil) {
 		if placed, ok := e.World.World().Allocations[allocation]; ok {
 			existing.Node = placed.Node
 		}
@@ -517,6 +536,9 @@ func (e *Engine) ensureProbeTarget(goal Goal, allocation string) {
 	kind := ProbeProcess
 	if goal.Workload.Port > 0 {
 		kind = ProbeTCP
+	}
+	if goal.Workload.Schedule != nil {
+		kind = ProbeJob
 	}
 	// A database is ready only when it accepts a connection, which a plain TCP
 	// probe cannot distinguish from a port that is merely open.
@@ -566,7 +588,10 @@ func (e *Engine) refreshReadiness(goal Goal) error {
 	world := e.observedWorld()
 	ids := make([]string, 0, len(world.Allocations))
 	for id, allocation := range world.Allocations {
-		if allocation.Workload == goal.Workload.Name && allocation.Phase == AllocationRunning {
+		// What a job and a service are asked differs, so a copy left from when the
+		// workload was the other kind is not asked at all. It is about to go.
+		if allocation.Workload == goal.Workload.Name && allocation.Phase == AllocationRunning &&
+			allocation.Slot.IsZero() == (goal.Workload.Schedule == nil) {
 			ids = append(ids, id)
 		}
 	}
@@ -574,10 +599,7 @@ func (e *Engine) refreshReadiness(goal Goal) error {
 	// log matches the run that produced it.
 	sort.Strings(ids)
 
-	check := Check{Kind: CheckAllocationReady, Want: "true"}
-	if goal.Workload.Runtime != nil {
-		check.Kind = CheckAgentReady
-	}
+	check := Check{Kind: startCheck(goal), Want: "true"}
 	for _, id := range ids {
 		e.ensureProbeTarget(goal, id)
 		for _, prober := range e.Probers {
@@ -591,7 +613,11 @@ func (e *Engine) refreshReadiness(goal Goal) error {
 				return fmt.Errorf("refuse readiness for %q: %w", id, err)
 			}
 			// Decided before touching anything, so an observation that changes
-			// nothing leaves both the world and the log alone.
+			// nothing leaves both the world and the log alone. A job that is
+			// still running is one of those.
+			if check.Kind == CheckJobStarted && evidence.Observed["finished"] != "true" {
+				continue
+			}
 			current := before.Allocations[id]
 			was := current.ReadyAt(before.Now())
 			willBe := evidence.Observed["ready"] == "true" &&
@@ -600,7 +626,7 @@ func (e *Engine) refreshReadiness(goal Goal) error {
 			renew := was && willBe && ttl > 0 && !current.ReadyExpiresAt.IsZero() &&
 				evidence.ExpiresAt.After(current.ReadyExpiresAt) &&
 				current.ReadyExpiresAt.Sub(before.Now()) <= ttl/2
-			if was == willBe && !renew {
+			if was == willBe && !renew && check.Kind != CheckJobStarted {
 				continue
 			}
 			if renew && !rolling(goal, before) {
@@ -729,6 +755,14 @@ func verifyChecks(world World, checks []Check) error {
 			if fmt.Sprint(observed) != check.Want {
 				return fmt.Errorf("check %s for %s: observed %t, want %s", check.Kind, check.Target, observed, check.Want)
 			}
+		case CheckJobStarted:
+			// Running, or finished already. How it ended is for the run to
+			// judge, which may have a retry left.
+			allocation := world.Allocations[check.Target]
+			observed := allocation != nil && !allocation.Slot.IsZero() && allocation.Phase != AllocationCreated
+			if fmt.Sprint(observed) != check.Want {
+				return fmt.Errorf("check %s for %s: observed %t, want %s", check.Kind, check.Target, observed, check.Want)
+			}
 		case CheckAllocationDrained:
 			observed := world.Allocations[check.Target].Drained()
 			if fmt.Sprint(observed) != check.Want {
@@ -827,6 +861,9 @@ func (e *Engine) write(event Event) error {
 }
 
 func goalAchieved(goal Goal, world World) bool {
+	if goal.Workload.Schedule != nil {
+		return jobSettled(goal, world) && policyEnforced(goal, world)
+	}
 	ready := matchingReadyAllocations(goal, world)
 	if ready < desiredReplicas(goal, world) || ready > authorizedReplicas(goal, world) {
 		return false
