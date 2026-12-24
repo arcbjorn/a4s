@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
@@ -46,6 +47,9 @@ type FirewallConfig struct {
 	Resolvers []string
 	// Allocations lists what this node runs, or is about to.
 	Allocations func() []FilteredAllocation
+	// Services tells where workloads here reach a service that runs on other
+	// nodes. Nil means that they do not.
+	Services func(workload string) (netip.AddrPort, bool)
 }
 
 // FilteredAllocation is what the firewall has to know about one allocation.
@@ -80,8 +84,17 @@ type Firewall struct {
 	// damaged is why the kept policy could not be read. Nobody can tell then
 	// what has to be filtered.
 	damaged error
+	// admission is the same for Admits, which must not wait while rules are being
+	// installed.
+	admission atomic.Pointer[admission]
 	// installed is the script each namespace was last given, by allocation.
 	installed map[string]string
+}
+
+// admission is what decides about callers on other nodes.
+type admission struct {
+	policy  control.CompiledPolicy
+	damaged error
 }
 
 func NewFirewall(config FirewallConfig) *Firewall {
@@ -108,10 +121,16 @@ func (f *Firewall) Restore(nodeID string) error {
 	}
 	if err != nil {
 		f.damaged = fmt.Errorf("network policy %s: %w", f.config.StatePath, err)
+		f.admission.Store(&admission{damaged: f.damaged})
 		return f.damaged
 	}
-	f.policy, f.known = policy, true
+	f.hold(policy)
 	return nil
+}
+
+func (f *Firewall) hold(policy control.CompiledPolicy) {
+	f.policy, f.known, f.damaged = policy, true, nil
+	f.admission.Store(&admission{policy: policy})
 }
 
 func (f *Firewall) read(nodeID string) (control.CompiledPolicy, error) {
@@ -162,7 +181,7 @@ func (f *Firewall) Execute(ctx context.Context, action control.Action) (control.
 	if err := f.keep(policy); err != nil {
 		return control.Evidence{}, err
 	}
-	f.policy, f.known, f.damaged = policy, true, nil
+	f.hold(policy)
 	if f.config.Absent {
 		// A fact about the host, and trying again changes nothing.
 		evidence.Observed = map[string]string{"enforced": "false"}
@@ -234,6 +253,41 @@ func (f *Firewall) Sync(ctx context.Context) error {
 	return f.sync(ctx)
 }
 
+// Admits reports why a workload on another node may not connect to one here. Its
+// connection arrives from this node itself, which the rules let through, so this
+// is where it is judged. The caller is known by the word of its node, and from is
+// the address of that node: a rule about addresses is about the machine the
+// caller is on.
+func (f *Firewall) Admits(caller, from, workload string, port int) error {
+	held := f.admission.Load()
+	if held == nil || f.config.DryRun {
+		return nil
+	}
+	if held.damaged != nil {
+		return fmt.Errorf("nobody can tell who may connect to %s until the server is back", workload)
+	}
+	rules, policed := held.policy.For(workload)
+	if !policed {
+		return nil
+	}
+	address, err := netip.ParseAddr(from)
+	for _, opening := range rules.Ingress {
+		if opening.Port != port {
+			continue
+		}
+		if opening.Workload != "" {
+			if opening.Workload == caller {
+				return nil
+			}
+			continue
+		}
+		if prefix, bad := netip.ParsePrefix(opening.CIDR); bad == nil && err == nil && prefix.Contains(address.Unmap()) {
+			return nil
+		}
+	}
+	return fmt.Errorf("the network policy of %s does not let %s connect to port %d", workload, caller, port)
+}
+
 // Policed reports how many workloads the policy names.
 func (f *Firewall) Policed() int {
 	f.mu.Lock()
@@ -287,7 +341,16 @@ func (f *Firewall) script(allocation FilteredAllocation, addresses map[string][]
 	if err != nil {
 		return "", fmt.Errorf("find the address of this node: %w", err)
 	}
-	return RenderRules(rules, host, f.config.Resolvers, addresses)
+	services := map[string]netip.AddrPort{}
+	for _, opening := range rules.Egress {
+		if opening.Workload == "" || f.config.Services == nil {
+			continue
+		}
+		if address, ok := f.config.Services(opening.Workload); ok {
+			services[opening.Workload] = address
+		}
+	}
+	return RenderRules(rules, host, f.config.Resolvers, addresses, services)
 }
 
 func (f *Firewall) filtered() int {
@@ -331,8 +394,11 @@ const unfilteredScript = "add table inet " + firewallTable + "\ndelete table ine
 // talking to itself. And an answer passes only as an answer: a packet of the
 // side that opened a connection is judged every time, so taking a permission
 // away also ends the connections it allowed.
+//
+// Addresses are those of the copies here, by workload. Services are where a
+// workload is reached that runs on other nodes.
 func RenderRules(rules control.WorkloadRules, host string, resolvers []string,
-	addresses map[string][]string) (string, error) {
+	addresses map[string][]string, services map[string]netip.AddrPort) (string, error) {
 
 	hostAddress, err := netip.ParseAddr(host)
 	if err != nil || !hostAddress.Is4() {
@@ -355,6 +421,12 @@ func RenderRules(rules control.WorkloadRules, host string, resolvers []string,
 			"ip daddr "+anyOf(servers)+" tcp dport 53 accept")
 	}
 	for _, opening := range rules.Egress {
+		// Only the port of the service itself. This address belongs to the node,
+		// so on any other port the workload would reach the node.
+		if service, ok := services[opening.Workload]; ok && opening.Workload != "" &&
+			(opening.Port == 0 || opening.Port == int(service.Port())) {
+			out = append(out, fmt.Sprintf("ip daddr %s tcp dport %d accept", service.Addr(), service.Port()))
+		}
 		peer := match("daddr", opening, addresses)
 		switch {
 		case peer == "":
