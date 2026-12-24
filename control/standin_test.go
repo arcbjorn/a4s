@@ -351,7 +351,7 @@ func TestKernelProtectsTheOnlyCopy(t *testing.T) {
 	// Stop the update at the moment the new one serves and nobody was told.
 	v.engine.Agents = []Agent{PlacementAgent{}}
 	_ = v.pass(t, time.Minute)
-	want("the stand-in itself", stop("web-1"), "")
+	want("the stand-in itself", stop("web-1"), "may still send requests")
 	want("a copy the gateway still has", stop("web-0"), "may still send requests")
 	v.engine.Agents = []Agent{NetworkAgent{}}
 	_ = v.pass(t, time.Minute)
