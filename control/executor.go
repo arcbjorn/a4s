@@ -293,13 +293,13 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 
 	case ActionApplyPolicy:
 		if action.Policy == nil {
-			return Evidence{}, fmt.Errorf("apply policy requires a compiled ruleset")
+			return Evidence{}, fmt.Errorf("apply policy requires a compiled policy")
 		}
 		return Evidence{
 			Kind: EvidencePolicyApplied, Target: action.Node,
 			Observed: map[string]string{
 				"fingerprint": action.Policy.Fingerprint(),
-				"rules":       fmt.Sprint(len(action.Policy.Rules)),
+				"workloads":   fmt.Sprint(len(action.Policy.Workloads)),
 			},
 		}, nil
 
