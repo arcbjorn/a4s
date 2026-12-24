@@ -424,10 +424,11 @@ func TestFilteredWorkloadAvoidsNodesWithoutAFirewall(t *testing.T) {
 	}
 }
 
-// An update stops the only copy first. Where the new one could not start again
-// the old one is left alone.
+// An update that has to stop the only copy first leaves it alone where the new one
+// could not start again.
 func TestUpdateKeepsACopyThatCouldNotComeBack(t *testing.T) {
 	world, goal := filteredWorld()
+	goal.Workload.NodeLoss = NodeLossWait
 	for id := range world.Nodes {
 		compiled, err := nodePolicy(goal, world, id)
 		if err != nil {
