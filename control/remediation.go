@@ -141,16 +141,19 @@ func (RemediationAgent) Propose(goal Goal, world World) (Proposal, error) {
 		node := world.Allocations[target].Node
 		proposal.Reasoning = fmt.Sprintf(
 			"allocation %q runs on a cordoned node; move it off", target)
-		proposal.Actions = append(proposal.Actions,
-			Action{
+		remove := Action{
+			ID: "delete-" + target, Kind: ActionDeleteAllocation,
+			Target: target, Workload: goal.Workload.Name, Node: node,
+		}
+		// One that was created and never started has nothing to stop.
+		if world.Allocations[target].Phase == AllocationRunning {
+			remove.DependsOn = []string{stopID}
+			proposal.Actions = append(proposal.Actions, Action{
 				ID: stopID, Kind: ActionStopAllocation,
 				Target: target, Workload: goal.Workload.Name, Node: node,
-			},
-			Action{
-				ID: "delete-" + target, Kind: ActionDeleteAllocation,
-				Target: target, Workload: goal.Workload.Name, Node: node,
-				DependsOn: []string{stopID},
 			})
+		}
+		proposal.Actions = append(proposal.Actions, remove)
 		return proposal, nil
 	}
 
