@@ -218,16 +218,14 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 	// would keep a workload that is already below it from ever being given the
 	// image that repairs it.
 	candidate := drifted[0]
+	leaving := superseded(goal, world)
+	if next := slices.IndexFunc(drifted, func(a *Allocation) bool { return leaving[a.ID] }); next >= 0 {
+		candidate = drifted[next]
+	}
 	if broken := slices.IndexFunc(drifted, func(a *Allocation) bool {
 		return !a.ReadyAt(now)
 	}); broken >= 0 {
 		candidate = drifted[broken]
-		// It may have missed one measurement while its stand-in took the machine
-		// to start, and it is still the copy that requests go to.
-		if beside := standIn(goal, world); beside != nil && beside.Phase != AllocationStopped &&
-			!beside.ReadyAt(now) {
-			return proposal, fmt.Errorf("%q stays until %q is ready", candidate.ID, beside.ID)
-		}
 	} else if err := checkLastCopy(goal, world, candidate); err != nil {
 		if needsStandIn(goal, world) {
 			// Placement is asked next, and starts it.
@@ -240,9 +238,8 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 			candidate.ID, available-1, floor)
 	}
 
-	if checkRelieved(goal, world, candidate) != nil {
-		// The network agent tells the gateways and the nodes in this round.
-		return proposal, nil
+	if err := checkCovered(goal, world, candidate); err != nil {
+		return proposal, err
 	}
 
 	// A copy whose successor could be started nowhere is worth more than none.
@@ -264,6 +261,13 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 		if err := checkFitsInstead(goal, world, candidate); err != nil {
 			return proposal, fmt.Errorf("%q keeps serving, its replacement has nowhere to go: %w", candidate.ID, err)
 		}
+	}
+
+	// Without an approval the plan is proposed all the same, because the refusal is
+	// how an operator learns that one is needed.
+	if checkMayDelete(goal, world, candidate) == nil && checkRelieved(goal, world, candidate) != nil {
+		// The network agent tells the gateways and the nodes in this round.
+		return proposal, nil
 	}
 
 	// An agent instance holding a task must finish it before it stops. Killing it
