@@ -114,6 +114,16 @@ func AdmitActionEvidence(action Action, evidence Evidence) error {
 				return fmt.Errorf("%s evidence reports %s %q, not %q", action.Kind, key, evidence.Observed[key], want[key])
 			}
 		}
+	case ActionApplyPolicy:
+		// A node of another version may accept a policy without understanding it.
+		// One that says it enforces nothing has answered, and is not enforcing.
+		if evidence.Observed["enforced"] == "false" || isDryRun(evidence) || action.Policy == nil {
+			return nil
+		}
+		if got, want := evidence.Observed["fingerprint"], action.Policy.Fingerprint(); got != want {
+			return fmt.Errorf("node %q enforces another policy than the one it was sent; "+
+				"it may run another version of a4s", action.Node)
+		}
 	case ActionAbandonAllocation, ActionReclaimAllocation, ActionRemoveAbandoned:
 		// The replacement shares the allocation id, so which node is meant is
 		// what tells the two copies apart.
