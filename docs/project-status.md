@@ -739,6 +739,7 @@ rules on the host would have seen nothing.
 | Reboot, server not running | The node took the policy from its own file. The filtered workloads came back with their rules. Connections were tried once the server ran again, with the rules of the boot: the permitted caller got through and two others did not |
 | The policy dropped from a goal | The workload was opened without a restart. Right after a server start this waited behind the other goals for about a minute |
 | Node without `nft` | A new workload with a policy was not created, and the goal named the node and the reason. What was running stayed filtered |
+| `nft` back | The workload was created and started with its rules. Its first start got no answer for two minutes, because containerd waited for its shim on the busy emulated machine. The second attempt, made without help, succeeded |
 
 Not covered: a second machine, a public certificate, canary weights in Caddy, user
 namespaces, load, and hardware that is not emulated. It was done by hand and is
