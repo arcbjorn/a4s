@@ -1,0 +1,100 @@
+package control
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// Clone returns a copy that shares nothing with the original.
+//
+// A goal holds slices and pointers, so an ordinary copy would let whoever
+// submitted it change what is being driven after it was judged. The copy goes
+// through the encoding history uses, which makes a goal held in memory the same
+// as the one a restart would read back, and which a new field cannot be
+// forgotten in.
+func (g Goal) Clone() Goal {
+	raw, err := json.Marshal(g)
+	if err != nil {
+		// A goal is plain data and always encodes.
+		return g
+	}
+	var clone Goal
+	if err := json.Unmarshal(raw, &clone); err != nil {
+		return g
+	}
+	return clone
+}
+
+// CheckOwnership reports what a goal claims that another goal already owns.
+//
+// A workload, a volume, and a hostname each belong to one goal. Replicas are
+// named after the workload, so two goals naming the same one would take turns
+// undoing each other's work, both of them converging every time. One volume
+// under two workloads would pass from one writer to the other whenever an
+// update let go of it.
+//
+// The others are every goal that has not been withdrawn, whether or not it can
+// be driven at the moment. A goal is never in conflict with its own earlier
+// version.
+func CheckOwnership(goal Goal, others []Goal) error {
+	volumes := make(map[string]bool, len(goal.Workload.Volumes))
+	for _, ref := range goal.Workload.Volumes {
+		volumes[ref.Name] = true
+	}
+	for _, other := range others {
+		if other.ID == goal.ID {
+			continue
+		}
+		if other.Workload.Name == goal.Workload.Name {
+			return ownedError("workload", goal.Workload.Name, other.ID)
+		}
+		for _, ref := range other.Workload.Volumes {
+			if volumes[ref.Name] {
+				return ownedError("volume", ref.Name, other.ID)
+			}
+		}
+		if goal.Route != nil && other.Route != nil &&
+			canonicalHost(goal.Route.Host) == canonicalHost(other.Route.Host) {
+			return ownedError("route host", goal.Route.Host, other.ID)
+		}
+	}
+	return nil
+}
+
+func ownedError(kind, name, owner string) error {
+	return fmt.Errorf("%s %q belongs to goal %q; change that goal, or withdraw it first",
+		kind, name, owner)
+}
+
+// canonicalHost makes two spellings of one hostname equal.
+func canonicalHost(host string) string {
+	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+}
+
+// WithGoals returns the world together with the goals that share its nodes.
+//
+// A node has one set of service names and one firewall ruleset, and each is
+// replaced as a whole. What belongs in them therefore depends on every goal,
+// and one computed from a single goal would erase what the others need.
+//
+// The goals are what somebody asked for and not an observation, so they are
+// never part of a projection.
+func (w World) WithGoals(goals []Goal) World {
+	w.goals = goals
+	return w
+}
+
+// sharing returns the goals that shape shared node state: this one as it is
+// being driven now, and those behind every other workload as they were
+// accepted. Another workload can belong to an earlier version of this same
+// goal, which left it running when the goal moved on to a new name.
+func (w World) sharing(goal Goal) []Goal {
+	goals := []Goal{goal}
+	for _, other := range w.goals {
+		if other.Workload.Name != goal.Workload.Name {
+			goals = append(goals, other)
+		}
+	}
+	return goals
+}
