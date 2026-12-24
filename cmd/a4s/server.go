@@ -463,7 +463,7 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 			// Reachability is recorded before reconciling, so this round's
 			// placement decisions are made against what the control plane can
 			// actually talk to rather than against last tick's belief.
-			if err := instance.ObserveNodes(connected); err != nil {
+			if err := instance.ObserveSessions(registry.Sessions()); err != nil {
 				logger.Warn("record node reachability", slog.Any("error", err))
 			}
 			if len(connected) == 0 {
