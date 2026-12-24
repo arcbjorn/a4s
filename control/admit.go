@@ -124,6 +124,14 @@ func AdmitActionEvidence(action Action, evidence Evidence) error {
 			return fmt.Errorf("node %q enforces another policy than the one it was sent; "+
 				"it may run another version of a4s", action.Node)
 		}
+	case ActionPublishZone:
+		if evidence.Observed["served"] == "false" || action.Zone == nil {
+			return nil
+		}
+		if got, want := evidence.Observed["fingerprint"], action.Zone.Fingerprint(); got != want {
+			return fmt.Errorf("node %q serves other names than the ones it was sent; "+
+				"it may run another version of a4s", action.Node)
+		}
 	case ActionAbandonAllocation, ActionReclaimAllocation, ActionRemoveAbandoned:
 		// The replacement shares the allocation id, so which node is meant is
 		// what tells the two copies apart.
