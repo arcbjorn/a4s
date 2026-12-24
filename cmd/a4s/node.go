@@ -309,6 +309,7 @@ func (c *cli) runNode(args []string) error {
 	// where that is. Without it no service with a port ever becomes ready.
 	observer := a4snode.NewRuntimeObserver(runtime)
 	observer.Network = network
+	jobs := a4snode.NewJobs(runtime, desired)
 
 	dispatcher := a4snode.Dispatcher{
 		NodeID:  *nodeID,
@@ -318,9 +319,10 @@ func (c *cli) runNode(args []string) error {
 		// The observer routes each probe kind to the capability that owns it,
 		// so a database is asked whether it accepts connections rather than
 		// whether its port is open.
-		Observer:    &a4snode.CompositeObserver{Runtime: observer, Routes: router},
+		Observer:    &a4snode.CompositeObserver{Runtime: observer, Routes: router, Jobs: jobs},
 		Ledger:      ledger,
 		Desired:     desired,
+		Jobs:        jobs,
 		Now:         time.Now,
 		IdentityKey: identityKey,
 	}
@@ -330,6 +332,7 @@ func (c *cli) runNode(args []string) error {
 	supervisor := a4snode.NewSupervisor(runtime, desired)
 	supervisor.NodeID = *nodeID
 	supervisor.IdentityKey = identityKey
+	supervisor.Jobs = jobs
 	// A restart goes the way of a first start, so after a reboot the network and
 	// the secrets come back before the process that needs them.
 	supervisor.Resume = func(ctx context.Context, allocation string) (control.Evidence, error) {
