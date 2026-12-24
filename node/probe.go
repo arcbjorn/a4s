@@ -31,10 +31,17 @@ type CompositeObserver struct {
 	Databases *DatabaseManager
 	// Agents measures provider reachability and remaining budget.
 	Agents *Agents
+	// Routes measures whether the gateway answers for a host.
+	Routes *Router
 }
 
 func (c *CompositeObserver) ObserveReadiness(target control.ProbeTarget) (bool, map[string]string, error) {
 	switch target.Kind {
+	case control.ProbeRoute:
+		if c.Routes == nil {
+			return false, nil, fmt.Errorf("node has no gateway to ask for host %q", target.Host)
+		}
+		return c.Routes.ObserveReadiness(target)
 	case control.ProbeDatabase:
 		if c.Databases == nil {
 			return false, nil, fmt.Errorf("node has no database capability for probe %q", target.Allocation)
