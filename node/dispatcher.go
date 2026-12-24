@@ -215,8 +215,8 @@ func (d *Dispatcher) probe(envelope ActionEnvelope) (DispatchResult, error) {
 		return DispatchResult{}, fmt.Errorf("probe action carries no target")
 	}
 	target := *envelope.Action.Probe
-	if target.Allocation == "" {
-		return DispatchResult{}, fmt.Errorf("probe target names no allocation")
+	if target.Subject() == "" {
+		return DispatchResult{}, fmt.Errorf("probe target names nothing to measure")
 	}
 
 	ready, observed, err := d.Observer.ObserveReadiness(target)
@@ -226,7 +226,7 @@ func (d *Dispatcher) probe(envelope ActionEnvelope) (DispatchResult, error) {
 		// measurement, the other is a working measurement of a broken workload,
 		// and collapsing them would make a misconfigured node look like an
 		// outage.
-		return DispatchResult{}, fmt.Errorf("probe %q: %w", target.Allocation, err)
+		return DispatchResult{}, fmt.Errorf("probe %q: %w", target.Subject(), err)
 	}
 	if observed == nil {
 		observed = map[string]string{}
@@ -234,11 +234,14 @@ func (d *Dispatcher) probe(envelope ActionEnvelope) (DispatchResult, error) {
 	observed["ready"] = fmt.Sprint(ready)
 
 	kind := control.EvidenceAllocationReady
-	if target.Kind == control.ProbeAgent {
+	switch target.Kind {
+	case control.ProbeAgent:
 		kind = control.EvidenceAgentReady
+	case control.ProbeRoute:
+		kind = control.EvidenceRouteReachable
 	}
 	evidence := d.attribute(control.Evidence{
-		Kind: kind, Target: target.Allocation, Observed: observed,
+		Kind: kind, Target: target.Subject(), Observed: observed,
 		// The expiry travels with the measurement, so a readiness the control
 		// plane keeps is one it knows the age of.
 		ExpiresAt: d.Now().UTC().Add(control.DefaultReadinessTTL),
@@ -347,11 +350,6 @@ func (d *Dispatcher) attribute(evidence control.Evidence, action control.Action)
 			evidence.Observed["wall_seconds"] = fmt.Sprint(budget.WallSeconds)
 			evidence.Observed["tool_calls"] = fmt.Sprint(budget.ToolCalls)
 		}
-	}
-	if action.Kind == control.ActionPublishRoute {
-		evidence.Observed["workload"] = action.Workload
-		evidence.Observed["port"] = fmt.Sprint(action.Port)
-		evidence.Observed["exposure"] = action.Exposure
 	}
 	return evidence
 }
