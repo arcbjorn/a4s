@@ -86,10 +86,13 @@ a4s version --json
   route whose approval has expired keeps serving. It needs a new approval if it
   has to move to another node.
 - Goals with a `schedule` were started at once and restarted whenever they ended.
-  Now they run when they are due, for the first time after the upgrade at the next
-  due time that follows their submission. Remove `concurrency: allow`, set
-  `replicas` equal to `completions`, and remove routes from such goals first. A
-  goal that breaks one of these rules is suspended when the server starts.
+  The new server removes those copies, also in the middle of their work. It then
+  runs each job once for the latest time that was due since the goal was
+  submitted, and from then on when it is due. Withdraw such a goal before the
+  upgrade and submit it afterwards to wait for the next time instead.
+- Remove `concurrency: allow`, set `replicas` equal to `completions`, and remove
+  routes from goals with a `schedule` first. A goal that breaks one of these rules
+  is suspended when the server starts.
 - Goals without a port get a network, an address and a service from the next copy
   on. A copy that runs without one keeps running.
 - Give the node its Caddy's admin API as `host:port`. A Caddy whose API listens
