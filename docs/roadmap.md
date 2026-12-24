@@ -82,9 +82,9 @@ Build:
 - Rolling replacement agent with availability and disruption limits.
 - Garbage-collection policy with dry-run evidence.
 
-Rollout policy and operator-approved rollback are implemented. First
-launch can miss prepared resources, stopped tasks can block restart and
-image collection has no registered proposer.
+Rollout policy and operator-approved rollback are implemented. A launch has all
+of its resources, and a stopped task is started again. Image collection has no
+registered proposer.
 
 The exit test deploys, updates, fails, restarts, rolls back and deletes a
 service across server and node crashes without manual runtime changes.
