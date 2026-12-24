@@ -347,7 +347,7 @@ func (a *API) diagnose(writer http.ResponseWriter, request *http.Request, _ Requ
 		return
 	}
 	writeJSON(writer, http.StatusOK,
-		control.LogDiagnoser{}.Diagnose(request.PathValue("goal"), events, a.server.World()))
+		control.LogDiagnoser{}.Diagnose(request.PathValue("goal"), events, a.server.View()))
 }
 
 // submitGoal accepts an operator goal. Validation happens inside Submit, so an
