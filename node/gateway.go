@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -61,7 +62,10 @@ type CaddyGateway struct {
 	// roots are who may vouch for a public certificate. Nil means whoever this
 	// host trusts.
 	roots *x509.CertPool
-	mu    sync.Mutex
+	// issuer is added to how a public certificate is asked for. Tests name an
+	// authority of their own with it.
+	issuer map[string]any
+	mu     sync.Mutex
 }
 
 func NewCaddyGateway(config CaddyConfig) (*CaddyGateway, error) {
@@ -108,7 +112,7 @@ func (g *CaddyGateway) Apply(ctx context.Context, snapshots []control.RouteSnaps
 			return err
 		}
 	}
-	return g.push(ctx, document)
+	return g.push(ctx, document, false)
 }
 
 // tailnetSources are the addresses a tailnet route answers. The gateway listens
@@ -169,6 +173,7 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 		if g.config.ACMEEmail != "" {
 			issuer["email"] = g.config.ACMEEmail
 		}
+		maps.Copy(issuer, g.issuer)
 		policies = append(policies, map[string]any{
 			"subjects": publicHosts, "issuers": []map[string]any{issuer},
 		})
@@ -284,8 +289,7 @@ func (g *CaddyGateway) InSync(ctx context.Context, snapshots []control.RouteSnap
 // workload is well is what its readiness says. The three statuses with which
 // the gateway reports that it got no answer will not.
 func (g *CaddyGateway) Check(ctx context.Context, route control.RouteSnapshot) string {
-	// A request for a wildcard route has to name something.
-	host := strings.Replace(route.Host, "*", "a4s-probe", 1)
+	host := probeHost(route)
 	scheme := "https"
 	if route.Port == plainPort {
 		scheme = "http"
@@ -330,10 +334,19 @@ func (g *CaddyGateway) Check(ctx context.Context, route control.RouteSnapshot) s
 	}
 }
 
+// probeHost is the name to ask for. A request for a wildcard route has to name
+// something.
+func probeHost(route control.RouteSnapshot) string {
+	return strings.Replace(route.Host, "*", "a4s-probe", 1)
+}
+
 // failure names what went wrong with a request without the parts that differ
 // every time, such as the local port. The same fault then reads the same, and
 // is recorded once.
 func failure(err error) string {
+	if withoutCertificate(err) {
+		return "the gateway has no certificate for this name"
+	}
 	var operation *net.OpError
 	if errors.As(err, &operation) {
 		return operation.Op + ": " + operation.Err.Error()
@@ -362,8 +375,9 @@ func head(ctx context.Context, client *http.Client, url string) (int, error) {
 	return response.StatusCode, nil
 }
 
-// push replaces the running configuration through Caddy's admin API.
-func (g *CaddyGateway) push(ctx context.Context, document []byte) error {
+// push replaces the running configuration through Caddy's admin API. Caddy
+// skips one that it runs already, unless it is made to start over.
+func (g *CaddyGateway) push(ctx context.Context, document []byte, startOver bool) error {
 	ctx, cancel := context.WithTimeout(ctx, g.config.Timeout)
 	defer cancel()
 
@@ -373,6 +387,9 @@ func (g *CaddyGateway) push(ctx context.Context, document []byte) error {
 		return fmt.Errorf("build gateway request: %w", err)
 	}
 	request.Header.Set("Content-Type", "application/json")
+	if startOver {
+		request.Header.Set("Cache-Control", "must-revalidate")
+	}
 
 	response, err := g.config.Client.Do(request)
 	if err != nil {
