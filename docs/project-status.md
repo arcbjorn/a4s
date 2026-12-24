@@ -602,9 +602,10 @@ The following defects remain open after December maintenance. See the
 
 ## Known implementation constraints
 
-- Every change of a route reloads Caddy, and a connection that arrives in the few
-  milliseconds of a reload can be closed without an answer. An update of a single copy
-  changes its route twice.
+- A connection that arrives in the few milliseconds of a Caddy reload can be closed
+  without an answer. Replacing copies does not reload it if the node runs with
+  `--gateway-upstreams`. New routes, more copies than before and the steps of a canary
+  still do.
 - Go 1.26.12 is the minimum and Go 1.27.5 is the CI and release pin. The
   containerd client is v2.3.8, x/crypto is v0.62.0 and modernc.org/sqlite is
   v1.64.0 (SQLite 3.54.1). The dependency and Go updates grew the unstripped
@@ -627,7 +628,9 @@ The following defects remain open after December maintenance. See the
   unless the process finishes them on SIGTERM, and a caller that caches a service
   name can hold the old address for five seconds.
 - With several replicas a rollout still stops a copy before the gateway is told.
-  The gateway passes requests that cannot connect to another copy.
+  The gateway passes requests that cannot connect to another copy. If that one has
+  only just become ready, neither gateway nor names may know it yet, and requests fail
+  until they are told.
 - One dispatcher serializes all actions. There are no per-target concurrent
   leases yet.
 - The file ledger records success after host mutation. Recovery in that
@@ -803,6 +806,30 @@ to the network was killed. The next attempt worked, and the stand-in kept servin
 In the last case nothing could run beside the old copy, so it was stopped first, and the
 page was away for about 70 seconds. Most of that is the emulated machine starting a
 container. The clients paused for a few seconds between the cases.
+
+### Copies replaced without a reload
+
+With `--gateway-upstreams`. `TestCaddyFollowsCopiesWithoutAReload` replaces copies under a
+real Caddy while four clients open new connections all the time.
+
+| What was done | Result |
+| --- | --- |
+| One copy replaced 40 times, then one of two 20 times | None of 5693 requests failed, and Caddy did not reload |
+| The same with the addresses in the configuration | 80 reloads. Requests ended in resets, empty answers and a 502 |
+
+On an emulated machine, with real containers and the units of `scripts/install-beside.sh`:
+
+| What was done | Failed, through the gateway | Failed, by name | Reloads |
+| --- | --- | --- | --- |
+| New page, one copy | 0 of 88 | 0 of 114 | 0 |
+| A second copy | 0 of 73 | 0 of 89 | 1 |
+| New page, two copies | 6 of 78 | 13 of 160 | 0 |
+| Node and server stopped | 0 of 20 | not asked | 0 |
+| Reboot with the server switched off | 0 of 20 once the page was back, which it was without help | not asked | not counted |
+
+The failures with two copies have nothing to do with the reload. The first copy had been
+replaced and was ready, but gateway and names still knew the second one only when that one
+was stopped. They were told 43 seconds later, on a machine this slow.
 
 ### Beside K3s on a real server
 
