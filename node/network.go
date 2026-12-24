@@ -48,6 +48,10 @@ type NetworkRequest struct {
 	Workload   string
 	// Port is the port the workload listens on inside its namespace.
 	Port int
+	// Address asks for the address this allocation had before. Empty means any.
+	// A backend that cannot give it must fail rather than give another: the
+	// server, the resolvers, and the firewall rules all hold the old one.
+	Address string
 	// ContainerID ties the attachment to the container, which CNI requires so
 	// a stale namespace can be attributed and cleaned up.
 	ContainerID string
@@ -100,6 +104,26 @@ func (n *Network) Execute(ctx context.Context, action control.Action) (control.E
 	default:
 		return control.Evidence{}, fmt.Errorf("network does not support action kind %q", action.Kind)
 	}
+}
+
+// Ensure gives an allocation the network its record names, attaching it again
+// when a reboot took it away.
+func (n *Network) Ensure(ctx context.Context, entry DesiredAllocation) error {
+	if n == nil || n.backend == nil {
+		return fmt.Errorf("node has no network capability")
+	}
+	attachment, err := n.backend.Attach(ctx, NetworkRequest{
+		Allocation: entry.ID, Workload: entry.Workload,
+		Port: entry.Probe.Port, ContainerID: entry.ID, Address: entry.Address,
+	})
+	if err != nil {
+		return fmt.Errorf("attach network for %q: %w", entry.ID, err)
+	}
+	if entry.Address != "" && attachment.Address != entry.Address {
+		return fmt.Errorf("allocation %q has address %s, and everything else expects %s",
+			entry.ID, attachment.Address, entry.Address)
+	}
+	return nil
 }
 
 // Detach releases an allocation's network. It is called during delete rather
@@ -204,6 +228,24 @@ func (a *BridgeIPAM) Assign(allocation string) (string, bool, error) {
 	return "", false, fmt.Errorf("allocation subnet %s is exhausted", a.subnet)
 }
 
+// Claim gives an allocation one specific address, which is how it gets back the
+// one it had.
+func (a *BridgeIPAM) Claim(allocation, address string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.assigned[allocation] == address {
+		return nil
+	}
+	if ip := net.ParseIP(address); ip == nil || !a.subnet.Contains(ip) {
+		return fmt.Errorf("address %q is outside the allocation subnet %s", address, a.subnet)
+	}
+	if a.inUse(address) {
+		return fmt.Errorf("address %s belongs to another allocation", address)
+	}
+	a.assigned[allocation] = address
+	return nil
+}
+
 func (a *BridgeIPAM) inUse(address string) bool {
 	for _, existing := range a.assigned {
 		if existing == address {
@@ -269,6 +311,11 @@ func (m *MemoryNetwork) Attach(_ context.Context, request NetworkRequest) (Netwo
 	if existing, ok := m.attachments[request.Allocation]; ok {
 		existing.AlreadyAttached = true
 		return existing, nil
+	}
+	if request.Address != "" {
+		if err := m.ipam.Claim(request.Allocation, request.Address); err != nil {
+			return NetworkAttachment{}, err
+		}
 	}
 	address, _, err := m.ipam.Assign(request.Allocation)
 	if err != nil {
