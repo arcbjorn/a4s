@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 
 	"golang.org/x/crypto/chacha20poly1305"
@@ -95,6 +97,11 @@ func NewSecrets(broker SecretBroker, root string) (*Secrets, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, fmt.Errorf("create secret root: %w", err)
 	}
+	// MkdirAll leaves the mode of an existing directory alone, and this mode is
+	// what keeps the material from other users of the host.
+	if err := os.Chmod(root, 0o700); err != nil {
+		return nil, fmt.Errorf("restrict secret root: %w", err)
+	}
 	return &Secrets{
 		broker: broker, root: root,
 		mounts: make(map[string]map[string]SecretMount),
@@ -111,59 +118,78 @@ func (s *Secrets) Execute(ctx context.Context, action control.Action) (control.E
 	if action.Target == "" || action.Secret == nil {
 		return control.Evidence{}, fmt.Errorf("mount secret requires target and reference")
 	}
-	ref := *action.Secret
+	mount, err := s.Mount(ctx, action.Target, *action.Secret)
+	if err != nil {
+		return control.Evidence{}, err
+	}
+	return mountEvidence(action.Target, mount), nil
+}
 
+// Mount puts one secret in place for an allocation.
+//
+// The server's action goes through here, and so does the node itself after a
+// reboot: the material was on a tmpfs, and the sealed file it came from is
+// still on this node. Repeating it is safe.
+func (s *Secrets) Mount(ctx context.Context, allocation string, ref control.SecretRef) (SecretMount, error) {
+	if s == nil || s.broker == nil {
+		return SecretMount{}, fmt.Errorf("node has no secret capability")
+	}
 	s.mu.Lock()
-	if existing, ok := s.mounts[action.Target][ref.Name]; ok && existing.Version == ref.Version {
-		s.mu.Unlock()
+	existing, ok := s.mounts[allocation][ref.Name]
+	s.mu.Unlock()
+	if ok && existing.Version == ref.Version {
 		// A replayed mount returns the existing one rather than re-fetching,
 		// which would ask the broker for material the node already holds.
-		return mountEvidence(action.Target, existing, true), nil
+		existing.AlreadyMounted = true
+		return existing, nil
 	}
-	s.mu.Unlock()
 
 	material, err := s.broker.Fetch(ctx, ref)
 	if err != nil {
 		// The error deliberately names only the reference. A broker error that
 		// echoed material would defeat every other control here.
-		return control.Evidence{}, fmt.Errorf("fetch secret %q version %q: %w",
+		return SecretMount{}, fmt.Errorf("fetch secret %q version %q: %w",
 			ref.Name, ref.Version, err)
 	}
 	if material.Len() == 0 {
-		return control.Evidence{}, fmt.Errorf("secret %q version %q is empty", ref.Name, ref.Version)
+		return SecretMount{}, fmt.Errorf("secret %q version %q is empty", ref.Name, ref.Version)
 	}
 
-	path, err := s.write(action.Target, ref, material)
+	path, err := s.write(allocation, ref, material)
 	if err != nil {
-		return control.Evidence{}, err
+		return SecretMount{}, err
 	}
 	mount := SecretMount{Name: ref.Name, Version: ref.Version, Path: path, MountPath: ref.MountPath}
 
 	s.mu.Lock()
-	if s.mounts[action.Target] == nil {
-		s.mounts[action.Target] = make(map[string]SecretMount)
+	if s.mounts[allocation] == nil {
+		s.mounts[allocation] = make(map[string]SecretMount)
 	}
-	s.mounts[action.Target][ref.Name] = mount
+	s.mounts[allocation][ref.Name] = mount
 	s.mu.Unlock()
-
-	return mountEvidence(action.Target, mount, false), nil
+	return mount, nil
 }
 
 // mountEvidence reports version and location only. Material never appears.
-func mountEvidence(allocation string, mount SecretMount, repeated bool) control.Evidence {
+func mountEvidence(allocation string, mount SecretMount) control.Evidence {
 	return control.Evidence{
 		Kind: control.EvidenceSecretMounted, Target: allocation,
 		Observed: map[string]string{
 			"secret":     mount.Name,
 			"version":    mount.Version,
 			"mount_path": mount.Path,
-			"repeated":   fmt.Sprintf("%t", repeated),
+			"repeated":   fmt.Sprintf("%t", mount.AlreadyMounted),
 		},
 	}
 }
 
-// write places material under the allocation's directory with restrictive
-// permissions.
+// write places material under the allocation's directory.
+//
+// The directory is what keeps it from the rest of the host: only root can enter
+// it. The file itself is readable, because it is bound into a container whose
+// process usually runs as its image's own user. At mode 0400 that process was
+// refused its own secret, and the only images that worked were the ones running
+// as root.
 func (s *Secrets) write(allocation string, ref control.SecretRef, material SecretMaterial) (string, error) {
 	directory := filepath.Join(s.root, allocation)
 	if err := os.MkdirAll(directory, 0o700); err != nil {
@@ -182,7 +208,7 @@ func (s *Secrets) write(allocation string, ref control.SecretRef, material Secre
 	path := filepath.Join(directory, ref.Name)
 	// Written atomically: a new version replaces the old file in one step,
 	// and replacing works even though the previous file is read-only.
-	if err := fsutil.WriteFileAtomic(path, material.Bytes(), 0o400); err != nil {
+	if err := fsutil.WriteFileAtomic(path, material.Bytes(), 0o444); err != nil {
 		return "", fmt.Errorf("write secret %q: %w", ref.Name, err)
 	}
 	return path, nil
@@ -197,6 +223,8 @@ func (s *Secrets) Mounts(allocation string) []SecretMount {
 	for _, mount := range s.mounts[allocation] {
 		mounts = append(mounts, mount)
 	}
+	// In a fixed order, so the same secrets always make the same container.
+	slices.SortFunc(mounts, func(a, b SecretMount) int { return strings.Compare(a.Name, b.Name) })
 	return mounts
 }
 
