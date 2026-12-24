@@ -69,6 +69,8 @@ func (c *cli) runNode(args []string) error {
 	nftCommand := flags.String("nft", "nft", "nft binary for network policy (empty disables enforcement)")
 	nftDryRun := flags.Bool("nft-dry-run", false, "accept network policy without enforcing it")
 	policyState := flags.String("policy-state", "/var/lib/a4s/network-policy.json", "network policy kept across a restart")
+	serviceSubnet := flags.String("service-subnet", "10.43.0.0/24", "where services on other nodes get an address on this one (empty disables them)")
+	serviceState := flags.String("service-state", "/var/lib/a4s/service-addresses.json", "those addresses, kept across a restart")
 	logLevel := flags.String("log-level", "info", "log verbosity: debug, info, warn, or error")
 	logFormat := flags.String("log-format", "text", "log format: text or json")
 	if err := flags.Parse(args); err != nil {
@@ -256,21 +258,31 @@ func (c *cli) runNode(args []string) error {
 	if err != nil {
 		logger.Warn("this node cannot enforce network policy", slog.Any("error", err))
 	}
-	firewall := a4snode.NewFirewall(a4snode.FirewallConfig{
+	allocations := func() []a4snode.FilteredAllocation {
+		entries := desired.List()
+		allocations := make([]a4snode.FilteredAllocation, 0, len(entries))
+		for _, entry := range entries {
+			allocations = append(allocations, a4snode.FilteredAllocation{
+				ID: entry.ID, Workload: entry.Workload, Address: entry.Address,
+				Namespace: network.Namespace(entry.ID),
+			})
+		}
+		return allocations
+	}
+	filter := a4snode.FirewallConfig{
 		Command: nft, DryRun: *nftDryRun, Absent: nft == "",
-		StatePath: *policyState, Resolvers: containerNameservers,
-		Allocations: func() []a4snode.FilteredAllocation {
-			entries := desired.List()
-			allocations := make([]a4snode.FilteredAllocation, 0, len(entries))
-			for _, entry := range entries {
-				allocations = append(allocations, a4snode.FilteredAllocation{
-					ID: entry.ID, Workload: entry.Workload, Address: entry.Address,
-					Namespace: network.Namespace(entry.ID),
-				})
-			}
-			return allocations
-		},
-	})
+		StatePath: *policyState, Resolvers: containerNameservers, Allocations: allocations,
+	}
+	// The firewall opens the way to services on other nodes, and they ask it
+	// about callers. Each needs the other, so one is told about it afterwards.
+	var services *a4snode.Services
+	filter.Services = func(workload string) (netip.AddrPort, bool) {
+		if services == nil {
+			return netip.AddrPort{}, false
+		}
+		return services.Address(workload)
+	}
+	firewall := a4snode.NewFirewall(filter)
 	if err := firewall.Restore(*nodeID); err != nil {
 		logger.Error("starting without network policy, and starting no workload before the server is back",
 			slog.Any("error", err))
@@ -289,6 +301,20 @@ func (c *cli) runNode(args []string) error {
 		if err := resolver.Restore(); err != nil {
 			// The server sends the current names once it is connected.
 			logger.Warn("starting without service names", slog.Any("error", err))
+		}
+		if *serviceSubnet != "" && identityKey != nil {
+			if services, err = openServices(*serviceSubnet, *allocationSubnet, a4snode.ServicesConfig{
+				NodeID: *nodeID, Identity: identityKey, StatePath: *serviceState,
+				Allocations: allocations, Admits: firewall.Admits, Logger: logger,
+			}); err != nil {
+				return err
+			}
+			defer services.Close()
+			resolver.Services = services.Address
+			if err := services.Apply(resolver.Zone()); err != nil {
+				logger.Warn("starting without services on other nodes", slog.Any("error", err))
+			}
+			go services.Maintain(ctx)
 		}
 		go serveNames(ctx, logger, resolver, *dnsListen)
 		defer resolver.Close()
@@ -322,6 +348,7 @@ func (c *cli) runNode(args []string) error {
 		Secrets:    secrets,
 		Volumes:    volumes,
 		Resolver:   resolver,
+		Services:   services,
 		Firewall:   firewall,
 	}
 	// A workload listens on its own address, so a probe has to ask the network
@@ -421,6 +448,17 @@ func volumeRefsFor(allocation string, desired *a4snode.DesiredState) []control.V
 		return nil
 	}
 	return entry.Volumes
+}
+
+func openServices(subnet, allocations string, config a4snode.ServicesConfig) (*a4snode.Services, error) {
+	var err error
+	if config.Subnet, err = netip.ParsePrefix(subnet); err != nil {
+		return nil, fmt.Errorf("service-subnet: %w", err)
+	}
+	if own, err := netip.ParsePrefix(allocations); err == nil && own.Overlaps(config.Subnet) {
+		return nil, fmt.Errorf("service-subnet %s overlaps the subnet of the allocations, %s", config.Subnet, own)
+	}
+	return a4snode.NewServices(config)
 }
 
 // findNft returns the path of nft, or nothing and the reason.
