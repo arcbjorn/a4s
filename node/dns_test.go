@@ -3,6 +3,8 @@ package node
 import (
 	"context"
 	"net"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -58,7 +60,7 @@ func TestResolverReturnsEveryEndpoint(t *testing.T) {
 	address := servedResolver(t, map[string][]control.ResolvedEndpoint{
 		"api.a4s.internal": {
 			{Address: "10.42.0.5", Port: 8000, Allocation: "api-0", Node: "alpha", Local: true},
-			{Address: "100.64.0.2", Port: 8080, Allocation: "api-1", Node: "beta"},
+			{Address: "10.42.0.6", Port: 8000, Allocation: "api-1", Node: "alpha", Local: true},
 		},
 	})
 
@@ -129,18 +131,39 @@ func TestLookupResolvesBareAndQualifiedNames(t *testing.T) {
 	resolver.Apply(control.ServiceZone{
 		Node: "alpha",
 		Records: map[string][]control.ResolvedEndpoint{
-			"api.a4s.internal": {{Address: "10.42.0.5", Port: 8000, Allocation: "api-0"}},
+			"api.a4s.internal": {{Address: "10.42.0.5", Port: 8000, Allocation: "api-0", Local: true}},
 		},
 	})
 
 	for _, name := range []string{"api", "api.a4s.internal", "API.a4s.internal."} {
-		if _, known := resolver.Lookup(name); !known {
+		if len(resolver.Lookup(name)) == 0 {
 			t.Fatalf("lookup %q did not resolve", name)
 		}
 	}
-	if _, known := resolver.Lookup("example.com"); known {
+	if len(resolver.Lookup("example.com")) > 0 {
 		t.Fatal("resolved a name outside the zone")
 	}
+}
+
+// The port of another node's gateway cannot be put in an answer, and its address
+// alone leads nowhere. A caller gets the address this node has for the service,
+// and only while there is no copy beside it.
+func TestLookupOfAServiceOnAnotherNode(t *testing.T) {
+	remote := control.ResolvedEndpoint{Address: "100.64.0.2", Port: 7443, Allocation: "api-1", Node: "beta", ServicePort: 8000}
+	local := control.ResolvedEndpoint{Address: "10.42.0.5", Port: 8000, Allocation: "api-0", Node: "alpha", Local: true}
+	resolver := NewResolver("alpha")
+	expect := func(want ...string) {
+		t.Helper()
+		if got := resolver.Lookup("api"); !slices.Equal(got, want) {
+			t.Fatalf("resolved to %v, want %v", got, want)
+		}
+	}
+	resolver.Apply(control.ServiceZone{Node: "alpha", Records: map[string][]control.ResolvedEndpoint{"api.a4s.internal": {remote}}})
+	expect()
+	resolver.Services = func(string) (netip.AddrPort, bool) { return netip.MustParseAddrPort("10.43.0.1:8000"), true }
+	expect("10.43.0.1")
+	resolver.Apply(control.ServiceZone{Node: "alpha", Records: map[string][]control.ResolvedEndpoint{"api.a4s.internal": {local, remote}}})
+	expect("10.42.0.5")
 }
 
 // Applying a zone replaces rather than merges, so a name the control plane
@@ -150,20 +173,20 @@ func TestApplyReplacesTheZone(t *testing.T) {
 	resolver.Apply(control.ServiceZone{
 		Node: "alpha",
 		Records: map[string][]control.ResolvedEndpoint{
-			"old.a4s.internal": {{Address: "10.42.0.5", Port: 8000}},
+			"old.a4s.internal": {{Address: "10.42.0.5", Port: 8000, Local: true}},
 		},
 	})
 	resolver.Apply(control.ServiceZone{
 		Node: "alpha",
 		Records: map[string][]control.ResolvedEndpoint{
-			"new.a4s.internal": {{Address: "10.42.0.6", Port: 8000}},
+			"new.a4s.internal": {{Address: "10.42.0.6", Port: 8000, Local: true}},
 		},
 	})
 
-	if _, known := resolver.Lookup("old"); known {
+	if len(resolver.Lookup("old")) > 0 {
 		t.Fatal("a withdrawn name survived a zone replacement")
 	}
-	if _, known := resolver.Lookup("new"); !known {
+	if len(resolver.Lookup("new")) == 0 {
 		t.Fatal("the replacement zone was not applied")
 	}
 }
@@ -176,9 +199,9 @@ func TestResolverTruncatesOnlyBetweenRecords(t *testing.T) {
 	for _, extra := range []int{0, 1, 1000} {
 		endpoints := make([]control.ResolvedEndpoint, capacity+extra)
 		for index := range endpoints {
-			endpoints[index].Address = "10.0.0.1"
+			endpoints[index].Address, endpoints[index].Local = "10.0.0.1", true
 		}
-		endpoints = append(endpoints, control.ResolvedEndpoint{Address: "::1"})
+		endpoints = append(endpoints, control.ResolvedEndpoint{Address: "::1", Local: true})
 		resolver.Apply(control.ServiceZone{Records: map[string][]control.ResolvedEndpoint{name: endpoints}})
 		response, err := resolver.answer(query)
 		if err != nil {
@@ -233,7 +256,7 @@ func TestNonAddressQueryIsNotAnswered(t *testing.T) {
 	resolver.Apply(control.ServiceZone{
 		Node: "alpha",
 		Records: map[string][]control.ResolvedEndpoint{
-			"api.a4s.internal": {{Address: "10.42.0.5", Port: 8000}},
+			"api.a4s.internal": {{Address: "10.42.0.5", Port: 8000, Local: true}},
 		},
 	})
 	// A TXT query (type 16) for a name that does exist.
@@ -253,7 +276,7 @@ func TestNonAddressQueryIsNotAnswered(t *testing.T) {
 func TestResponseCodes(t *testing.T) {
 	resolver := NewResolver("alpha")
 	resolver.Apply(control.ServiceZone{Node: "alpha", Records: map[string][]control.ResolvedEndpoint{
-		"api.a4s.internal":  {{Address: "10.42.0.5", Port: 8000, Allocation: "api-0"}},
+		"api.a4s.internal":  {{Address: "10.42.0.5", Port: 8000, Allocation: "api-0", Local: true}},
 		"down.a4s.internal": {},
 	}})
 	const a, aaaa = 1, 28
