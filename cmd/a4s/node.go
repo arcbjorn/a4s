@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
@@ -29,6 +31,11 @@ func (c *cli) runNode(args []string) error {
 	containerdNamespace := flags.String("namespace", "a4s", "containerd namespace")
 	snapshotter := flags.String("snapshotter", "", "containerd snapshotter override")
 	logDir := flags.String("log-dir", "/var/log/a4s/allocations", "allocation log directory")
+	logBytes := flags.Int64("log-max-bytes", a4snode.DefaultLogBytes, "size at which an allocation log is rotated (0 disables)")
+	logKeep := flags.Int("log-keep", a4snode.DefaultLogKeep, "rotated logs kept for each allocation")
+	fileRoot := flags.String("file-root", "/run/a4s/files", "directory for files bound into containers")
+	nameservers := flags.String("nameservers", "", "comma-separated resolvers for containers (empty uses the host's)")
+	registryLogins := flags.String("registry-logins", "", "file naming the sealed login for each private registry")
 	seccomp := flags.Bool("seccomp", true, "apply the runtime's default seccomp profile")
 	apparmor := flags.String("apparmor", "", "AppArmor profile to confine containers with")
 	runAsUser := flags.String("run-as", "", "run containers as uid[:gid] instead of the image default")
@@ -42,6 +49,7 @@ func (c *cli) runNode(args []string) error {
 	cniNetwork := flags.String("cni-network", "a4s0", "CNI network name")
 	allocationSubnet := flags.String("subnet", "10.42.0.0/24", "node-local allocation subnet")
 	netnsDir := flags.String("netns-dir", "/var/run/a4s/netns", "allocation network namespace directory")
+	cniCache := flags.String("cni-cache", "/var/run/a4s/cni", "kept CNI results; must not survive a reboot")
 	volumeRoot := flags.String("volume-root", "/var/lib/a4s/volumes", "directory holding durable volumes")
 	volumeState := flags.String("volume-state", "/var/lib/a4s/volume-state.jsonl", "durable volume ownership state")
 	backupRoot := flags.String("backup-root", "", "off-host path for snapshot backups (empty disables backup)")
@@ -92,16 +100,44 @@ func (c *cli) runNode(args []string) error {
 	ctx, cancel := signalContext()
 	defer cancel()
 
+	// One identity key per node rather than several that can drift. It proves
+	// identity at enrollment, signs the evidence this node reports, and opens
+	// the secrets sealed to it, the registry logins among them.
+	var identityKey ed25519.PrivateKey
+	var broker a4snode.SecretBroker
+	if *identityKeyPath != "" {
+		identityKey, err = loadPrivateKey(*identityKeyPath)
+		if err != nil {
+			return err
+		}
+		broker, err = a4snode.NewFileBroker(*secretDir, *nodeID, identityKey)
+		if err != nil {
+			return err
+		}
+	} else if *registryLogins != "" {
+		return fmt.Errorf("registry-logins needs identity-key, which opens the sealed logins")
+	}
+	containerNameservers, err := nameserversFor(*nameservers, *dnsListen, a4snode.HostNameservers)
+	if err != nil {
+		return err
+	}
+
 	runtime, err := a4snode.OpenContainerd(ctx, a4snode.ContainerdConfig{
 		Address:     *containerdAddress,
 		Namespace:   *containerdNamespace,
 		Snapshotter: *snapshotter,
 		LogDir:      *logDir,
+		Logins:      &a4snode.RegistryLogins{Path: *registryLogins, Broker: broker},
 	})
 	if err != nil {
 		return err
 	}
 	defer runtime.Close()
+	runtime.FileRoot = *fileRoot
+	runtime.Nameservers = containerNameservers
+	if len(containerNameservers) == 0 {
+		logger.Warn("containers get no resolver: the host has none they can reach")
+	}
 
 	// Confinement is host configuration, not workload configuration: an
 	// authorized action cannot ask to be sandboxed less than this.
@@ -119,7 +155,7 @@ func (c *cli) runNode(args []string) error {
 	// workload can share this node without contending for a host port.
 	network, err := a4snode.OpenCNI(a4snode.CNIConfig{
 		BinDir: *cniBinDir, ConfDir: *cniConfDir, NetworkName: *cniNetwork,
-		Subnet: *allocationSubnet, NamespaceDir: *netnsDir,
+		Subnet: *allocationSubnet, NamespaceDir: *netnsDir, CacheDir: *cniCache,
 	})
 	if err != nil {
 		return err
@@ -162,18 +198,8 @@ func (c *cli) runNode(args []string) error {
 		return volumes.Mounts(allocation, volumeRefsFor(allocation, desired))
 	}
 
-	// Secrets require the node identity key, which is also what proves identity
-	// during enrollment. One key per node rather than two that can drift.
 	var secrets *a4snode.Secrets
-	if *identityKeyPath != "" {
-		identity, err := loadPrivateKey(*identityKeyPath)
-		if err != nil {
-			return err
-		}
-		broker, err := a4snode.NewFileBroker(*secretDir, *nodeID, identity)
-		if err != nil {
-			return err
-		}
+	if broker != nil {
 		secrets, err = a4snode.NewSecrets(broker, *secretRoot)
 		if err != nil {
 			return err
@@ -234,12 +260,7 @@ func (c *cli) runNode(args []string) error {
 	var resolver *a4snode.Resolver
 	if *dnsListen != "" {
 		resolver = a4snode.NewResolver(*nodeID)
-		go func() {
-			logger.Info("serving service names", slog.String("addr", *dnsListen))
-			if err := resolver.ListenAndServe(*dnsListen); err != nil {
-				logger.Error("resolver stopped", slog.Any("error", err))
-			}
-		}()
+		go serveNames(ctx, logger, resolver, *dnsListen)
 		defer resolver.Close()
 	}
 
@@ -264,35 +285,29 @@ func (c *cli) runNode(args []string) error {
 			slog.String("keyset", *keysetPath), slog.Int("trusted_keys", len(trusted)))
 	}
 
-	// The identity key is loaded before the dispatcher is built, because it signs
-	// the evidence this node reports as well as proving identity at enrollment.
-	var identityKey ed25519.PrivateKey
-	if *identityKeyPath != "" {
-		identityKey, err = loadPrivateKey(*identityKeyPath)
-		if err != nil {
-			return err
-		}
+	composite := &a4snode.CompositeRuntime{
+		Containers: runtime,
+		Networks:   network,
+		Routes:     router,
+		Secrets:    secrets,
+		Volumes:    volumes,
+		Resolver:   resolver,
+		Firewall:   firewall,
 	}
+	// A workload listens on its own address, so a probe has to ask the network
+	// where that is. Without it no service with a port ever becomes ready.
+	observer := a4snode.NewRuntimeObserver(runtime)
+	observer.Network = network
 
 	dispatcher := a4snode.Dispatcher{
-		NodeID: *nodeID,
-		Keys:   trustedKeys,
-		Runtime: &a4snode.CompositeRuntime{
-			Containers: runtime,
-			Networks:   network,
-			Routes:     router,
-			Secrets:    secrets,
-			Volumes:    volumes,
-			Resolver:   resolver,
-			Firewall:   firewall,
-		},
+		NodeID:  *nodeID,
+		Keys:    trustedKeys,
+		Runtime: composite,
 		// Readiness is measured here because here is where the workload runs.
 		// The observer routes each probe kind to the capability that owns it,
 		// so a database is asked whether it accepts connections rather than
 		// whether its port is open.
-		Observer: &a4snode.CompositeObserver{
-			Runtime: a4snode.NewRuntimeObserver(runtime),
-		},
+		Observer:    &a4snode.CompositeObserver{Runtime: observer},
 		Ledger:      ledger,
 		Desired:     desired,
 		Now:         time.Now,
@@ -304,9 +319,15 @@ func (c *cli) runNode(args []string) error {
 	supervisor := a4snode.NewSupervisor(runtime, desired)
 	supervisor.NodeID = *nodeID
 	supervisor.IdentityKey = identityKey
+	// A restart goes the way of a first start, so after a reboot the network and
+	// the secrets come back before the process that needs them.
+	supervisor.Resume = func(ctx context.Context, allocation string) (control.Evidence, error) {
+		return composite.Resume(ctx, desired, allocation)
+	}
+	logs := a4snode.LogRotator{Dir: *logDir, MaxBytes: *logBytes, Keep: *logKeep}
 	supervisorCtx, stopSupervisor := context.WithCancel(ctx)
 	defer stopSupervisor()
-	go superviseLoop(supervisorCtx, logger, supervisor, *superviseInterval)
+	go superviseLoop(supervisorCtx, logger, supervisor, logs, *superviseInterval)
 
 	if *serverAddress == "" {
 		// Without a server address the node reads a local stream, which remains
@@ -360,34 +381,86 @@ func volumeRefsFor(allocation string, desired *a4snode.DesiredState) []control.V
 	return entry.Volumes
 }
 
-// superviseLoop periodically reconciles observed local state toward the node's
-// last server-authorized desired state.
+// nameserversFor decides what containers use to look up names. This node's own
+// resolver comes first where it has an address a container can reach. It refuses
+// every name outside the service zone, and the caller then asks the next one.
+func nameserversFor(configured, dnsListen string, host func() []string) ([]string, error) {
+	var servers []string
+	if own, err := netip.ParseAddrPort(dnsListen); err == nil && own.Port() == a4snode.DNSPort &&
+		!own.Addr().IsUnspecified() && !own.Addr().IsLoopback() {
+		servers = append(servers, own.Addr().String())
+	}
+	if configured == "" {
+		return append(servers, host()...), nil
+	}
+	for _, entry := range strings.Split(configured, ",") {
+		address, err := netip.ParseAddr(strings.TrimSpace(entry))
+		if err != nil {
+			return nil, fmt.Errorf("nameservers: %w", err)
+		}
+		if address.IsLoopback() || address.IsUnspecified() {
+			return nil, fmt.Errorf("nameservers: %s means the container itself, not this host", address)
+		}
+		servers = append(servers, address.String())
+	}
+	return servers, nil
+}
+
+// serveNames keeps the resolver listening. It is usually given the address of
+// the allocation bridge, which does not exist until the first allocation is
+// attached, so on a fresh boot the first attempts are expected to fail.
+func serveNames(ctx context.Context, logger *slog.Logger, resolver *a4snode.Resolver, address string) {
+	logger.Info("serving service names", slog.String("addr", address))
+	var reported string
+	for {
+		err := resolver.ListenAndServe(address)
+		if err == nil {
+			return
+		}
+		if message := err.Error(); message != reported {
+			logger.Warn("not serving service names, will keep trying", slog.Any("error", err))
+			reported = message
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
+// superviseLoop reconciles observed local state toward the node's last
+// server-authorized desired state, once at the start and then periodically.
+// After a reboot nothing runs, so the first pass does not wait for a tick.
 func superviseLoop(ctx context.Context, logger *slog.Logger,
-	supervisor *a4snode.Supervisor, interval time.Duration) {
+	supervisor *a4snode.Supervisor, logs a4snode.LogRotator, interval time.Duration) {
 	if interval <= 0 {
 		return
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
+		// A pass that failed for one allocation still reports what it did for
+		// the others, so the observations are logged either way.
+		observations, err := supervisor.Reconcile(ctx)
+		if err != nil {
+			logger.Warn("supervision failed", slog.Any("error", err))
+		}
+		for _, evidence := range observations {
+			// Local supervision acts during a control-plane outage, so this is
+			// often the only record that a workload was restarted.
+			logger.Info("supervised allocation",
+				slog.String("kind", string(evidence.Kind)),
+				slog.String("target", evidence.Target),
+				slog.Any("observed", evidence.Observed))
+		}
+		if err := logs.Rotate(); err != nil {
+			logger.Warn("log rotation failed", slog.Any("error", err))
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			// A pass that failed for one allocation still reports what it did
-			// for the others, so the observations are logged either way.
-			observations, err := supervisor.Reconcile(ctx)
-			if err != nil {
-				logger.Warn("supervision failed", slog.Any("error", err))
-			}
-			for _, evidence := range observations {
-				// Local supervision acts during a control-plane outage, so this
-				// is often the only record that a workload was restarted.
-				logger.Info("supervised allocation",
-					slog.String("kind", string(evidence.Kind)),
-					slog.String("target", evidence.Target),
-					slog.Any("observed", evidence.Observed))
-			}
 		}
 	}
 }
