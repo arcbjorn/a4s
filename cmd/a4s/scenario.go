@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/eventlog"
@@ -38,7 +39,14 @@ func (c *cli) simulate(args []string) error {
 		return err
 	}
 	executor := control.NewMemoryExecutor(scenario.World)
-	engine := control.NewEngine(executor, control.PlacementAgent{}, control.NetworkAgent{})
+	engine := control.NewEngine(executor,
+		control.RolloutAgent{}, control.PlacementAgent{}, control.NetworkAgent{})
+	// A world that says when it was observed is simulated from that moment on,
+	// so a schedule can be tried without waiting for it.
+	if observed := scenario.World.ObservedAt; !observed.IsZero() {
+		began := time.Now()
+		engine.WithClock(func() time.Time { return observed.Add(time.Since(began)) })
+	}
 	if *eventLog != "" {
 		store, err := eventlog.Open(*eventLog)
 		if err != nil {
