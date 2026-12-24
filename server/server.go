@@ -63,9 +63,16 @@ type Server struct {
 	leases    *control.LeaseManager
 	maxRounds int
 	goals     map[string]control.Goal
-	// suspended holds goals recorded in history that no longer validate, with
-	// the reason. They are reported rather than driven.
-	suspended map[string]string
+	// suspended holds goals recorded in history that cannot be driven, with the
+	// reason. They are reported rather than driven, and still own what they
+	// name: only withdrawing a goal gives that up.
+	suspended map[string]suspendedGoal
+	// retired holds, by workload, the last goal of what was withdrawn. The
+	// workload may still be running, and its names and firewall rules stay as
+	// they were for as long as it does.
+	retired map[string]control.Goal
+	// sessions is the last session seen from each node; see ObserveSessions.
+	sessions map[string]uint64
 	// fileGoals is what the scenario file last said about each goal, so that
 	// reading the same file at every start does not undo later decisions.
 	fileGoals map[string][]byte
@@ -148,7 +155,8 @@ func Open(config Config, agents ...control.Agent) (*Server, error) {
 	server := &Server{
 		log: log, projector: projector, agents: agents,
 		leases: control.NewLeaseManager(), maxRounds: rounds,
-		goals: make(map[string]control.Goal), suspended: make(map[string]string),
+		goals: make(map[string]control.Goal), suspended: make(map[string]suspendedGoal),
+		retired: make(map[string]control.Goal), sessions: make(map[string]uint64),
 		fileGoals: make(map[string][]byte), operatorKeys: keys,
 		anchor: anchor, policy: policy, runs: control.NewRunHistory(),
 		retries: &control.Retries{},
@@ -177,16 +185,26 @@ func (s *Server) Close() error {
 	return err
 }
 
-// World returns the current projection.
+// World returns the current projection, as of the last recorded observation.
 func (s *Server) World() control.World { return s.projector.World() }
 
-// Goals returns the accepted goals, ordered by id.
+// View returns the world as it is judged now, with every goal that shapes it.
+//
+// Readiness runs out by itself, and the projection only moves when something is
+// recorded. An answer to "what is serving" read from it directly would go on
+// naming an instance for as long as nothing else happened.
+func (s *Server) View() control.World {
+	return s.projector.World().At(time.Now()).WithGoals(s.sharing())
+}
+
+// Goals returns the accepted goals, ordered by id. They are copies, so what a
+// caller does with them cannot change what is being driven.
 func (s *Server) Goals() []control.Goal {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	goals := make([]control.Goal, 0, len(s.goals))
 	for _, goal := range s.goals {
-		goals = append(goals, goal)
+		goals = append(goals, goal.Clone())
 	}
 	sort.Slice(goals, func(i, j int) bool { return goals[i].ID < goals[j].ID })
 	return goals
@@ -208,7 +226,7 @@ func (s *Server) Reconcile(goalID string, executor control.Executor, probers ...
 		return err
 	}
 
-	err := s.engine(executor, probers).Run(goal, s.maxRounds)
+	err := s.engine(executor, probers).Run(goal.Clone(), s.maxRounds)
 	// Witness whatever history now exists, including when the run failed: the
 	// events recorded before the failure are still history worth anchoring.
 	if anchorErr := s.witnessHead(); anchorErr != nil && err == nil {
@@ -223,6 +241,7 @@ func (s *Server) engine(executor control.Executor, probers []control.Prober) *co
 	engine.Leases = s.leases
 	engine.Runs = s.runs
 	engine.Retries = s.retries
+	engine.Goals = s.sharing
 	engine.WithEventSink(s.log)
 	if len(probers) > 0 {
 		engine.WithProbers(probers...)
@@ -547,11 +566,22 @@ func (s *Server) setCordon(nodeID, reason, operator string, cordoned bool) error
 // told to run, and relocating on silence is how one workload becomes two.
 // Moving anything off it still requires reaching it, or an operator.
 func (s *Server) ObserveNodes(connected []string) error {
-	reachable := make(map[string]bool, len(connected))
+	sessions := make(map[string]uint64, len(connected))
+	s.mu.Lock()
 	for _, id := range connected {
-		reachable[id] = true
+		sessions[id] = s.sessions[id]
 	}
+	s.mu.Unlock()
+	return s.ObserveSessions(sessions)
+}
 
+// ObserveSessions is ObserveNodes for a caller that can tell one connection
+// from the next.
+//
+// A node can restart between two looks and be connected at both. It then no
+// longer has the service names and firewall rules it reported, so a new session
+// is recorded even if the node was never seen to be away.
+func (s *Server) ObserveSessions(sessions map[string]uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	world := s.projector.World()
@@ -565,13 +595,17 @@ func (s *Server) ObserveNodes(connected []string) error {
 	sort.Strings(ids)
 
 	for _, id := range ids {
-		node := world.Nodes[id]
-		if node.Healthy == reachable[id] {
+		healthy := world.Nodes[id].Healthy
+		session, connected := sessions[id]
+		if healthy == connected && (!connected || session == s.sessions[id]) {
 			continue
 		}
 		kind, message := control.EvidenceNodeUnreachable, "node stopped answering"
-		if reachable[id] {
+		if connected {
 			kind, message = control.EvidenceNodeReachable, "node is answering again"
+			if healthy {
+				message = "node opened a new session"
+			}
 		}
 		evidence := control.Evidence{
 			Kind: kind, Target: id, Source: "controller",
@@ -580,6 +614,9 @@ func (s *Server) ObserveNodes(connected []string) error {
 		}
 		if err := s.appendObservation("controller", "", id, message, evidence); err != nil {
 			return err
+		}
+		if connected {
+			s.sessions[id] = session
 		}
 	}
 	return nil
@@ -734,7 +771,7 @@ func (s *Server) Diagnose(goalID string, diagnoser control.Diagnoser) control.Di
 	if diagnoser == nil {
 		diagnoser = control.LogDiagnoser{}
 	}
-	return diagnoser.Diagnose(goalID, s.Events(), s.World())
+	return diagnoser.Diagnose(goalID, s.Events(), s.View())
 }
 
 // Plan reports what reconciliation would do to the current world without
@@ -750,14 +787,14 @@ func (s *Server) Plan(goalID string) (control.Plan, error) {
 	// rules than execution would predict work the kernel then refuses, which is
 	// the one thing a dry run must never do.
 	return control.DryRun(control.Kernel{Policy: s.policy},
-		s.projector.World(), goal, s.agents...), nil
+		s.View(), goal.Clone(), s.agents...), nil
 }
 
 // Directory reports which endpoints are currently serving each workload. It is
 // derived from verified evidence, so a service resolves only to instances that
 // were actually observed serving.
 func (s *Server) Directory() map[string]control.Service {
-	return control.BuildDirectory(s.projector.World(), s.workloadPorts())
+	return control.BuildDirectory(s.View(), s.workloadPorts())
 }
 
 // RouteSnapshots resolves every published route to its serving endpoints. This
@@ -769,7 +806,7 @@ func (s *Server) Directory() map[string]control.Service {
 // would let them disagree, and a name resolving to an instance the gateway
 // will not serve is worse than one that does not resolve.
 func (s *Server) ServiceZone(nodeID string) control.ServiceZone {
-	return control.BuildServiceZone(s.projector.World(), s.workloadPorts(), nodeID)
+	return s.View().ServiceZone(nodeID)
 }
 
 // RouteSnapshots resolves every route to its serving endpoints, weighted by any
@@ -780,24 +817,26 @@ func (s *Server) ServiceZone(nodeID string) control.ServiceZone {
 // arithmetic over observed readiness; no agent supplies them.
 func (s *Server) RouteSnapshots() []control.RouteSnapshot {
 	return control.BuildWeightedRouteSnapshots(
-		s.projector.World(), s.workloadPorts(), s.Goals())
+		s.View(), s.workloadPorts(), s.sharing())
 }
 
 // StaleRoutes reports routes with no healthy endpoint, which is what an
 // operator needs when a hostname stops resolving.
 func (s *Server) StaleRoutes() []string {
-	world := s.projector.World()
+	world := s.View()
 	return control.StaleAfter(world, s.workloadPorts(), world.Now())
 }
 
-// workloadPorts derives dialable ports from accepted goals.
+// workloadPorts derives dialable ports from the goals behind what is running.
 func (s *Server) workloadPorts() map[string]int {
-	return control.WorkloadPorts(s.Goals())
+	return control.WorkloadPorts(s.sharing())
 }
 
 // Status summarizes the server for an operator.
 type Status struct {
-	Revision   uint64    `json:"revision"`
+	Revision uint64 `json:"revision"`
+	// ObservedAt is when the last observation was recorded, not the time this
+	// status was asked for.
 	ObservedAt time.Time `json:"observed_at"`
 	Goals      int       `json:"goals"`
 	// Suspended counts goals that are recorded but no longer valid to drive.
@@ -825,7 +864,8 @@ type Status struct {
 }
 
 func (s *Server) Status() Status {
-	world := s.projector.World()
+	world := s.View()
+	observed := s.projector.World().ObservedAt
 	s.mu.Lock()
 	goals, suspended := len(s.goals), len(s.suspended)
 	events := uint64(0)
@@ -851,7 +891,7 @@ func (s *Server) Status() Status {
 		}
 	}
 	return Status{
-		Revision: world.Revision, ObservedAt: world.ObservedAt, Goals: goals, Suspended: suspended,
+		Revision: world.Revision, ObservedAt: observed, Goals: goals, Suspended: suspended,
 		Nodes: len(world.Nodes), Allocations: len(world.Allocations),
 		Routes: len(world.Routes), Events: events,
 		Schedulable: schedulable, Cordoned: cordoned,
