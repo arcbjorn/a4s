@@ -49,8 +49,14 @@ Confirm before starting:
 - System time is synchronized closely enough for short-lived envelopes.
 - No production workload uses the `a4s` containerd namespace.
 
-CNI plugins, `nft`, and Caddy are needed only for the features that use them;
-see the [support matrix](support-matrix.md).
+- The CNI plugins `bridge` and `host-local` are in `/opt/cni/bin`, and
+  `iptables` or `nft` is installed for the plugins' outbound NAT. Every workload
+  with a port needs them.
+- Nothing else on the host uses the allocation subnet, `10.42.0.0/24` by
+  default. K3s uses exactly that range for its first node.
+
+`nft` and Caddy are needed only for the features that use them; see the
+[support matrix](support-matrix.md).
 
 Recommended dedicated paths:
 
@@ -177,6 +183,19 @@ fingerprint alone cannot confirm enforcement.
   --log-format json
 ```
 
+Two options are worth adding on most nodes. `--dns 10.42.0.1:53`, the bridge's
+address, makes service names work inside containers. `--registry-logins` names
+the login for each private registry; see
+[private registries](node-runtime.md#private-registries):
+
+```bash
+printf '{"username":"%s","password":"%s"}' "$USER_NAME" "$TOKEN" > pull.json   # mode 0600
+a4s seal --secret ghcr-pull --version v1 --node edge-1 \
+  --node-key /etc/a4s/nodes/edge-1.pub --in pull.json --out /var/lib/a4s/secrets
+rm pull.json
+echo '{"ghcr.io":{"secret":"ghcr-pull","version":"v1"}}' > /etc/a4s/registries.json
+```
+
 The node performs a five-second containerd health check before accepting work.
 It refuses to start on invalid configuration, an unreadable key, unavailable
 containerd, or a corrupt ledger replay.
@@ -293,6 +312,18 @@ recovery or teardown process. Orphans are discovered and reported, but their
 removal is an authorized action rather than a node decision.
 
 ## Restart and replay test
+
+A kill, a restart and a reboot must each bring the workload back with the same
+address, the same volume and all of its files. Stop the server first: none of
+this may depend on it.
+
+1. Kill the workload's process on the host with `kill -9`. The node starts it
+   again within one `--supervise-interval`.
+2. Restart containerd, then the node. The task keeps its PID through both.
+3. Reboot. The first supervision pass starts every allocation that should run.
+   Enable `a4s-node.service` before.
+
+Then, with the server running again:
 
 1. Preserve the ledger and desired-state file.
 2. Restart only `a4s node`.
@@ -578,6 +609,14 @@ creates network namespaces, and installs nftables rules. Its
 `CapabilityBoundingSet` names exactly the capabilities that work needs and drops
 the rest, which is the meaningful confinement available to a process that must be
 able to do those things.
+
+Do not harden the node unit with `PrivateTmp`, `ProtectHome`, `ProtectSystem` or
+any other setting that gives it a mount namespace of its own. The network
+namespaces it creates are mounts, and containerd would not see them.
+
+Both units keep their state in `/var/lib/a4s`, the server as `a4s` and the node
+as root, and systemd gives the directory to whichever starts last. On a host that
+runs both, give the server another `StateDirectory` and matching paths.
 
 Both stop with SIGTERM and are given 30 seconds to unwind. Stopping either is not
 an outage: containers keep running, because the node holds no workload process as
