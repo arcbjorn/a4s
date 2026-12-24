@@ -234,11 +234,7 @@ func requireEvidenceChecks(goal Goal, proposal Proposal) error {
 			// An agent is ready when it has reached its provider with budget
 			// remaining. A TCP accept would not establish that: an agent runtime
 			// can be listening and unable to do any work at all.
-			if goal.Workload.Runtime != nil {
-				requiredKind = CheckAgentReady
-			} else {
-				requiredKind = CheckAllocationReady
-			}
+			requiredKind = startCheck(goal)
 		case ActionPublishRoute:
 			requiredKind = CheckRouteReachable
 		case ActionDrainAllocation:
@@ -258,6 +254,17 @@ func requireEvidenceChecks(goal Goal, proposal Proposal) error {
 		}
 	}
 	return nil
+}
+
+// startCheck is what a started copy of a workload has to be measured as.
+func startCheck(goal Goal) string {
+	switch {
+	case goal.Workload.Runtime != nil:
+		return CheckAgentReady
+	case goal.Workload.Schedule != nil:
+		return CheckJobStarted
+	}
+	return CheckAllocationReady
 }
 
 // actionValidators maps each action kind to the function that checks it against
@@ -463,6 +470,9 @@ func validateCreateAllocation(goal Goal, world World, action Action) error {
 	}
 	if !node.Used.Add(action.Resources).Fits(node.Capacity) {
 		return fmt.Errorf("node %q lacks capacity", action.Node)
+	}
+	if err := checkJobCreate(goal, world, action); err != nil {
+		return err
 	}
 	// A queue-backed agent workload may exceed the goal's replica count, but
 	// only up to the ceiling the queue declares. The kernel recomputes that
@@ -883,6 +893,12 @@ func (w World) ProtectedImages() []string {
 			protected[left.Image] = true
 		}
 	}
+	// Nor does anything refer to a job's image between two runs.
+	for _, run := range w.Jobs {
+		if run.Image != "" {
+			protected[run.Image] = true
+		}
+	}
 	images := make([]string, 0, len(protected))
 	for image := range protected {
 		images = append(images, image)
@@ -1036,6 +1052,11 @@ func validateStartAllocation(goal Goal, world World, action Action) error {
 	if action.Workload != goal.Workload.Name || allocation.Workload != action.Workload {
 		return fmt.Errorf("workload differs from goal")
 	}
+	if goal.Workload.Schedule != nil {
+		if err := currentCopy(goal, world, allocation); err != nil {
+			return err
+		}
+	}
 	// Every declared volume must be attached at the current generation. A
 	// stale generation means this allocation was fenced while it was
 	// unreachable and must not resume writing.
@@ -1067,10 +1088,10 @@ func validateStartAllocation(goal Goal, world World, action Action) error {
 				action.Target, ref.Name, ref.Version, ref.MountPath)
 		}
 	}
-	// A workload with a port needs its own address before it starts.
-	// Starting first would leave it either unreachable or, without a
-	// namespace, contending with its own replicas for a host port.
-	if goal.Workload.Port > 0 && allocation.Address == "" {
+	// A workload needs its own address before it starts. Starting first would
+	// leave it cut off: it could neither be reached nor reach anything, and one
+	// that serves no port still has to call others.
+	if allocation.Address == "" {
 		return fmt.Errorf("allocation %q has no network address", action.Target)
 	}
 	// An agent workload that declared tools must hold its envelope before it
@@ -1103,6 +1124,9 @@ func validateStopAllocation(goal Goal, world World, action Action) error {
 	}
 	if action.Workload != allocation.Workload {
 		return fmt.Errorf("workload differs from allocation")
+	}
+	if err := checkJobStop(goal, world, allocation); err != nil {
+		return err
 	}
 	// An agent instance holds task context that a stateless replica does
 	// not. Stopping it mid-task destroys work rather than shifting load, so
@@ -1199,6 +1223,14 @@ func cloneWorld(world World) World {
 	for workload, image := range world.KnownGood {
 		clone.KnownGood[workload] = image
 	}
+	if world.Jobs != nil {
+		clone.Jobs = make(map[string]*JobRun, len(world.Jobs))
+		for workload, run := range world.Jobs {
+			copyRun := *run
+			copyRun.Succeeded = slices.Clone(run.Succeeded)
+			clone.Jobs[workload] = &copyRun
+		}
+	}
 	// The disruption ledger is append-only history, so a copy of the slice is
 	// enough: nothing rewrites an entry in place.
 	clone.Disruptions = append([]Disruption(nil), world.Disruptions...)
@@ -1283,7 +1315,8 @@ func cloneAllocation(allocation *Allocation) *Allocation {
 // authorized disruption. A single-replica workload cannot be updated without a
 // gap, so its floor is zero; anything larger keeps a replica serving.
 func disruptionFloor(goal Goal) int {
-	if goal.Workload.Replicas <= 1 {
+	// Nobody is served by a job, nor by what is left of a service that became one.
+	if goal.Workload.Replicas <= 1 || goal.Workload.Schedule != nil {
 		return 0
 	}
 	return goal.Workload.Replicas - 1
