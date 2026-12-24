@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -24,6 +25,16 @@ func (g Goal) Clone() Goal {
 		return g
 	}
 	return clone
+}
+
+// Equal reports whether two goals ask for the same thing, field by field.
+func (g Goal) Equal(other Goal) bool {
+	mine, err := json.Marshal(g)
+	if err != nil {
+		return false
+	}
+	theirs, err := json.Marshal(other)
+	return err == nil && bytes.Equal(mine, theirs)
 }
 
 // CheckOwnership reports what a goal claims that another goal already owns.
