@@ -283,7 +283,11 @@ func TestAcceptanceNodeSurvivesServerOutage(t *testing.T) {
 	// The server goes away entirely.
 	rig.stop()
 
-	supervisor := NewSupervisor(NewContainerRuntime(rig.backend), rig.desired)
+	runtime := rig.dispatcher.Runtime.(*CompositeRuntime)
+	supervisor := NewSupervisor(runtime.Containers, rig.desired)
+	supervisor.Resume = func(ctx context.Context, id string) (control.Evidence, error) {
+		return runtime.Resume(ctx, rig.desired, id)
+	}
 	supervisor.Backoff = 0
 	startsBefore := rig.backend.starts
 	// The workload crashes with no control plane to notice.
