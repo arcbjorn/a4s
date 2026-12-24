@@ -425,6 +425,18 @@ func validateCreateAllocation(goal Goal, world World, action Action) error {
 	if action.Resources != goal.Workload.Resources {
 		return fmt.Errorf("resources differ from goal")
 	}
+	// The node records these with the reservation and starts from the record, so
+	// a difference here would run something other than what was accepted.
+	if action.Port != goal.Workload.Port {
+		return fmt.Errorf("port differs from goal")
+	}
+	var launch LaunchSpec
+	if action.Launch != nil {
+		launch = *action.Launch
+	}
+	if !launch.Equal(goal.Workload.LaunchSpec) {
+		return fmt.Errorf("launch settings differ from goal")
+	}
 	if !node.Used.Add(action.Resources).Fits(node.Capacity) {
 		return fmt.Errorf("node %q lacks capacity", action.Node)
 	}
@@ -1296,8 +1308,7 @@ func matchingReadyAllocations(goal Goal, world World) int {
 	now := world.Now()
 	for _, allocation := range world.Allocations {
 		node := world.Nodes[allocation.Node]
-		if node != nil && allocation.ReadyAt(now) && allocation.Workload == goal.Workload.Name &&
-			allocation.Image == goal.Workload.Image && allocation.Resources == goal.Workload.Resources &&
+		if node != nil && allocation.ReadyAt(now) && allocation.runs(goal.Workload) &&
 			nodeAllowed(goal.Constraints, *node) {
 			// A draining or exhausted agent is not serving capacity. Counting it
 			// would let a goal look satisfied by instances that are on their way
