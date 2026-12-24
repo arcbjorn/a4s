@@ -614,9 +614,17 @@ The following defects remain open after December maintenance. See the
 - The node harness reports rejected and failed envelopes per message and keeps
   running. It still exits on an undecodable frame, because a malformed frame
   desynchronizes the stream.
-- An update of a single replica stops the old copy before it starts the new one,
-  so the service is away for as long as both take. A process that ignores
-  SIGTERM alone takes 30 seconds of that.
+- A single replica that cannot be updated through a stand-in is away for as long
+  as stopping it and starting the new one take. That is one with durable data, with
+  `node_loss: "wait"`, or without room for a second copy. A process that ignores
+  SIGTERM alone takes 30 seconds of that. Draining a cordoned node stops a single
+  replica first as well.
+- A stand-in makes an update start the new version twice, and count as two
+  disruptions. Connections that are still open when a copy is stopped are cut
+  unless the process finishes them on SIGTERM, and a caller that caches a service
+  name can hold the old address for five seconds.
+- With several replicas a rollout still stops a copy before the gateway is told.
+  The gateway passes requests that cannot connect to another copy.
 - One dispatcher serializes all actions. There are no per-target concurrent
   leases yet.
 - The file ledger records success after host mutation. Recovery in that
@@ -770,6 +778,29 @@ Not covered: more than two machines, a real tailnet, a public certificate, canar
 weights in Caddy, user namespaces, load, and hardware that is not emulated. It was
 done by hand and is not in CI, except for the packet test of the network policy.
 
+### An update of a single copy
+
+One emulated machine, one page, one copy, with a real containerd and Caddy. Two clients
+asked for it all the time, one through the gateway and one by service name, with a new
+connection for every request.
+
+| What was changed | Failed, through the gateway | Failed, by name |
+| --- | --- | --- |
+| The page | 0 of 672 | 0 of 1312 |
+| The page, a second time | 0 of 131 | 0 of 162 |
+| An image that does not exist, before that update had ended | 0 of 82 | 0 of 93 |
+| The image corrected, until the final copy had the route | 0 of 141 | 0 of 169 |
+| A command that exits at once, before the stand-in was gone | 0 of 126 | 0 of 151 |
+| Back to the version before | 0 of 71 | 0 of 85 |
+| More memory than is free beside the copy | 16 of 37 | 40 of 76 |
+
+During the first update the machine was so busy that one attempt to connect the new copy
+to the network was killed. The next attempt worked, and the stand-in kept serving.
+
+In the last case nothing could run beside the old copy, so it was stopped first, and the
+page was away for about 70 seconds. Most of that is the emulated machine starting a
+container. The clients paused for a few seconds between the cases.
+
 ### Beside K3s on a real server
 
 A small server that already ran a K3s node, set up with `scripts/install-beside.sh`. One
@@ -783,6 +814,8 @@ static page, public over IPv6.
 | Container killed | Back in under a second |
 | Node, server or containerd killed | No request failed, and the container stayed |
 | Caddy killed | Back after 6 and 12 seconds, with the certificate it had |
+| a4s itself replaced by a newer build | All 122 requests made meanwhile were answered, and the container stayed |
+| Its page changed, with a build that stopped the copy first | 9.8 seconds without the page |
 | A certificate from Let's Encrypt | Issued and served. Two earlier attempts were issued too, but the download answered 404. The goal was blocked for as long as the page did not answer |
 
 Not tried there: a reboot, and removal, which was tried on an emulated machine only.
