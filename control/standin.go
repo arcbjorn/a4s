@@ -1,6 +1,7 @@
 package control
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 )
@@ -140,9 +141,10 @@ func checkLastCopy(goal Goal, world World, allocation *Allocation) error {
 	return nil
 }
 
-// superseded lists the serving copies that nobody needs any more, because as many
-// as the goal asks for are up to date and serve. They get no more requests and no
-// name, and are then retired.
+// superseded lists the serving copies that get no more requests and no name,
+// because they are retired next. Those are the ones that nobody needs any more,
+// once as many as the goal asks for are up to date and serve. Until then it is
+// one at a time, see outgoing.
 //
 // The goal can move on while a stand-in has just taken over. Then neither is up to
 // date, and one of the two is enough. It is the stand-in that stays: requests go
@@ -166,16 +168,22 @@ func superseded(goal Goal, world World) map[string]bool {
 			wanted = append(wanted, allocation)
 		}
 	}
+	next := func() map[string]bool {
+		if allocation := outgoing(goal, world); allocation != nil {
+			return map[string]bool{allocation.ID: true}
+		}
+		return nil
+	}
 	desired := desiredReplicas(goal, world)
 	if desired < 1 || len(serving) <= desired {
-		return nil
+		return next()
 	}
 	byReplica := func(a, b *Allocation) int { return a.Replica - b.Replica }
 	if len(wanted) == 0 && goal.updatesBeside() {
 		wanted = []*Allocation{slices.MaxFunc(serving, byReplica)}
 	}
 	if len(wanted) < desired {
-		return nil
+		return next()
 	}
 	// The replicas themselves come before a stand-in, or a copy beyond the count.
 	slices.SortStableFunc(wanted, byReplica)
@@ -190,6 +198,52 @@ func superseded(goal Goal, world World) map[string]bool {
 		}
 	}
 	return leaving
+}
+
+// outgoing returns the copy that is replaced next, or nil while none can be
+// spared: one that has to leave a node an operator is emptying, or else an
+// outdated one. It is the one the agents pick, and it is only one for as long as
+// enough others serve: should one of them fail, requests go to this one again.
+//
+// One that will not be stopped has to keep its requests. That is so for what
+// waits for an operator, and where a successor could not be started.
+func outgoing(goal Goal, world World) *Allocation {
+	if servingAllocations(goal, world)-1 < max(1, disruptionFloor(goal)) {
+		return nil
+	}
+	if _, failed := RollbackTarget(goal, world); failed {
+		return nil
+	}
+	next := driftedAllocations(goal, world)
+	if id, _ := evacuableAllocation(goal, world); id != "" {
+		next = slices.Insert(next, 0, world.Allocations[id])
+	}
+	for _, allocation := range next {
+		node := world.Nodes[allocation.Node]
+		if node == nil || !node.Healthy || !allocation.ReadyAt(world.Now()) {
+			continue
+		}
+		if allocation.Stateful && !hasApproval(world, goal.ID, "destroy-stateful") ||
+			checkSuccessorFiltered(goal, world, allocation) != nil {
+			return nil
+		}
+		return allocation
+	}
+	return nil
+}
+
+// checkSuccessorFiltered reports that what would replace a copy could be started
+// nowhere, because no node it fits on enforces the goal's network policy.
+func checkSuccessorFiltered(goal Goal, world World, allocation *Allocation) error {
+	if goal.Workload.Policy == nil || allocation.Replica >= authorizedReplicas(goal, world) ||
+		standIn(goal, world) != nil {
+		return nil
+	}
+	_, err := selectNode(goal, world, nil, nil, nil)
+	if unfiltered := (*PolicyUnenforced)(nil); errors.As(err, &unfiltered) {
+		return err
+	}
+	return nil
 }
 
 // withoutSuperseded returns the world as those who send requests should see it.
@@ -213,14 +267,20 @@ func withoutSuperseded(world World, goals ...Goal) World {
 	return world
 }
 
-// checkRelieved refuses to stop a superseded copy that is still being sent
-// requests: by a gateway that was not given the new list of copies, or through a
-// name some node still answers with the old one.
+// checkRelieved refuses to stop a copy while others serve and somebody has not
+// been told which: a gateway that was not given the current list of copies, or a
+// node that still answers with the old one. Requests would go on to the copy that
+// is stopped, and perhaps to no other. That is as true of one that has just missed
+// a measurement.
 //
 // A node out of contact is not waited for. Its gateway forwards only to its own
 // copies, and those cannot be stopped either.
 func checkRelieved(goal Goal, world World, allocation *Allocation) error {
-	if !superseded(goal, world)[allocation.ID] {
+	others := servingAllocations(goal, world)
+	if allocation.ReadyAt(world.Now()) {
+		others--
+	}
+	if goal.Workload.Schedule != nil || others < 1 {
 		return nil
 	}
 	answers := func(id string) bool { return world.Nodes[id] != nil && world.Nodes[id].Healthy }
