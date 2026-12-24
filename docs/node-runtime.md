@@ -181,6 +181,48 @@ The names are kept in the file named by `--dns-state`. After a restart the node
 serves them again at once, without the server, just as it brings its workloads
 back. The server sends the current ones when it is connected.
 
+## Services on other nodes
+
+Containers on different nodes have no route to each other, and none is needed. A
+name with a copy on the caller's node resolves to that copy. Otherwise it resolves
+to an address that the caller's node has set aside for the service. The node itself
+answers there, on the service's port, and carries each connection to a node with a
+ready copy:
+
+```text
+container -> its node (10.43.0.x:port) -> TLS -> other node -> container
+```
+
+- Any TCP protocol works, and the caller connects to the port the service declares.
+  UDP is not carried.
+- The two nodes prove to each other the keys they enrolled with. The server tells
+  every node the keys of the others with the names. A container can reach the port
+  the nodes use and gets nowhere without a key.
+- The caller's node reads from the source address which workload is calling. The node
+  with the copy asks its own network policy about that workload. Taking a permission
+  away ends the connections it allowed, across nodes too.
+- A node that does not answer is left out for 15 seconds, and the next one with a
+  copy is asked. A connection that is cut is not replayed: the caller sees it end.
+- The process carries the traffic. Restarting `a4s node` ends the connections between
+  nodes, and new ones work as soon as it is back. Connections within a node are not
+  touched.
+- When the service closes its side first, the whole connection ends. The caller
+  closing its side first is passed on.
+
+It needs `--dns` and `--identity-key` on both nodes, and `address` and
+`gateway_port` in the inventory entry of every node that runs copies others call.
+
+`--service-subnet` is the range of the set-aside addresses, `10.43.0.0/24` by
+default. Every node can have the same one, since the addresses mean something only on
+the node itself. It has to be private and must not overlap `--subnet`. The node adds
+a `local` route for it, which says that the host answers there. `--service-state`
+keeps which service has which address, so that one a client remembers never comes to
+mean another service while unused addresses are left.
+
+A host firewall has to let containers reach the service subnet, and the other nodes
+reach the gateway port. See
+[start the node](operations.md#start-the-node).
+
 ## Network policy
 
 The rules of an allocation are in its own network namespace, in the table
