@@ -229,6 +229,13 @@ func (b *cniBackend) Check(ctx context.Context, allocation string) (NetworkAttac
 	return attachment, nil
 }
 
+func (b *cniBackend) Namespace(allocation string) string {
+	if path := b.runtimeConf(allocation).NetNS; b.namespaces.Alive(path) {
+		return path
+	}
+	return ""
+}
+
 func (b *cniBackend) Close() error { return nil }
 
 // current returns the attachment an allocation has now. Both halves are needed:
