@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -44,6 +45,9 @@ type Resolver struct {
 	// each other just as they did before. The server sends the current zone as
 	// soon as it is back.
 	StatePath string
+	// Services tells where workloads here reach a service that runs on other
+	// nodes. Nil means that they cannot, and such a name has no address.
+	Services func(workload string) (netip.AddrPort, bool)
 
 	mu   sync.RWMutex
 	zone control.ServiceZone
@@ -109,15 +113,30 @@ func (r *Resolver) Zone() control.ServiceZone {
 }
 
 // Lookup resolves one name to the addresses a caller on this node should dial.
-func (r *Resolver) Lookup(name string) ([]control.ResolvedEndpoint, bool) {
+//
+// Those are the copies on this node while there are any. They are the nearest,
+// and there is nothing between them and the caller. Otherwise it is the one
+// address behind which this node passes connections on.
+func (r *Resolver) Lookup(name string) []string {
 	workload, ok := control.ParseServiceName(name)
 	if !ok {
-		return nil, false
+		return nil
 	}
 	r.mu.RLock()
-	defer r.mu.RUnlock()
-	endpoints, known := r.zone.Records[control.ServiceName(workload)]
-	return endpoints, known
+	endpoints := r.zone.Records[control.ServiceName(workload)]
+	r.mu.RUnlock()
+	var addresses []string
+	for _, endpoint := range endpoints {
+		if endpoint.Local {
+			addresses = append(addresses, endpoint.Address)
+		}
+	}
+	if len(addresses) == 0 && len(endpoints) > 0 && r.Services != nil {
+		if service, ok := r.Services(workload); ok {
+			addresses = append(addresses, service.Addr().String())
+		}
+	}
+	return addresses
 }
 
 // ListenAndServe answers queries on the given UDP address until closed.
@@ -201,12 +220,12 @@ func (r *Resolver) answer(query []byte) ([]byte, error) {
 		flags |= 0x0100
 	}
 
-	var answers []control.ResolvedEndpoint
-	endpoints, known := r.Lookup(name)
+	var answers []string
+	addresses := r.Lookup(name)
 	switch {
 	case !inServiceZone(name):
 		flags |= 0x0005 // REFUSED
-	case !known || len(endpoints) == 0:
+	case len(addresses) == 0:
 		flags |= 0x0400 | 0x0003 // AA + NXDOMAIN
 	default:
 		// The name exists, and that is the answer whatever type was asked for.
@@ -214,7 +233,7 @@ func (r *Resolver) answer(query []byte) ([]byte, error) {
 		// for the A query it sent beside it.
 		flags |= 0x0400 // AA
 		if qtype == 1 { // A
-			answers = endpoints
+			answers = addresses
 		}
 	}
 
@@ -229,8 +248,8 @@ func (r *Resolver) answer(query []byte) ([]byte, error) {
 	// type, class, TTL and data length, and four for the address.
 	const recordSize = 16
 	var count uint16
-	for _, endpoint := range answers {
-		address := net.ParseIP(endpoint.Address).To4()
+	for _, answer := range answers {
+		address := net.ParseIP(answer).To4()
 		if address == nil {
 			continue
 		}
