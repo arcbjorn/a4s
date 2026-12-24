@@ -40,9 +40,31 @@ action unless all of these are true:
 
 The durable ledger is appended and synced after successful execution. There is
 an unavoidable crash window between a host mutation and that append, so each
-containerd operation is independently idempotent as well: pulls may repeat,
-create recognizes only matching a4s-managed containers, and start returns the
-existing running task.
+operation is independently idempotent as well: pulls may repeat, create writes
+the same record again, attach returns the attachment that is there, and start
+returns the existing running task.
+
+## Starting an allocation
+
+The server prepares an allocation in several actions and starts it with the last
+one. Until then the node only keeps a record of what it was told.
+
+| Action | What the node keeps on disk | What it does |
+|---|---|---|
+| `create_allocation` | image, limits, port, command, arguments, environment, files | nothing yet |
+| `attach_volume` | the volume and its owner | |
+| `mount_secret` | name, version and path, never the content | decrypts into tmpfs |
+| `attach_network` | the address | namespace and plugins |
+| `start_allocation` | that it should run | builds the container and starts it |
+
+`start_allocation` puts in place whatever the record names and is missing, and
+refuses to start if it cannot. The supervisor uses the same function for a task
+that exited, for a container that is gone, and after a reboot, when the
+namespaces, the decrypted secrets and the files are all gone with the tmpfs. The
+first supervision pass runs when the node starts and does not need the server.
+
+One lock covers every step that changes an allocation, so the supervisor cannot
+bring back a workload that the server is deleting at that moment.
 
 ```text
 signed envelope stream
@@ -71,7 +93,18 @@ limits, a PID limit of 256, `noNewPrivileges`, an empty Linux capability set,
 a namespaced cgroup, and the runtime's default seccomp profile. Allocation logs
 are written under the configured log directory. A container that already exists
 is accepted only when its managed, workload, and image labels match the
-requested allocation.
+requested allocation. If they do and its spec differs, it is left from an
+earlier attempt and is replaced, unless it is running.
+
+The empty capability set has consequences for images:
+
+- An image that starts as root and then switches to another user fails, because
+  switching takes a capability. The stock `nginx` and `postgres` images do this.
+  Use a variant that runs as its own user from the start.
+- Root in the container cannot read files that belong to another uid unless
+  their mode allows it.
+- Listening on port 80 works. The node allows low ports inside each allocation's
+  own namespace, where they conflict with nothing.
 
 Further confinement is available per node: `--apparmor`, `--run-as`,
 `--read-only-root`, and `--user-namespace`. These live on the node rather than in
@@ -96,7 +129,58 @@ workload contend for the same port, so a node could only ever run one.
 The node invokes the standard bridge and host-local plugins rather than
 implementing networking itself. CNI is a small, stable runtime-to-plugin
 contract, and reimplementing bridge or IPAM logic would mean owning code that is
-already mature elsewhere.
+already mature elsewhere. The calling side is `libcni`, the reference
+implementation, for the same reason.
+
+The node creates the namespace, brings its loopback up, and binds it to a file in
+`--netns-dir`. The result of the plugins is kept in `--cni-cache`. Both have to be
+gone after a reboot, so both belong under `/run`: a kept result without its
+namespace would describe a network that no longer exists. Addresses are the
+plugins' to remember, on disk, and an allocation gets its own address back.
+
+That bind is a mount, and containerd has to see it. The unit must not have any
+setting that gives the service its own view of the mounts, such as `PrivateTmp`
+or `ProtectHome`.
+
+`--cni-conf` may hold `<network>.conflist` or `<network>.conf`. Every plugin of a
+list runs, so `portmap` or `tuning` can be chained.
+
+## Names
+
+The node writes `/etc/hosts` and `/etc/resolv.conf` for each container, since
+images normally have neither. The resolvers are those of `--nameservers`, or the
+host's own when it is empty. A loopback address in the host's file is skipped:
+in a container it would mean the container. On a host with systemd-resolved the
+real upstream servers are read instead.
+
+When `--dns` is an address that containers can reach on port 53, such as the
+bridge's `10.42.0.1:53`, it is listed first and service names work. It answers
+only for `a4s.internal` and refuses everything else, on which a client asks the
+next server in the list. musl, the libc of Alpine images, asks all servers at
+once, so those containers also send service names to the other resolvers.
+
+The bridge address exists only once the first allocation is attached. Until then
+the resolver cannot listen, says so once, and tries again every five seconds.
+
+## Private registries
+
+`--registry-logins` names a JSON file that maps a registry host to a secret sealed
+to this node:
+
+```json
+{"ghcr.io": {"secret": "ghcr-pull", "version": "v1"}}
+```
+
+The content of the secret is `{"username": "...", "password": "..."}`, sealed with
+`a4s seal` like any other. The file is read on every pull, so a new version needs
+no restart. A host that is not in the file is pulled from anonymously.
+
+## Logs
+
+One file per allocation in `--log-dir`. At `--log-max-bytes` (10 MiB) it is copied
+to `<allocation>.log.1` and emptied, and `--log-keep` (3) copies are kept. A few
+lines written during the copy can be lost. Logs stay after an allocation is
+deleted.
 
 Readiness probes dial the allocation's own address. Probing loopback would be
 wrong twice over: it cannot attribute a measurement to one replica, and it can
@@ -148,7 +232,10 @@ raw 32-byte Ed25519 key encoded as standard or unpadded base64.
 ## Verification
 
 The contract tests use a fake backend and assert that only hardened container
-specs cross the runtime boundary. Linux cross-compilation checks the real
+specs cross the runtime boundary. `node/launch_test.go` runs a whole start, a
+restarted node and a reboot against fakes that forget what a reboot forgets, and
+`node/cni_linux_test.go` does the same for the network plugins. Linux
+cross-compilation checks the real
 containerd API adapter. The round trip has additionally been run against live
 containerd on linux/amd64 and linux/arm64; repeat that on a disposable node when
 changing the adapter, since CI cannot.
