@@ -100,8 +100,7 @@ stable version and no compatibility guarantee, so everything below is under
 - They are in place before the process starts, on every start, and after a reboot
   without the server. A copy of a workload with a policy is created only where the
   current policy is in force, and nowhere on a node without a firewall.
-- A rule that names a workload means its copies on the same node, at the addresses
-  they have now. It used to include the addresses of other nodes, which can belong
+- A rule that names a workload means its copies, at the addresses they have now. It used to include the addresses of other nodes, which can belong
   to another workload on this one, and it left out copies that were not ready yet.
 - Name lookups work under a policy. They were denied.
 - A wide egress range leaves out private networks, the tailnet and link-local.
@@ -111,6 +110,16 @@ stable version and no compatibility guarantee, so everything below is under
 - `--nft` is `nft` by default. `--policy-state` names the kept policy.
 - An update does not stop the only copy of a filtered workload where the next one
   could not start.
+
+### Services on other nodes
+
+- A service is reached by its name and port from any node. A name whose copies are all
+  elsewhere resolved to another node's address, where nothing answered.
+- The caller's node carries the connection to a node with a ready copy, over mutual TLS
+  with the keys both enrolled with. `--service-subnet` and `--service-state` are new.
+- A network policy covers callers and copies on other nodes. The node with the copy
+  judges the calling workload, and ends its connections when the permission goes.
+- The server refuses an answer to `publish_zone` that names another zone than it sent.
 
 ### December maintenance
 
