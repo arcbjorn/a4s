@@ -188,13 +188,37 @@ submitted document afterwards changes it.
 - Enough replicas are measured ready and match the workload: image, resources,
   port, launch settings, secret versions, and where each secret and volume is
   mounted. For an agent, its budget and its tools too.
-- Every reachable node that runs one has reported installing the ruleset the
-  goals imply now, if this goal declares a network policy.
+- Every reachable node that runs one has reported enforcing the policy the goals
+  imply now, if this goal declares a network policy.
 - The route is recorded on a node that serves it, if the goal declares one.
 
 A copy that does not match is drift, and the rollout agent replaces it. An
 attachment that was recorded before nodes reported its place is taken to be
 where the goal wants it, so an upgrade does not restart every service.
+
+### Network policy
+
+A workload with a `policy` is denied everything the policy does not list, in both
+directions. One without a policy is not filtered.
+
+```json
+"policy": {
+  "ingress": [{"from_workload": "web"}],
+  "egress": [{"to_workload": "db", "port": 5432}, {"to_cidr": "0.0.0.0/0", "port": 443}]
+}
+```
+
+- Always open: the workload to itself, the node to the workload (probes and the
+  gateway come from there), and the node's resolvers on port 53.
+- A workload is named, never its addresses. The name means its copies **on the same
+  node**. A copy on another node arrives through the gateway, and is reached
+  through that node's gateway, which needs a `to_cidr` rule.
+- A rule with a port is about TCP.
+- A wide `to_cidr` leaves out private networks, the tailnet (`100.64.0.0/10`) and
+  link-local addresses, where cloud providers hand out credentials. `0.0.0.0/0`
+  means the internet. An address inside has to be named by a range of its own.
+- Taking a permission away also ends the connections it allowed.
+- A refused outgoing connection fails at once. A refused incoming one is dropped.
 
 ### Network policy ports
 
@@ -826,7 +850,7 @@ IPv4 address, stored canonically; `agent.tools_granted` counts are limited to
 0 through the tool-grant maximum; `agent.spent` takes the larger reading in each
 dimension independently; and dry-run `volume.snapshots_pruned` and
 `images.collected` evidence changes nothing. A dry-run `policy.applied` never
-counts as an installed ruleset.
+counts as an enforced policy.
 
 `Project` is pure and idempotent. It never mutates its input world, and applying
 the same evidence twice yields the same result. That property is what makes
@@ -866,7 +890,7 @@ Implemented evidence kinds:
 | `node.uncordoned` | Control plane or operator | Returns the node to placement |
 | `node.reachable` / `node.unreachable` | Server | Records whether the node has a session, and since when it has not. A new session also makes what the node had installed unverified |
 | `zone.published` | Resolver | Records the fingerprint of the names a node serves, or that it serves none |
-| `policy.applied` | Firewall | Records the fingerprint of the installed ruleset, or that the node has no firewall or only rehearses it |
+| `policy.applied` | Firewall | Records the fingerprint of the policy in force, or that the node has no firewall or only rehearses it |
 | `job.observed` | Prober | Records how a copy of a job ended, once it has, and counts it towards its run |
 | `route.published` | Router | Records what a gateway was given for a host. Whether it answers is not known yet |
 | `route.reachable` | Prober | Records whether a request through the gateway was answered, with an expiry |
@@ -1215,27 +1239,38 @@ what the gateway listens on.
 
 ### Names and firewall rules of a node
 
-A node has one set of service names and one ruleset, and each is replaced as a
-whole. Both are computed from every goal that shares the cluster, never from
+A node has one set of service names and one network policy, and each is replaced
+as a whole. Both are computed from every goal that shares the cluster, never from
 one alone, by the agent that proposes them and again by the kernel. A goal
 whose own policy cannot be compiled is blocked with the reason. It does not
-block the others, and its workload is denied by the ruleset.
+block the others, and its workload is denied everything.
 
 - A withdrawn goal still counts until another goal takes its workload over,
   because the workload was left running.
 - Before names are computed, the other workloads are measured again if what is
   known about them is about to run out. A long image pull for one goal does not
   take the names of the others away.
-- Rules are removed from a node once no goal's policy applies there.
+- `apply_policy` carries permissions and no script: for each workload with a
+  policy, the peers by name or range, and the port. The node makes the rules. It
+  refuses a `format` it does not know, and the server refuses an answer that does
+  not name the policy that was sent.
+- The policy names every workload that has one, also those that run elsewhere. It
+  depends on the goals alone, so placing a copy never makes it outdated.
+- A copy of a workload with a policy is created and started only on a node that
+  has reported the current one. The network agent sends it there first. A node
+  without a firewall gets no such copy.
+- A dropped policy is taken off every node that holds one, by whichever goal is
+  driven next.
 - What a node reported is believed for one session. Names and rules live in the
   node's processes and its kernel, so after a new session it is sent both again.
   This is also why the network agent is asked when a goal is already met.
 - A node with no resolver says so and is not asked again in that session. That
   meets a goal, since serving names is optional per node.
 - A node with no firewall, or with `--nft-dry-run`, says so too. That does not
-  meet a goal that declares a policy. The goal is blocked and names the node. The
-  copies on that node keep running unfiltered, and get neither a service name nor
-  a route.
+  meet a goal that declares a policy. The goal is blocked and names the node. A
+  copy that was running there before the policy was declared keeps running
+  unfiltered, gets neither a service name nor a route, and is not stopped for an
+  update while its successor could be started nowhere.
 
 ## Gateway snapshots
 
