@@ -212,6 +212,7 @@ The node package owns the host mutation trust boundary.
 | `cni_linux.go` / `network.go` | Allocation addressing through CNI, called with `libcni` |
 | `netns_linux.go` | Creating, finding and removing network namespaces |
 | `dns.go` | Node-local resolver serving only the a4s zone, never forwarding |
+| `services.go` / `services_linux.go` | Addresses for services on other nodes, and the mutual TLS connections that carry callers there |
 | `router.go` / `gateway.go` | Routing each action to its capability and serializing allocation changes; atomic route snapshots applied to the Caddy gateway |
 | `firewall.go` | nftables rules in each container's network namespace, before its process starts |
 | `volume.go` / `snapshot.go` / `backup.go` / `handoff.go` | Fenced volumes, checksummed snapshots, off-host backup, ownership moves |
