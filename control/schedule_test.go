@@ -202,39 +202,32 @@ func TestCronDayAndWeekdayAreUnioned(t *testing.T) {
 	}
 }
 
-// A newly submitted job is not retroactively due for every missed slot.
-func TestDueDoesNotBackfillANewSchedule(t *testing.T) {
-	nightly, err := ParseCron("0 3 * * *")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Submitted at noon, having never run: not due until 3am.
-	if nightly.Due(at("2026-07-25T12:00:00Z"), time.Time{}) {
-		t.Fatal("a never-run nightly job was due at noon")
-	}
-	if !nightly.Due(at("2026-07-25T03:00:00Z"), time.Time{}) {
-		t.Fatal("a never-run nightly job was not due at 3am")
-	}
-}
-
-func TestDueAfterAPreviousRun(t *testing.T) {
-	nightly, err := ParseCron("0 3 * * *")
-	if err != nil {
-		t.Fatal(err)
-	}
-	lastRun := at("2026-07-25T03:00:00Z")
-	// Later the same day: the next slot has not arrived.
-	if nightly.Due(at("2026-07-25T20:00:00Z"), lastRun) {
-		t.Fatal("due before the next scheduled slot")
-	}
-	// The next day's slot has arrived.
-	if !nightly.Due(at("2026-07-26T03:00:00Z"), lastRun) {
-		t.Fatal("not due at the next scheduled slot")
-	}
-	// A missed slot is still due once observed late, so an outage does not skip
-	// the run entirely.
-	if !nightly.Due(at("2026-07-26T09:00:00Z"), lastRun) {
-		t.Fatal("a missed slot was skipped instead of running late")
+// Latest looks backwards for the slot a run is for, and no further than asked.
+func TestLatestSlot(t *testing.T) {
+	for _, test := range []struct{ cron, now, earliest, want string }{
+		{"0 3 * * *", "2026-07-25T03:00:59Z", "2026-07-25T03:00:00Z", "2026-07-25T03:00:00Z"},
+		{"0 3 * * *", "2026-07-26T02:59:59Z", "2026-07-01T00:00:00Z", "2026-07-25T03:00:00Z"},
+		{"0 3 * * *", "2026-07-26T02:59:59Z", "2026-07-25T03:00:01Z", ""},
+		// Whole days, months, and years that do not match are passed over.
+		{"30 23 * * 0", "2026-07-25T12:00:00Z", "2026-07-01T00:00:00Z", "2026-07-19T23:30:00Z"},
+		{"0 0 1 1 *", "2026-07-25T12:00:00Z", "2020-01-01T00:00:00Z", "2026-01-01T00:00:00Z"},
+		{"0 0 29 2 *", "2027-07-25T12:00:00Z", "", "2024-02-29T00:00:00Z"},
+		// An impossible date is an answer and not an endless search.
+		{"0 0 30 2 *", "2026-07-25T12:00:00Z", "", ""},
+	} {
+		schedule, err := ParseCron(test.cron)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var earliest time.Time
+		if test.earliest != "" {
+			earliest = at(test.earliest)
+		}
+		got, found := schedule.Latest(at(test.now), earliest)
+		if found != (test.want != "") || found && !got.Equal(at(test.want)) {
+			t.Errorf("%s at %s, not before %s: got %v %t, want %s",
+				test.cron, test.now, test.earliest, got, found, test.want)
+		}
 	}
 }
 
@@ -248,6 +241,9 @@ func TestScheduleValidation(t *testing.T) {
 	}
 	if err := (&Schedule{Cron: "* * * * *", Concurrency: "sometimes"}).Validate(); err == nil {
 		t.Fatal("an unknown concurrency policy was accepted")
+	}
+	if err := (&Schedule{Cron: "* * * * *", Concurrency: ConcurrencyAllow}).Validate(); err == nil {
+		t.Fatal("overlapping runs were accepted, and they would never happen")
 	}
 	if err := (&Schedule{Cron: "* * * * *", Retries: -1}).Validate(); err == nil {
 		t.Fatal("negative retries were accepted")
@@ -274,8 +270,8 @@ func TestScheduleDefaults(t *testing.T) {
 		t.Fatal("the default concurrency policy is not forbid")
 	}
 	// Forbid is the default because a job overlapping itself is usually a bug.
-	explicit := &Schedule{Cron: "* * * * *", Concurrency: ConcurrencyAllow}
-	if explicit.ConcurrencyPolicyOrDefault() != ConcurrencyAllow {
+	explicit := &Schedule{Cron: "* * * * *", Concurrency: ConcurrencyReplace}
+	if explicit.ConcurrencyPolicyOrDefault() != ConcurrencyReplace {
 		t.Fatal("an explicit policy was overridden")
 	}
 }
