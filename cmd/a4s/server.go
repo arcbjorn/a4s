@@ -28,7 +28,7 @@ import (
 func (c *cli) runServer(args []string) error {
 	flags := c.flagSet("server")
 	eventLog := flags.String("event-log", "", "absolute path to the durable event log")
-	file := flags.String("file", "", "optional scenario supplying node inventory and approvals")
+	file := flags.String("file", "", "optional file with the node inventory and approvals, and a first goal if it has one")
 	statusOnly := flags.Bool("status", false, "report recovered state and exit")
 	listen := flags.String("listen", "", "address to accept enrolled node connections on")
 	keyID := flags.String("key-id", "control-1", "identifier for this server signing key")
@@ -97,12 +97,10 @@ func (c *cli) runServer(args []string) error {
 	base := control.World{}
 	var goal *control.Goal
 	if *file != "" {
-		scenario, err := loadScenario(*file)
-		if err != nil {
+		var err error
+		if base, goal, err = loadInventory(*file); err != nil {
 			return err
 		}
-		base = scenario.World
-		goal = &scenario.Goal
 	}
 
 	// Operator keys are what let the server accept an approval or an API call.
