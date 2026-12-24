@@ -211,10 +211,10 @@ func outgoing(goal Goal, world World) *Allocation {
 	if servingAllocations(goal, world)-1 < max(1, disruptionFloor(goal)) {
 		return nil
 	}
-	if _, failed := RollbackTarget(goal, world); failed {
-		return nil
-	}
 	next := driftedAllocations(goal, world)
+	if _, failed := RollbackTarget(goal, world); failed {
+		next = nil
+	}
 	if id, _ := evacuableAllocation(goal, world); id != "" {
 		next = slices.Insert(next, 0, world.Allocations[id])
 	}
@@ -223,11 +223,20 @@ func outgoing(goal Goal, world World) *Allocation {
 		if node == nil || !node.Healthy || !allocation.ReadyAt(world.Now()) {
 			continue
 		}
-		if allocation.Stateful && !hasApproval(world, goal.ID, "destroy-stateful") ||
+		if checkMayDelete(goal, world, allocation) != nil ||
 			checkSuccessorFiltered(goal, world, allocation) != nil {
 			return nil
 		}
 		return allocation
+	}
+	return nil
+}
+
+// checkMayDelete refuses to delete a copy with durable data unless an operator
+// approved it.
+func checkMayDelete(goal Goal, world World, allocation *Allocation) error {
+	if allocation.Stateful && !hasApproval(world, goal.ID, "destroy-stateful") {
+		return fmt.Errorf("deleting stateful allocation %q requires destroy-stateful approval", allocation.ID)
 	}
 	return nil
 }
@@ -267,11 +276,57 @@ func withoutSuperseded(world World, goals ...Goal) World {
 	return world
 }
 
+// checkCovered refuses to stop a copy while it is unknown which copies serve, or
+// while too few do and a new one is about to.
+//
+// A measurement runs out when a slow action kept everybody waiting, and the next
+// one can fail because the machine is busy. The copy that was serving then looks
+// no different from a broken one, so it is measured again first. One that was
+// measured and does not serve may still have missed just that one, so it gets as
+// long as a measurement is good for, and is not taken away while its successor
+// starts. If that never serves, neither would the next.
+func checkCovered(goal Goal, world World, allocation *Allocation) error {
+	if goal.Workload.Schedule != nil {
+		return nil
+	}
+	now := world.Now()
+	starting := ""
+	for _, id := range sortedNames(world.Allocations) {
+		held := world.Allocations[id]
+		node := world.Nodes[held.Node]
+		if held.Workload != goal.Workload.Name || node == nil || !node.Healthy || held.ReadyAt(now) {
+			continue
+		}
+		if held.Phase == AllocationRunning && held.Ready {
+			return fmt.Errorf("%q stays until it is known whether %q serves", allocation.ID, id)
+		}
+		if id != allocation.ID && starting == "" && held.Phase != AllocationStopped &&
+			!held.Exhausted() && current(goal, world, held) {
+			starting = id
+		}
+	}
+	others := servingAllocations(goal, world)
+	if allocation.ReadyAt(now) {
+		others--
+	}
+	if others >= max(1, disruptionFloor(goal)) {
+		return nil
+	}
+	if starting != "" {
+		return fmt.Errorf("%q stays until %q is ready", allocation.ID, starting)
+	}
+	// Only the first failure is recorded, so this ends although it keeps failing.
+	if !allocation.Ready && allocation.ReadyExpiresAt.After(now) {
+		return fmt.Errorf("%q stays until it has been asked once more", allocation.ID)
+	}
+	return nil
+}
+
 // checkRelieved refuses to stop a copy while others serve and somebody has not
 // been told which: a gateway that was not given the current list of copies, or a
 // node that still answers with the old one. Requests would go on to the copy that
 // is stopped, and perhaps to no other. That is as true of one that has just missed
-// a measurement.
+// a measurement. One that serves has to be left out of that list, too.
 //
 // A node out of contact is not waited for. Its gateway forwards only to its own
 // copies, and those cannot be stopped either.
@@ -282,6 +337,12 @@ func checkRelieved(goal Goal, world World, allocation *Allocation) error {
 	}
 	if goal.Workload.Schedule != nil || others < 1 {
 		return nil
+	}
+	if allocation.ReadyAt(world.Now()) && !superseded(goal, world)[allocation.ID] {
+		if err := checkMayDelete(goal, world, allocation); err != nil {
+			return err
+		}
+		return fmt.Errorf("%q is one of the copies that requests go to", allocation.ID)
 	}
 	answers := func(id string) bool { return world.Nodes[id] != nil && world.Nodes[id].Healthy }
 	for _, host := range sortedNames(world.Routes) {
