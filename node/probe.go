@@ -33,6 +33,8 @@ type CompositeObserver struct {
 	Agents *Agents
 	// Routes measures whether the gateway answers for a host.
 	Routes *Router
+	// Jobs finds out whether a copy of a job has finished.
+	Jobs *Jobs
 }
 
 func (c *CompositeObserver) ObserveReadiness(target control.ProbeTarget) (bool, map[string]string, error) {
@@ -42,6 +44,11 @@ func (c *CompositeObserver) ObserveReadiness(target control.ProbeTarget) (bool, 
 			return false, nil, fmt.Errorf("node has no gateway to ask for host %q", target.Host)
 		}
 		return c.Routes.ObserveReadiness(target)
+	case control.ProbeJob:
+		if c.Jobs == nil {
+			return false, nil, fmt.Errorf("node cannot run jobs, and was asked about %q", target.Allocation)
+		}
+		return c.Jobs.ObserveReadiness(target)
 	case control.ProbeDatabase:
 		if c.Databases == nil {
 			return false, nil, fmt.Errorf("node has no database capability for probe %q", target.Allocation)
