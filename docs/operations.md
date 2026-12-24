@@ -162,11 +162,11 @@ before promotion.
 
 ## Start the node
 
-This example and the supplied unit omit `--gateway-admin`, `--dns` and
-`--nft`. Gateway, DNS and firewall enforcement are disabled by default.
-Verify those capabilities separately on disposable hosts. A goal that declares
-a network policy is blocked on a node without `--nft`, and on one that runs
-`--nft-dry-run`.
+This example and the supplied unit omit `--gateway-admin` and `--dns`. Gateway and
+DNS are disabled by default. Verify those capabilities separately on disposable
+hosts. Install `nftables`: a workload with a network policy is not placed on a node
+without `nft`, nor on one that runs `--nft-dry-run`. It filters containers only and
+never the host.
 
 ```bash
 /usr/local/bin/a4s node \
@@ -234,7 +234,7 @@ a4s withdraw --goal homepage-public --reason "moved to another cluster" \
 Withdrawing removes nothing. The workloads keep running under their nodes'
 supervision, but the server no longer replaces or updates them. While other
 goals are being driven, a withdrawn workload that still answers keeps its
-service name, and its network policy stays part of the node's rules. Its route
+service name, and its network policy stays in force. Its route
 stays as it was last published, so remove the route from the goal first if the
 host should no longer be served. No further run of a job is started. Withdrawal does not tear down resources. Submitting
 the goal again resumes it, and another goal may take the workload over.
@@ -663,7 +663,7 @@ See the [security model](security.md) for what each of these leaves open.
 `@system-service` syscall filter. It needs only its state directory and its keys.
 
 `init/systemd/a4s-node.service` cannot be unprivileged: it drives containerd,
-creates network namespaces, and installs nftables rules. Its
+creates network namespaces, and installs nftables rules in them. Its
 `CapabilityBoundingSet` names exactly the capabilities that work needs and drops
 the rest, which is the meaningful confinement available to a process that must be
 able to do those things.
