@@ -58,6 +58,10 @@ const (
 	EvidenceAllocationStopped = "allocation.stopped"
 	EvidenceAllocationDeleted = "allocation.deleted"
 	EvidenceAllocationFailed  = "allocation.failed"
+	// EvidenceRoutePublished says a gateway accepted a route, and
+	// EvidenceRouteReachable that a request through it was answered. Until the
+	// two were told apart, a gateway reported the second for the first.
+	EvidenceRoutePublished    = "route.published"
 	EvidenceRouteReachable    = "route.reachable"
 	EvidenceRouteRemoved      = "route.removed"
 	EvidenceToolsGranted      = "agent.tools_granted"
@@ -689,18 +693,23 @@ func projectInto(world *World, evidence Evidence) error {
 		recordDisruption(world, allocation, evidence.Kind, evidence.ObservedAt)
 		delete(world.Allocations, evidence.Target)
 
-	case EvidenceRouteReachable:
+	case EvidenceRoutePublished, EvidenceRouteReachable:
 		if evidence.Target == "" {
 			return fmt.Errorf("evidence %q must name a route host", evidence.Kind)
 		}
-		world.Routes[evidence.Target] = &Route{
+		if _, measured := evidence.Observed["reachable"]; measured {
+			return measureRoute(world, evidence)
+		}
+		// In history from before the two were told apart, a published route is
+		// called reachable. It has no fingerprint, so it is published again.
+		publishRoute(world, Route{
 			Host: evidence.Target, Workload: evidence.Observed["workload"],
 			Port: observedInt(evidence, "port"), Exposure: evidence.Observed["exposure"],
-			Node: evidence.Observed["node"],
-		}
+			Node: evidence.Observed["node"], Fingerprint: evidence.Observed["fingerprint"],
+		})
 
 	case EvidenceRouteRemoved:
-		delete(world.Routes, evidence.Target)
+		removeRoute(world, evidence.Target, evidence.Observed["node"])
 
 	case EvidenceToolsGranted:
 		allocation, ok := world.Allocations[evidence.Target]
