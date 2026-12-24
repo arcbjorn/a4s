@@ -58,8 +58,15 @@ func (f *fleet) ObserveReadiness(target ProbeTarget) (bool, map[string]string, e
 	if f.down[target.Node] {
 		return false, nil, fmt.Errorf("node %q is not connected", target.Node)
 	}
-	if target.Kind == ProbeRoute {
+	switch target.Kind {
+	case ProbeRoute:
 		return f.MemoryExecutor.ObserveReadiness(target)
+	case ProbeJob:
+		finished, observed, err := f.MemoryExecutor.ObserveReadiness(target)
+		if finished {
+			delete(f.running, CopyKey(target.Node, target.Allocation))
+		}
+		return finished, observed, err
 	}
 	return f.running[CopyKey(target.Node, target.Allocation)] && !f.broken[target.Node],
 		map[string]string{"node": target.Node}, nil
