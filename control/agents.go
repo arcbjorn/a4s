@@ -162,10 +162,11 @@ func trimToLimit(proposal *Proposal, first int) bool {
 }
 
 // unfinished reports whether an allocation was created as the goal wants it and
-// never started, on a node that can be asked to go on.
+// never started, on a node that can be asked to go on. A cordoned one cannot:
+// starting it there would put new work on a node that is being emptied.
 func unfinished(goal Goal, world World, allocation *Allocation) bool {
 	node := world.Nodes[allocation.Node]
-	return allocation.Phase == AllocationCreated && node != nil && node.Healthy &&
+	return allocation.Phase == AllocationCreated && node.Schedulable() &&
 		allocation.runs(goal.Workload) && nodeAllowed(goal.Constraints, *node)
 }
 
@@ -329,7 +330,7 @@ type NetworkAgent struct{}
 func (NetworkAgent) Descriptor() AgentDescriptor {
 	return AgentDescriptor{
 		ID: "network-agent", Role: "publish approved workload routes and service names",
-		Capabilities: []ActionKind{ActionPublishRoute, ActionPublishZone, ActionApplyPolicy},
+		Capabilities: []ActionKind{ActionPublishRoute, ActionRemoveRoute, ActionPublishZone, ActionApplyPolicy},
 		// Names and rules are lost with the node that held them, and they change
 		// with the workloads of other goals. Neither makes a goal unmet.
 		Upkeep: true, Shared: true,
@@ -366,30 +367,38 @@ func (NetworkAgent) Propose(goal Goal, world World) (Proposal, error) {
 	// would hide an unapproved route behind routine name publication, so an
 	// operator would stop seeing the denial that explains why their route never
 	// appeared.
-	zones := staleZones(goal, world)
-
-	if goal.Route == nil || routeServed(goal, world) ||
-		matchingReadyAllocations(goal, world) < goal.Workload.Replicas {
-		if len(zones) > 0 {
-			proposal.Reasoning = "publish service names to nodes whose resolver is out of date"
-			proposal.Actions = zones
-			return proposal, nil
-		}
-		if unused := unusedPolicies(goal, world); len(unused) > 0 {
-			proposal.Reasoning = "remove firewall rules from nodes where no goal needs them"
-			proposal.Actions = unused
-		}
-		return proposal, nil
+	proposal.Actions = staleZones(goal, world)
+	if len(proposal.Actions) > 0 {
+		proposal.Reasoning = "publish service names to nodes whose resolver is out of date"
 	}
 	// Names first, then the route: a route whose backends cannot be resolved by
 	// name is only half a publication.
-	proposal.Actions = append(zones, Action{
-		ID: "publish-" + goal.Workload.Name, Kind: ActionPublishRoute,
-		Target: goal.Route.Host, Workload: goal.Workload.Name,
-		Node: routeNode(goal, world),
-		Port: goal.Route.Port, Exposure: goal.Route.Exposure,
-	})
-	proposal.ExpectedEvidence = []Check{{Kind: "route_reachable", Target: goal.Route.Host, Want: "true"}}
+	if route := staleRoute(goal, world); len(route) > 0 {
+		proposal.Reasoning = "give the gateway the copies that serve the route now"
+		proposal.Actions = append(proposal.Actions, route...)
+		proposal.ExpectedEvidence = []Check{{Kind: CheckRouteReachable, Target: goal.Route.Host, Want: "true"}}
+		return proposal, nil
+	}
+	// Only once the route is where it belongs is it taken away elsewhere, so
+	// that moving it leaves no moment in which nothing serves it.
+	if unwanted := unwantedRoutes(goal, world); len(unwanted) > 0 {
+		proposal.Reasoning = "stop serving hosts the goal does not ask for"
+		proposal.Actions = append(proposal.Actions, unwanted...)
+	}
+	if len(proposal.Actions) > 0 {
+		return proposal, nil
+	}
+	if unused := unusedPolicies(goal, world); len(unused) > 0 {
+		proposal.Reasoning = "remove firewall rules from nodes where no goal needs them"
+		proposal.Actions = unused
+		return proposal, nil
+	}
+	// Nothing is left to do, and still nobody gets an answer.
+	if goal.Route != nil && routeInstalled(goal, world) {
+		if route := world.Routes[goal.Route.Host]; !route.ReachableAt(world.Now()) {
+			return proposal, routeProblem(route)
+		}
+	}
 	return proposal, nil
 }
 
@@ -501,24 +510,6 @@ func staleZones(goal Goal, world World) []Action {
 		}}
 	}
 	return nil
-}
-
-// routeNode picks the node that will serve a route. Routes are published by the
-// gateway on a node already running the workload, so traffic does not depend on
-// a node that holds no replica.
-func routeNode(goal Goal, world World) string {
-	now := world.Now()
-	nodes := make([]string, 0, len(world.Allocations))
-	for _, allocation := range world.Allocations {
-		if allocation.Workload == goal.Workload.Name && allocation.ReadyAt(now) {
-			nodes = append(nodes, allocation.Node)
-		}
-	}
-	if len(nodes) == 0 {
-		return ""
-	}
-	sort.Strings(nodes)
-	return nodes[0]
 }
 
 // desiredReplicas is how many instances the goal currently justifies.
