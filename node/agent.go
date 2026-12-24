@@ -134,7 +134,9 @@ func (a *Agents) grant(action control.Action) (control.Evidence, error) {
 	a.envelopes[action.Target] = append([]control.ToolGrant(nil), action.Tools...)
 	return control.Evidence{
 		Kind: control.EvidenceToolsGranted, Target: action.Target,
-		Observed: map[string]string{"count": fmt.Sprint(len(action.Tools))},
+		Observed: map[string]string{
+			"count": fmt.Sprint(len(action.Tools)), "envelope": control.ToolFingerprint(action.Tools),
+		},
 	}, nil
 }
 
