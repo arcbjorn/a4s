@@ -87,7 +87,8 @@ type RouteSnapshot struct {
 	Weighted []WeightedEndpoint `json:"weighted,omitempty"`
 }
 
-// BuildRouteSnapshots resolves every route to its currently serving endpoints.
+// BuildRouteSnapshots resolves every route to the endpoints that serve it now on
+// the node its gateway runs on. The address of a copy means nothing elsewhere.
 //
 // A route with no healthy endpoint is still included, carrying an empty
 // endpoint list. Dropping it would make the gateway silently forget a hostname
@@ -106,39 +107,44 @@ func BuildRouteSnapshots(world World, ports map[string]int) []RouteSnapshot {
 func BuildWeightedRouteSnapshots(world World, ports map[string]int,
 	goals []Goal) []RouteSnapshot {
 
-	directory := BuildDirectory(world, ports)
-
 	byWorkload := make(map[string]Goal, len(goals))
 	for _, goal := range goals {
 		byWorkload[goal.Workload.Name] = goal
 	}
 
-	hosts := make([]string, 0, len(world.Routes))
-	for host := range world.Routes {
-		hosts = append(hosts, host)
-	}
-	sort.Strings(hosts)
-
-	snapshots := make([]RouteSnapshot, 0, len(hosts))
-	for _, host := range hosts {
+	snapshots := make([]RouteSnapshot, 0, len(world.Routes))
+	for _, host := range sortedNames(world.Routes) {
 		route := world.Routes[host]
-		endpoints := directory[route.Workload].Endpoints
-		snapshot := RouteSnapshot{
-			Host: route.Host, Workload: route.Workload,
-			Port: route.Port, Exposure: route.Exposure,
-			Endpoints: endpoints,
+		var goal *Goal
+		if owner, ok := byWorkload[route.Workload]; ok {
+			goal = &owner
 		}
-		// Weights appear only while a canary is actually splitting traffic. An
-		// unchanged route must produce an identical snapshot, or the gateway would
-		// see a new config on every reconciliation.
-		if goal, ok := byWorkload[route.Workload]; ok && goal.Canary != nil {
-			if weighted := WeightEndpoints(goal, world, endpoints); splitsTraffic(weighted) {
-				snapshot.Weighted = weighted
-			}
-		}
-		snapshots = append(snapshots, snapshot)
+		snapshots = append(snapshots, snapshotRoute(world, ports, goal, *route))
 	}
 	return snapshots
+}
+
+// snapshotRoute renders one route for the gateway on its node. The goal, when
+// there is one, supplies the canary.
+func snapshotRoute(world World, ports map[string]int, goal *Goal, route Route) RouteSnapshot {
+	snapshot := RouteSnapshot{
+		Host: route.Host, Workload: route.Workload,
+		Port: route.Port, Exposure: route.Exposure,
+	}
+	for _, endpoint := range BuildDirectory(world, ports)[route.Workload].Endpoints {
+		if route.Node == "" || endpoint.Node == route.Node {
+			snapshot.Endpoints = append(snapshot.Endpoints, endpoint)
+		}
+	}
+	// Weights appear only while a canary is actually splitting traffic. An
+	// unchanged route must produce an identical snapshot, or the gateway would
+	// see a new config on every reconciliation.
+	if goal != nil && goal.Canary != nil {
+		if weighted := WeightEndpoints(*goal, world, snapshot.Endpoints); splitsTraffic(weighted) {
+			snapshot.Weighted = weighted
+		}
+	}
+	return snapshot
 }
 
 // splitsTraffic reports whether weights actually differ. Equal weights carry no
