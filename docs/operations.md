@@ -234,8 +234,9 @@ a4s withdraw --goal homepage-public --reason "moved to another cluster" \
 Withdrawing removes nothing. The workloads keep running under their nodes'
 supervision, but the server no longer replaces or updates them. While other
 goals are being driven, a withdrawn workload that still answers keeps its
-service name, and its network policy stays part of the node's rules. Routes
-that were installed stay. Withdrawal does not tear down resources. Submitting
+service name, and its network policy stays part of the node's rules. Its route
+stays as it was last published, so remove the route from the goal first if the
+host should no longer be served. No further run of a job is started. Withdrawal does not tear down resources. Submitting
 the goal again resumes it, and another goal may take the workload over.
 
 ### Updating a service that has a volume
@@ -278,6 +279,39 @@ a4s approve --server http://127.0.0.1:8080 --goal homepage-public \
 With the server stopped, replace `--server` with `--event-log` and the path of
 its log to write the grant there directly.
 
+### Serving a route
+
+`--gateway-admin` names the admin API of a Caddy on the same host, as host and
+port. a4s replaces that Caddy's whole configuration as soon as the node has a
+route, so give it one that serves nothing else.
+
+- Published routes are kept in `--route-state`. A node or a Caddy that restarts
+  has them back within about ten seconds, without the server.
+- A tailnet route answers Tailscale's addresses and the node itself. Everybody
+  else's connection is closed. Do not put a proxy in front of it: Caddy would see
+  the proxy's address instead of the client's.
+- Tailnet hosts get a certificate of Caddy's own authority, which clients have to
+  be told to trust. `--tls-internal` does the same for public hosts and is for
+  tests.
+- Another host in the goal, or no route at all, takes the old one out of the
+  gateway.
+- If the gateway answers with an error or not at all, the goal is unmet and
+  `a4s diagnose` says what the request found.
+
+### Running jobs
+
+A goal with a `schedule` runs when it is due, in UTC. The
+[protocol](control-protocol.md#scheduled-workloads) has the rules.
+
+- `a4s plan` shows when the next run is due, and `a4s simulate` tries one at the
+  scenario's `observed_at`.
+- A failed run leaves the goal unmet until a later run succeeds. The server's log
+  and `a4s diagnose` give the exit code. What the job wrote is in its log on the
+  node, `<allocation>.log` in `--log-dir`. Later runs append to the same file.
+- A drain waits for a running job, until its deadline at the longest.
+- To run a job now, submit it under another goal and workload name with a `cron`
+  that is due in the next minutes, and withdraw it afterwards.
+
 ## Smoke-test sequence
 
 Expected evidence for one stateless replica reaching a published route:
@@ -289,6 +323,7 @@ network.attached
 allocation.running
 allocation.ready
 zone.published
+route.published
 route.reachable
 ```
 
@@ -467,7 +502,9 @@ a4s cordon --node base --reason "replacing a disk" \
 The command reports what is still running and names anything holding durable
 data separately. Stateless allocations are moved automatically, one at a time,
 subject to the availability floor and the disruption budget. One that fits on no
-other node stays where it is, and `a4s diagnose` says so. A stateful
+other node stays where it is, and `a4s diagnose` says so. So does a job until it
+has ended. A plan that is being carried out stops at its next step, also in the
+middle of a pull. A stateful
 allocation is not: destroying it requires a `destroy-stateful` approval, because
 recreating it elsewhere is a data move rather than a reschedule. Uncordon with
 `--undo` when the work is done.
@@ -589,6 +626,8 @@ These cases need an operator:
   recover through volume backup and an explicit ownership handoff.
 - **`node_loss: "wait"`.** The replica stays assigned until its node returns. Use
   it for work that must never run twice at once.
+- **A job.** Whether a copy on the lost node finished cannot be known, so it counts
+  as a failed attempt, and a retry may start elsewhere while it still runs.
 - **A public route.** It moves to the replacement's node only while a
   `public-route` approval is live. Approve it again and point DNS at the new node.
 - **A withdrawn goal.** Its abandoned copies are not removed, and they keep the
