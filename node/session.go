@@ -75,6 +75,8 @@ func configureSession(conn net.Conn) error {
 // goes away is noticed when it happens rather than when the next action fails.
 type NodeConnection struct {
 	NodeID string
+	// session is given by the registry; see Registry.Sessions.
+	session uint64
 
 	conn   net.Conn
 	stream net.Conn
