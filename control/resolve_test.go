@@ -1,6 +1,7 @@
 package control
 
 import (
+	"maps"
 	"testing"
 	"time"
 )
@@ -12,8 +13,8 @@ func twoNodeWorld() (World, map[string]int) {
 		Revision:   4,
 		ObservedAt: now,
 		Nodes: map[string]*Node{
-			"alpha": {ID: "alpha", Healthy: true, Address: "100.64.0.1", GatewayPort: 8080},
-			"beta":  {ID: "beta", Healthy: true, Address: "100.64.0.2", GatewayPort: 8080},
+			"alpha": {ID: "alpha", Healthy: true, Address: "100.64.0.1", GatewayPort: 8080, Identity: "a-key"},
+			"beta":  {ID: "beta", Healthy: true, Address: "100.64.0.2", GatewayPort: 8080, Identity: "b-key"},
 		},
 		Allocations: map[string]*Allocation{
 			"api-0": {
@@ -73,6 +74,10 @@ func TestRemoteEndpointGoesThroughTheOwningGateway(t *testing.T) {
 	}
 	if remote.Address != "100.64.0.2" || remote.Port != 8080 {
 		t.Fatalf("remote endpoint = %s, want the owning node's gateway", remote.HostPort())
+	}
+	// Callers dial the port of the service. That of the gateway is for its node.
+	if remote.ServicePort != 8000 {
+		t.Fatalf("remote endpoint serves port %d", remote.ServicePort)
 	}
 	// The ultimate target is still named, so an operator can see past the hop.
 	if remote.Node != "beta" {
@@ -220,7 +225,7 @@ func TestNamesConvergeToEveryNode(t *testing.T) {
 	// Give every node a reachable address so cross-node forwarding is possible.
 	for _, node := range world.Nodes {
 		node.Address = "100.64.0." + node.ID
-		node.GatewayPort = 8080
+		node.GatewayPort, node.Identity = 8080, "key-"+node.ID
 	}
 
 	executor := NewMemoryExecutor(world)
@@ -271,5 +276,81 @@ func TestUnchangedZoneIsNotRepublished(t *testing.T) {
 
 	if actions := staleZones(goal, world); len(actions) != 0 {
 		t.Fatalf("proposed %d zone updates for an unchanged cluster", len(actions))
+	}
+}
+
+// Nodes take connections from each other by the key each one enrolled with, so
+// the zone has to name every node that may call, also one that serves nobody.
+func TestZoneNamesTheNodesThatExchangeConnections(t *testing.T) {
+	world, ports := twoNodeWorld()
+	world.Nodes["caller"] = &Node{ID: "caller", Healthy: true, Identity: "c-key"}
+	world.Nodes["away"] = &Node{ID: "away", Address: "100.64.0.4", GatewayPort: 8080, Identity: "d-key"}
+	world.Nodes["retired"] = &Node{ID: "retired", Absent: true, Address: "100.64.0.5", GatewayPort: 8080, Identity: "e-key"}
+	world.Nodes["stranger"] = &Node{ID: "stranger", Healthy: true, Address: "100.64.0.6", GatewayPort: 8080}
+
+	zone := BuildServiceZone(world, ports, "alpha")
+	want := map[string]ServicePeer{
+		"alpha":  {Address: "100.64.0.1", Port: 8080, Identity: "a-key"},
+		"beta":   {Address: "100.64.0.2", Port: 8080, Identity: "b-key"},
+		"caller": {Identity: "c-key"},
+		"away":   {Address: "100.64.0.4", Port: 8080, Identity: "d-key"},
+	}
+	if !maps.Equal(zone.Peers, want) {
+		t.Fatalf("peers are %+v", zone.Peers)
+	}
+	before := zone.Fingerprint()
+	world.Nodes["beta"].Identity = "another"
+	if BuildServiceZone(world, ports, "alpha").Fingerprint() == before {
+		t.Fatal("a node with a new key does not change the zone")
+	}
+	for _, node := range world.Nodes {
+		node.GatewayPort = 0
+	}
+	if zone := BuildServiceZone(world, ports, "alpha"); zone.Peers != nil {
+		t.Fatalf("nobody takes connections, and peers are %+v", zone.Peers)
+	}
+}
+
+// Without a key nobody can tell who answers, and without a zone of its own the
+// node knows neither whom to let in nor where to pass a connection.
+func TestNodeThatCannotTakeConnectionsHasNoEndpoint(t *testing.T) {
+	for name, spoil := range map[string]func(*Node){
+		"identity": func(n *Node) { n.Identity = "" }, "resolver": func(n *Node) { n.ResolverMissing = true },
+	} {
+		world, ports := twoNodeWorld()
+		spoil(world.Nodes["beta"])
+		if got := Resolve(world, ports, "api", "alpha"); len(got) != 1 {
+			t.Errorf("without %s: %+v", name, got)
+		}
+	}
+}
+
+func TestNodeIdentityIsTheOneItConnectedWith(t *testing.T) {
+	world, _ := twoNodeWorld()
+	evidence := Evidence{Kind: EvidenceNodeReachable, Target: "beta", Observed: map[string]string{"identity": "new"}}
+	world, err := Project(world, evidence)
+	if err != nil || world.Nodes["beta"].Identity != "new" {
+		t.Fatalf("identity %q, %v", world.Nodes["beta"].Identity, err)
+	}
+	// A record from before nodes had one says nothing about it.
+	evidence.Observed = nil
+	if world, err = Project(world, evidence); err != nil || world.Nodes["beta"].Identity != "new" {
+		t.Fatalf("identity %q, %v", world.Nodes["beta"].Identity, err)
+	}
+}
+
+func TestZoneAnswerHasToNameTheZone(t *testing.T) {
+	world, ports := twoNodeWorld()
+	zone := BuildServiceZone(world, ports, "alpha")
+	action := Action{Kind: ActionPublishZone, Node: "alpha", Target: "alpha", Zone: &zone}
+	for answer, want := range map[string]bool{zone.Fingerprint(): true, "older": false} {
+		evidence := Evidence{Kind: EvidenceZonePublished, Target: "alpha", Observed: map[string]string{"fingerprint": answer}}
+		if err := AdmitActionEvidence(action, evidence); (err == nil) != want {
+			t.Errorf("answer %q: %v", answer, err)
+		}
+	}
+	evidence := Evidence{Kind: EvidenceZonePublished, Target: "alpha", Observed: map[string]string{"served": "false"}}
+	if err := AdmitActionEvidence(action, evidence); err != nil {
+		t.Errorf("a node without a resolver: %v", err)
 	}
 }
