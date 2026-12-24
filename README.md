@@ -78,8 +78,9 @@ node-runtime boundary:
 
 Earlier revisions ran against live containerd on linux/amd64 and linux/arm64.
 This one ran a service on linux/amd64 by hand, through a kill, restarts, and a
-reboot, a site behind a real Caddy, scheduled jobs, and network policy. Nothing has
-run on two live nodes yet. See
+reboot, a site behind a real Caddy, scheduled jobs, and network policy. Then two
+machines, with services that call each other, a broken network, and the loss and
+return of one machine. See
 [project status](docs/project-status.md) and [security](docs/security.md).
 
 The example is an ordinary public web service and exercises only general
