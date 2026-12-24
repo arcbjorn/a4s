@@ -816,7 +816,16 @@ static page, public over IPv6.
 | Caddy killed | Back after 6 and 12 seconds, with the certificate it had |
 | a4s itself replaced by a newer build | All 122 requests made meanwhile were answered, and the container stayed |
 | Its page changed, with a build that stopped the copy first | 9.8 seconds without the page |
+| a4s replaced by the build that updates beside the copy | All 115 requests were answered, and the container stayed |
+| Its page changed with that build, first attempt | The new copy did not start, see below. All 856 requests were answered with the old page |
+| The change taken back, and made again | All 208 and 264 requests were answered. The second time both copies were replaced and the goal was met after 13 seconds |
 | A certificate from Let's Encrypt | Issued and served. Two earlier attempts were issued too, but the download answered 404. The goal was blocked for as long as the page did not answer |
+
+The new copy did not start because `systemd-udevd` had changed the hardware address of
+the host's end of its network after the plugin had reported it, so the plugin's check
+refused a network that worked. The check now leaves the host's own addresses out. The
+plugin accepted the recorded network without them on that server. The build with this fix
+has not run there yet.
 
 Not tried there: a reboot, and removal, which was tried on an emulated machine only.
 
