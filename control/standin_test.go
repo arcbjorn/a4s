@@ -24,6 +24,9 @@ type visited struct {
 	bad    map[string]bool // images that start and never serve
 	slow   bool            // the first look after a start comes too early
 	fresh  map[string]bool
+	mute   map[string]int // looks at a copy that get no answer from the node
+	down   string         // a copy that runs and does not serve
+	takes  time.Duration  // how long every action takes
 	most   int
 	missed []string
 }
@@ -32,7 +35,7 @@ func newVisited(t *testing.T, goal Goal, world World) *visited {
 	t.Helper()
 	v := &visited{gatewayFleet: newGatewayFleet(t, goal, world), live: map[string]string{},
 		next: map[string]string{}, zones: map[string]ServiceZone{}, bad: map[string]bool{},
-		fresh: map[string]bool{}}
+		fresh: map[string]bool{}, mute: map[string]int{}}
 	v.engine.Executor = v
 	prober := NewMeasuredProber(v, map[string]ProbeTarget{})
 	prober.Now = func() time.Time { return v.clock }
@@ -59,6 +62,7 @@ func (v *visited) Execute(action Action) (Evidence, error) {
 	}
 	v.most = max(v.most, len(v.live))
 	v.visit(string(action.Kind) + " " + action.Target)
+	v.advance(v.takes)
 	return evidence, nil
 }
 
@@ -91,9 +95,13 @@ func (v *visited) visit(when string) {
 }
 
 func (v *visited) ObserveReadiness(target ProbeTarget) (bool, map[string]string, error) {
+	if v.mute[target.Allocation] > 0 {
+		v.mute[target.Allocation]--
+		return false, nil, fmt.Errorf("the node is busy")
+	}
 	if target.Kind != ProbeRoute {
 		held := v.world().Allocations[target.Allocation]
-		if held == nil || held.Port != target.Port || v.bad[held.Image] || v.fresh[target.Allocation] {
+		if held == nil || held.Port != target.Port || v.bad[held.Image] || v.down == target.Allocation || v.fresh[target.Allocation] {
 			v.fresh[target.Allocation] = false
 			return false, map[string]string{"node": target.Node}, nil
 		}
@@ -351,7 +359,7 @@ func TestKernelProtectsTheOnlyCopy(t *testing.T) {
 	// Stop the update at the moment the new one serves and nobody was told.
 	v.engine.Agents = []Agent{PlacementAgent{}}
 	_ = v.pass(t, time.Minute)
-	want("the stand-in itself", stop("web-1"), "may still send requests")
+	want("the stand-in itself", stop("web-1"), "one of the copies that requests go to")
 	want("a copy the gateway still has", stop("web-0"), "may still send requests")
 	v.engine.Agents = []Agent{NetworkAgent{}}
 	_ = v.pass(t, time.Minute)
@@ -437,10 +445,14 @@ func TestUpdatesAtAnyMomentMissNoRequest(t *testing.T) {
 		v := newVisited(t, routeGoal(1), oneNode(2+random.IntN(2)))
 		v.slow = random.IntN(2) == 0
 		v.watched(t)
+		v.takes = time.Duration(random.IntN(25)) * time.Second
 		for n := 2; n < 10; n++ {
 			v.goal.Workload.Image = version(random.IntN(n))
 			v.bad[version(n)] = random.IntN(3) == 0
 			v.advance(time.Duration(5+random.IntN(40)) * time.Second)
+			if random.IntN(3) == 0 {
+				v.mute[fmt.Sprintf("web-%d", random.IntN(2))] = 1 + random.IntN(3)
+			}
 			_ = v.run(t)
 			if v.most > 2 {
 				t.Fatalf("seed %d: %d copies at once", seed, v.most)
