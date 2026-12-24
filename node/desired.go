@@ -45,6 +45,14 @@ type DesiredAllocation struct {
 	// firewall rules all hold it, so a reboot has to bring it back.
 	Address  string `json:"address,omitempty"`
 	Restarts int    `json:"restarts"`
+	// Job marks a copy that runs once. Its exit is its result, so nothing here
+	// ever starts it a second time.
+	Job bool `json:"job,omitempty"`
+	// Launched says that the process of a job was started, or may have been. It
+	// is recorded before the start, because afterwards can be too late.
+	Launched bool `json:"launched,omitempty"`
+	// Exit is how the job ended, once that is known.
+	Exit *JobExit `json:"exit,omitempty"`
 	// UpdatedAt records when intent last changed, for operator diagnosis.
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -164,6 +172,10 @@ func (d DesiredAllocation) clone() DesiredAllocation {
 		launch := d.Launch.Clone()
 		d.Launch = &launch
 	}
+	if d.Exit != nil {
+		exit := *d.Exit
+		d.Exit = &exit
+	}
 	return d
 }
 
@@ -197,6 +209,17 @@ func (s *DesiredState) update(id string, change func(*DesiredAllocation)) error 
 // SetRunning updates only the running intent, leaving the rest of the record.
 func (s *DesiredState) SetRunning(id string, running bool) error {
 	return s.update(id, func(entry *DesiredAllocation) { entry.Running = running })
+}
+
+// SetLaunched records that the process of a job is about to be started, or that
+// it was not after all.
+func (s *DesiredState) SetLaunched(id string, launched bool) error {
+	return s.update(id, func(entry *DesiredAllocation) { entry.Launched = launched })
+}
+
+// SetExit records how a job ended.
+func (s *DesiredState) SetExit(id string, exit JobExit) error {
+	return s.update(id, func(entry *DesiredAllocation) { entry.Exit = &exit })
 }
 
 // SetAddress records the address the allocation was given.
