@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +34,7 @@ type acceptanceRig struct {
 	executor   *RemoteExecutor
 	backend    *supervisedBackend
 	desired    *DesiredState
+	observer   control.ReadinessObserver
 	recorded   *recordingSource
 	gateway    *recordingGateway
 	dispatcher *Dispatcher
@@ -143,7 +145,7 @@ func newAcceptanceRig(t *testing.T) *acceptanceRig {
 	}
 
 	// Readiness is measured on the node, exactly as it will be in production.
-	observer := NewRuntimeObserver(NewContainerRuntime(backend))
+	observer := &CompositeObserver{Runtime: NewRuntimeObserver(NewContainerRuntime(backend)), Routes: router}
 	prober := control.NewMeasuredProber(observer, map[string]control.ProbeTarget{
 		"web-0": {Allocation: "web-0", Kind: control.ProbeProcess},
 	})
@@ -152,16 +154,22 @@ func newAcceptanceRig(t *testing.T) *acceptanceRig {
 		control.PlacementAgent{}, control.NetworkAgent{})
 	engine.WithProbers(prober)
 
-	// The router resolves a route to the endpoints the world says are serving,
-	// exactly as it does in production.
+	// The node forwards only to copies it runs itself, at the addresses it gave
+	// them, exactly as it does in production.
 	router.Endpoints = func(workload string) []control.Endpoint {
-		return control.BuildDirectory(projector.World(),
-			map[string]int{"web": 8080})[workload].Endpoints
+		var endpoints []control.Endpoint
+		for _, entry := range desired.List() {
+			if attachment, err := network.Attachment(context.Background(), entry.ID); err == nil && entry.Workload == workload {
+				endpoints = append(endpoints, control.Endpoint{Allocation: entry.ID, Node: "base",
+					Address: attachment.Address, Port: entry.Probe.Port})
+			}
+		}
+		return endpoints
 	}
 
 	return &acceptanceRig{
 		engine: engine, projector: projector, executor: executor, backend: backend,
-		desired: desired, recorded: recorded, gateway: gateway, dispatcher: dispatcher,
+		desired: desired, observer: observer, recorded: recorded, gateway: gateway, dispatcher: dispatcher,
 		stop: func() {
 			_ = fromServer.Close()
 			<-served
@@ -176,6 +184,26 @@ func newAcceptanceRig(t *testing.T) *acceptanceRig {
 type recordingGateway struct {
 	snapshots [][]control.RouteSnapshot
 	err       error
+	// problem is what a request through the gateway finds.
+	problem string
+	// forgot stands for a gateway that restarted without its configuration.
+	forgot bool
+}
+
+func (g *recordingGateway) InSync(_ context.Context, routes []control.RouteSnapshot) (bool, error) {
+	return !g.forgot && len(g.snapshots) > 0 &&
+		reflect.DeepEqual(g.snapshots[len(g.snapshots)-1], routes), g.err
+}
+
+func (g *recordingGateway) Check(context.Context, control.RouteSnapshot) string { return g.problem }
+
+// publication is the action that publishes a route to one copy.
+func publication(host string) control.Action {
+	return control.Action{
+		Kind: control.ActionPublishRoute, Target: host, Workload: "web", Port: 443, Exposure: "public",
+		Route: &control.RouteSnapshot{Host: host, Workload: "web", Port: 443, Exposure: "public",
+			Endpoints: []control.Endpoint{{Allocation: "web-0", Node: "base", Address: "10.42.0.2", Port: 8080}}},
+	}
 }
 
 func (g *recordingGateway) Apply(_ context.Context, routes []control.RouteSnapshot) error {
@@ -183,6 +211,7 @@ func (g *recordingGateway) Apply(_ context.Context, routes []control.RouteSnapsh
 		return g.err
 	}
 	g.snapshots = append(g.snapshots, append([]control.RouteSnapshot(nil), routes...))
+	g.forgot = false
 	return nil
 }
 
@@ -259,8 +288,7 @@ func TestAcceptanceServerRestartRecoversWorld(t *testing.T) {
 	startsBefore := rig.backend.starts
 	recovered := control.NewEngineWith(rig.executor, restarted,
 		control.PlacementAgent{}, control.NetworkAgent{})
-	recovered.WithProbers(control.NewMeasuredProber(
-		NewRuntimeObserver(NewContainerRuntime(rig.backend)),
+	recovered.WithProbers(control.NewMeasuredProber(rig.observer,
 		map[string]control.ProbeTarget{"web-0": {Allocation: "web-0", Kind: control.ProbeProcess}},
 	))
 	if err := recovered.Run(acceptanceGoal(), 4); err != nil {
@@ -317,10 +345,7 @@ func TestAcceptanceGatewayReceivesWholeSnapshot(t *testing.T) {
 	ctx := context.Background()
 
 	for _, host := range []string{"b.example.com", "a.example.com"} {
-		if _, err := router.Execute(ctx, control.Action{
-			Kind: control.ActionPublishRoute, Target: host,
-			Workload: "web", Port: 443, Exposure: "public",
-		}); err != nil {
+		if _, err := router.Execute(ctx, publication(host)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -339,10 +364,7 @@ func TestAcceptanceFailedGatewayApplyRollsBack(t *testing.T) {
 	gateway := &recordingGateway{err: errRouteRejected}
 	router := NewRouter(gateway)
 
-	_, err := router.Execute(context.Background(), control.Action{
-		Kind: control.ActionPublishRoute, Target: "web.example.com",
-		Workload: "web", Port: 443, Exposure: "public",
-	})
+	_, err := router.Execute(context.Background(), publication("web.example.com"))
 	if err == nil {
 		t.Fatal("expected a failed gateway apply to surface as an error")
 	}
