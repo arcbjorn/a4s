@@ -602,6 +602,9 @@ The following defects remain open after December maintenance. See the
 
 ## Known implementation constraints
 
+- Every change of a route reloads Caddy, and a connection that arrives in the few
+  milliseconds of a reload can be closed without an answer. An update of a single copy
+  changes its route twice.
 - Go 1.26.12 is the minimum and Go 1.27.5 is the CI and release pin. The
   containerd client is v2.3.8, x/crypto is v0.62.0 and modernc.org/sqlite is
   v1.64.0 (SQLite 3.54.1). The dependency and Go updates grew the unstripped
