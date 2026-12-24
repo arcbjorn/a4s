@@ -1,0 +1,48 @@
+#!/bin/bash
+# Takes away everything install-beside.sh put on a host, with the workloads, their
+# volumes and the certificates. Nothing of a neighbour is touched: each path, unit,
+# interface and rule below belongs to a4s by name.
+#
+#   remove-beside.sh --yes
+set -uo pipefail
+[ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 1; }
+[ "${1:-}" = --yes ] || { echo "this deletes a4s and its data on $(hostname); say --yes" >&2; exit 1; }
+[ -e /etc/a4s/node.json ] || { echo "nothing here is from install-beside.sh" >&2; exit 1; }
+
+# The node first, or it would bring its workloads back.
+systemctl disable --now a4s-node a4s-server a4s-caddy 2>/dev/null
+
+ctr="/opt/a4s/bin/ctr --address /run/a4s-containerd/containerd.sock --namespace a4s"
+for task in $($ctr tasks ls -q 2>/dev/null); do $ctr tasks kill -s KILL "$task" 2>/dev/null; done
+sleep 2
+for task in $($ctr tasks ls -q 2>/dev/null); do $ctr tasks rm -f "$task" >/dev/null 2>&1; done
+for container in $($ctr containers ls -q 2>/dev/null); do $ctr containers rm "$container" >/dev/null 2>&1; done
+systemctl disable --now a4s-containerd 2>/dev/null
+pkill -KILL -f '^/opt/a4s/bin/containerd-shim-runc-v2 '
+systemctl stop a4s.slice 2>/dev/null
+
+# Deepest first. Nothing may be deleted through a mount that is still there.
+awk '{print $2}' /proc/self/mounts | grep -E '^/(var/)?run/a4s(-containerd)?/|^/var/lib/a4s(-containerd)?/' | sort -r |
+	while read -r mount; do umount "$mount" || umount -l "$mount"; done
+if grep -qE ' /(var/)?run/a4s(-containerd)?/| /var/lib/a4s(-containerd)?/' /proc/self/mounts; then
+	echo "something is still mounted, so nothing was deleted" >&2
+	exit 1
+fi
+
+ip link delete a4s0 2>/dev/null
+# The bridge plugin's outbound rules carry the name of the network.
+iptables -t nat -S | grep 'name: \\"a4s0\\"' | grep '^-A POSTROUTING' | sed 's/^-A/-D/' |
+	while read -r rule; do eval "iptables -t nat $rule"; done
+for chain in $(iptables -t nat -S | grep 'name: \\"a4s0\\"' | awk '/^-A CNI-/{print $2}' | sort -u); do
+	iptables -t nat -F "$chain" && iptables -t nat -X "$chain"
+done
+
+rm -f /etc/systemd/system/a4s-{node,server,caddy,containerd}.service /etc/systemd/system/a4s.slice
+systemctl daemon-reload
+systemctl reset-failed 'a4s*' 2>/dev/null
+rm -rf --one-file-system /opt/a4s /etc/a4s /etc/a4s-server /var/lib/a4s /var/lib/a4s-server \
+	/var/lib/a4s-containerd /var/lib/a4s-caddy /var/log/a4s /run/a4s /run/a4s-containerd /var/lib/cni/networks/a4s0
+rmdir /sys/fs/cgroup/a4s 2>/dev/null
+userdel a4s 2>/dev/null
+userdel a4s-caddy 2>/dev/null
+echo "a4s is gone from $(hostname)"
