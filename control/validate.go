@@ -99,10 +99,21 @@ func (s *Scenario) NormalizeAndValidate() error {
 			return fmt.Errorf("route exposure must be tailnet or public")
 		}
 	}
-	if len(s.World.Nodes) == 0 {
+	return s.World.validate()
+}
+
+// NormalizeAndValidate checks a world that comes without a goal, which is what a
+// server's inventory is before anything runs on it.
+func (w *World) NormalizeAndValidate() error {
+	w.normalize()
+	return w.validate()
+}
+
+func (w *World) validate() error {
+	if len(w.Nodes) == 0 {
 		return fmt.Errorf("world must contain at least one node")
 	}
-	for id, node := range s.World.Nodes {
+	for id, node := range w.Nodes {
 		if node == nil || node.ID != id || !namePattern.MatchString(id) {
 			return fmt.Errorf("node map key %q must match a valid node id", id)
 		}
@@ -119,7 +130,7 @@ func (s *Scenario) NormalizeAndValidate() error {
 	// inert here, because hasApproval matches on goal id, and refusing it would
 	// mean the first approval granted to any goal blocked admission of every
 	// other goal validated against the same live world.
-	for id, approval := range s.World.Approvals {
+	for id, approval := range w.Approvals {
 		if approval == nil || approval.ID != id || approval.GoalID == "" ||
 			approval.Scope == "" || approval.IssuedBy == "" {
 			return fmt.Errorf("approval %q is malformed", id)
