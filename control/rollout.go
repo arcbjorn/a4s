@@ -213,15 +213,31 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 
 	floor := r.floor(goal)
 	available := servingAllocations(goal, world)
+	now := world.Now()
 	// Only a ready allocation's removal actually costs availability, so one that
 	// is not serving goes first and needs no budget. Holding it to the floor
 	// would keep a workload that is already below it from ever being given the
 	// image that repairs it.
 	candidate := drifted[0]
 	if broken := slices.IndexFunc(drifted, func(a *Allocation) bool {
-		return !a.ReadyAt(world.Now())
+		return !a.ReadyAt(now)
 	}); broken >= 0 {
 		candidate = drifted[broken]
+		// It may have missed one measurement while its stand-in took the machine
+		// to start, and it is still the copy that requests go to.
+		if beside := standIn(goal, world); beside != nil && beside.Phase != AllocationStopped &&
+			!beside.ReadyAt(now) {
+			return proposal, fmt.Errorf("%q stays until %q is ready", candidate.ID, beside.ID)
+		}
+	} else if err := checkLastCopy(goal, world, candidate); err != nil {
+		if needsStandIn(goal, world) {
+			// Placement is asked next, and starts it.
+			return proposal, nil
+		}
+		return proposal, err
+	} else if checkRelieved(goal, world, candidate) != nil {
+		// The network agent tells the gateways and the nodes in this round.
+		return proposal, nil
 	} else if available-1 < floor {
 		return proposal, fmt.Errorf(
 			"stopping %q would leave %d ready replicas, below the availability floor of %d",
@@ -229,7 +245,8 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 	}
 
 	// A copy whose successor could be started nowhere is worth more than none.
-	if goal.Workload.Policy != nil && candidate.Replica < authorizedReplicas(goal, world) {
+	if goal.Workload.Policy != nil && candidate.Replica < authorizedReplicas(goal, world) &&
+		standIn(goal, world) == nil {
 		node := world.Nodes[candidate.Node]
 		if node.FirewallMissing == "" && checkFiltered(goal, world, node.ID) != nil {
 			// The network agent asks this node first, and its answer may be
@@ -239,6 +256,13 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 		_, err := selectNode(goal, world, nil, nil, nil)
 		if unfiltered := (*PolicyUnenforced)(nil); errors.As(err, &unfiltered) {
 			return proposal, err
+		}
+	}
+
+	// Nor is the only one stopped for a version that would not fit in its place.
+	if goal.updatesBeside() && available == 1 && candidate.ReadyAt(now) {
+		if err := checkFitsInstead(goal, world, candidate); err != nil {
+			return proposal, fmt.Errorf("%q keeps serving, its replacement has nowhere to go: %w", candidate.ID, err)
 		}
 	}
 
@@ -297,12 +321,7 @@ func (r RolloutAgent) floor(goal Goal) int {
 	if r.MinAvailable > 0 {
 		return r.MinAvailable
 	}
-	// A single-replica workload cannot be updated without a gap, so its floor
-	// is zero. Anything larger keeps at least one replica serving.
-	if goal.Workload.Replicas <= 1 {
-		return 0
-	}
-	return goal.Workload.Replicas - 1
+	return disruptionFloor(goal)
 }
 
 // driftedAllocations returns allocations that no longer match the goal, in
@@ -313,17 +332,16 @@ func driftedAllocations(goal Goal, world World) []*Allocation {
 		if allocation.Workload != goal.Workload.Name {
 			continue
 		}
-		node := world.Nodes[allocation.Node]
-		matches := node != nil && allocation.runs(goal.Workload) &&
-			nodeAllowed(goal.Constraints, *node)
+		matches := current(goal, world, allocation)
 		// An agent that spent its ceiling is finished, whatever image it runs. It
 		// cannot do further work, so retiring it is what frees the budget for a
 		// replacement instance to be placed.
 		if matches && allocation.Exhausted() {
 			matches = false
 		}
-		// Nor is one beyond the count the goal asks for wanted any more.
-		if allocation.Replica >= authorizedReplicas(goal, world) {
+		// Nor is one beyond the count the goal asks for wanted any more, unless
+		// it stands in for the one that is being replaced.
+		if allocation.Replica >= authorizedReplicas(goal, world) && allocation != standIn(goal, world) {
 			matches = false
 		}
 		if !matches {
