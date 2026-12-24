@@ -89,3 +89,36 @@ func loadScenario(path string) (*control.Scenario, error) {
 	}
 	return &scenario, nil
 }
+
+// loadInventory reads what a server starts from: its nodes, and the goal in the
+// same file if there is one. Without a goal it is still an inventory, and goals
+// are submitted later.
+func loadInventory(path string) (control.World, *control.Goal, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return control.World{}, nil, fmt.Errorf("read inventory: %w", err)
+	}
+	var parts map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &parts); err != nil {
+		return control.World{}, nil, fmt.Errorf("decode inventory: %w", err)
+	}
+	if _, ok := parts["goal"]; ok {
+		scenario, err := loadScenario(path)
+		if err != nil {
+			return control.World{}, nil, err
+		}
+		return scenario.World, &scenario.Goal, nil
+	}
+	var inventory struct {
+		World control.World `json:"world"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&inventory); err != nil {
+		return control.World{}, nil, fmt.Errorf("decode inventory: %w", err)
+	}
+	if err := inventory.World.NormalizeAndValidate(); err != nil {
+		return control.World{}, nil, fmt.Errorf("validate inventory: %w", err)
+	}
+	return inventory.World, nil, nil
+}
