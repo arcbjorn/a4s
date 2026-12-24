@@ -57,6 +57,9 @@ func (e *MemoryExecutor) World() World {
 // It reports readiness only for an allocation the simulated world shows as
 // running, which mirrors what a real process probe can determine.
 func (e *MemoryExecutor) ObserveReadiness(target ProbeTarget) (bool, map[string]string, error) {
+	if target.Kind == ProbeRoute {
+		return e.observeRoute(target)
+	}
 	allocation, ok := e.world.Allocations[target.Allocation]
 	if !ok {
 		return false, nil, fmt.Errorf("allocation %q does not exist", target.Allocation)
@@ -71,6 +74,23 @@ func (e *MemoryExecutor) ObserveReadiness(target ProbeTarget) (bool, map[string]
 		"phase":    string(allocation.Phase),
 		"observer": "memory-executor",
 	}, nil
+}
+
+// observeRoute answers for the simulated gateway, which reaches a workload as
+// long as a copy of it runs on the gateway's node.
+func (e *MemoryExecutor) observeRoute(target ProbeTarget) (bool, map[string]string, error) {
+	route, node := e.world.Routes[target.Host], e.world.Nodes[target.Node]
+	if route == nil || node == nil || !node.Healthy {
+		return false, nil, fmt.Errorf("no gateway to ask for host %q", target.Host)
+	}
+	for _, allocation := range e.world.Allocations {
+		if allocation.Workload == route.Workload && allocation.Node == route.Node &&
+			allocation.Phase == AllocationRunning {
+			return true, map[string]string{"node": route.Node, "fingerprint": route.Fingerprint}, nil
+		}
+	}
+	return false, map[string]string{"node": route.Node, "fingerprint": route.Fingerprint,
+		"problem": "no copy is running"}, nil
 }
 
 // Project advances the executor's view of the world from evidence. The engine
@@ -416,11 +436,18 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 
 	case ActionPublishRoute:
 		return Evidence{
-			Kind: EvidenceRouteReachable, Target: action.Target,
+			Kind: EvidenceRoutePublished, Target: action.Target,
 			Observed: map[string]string{
 				"workload": action.Workload, "exposure": action.Exposure,
 				"port": fmt.Sprint(action.Port), "node": action.Node,
+				"fingerprint": action.Route.Fingerprint(),
 			},
+		}, nil
+
+	case ActionRemoveRoute:
+		return Evidence{
+			Kind: EvidenceRouteRemoved, Target: action.Target,
+			Observed: map[string]string{"node": action.Node},
 		}, nil
 
 	default:
@@ -693,10 +720,14 @@ func simulateAction(world *World, action Action) error {
 		allocation.Draining = true
 
 	case ActionPublishRoute:
-		world.Routes[action.Target] = &Route{
+		publishRoute(world, Route{
 			Host: action.Target, Workload: action.Workload,
 			Port: action.Port, Exposure: action.Exposure, Node: action.Node,
-		}
+			Fingerprint: action.Route.Fingerprint(),
+		})
+
+	case ActionRemoveRoute:
+		removeRoute(world, action.Target, action.Node)
 
 	case ActionAbandonAllocation:
 		return abandonAllocation(world, action.Node, action.Target)
