@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -181,7 +182,18 @@ func TestFirewallFiltersContainerTraffic(t *testing.T) {
 		}
 	}
 
+	// db runs on another node, so this host answers for it.
+	db, services := netip.MustParseAddrPort("10.78.0.3:5432"), netip.MustParsePrefix("10.78.0.0/24")
+	for range 2 {
+		if err := takeLocally(services); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.serve("host", db.String())
+	l.serve("host", ":2222")
+
 	const before = "without a policy"
+	l.expect(before, true, "other", "tcp", db.String())
 	l.expect(before, true, "other", "tcp", "10.77.0.5:8000")
 	l.expect(before, true, "api", "tcp", labHost+":443")
 	kept, err := l.dial("web", "tcp", "10.77.0.5:8000")
@@ -191,7 +203,8 @@ func TestFirewallFiltersContainerTraffic(t *testing.T) {
 	defer kept.Close()
 
 	firewall := NewFirewall(FirewallConfig{Resolvers: []string{labHost},
-		Allocations: func() []FilteredAllocation { return l.allocations }})
+		Allocations: func() []FilteredAllocation { return l.allocations },
+		Services:    func(workload string) (netip.AddrPort, bool) { return db, workload == "db" }})
 	apply := func(policies ...control.NetworkPolicy) {
 		t.Helper()
 		compiled, err := control.CompilePolicies(control.World{}, map[string]int{"api": 8000}, policies, "alpha")
@@ -204,7 +217,7 @@ func TestFirewallFiltersContainerTraffic(t *testing.T) {
 	}
 	apply(control.NetworkPolicy{Workload: "api",
 		Ingress: []control.IngressRule{{FromWorkload: "web"}},
-		Egress:  []control.EgressRule{{ToWorkload: "other", Port: 80}, {ToCIDR: "0.0.0.0/0", Port: 443}}})
+		Egress:  []control.EgressRule{{ToWorkload: "other", Port: 80}, {ToWorkload: "db"}, {ToCIDR: "0.0.0.0/0", Port: 443}}})
 
 	const with = "with the policy"
 	l.expect(with, true, "web", "tcp", "10.77.0.5:8000")
@@ -220,6 +233,9 @@ func TestFirewallFiltersContainerTraffic(t *testing.T) {
 	l.expect(with, false, "api", "tcp", "10.77.0.9:80")
 	l.expect(with, true, "api", "tcp", labHost+":53")
 	l.expect(with, true, "api", "udp", labHost+":53")
+	l.expect(with, true, "api", "tcp", db.String())
+	// Whatever else the host listens on is on that address too.
+	l.expect(with, false, "api", "tcp", "10.78.0.3:2222")
 	if took := l.expect(with, false, "api", "tcp", labHost+":443"); took > time.Second {
 		t.Errorf("a refused connection took %s to say so", took)
 	}
