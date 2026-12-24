@@ -152,8 +152,10 @@ func TestPublishRouteRefusesAnotherWorkloadsHost(t *testing.T) {
 		Port: 443, Exposure: "public"}
 	world.Allocations["app-0"] = &Allocation{ID: "app-0", Workload: "app", Node: "base", Image: testImage,
 		Resources: scenario.Goal.Workload.Resources, Phase: AllocationRunning, Ready: true}
-	publish := Action{ID: "publish", Kind: ActionPublishRoute, Target: "app.example.com",
-		Workload: "app", Port: 443, Exposure: "tailnet"}
+	world.Allocations["app-0"].Address = "10.42.0.2"
+	snapshot := routeSnapshot(scenario.Goal, world, "base")
+	publish := Action{ID: "publish", Kind: ActionPublishRoute, Target: "app.example.com", Node: "base",
+		Workload: "app", Port: 443, Exposure: "tailnet", Route: &snapshot}
 
 	err := validatePublishRoute(scenario.Goal, world, publish)
 	if err == nil || !strings.Contains(err.Error(), "already routed") {
