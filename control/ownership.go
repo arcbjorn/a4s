@@ -86,7 +86,7 @@ func canonicalHost(host string) string {
 
 // WithGoals returns the world together with the goals that share its nodes.
 //
-// A node has one set of service names and one firewall ruleset, and each is
+// A node has one set of service names and one network policy, and each is
 // replaced as a whole. What belongs in them therefore depends on every goal,
 // and one computed from a single goal would erase what the others need.
 //
