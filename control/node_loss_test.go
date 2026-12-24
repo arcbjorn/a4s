@@ -725,7 +725,7 @@ func TestCleanupIsItsOwnGrant(t *testing.T) {
 	if len(grants["cleanup-agent"]) != 1 {
 		t.Errorf("the cleanup agent holds %v", grants["cleanup-agent"])
 	}
-	for _, agent := range []Agent{RemediationAgent{}, CleanupAgent{}} {
+	for _, agent := range []Agent{RemediationAgent{}, CleanupAgent{}, NetworkAgent{}} {
 		descriptor := agent.Descriptor()
 		if !descriptor.Upkeep {
 			t.Errorf("%s is not asked once the goal is met", descriptor.ID)
@@ -736,7 +736,7 @@ func TestCleanupIsItsOwnGrant(t *testing.T) {
 			}
 		}
 	}
-	for _, agent := range []Agent{RolloutAgent{}, PlacementAgent{}, NetworkAgent{}} {
+	for _, agent := range []Agent{RolloutAgent{}, PlacementAgent{}} {
 		if descriptor := agent.Descriptor(); descriptor.Upkeep {
 			t.Errorf("%s would act on goals that are met", descriptor.ID)
 		}
