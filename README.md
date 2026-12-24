@@ -98,8 +98,8 @@ go run ./cmd/a4s simulate --file examples/agent-workload.json
 ```
 
 Expected reconciliation for the web service, with the actor column omitted. The
-route is published only after a prober measures the allocation ready, so
-readiness is observed rather than assumed:
+route is published only after a prober measures the allocation ready, and the
+goal is met only after another gets an answer through the route:
 
 ```text
 goal.accepted         operator
@@ -120,6 +120,7 @@ action.dispatched     publish_zone
 action.completed      publish_zone
 action.dispatched     publish_route
 action.completed      publish_route
+observation.recorded  route.reachable
 goal.achieved         verifier
 ```
 
