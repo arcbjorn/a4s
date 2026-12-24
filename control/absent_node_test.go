@@ -85,6 +85,7 @@ func TestNothingIsPlacedOnAnAbsentNode(t *testing.T) {
 	err = validateAction(goal, world, Action{
 		ID: "create", Kind: ActionCreateAllocation, Target: "web-1", Workload: "web",
 		Node: "node-b", Image: spreadImage, Replica: 1, Resources: goal.Workload.Resources,
+		Port: goal.Workload.Port,
 	})
 	if err == nil || !strings.Contains(err.Error(), "capacity") {
 		t.Fatalf("want placement refused for want of capacity, got %v", err)
