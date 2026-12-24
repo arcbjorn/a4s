@@ -210,10 +210,10 @@ func (c *CompositeRuntime) execute(ctx context.Context, action control.Action) (
 		return c.Routes.Execute(ctx, action)
 	case control.ActionApplyPolicy:
 		if c.Firewall == nil {
-			// A node with no firewall capability accepts the policy and
-			// enforces nothing, the same way a node without a resolver serves
-			// no names. Failing here would block convergence on a host the
-			// operator deliberately left unfiltered.
+			// A node with no firewall says so instead of failing, because it
+			// is a fact about the host and trying again changes nothing. The
+			// control plane does not take this for an installed policy, so a
+			// goal that declares one is not met here.
 			return control.Evidence{
 				Kind: control.EvidencePolicyApplied, Target: action.Node,
 				Observed: map[string]string{"enforced": "false"},
@@ -224,11 +224,17 @@ func (c *CompositeRuntime) execute(ctx context.Context, action control.Action) (
 		if action.Zone == nil {
 			return control.Evidence{}, fmt.Errorf("publish zone requires a zone")
 		}
-		// A node without a resolver accepts the zone and does nothing with it.
-		// Name resolution is optional per node, and failing here would block a
-		// goal from converging on a node that simply serves no names.
-		if c.Resolver != nil {
-			c.Resolver.Apply(*action.Zone)
+		// Name resolution is optional per node, so one without a resolver says
+		// that it serves nothing. It must not repeat the fingerprint back: that
+		// would confirm names nobody can look up.
+		if c.Resolver == nil {
+			return control.Evidence{
+				Kind: control.EvidenceZonePublished, Target: action.Node,
+				Observed: map[string]string{"served": "false"},
+			}, nil
+		}
+		if err := c.Resolver.Apply(*action.Zone); err != nil {
+			return control.Evidence{}, err
 		}
 		return control.Evidence{
 			Kind: control.EvidenceZonePublished, Target: action.Node,
