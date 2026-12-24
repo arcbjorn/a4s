@@ -235,12 +235,10 @@ func TestContainerReceivesVolumeMount(t *testing.T) {
 		return []VolumeMountSpec{{Source: "/var/lib/a4s/volumes/app-data", Destination: "/var/lib/app"}}
 	}
 
-	if _, err := runtime.Execute(context.Background(), control.Action{
+	createAndStart(t, runtime, control.Action{
 		Kind: control.ActionCreateAllocation, Target: "app-0", Workload: "app",
 		Image: testImage, Resources: control.Resources{CPUMillis: 100, MemoryMB: 128},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	if len(backend.created.VolumeMounts) != 1 {
 		t.Fatalf("container spec omitted the volume: %+v", backend.created)
 	}
