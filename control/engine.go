@@ -674,6 +674,12 @@ func (e *Engine) refreshRoute(goal Goal) error {
 		if extender, ok := e.World.(ReadinessExtender); ok && extender.ExtendReadiness(evidence) {
 			continue
 		}
+		// What is known already is not written down again while it holds.
+		now, ttl := before.Now(), evidence.ExpiresAt.Sub(evidence.ObservedAt)
+		if evidence.Observed["reachable"] == "true" && route.ReachableAt(now) &&
+			route.ReachableExpiresAt.Sub(now) > ttl/2 {
+			continue
+		}
 		projectErr, recordErr := e.accept(Event{
 			Type: EventObservationRecorded, Actor: "prober", GoalID: goal.ID,
 			Target: check.Target, Kind: evidence.Kind, Message: evidence.Kind,
