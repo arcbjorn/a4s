@@ -20,10 +20,10 @@ The text below describes `acd6926` and stays as it was. The first finding,
 has been repaired since. So has the second,
 [one owner and a precise success condition](#2-give-each-workload-one-owner-and-a-precise-success-condition),
 the third, [authorization across the dispatch interval](#3-preserve-authorization-across-the-dispatch-interval),
-the schedule gap of the fifth, and the fourth except for the firewall. No test was
+the schedule gap of the fifth, and the fourth. No test was
 changed for it. **All 16 checks pass**, and CI runs them. The recommendation to
 hold migration has not changed: the checks cover what this review could reproduce,
-and the firewall, a second node and the release gates below are still open.
+and a second node and the release gates below are still open.
 
 | Part of the repair | Where |
 | --- | --- |
@@ -35,7 +35,8 @@ and the firewall, a second node and the release gates below are still open.
 | One goal per workload, volume and host; accepted goals are copies | `control/ownership.go`, `server/goals.go` |
 | Secrets, volumes, mount paths, budget and tools count as drift | `runs` in `control/types.go` |
 | Names and rules are computed from every goal | `control/shared.go` |
-| A dry run, no firewall and no resolver never count as installed | `control/projection.go`, `node/router.go` |
+| A dry run, no firewall and no resolver never count as installed | `control/projection.go`, `node/firewall.go`, `node/router.go` |
+| Network policy filters container traffic, before the process starts | `node/firewall.go`, `checkFiltered` in `control/shared.go` |
 | What a node installed is asked for again in every session | `ObserveSessions` in `server/server.go` |
 | Live reads are judged at the present time | `View` in `server/server.go` |
 | Each further action of a plan is authorized again before it is sent | `control/standing.go` |
