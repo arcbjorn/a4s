@@ -106,7 +106,7 @@ Avoid transparent cross-node allocation IP routing initially. Route named
 services through node gateways over Tailscale.
 
 Adapters exist and have run on two live nodes, with network policy between them.
-Certificates of a public authority remain open.
+One certificate of a public authority was issued and served.
 
 The exit test uses two services on two nodes. Resolve both names, verify
 allowed and denied traffic, remove a route and recover certificates after
