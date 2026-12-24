@@ -626,7 +626,10 @@ func (e *Engine) refreshReadiness(goal Goal) error {
 			renew := was && willBe && ttl > 0 && !current.ReadyExpiresAt.IsZero() &&
 				evidence.ExpiresAt.After(current.ReadyExpiresAt) &&
 				current.ReadyExpiresAt.Sub(before.Now()) <= ttl/2
-			if was == willBe && !renew && check.Kind != CheckJobStarted {
+			// One that serves no longer is news also when what was known had run
+			// out, or it would be waited for as one nobody has measured.
+			lost := current.Ready && !willBe
+			if was == willBe && !renew && !lost && check.Kind != CheckJobStarted {
 				continue
 			}
 			if renew && !rolling(goal, before) {
