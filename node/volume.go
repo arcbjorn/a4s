@@ -212,12 +212,14 @@ func (v *Volumes) attach(action control.Action) (control.Evidence, error) {
 			return control.Evidence{}, err
 		}
 	}
-	return volumeEvidence(control.EvidenceVolumeAttached, name, map[string]string{
+	observed := map[string]string{
 		"allocation": action.Target,
 		"path":       record.Path,
 		"mount_path": action.Volume.MountPath,
 		"generation": fmt.Sprintf("%d", record.Generation),
-	}), nil
+	}
+	control.ObserveVolume(observed, *action.Volume)
+	return volumeEvidence(control.EvidenceVolumeAttached, name, observed), nil
 }
 
 func (v *Volumes) detach(action control.Action) (control.Evidence, error) {
