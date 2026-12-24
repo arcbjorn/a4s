@@ -42,16 +42,13 @@ func (s *Server) Submit(goal control.Goal) error {
 // told is accepted is still there after a restart. Submitting the goal already
 // being driven changes nothing and records nothing.
 func (s *Server) SubmitAs(source string, goal control.Goal) error {
-	document, err := s.admitGoal(&goal)
-	if err != nil {
+	if _, err := s.admitGoal(&goal); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if current, ok := s.goals[goal.ID]; ok {
-		if held, err := json.Marshal(current); err == nil && bytes.Equal(held, document) {
-			return nil
-		}
+	if current, ok := s.goals[goal.ID]; ok && current.Equal(goal) {
+		return nil
 	}
 	return s.acceptGoal(source, goal)
 }
