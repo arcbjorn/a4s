@@ -66,7 +66,7 @@ func routeServed(goal Goal, world World) bool {
 func routeNode(goal Goal, world World) string {
 	now := world.Now()
 	var nodes []string
-	for _, allocation := range world.Allocations {
+	for _, allocation := range withoutSuperseded(world, goal).Allocations {
 		if allocation.Workload == goal.Workload.Name && allocation.ReadyAt(now) {
 			nodes = append(nodes, allocation.Node)
 		}
