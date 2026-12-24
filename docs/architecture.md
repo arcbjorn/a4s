@@ -266,17 +266,18 @@ ADD, DEL, CHECK, and GC. The first node implementation can use the reference
 `bridge`, `host-local`, `portmap`, and `firewall` plugins.
 
 Each node receives a local allocation subnet. Cross-node traffic does not need
-pod-IP transparency. A named service resolves to healthy node gateway
-endpoints; gateways communicate over Tailscale. This avoids Flannel VXLAN over
+pod-IP transparency. A service without a copy on the caller's node resolves to
+an address of that node, which carries the connection to a node with a ready copy.
+The nodes speak mutual TLS with their enrollment keys, over Tailscale. This avoids Flannel VXLAN over
 the Tailscale WireGuard mesh and removes the failure mode currently documented
 in the repository.
 
 ```text
-allocation -> node bridge -> local service gateway
+allocation -> node bridge -> a4s node (service address)
                               |
                          Tailscale node IP
                               |
-remote allocation <- remote service gateway
+remote allocation <- remote a4s node (judges the caller)
 ```
 
 The network agent proposes service endpoints and policy. The kernel compiles
