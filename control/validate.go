@@ -74,6 +74,12 @@ func (s *Scenario) NormalizeAndValidate() error {
 	if err := validateSecrets(w.Secrets); err != nil {
 		return err
 	}
+	if err := validateLaunch(w.LaunchSpec); err != nil {
+		return err
+	}
+	if err := validateMountPaths(w); err != nil {
+		return err
+	}
 	if err := validateNetworkPolicy(&s.Goal); err != nil {
 		return err
 	}
