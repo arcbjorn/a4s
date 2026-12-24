@@ -23,7 +23,8 @@ the third, [authorization across the dispatch interval](#3-preserve-authorizatio
 the schedule gap of the fifth, and the fourth. No test was
 changed for it. **All 16 checks pass**, and CI runs them. The recommendation to
 hold migration has not changed: the checks cover what this review could reproduce,
-and a second node and the release gates below are still open.
+and the release gates below are still open. Two services on two nodes, with an allowed
+and a denied client, were [run by hand](project-status.md#two-machines) since.
 
 | Part of the repair | Where |
 | --- | --- |
