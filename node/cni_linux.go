@@ -3,15 +3,18 @@
 package node
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/containernetworking/cni/libcni"
+	"github.com/containernetworking/cni/pkg/invoke"
+	types100 "github.com/containernetworking/cni/pkg/types/100"
 )
 
 // CNIConfig describes how the node invokes CNI plugins.
@@ -26,43 +29,75 @@ type CNIConfig struct {
 	Subnet string
 	// NamespaceDir is where allocation network namespaces are bound.
 	NamespaceDir string
-	// Timeout bounds a single plugin invocation, so a hung plugin cannot stall
-	// the control loop.
+	// CacheDir is where the result of each attach is kept. It must be on a
+	// filesystem that a reboot empties, as NamespaceDir is, because a result
+	// describes a namespace that a reboot destroys.
+	CacheDir string
+	// Timeout bounds the plugins of a single operation, so a hung plugin cannot
+	// stall the control loop.
 	Timeout time.Duration
 }
 
-const defaultCNITimeout = 30 * time.Second
+const (
+	defaultCNITimeout = 30 * time.Second
+	cniInterface      = "eth0"
+)
 
-// cniBackend invokes standard CNI plugins.
+// cniBackend attaches allocations through standard CNI plugins.
 //
-// a4s does not implement networking; it invokes the reference plugins the same
-// way any runtime does. CNI is a small, stable runtime-to-plugin contract, and
-// reimplementing bridge, IPAM, or firewall logic would mean owning code that is
-// already mature elsewhere.
+// a4s does not implement networking, and it does not implement the calling
+// convention either. libcni is the reference caller: it runs a chain of plugins
+// in order, hands each the result of the one before, and keeps the final result
+// for the check and the teardown, which the specification requires.
+//
+// The backend holds no state of its own. What is attached is answered by the
+// namespace and that kept result, so a restarted node finds the attachments of
+// containers that kept running without it.
 type cniBackend struct {
-	config CNIConfig
-	ipam   *BridgeIPAM
+	config     CNIConfig
+	cni        *libcni.CNIConfig
+	namespaces namespaceStore
+	// mu serializes attach and detach: a half-made attachment must never be
+	// read as a finished one.
+	mu sync.Mutex
+}
 
-	mu          sync.Mutex
-	attachments map[string]NetworkAttachment
+// namespaceStore makes and removes named network namespaces. It is an interface
+// so everything around it is tested without privileges.
+type namespaceStore interface {
+	// Create makes an empty namespace with a working loopback, bound at path.
+	Create(path string) error
+	// Alive reports whether a namespace is bound at path.
+	Alive(path string) bool
+	// Remove releases the namespace. Removing one that is gone succeeds.
+	Remove(path string) error
 }
 
 // OpenCNI prepares the node's network capability.
 func OpenCNI(config CNIConfig) (*Network, error) {
+	return openCNI(config, linuxNamespaces{}, nil)
+}
+
+func openCNI(config CNIConfig, namespaces namespaceStore, exec invoke.Exec) (*Network, error) {
 	config = defaultCNIConfig(config)
-	if !filepath.IsAbs(config.BinDir) || !filepath.IsAbs(config.NamespaceDir) {
-		return nil, fmt.Errorf("cni bin and namespace directories must be absolute paths")
+	for name, path := range map[string]string{
+		"bin": config.BinDir, "namespace": config.NamespaceDir, "cache": config.CacheDir,
+	} {
+		if !filepath.IsAbs(path) {
+			return nil, fmt.Errorf("cni %s directory must be an absolute path", name)
+		}
 	}
 	if err := os.MkdirAll(config.NamespaceDir, 0o750); err != nil {
 		return nil, fmt.Errorf("create namespace directory: %w", err)
 	}
-	ipam, err := NewBridgeIPAM(config.Subnet)
-	if err != nil {
+	// Parsed here so a wrong subnet is refused when the node starts rather than
+	// at the first attach.
+	if _, err := NewBridgeIPAM(config.Subnet); err != nil {
 		return nil, err
 	}
 	return NewNetwork(&cniBackend{
-		config: config, ipam: ipam,
-		attachments: make(map[string]NetworkAttachment),
+		config: config, namespaces: namespaces,
+		cni: libcni.NewCNIConfigWithCacheDir([]string{config.BinDir}, config.CacheDir, exec),
 	}), nil
 }
 
@@ -82,104 +117,112 @@ func defaultCNIConfig(config CNIConfig) CNIConfig {
 	if config.NamespaceDir == "" {
 		config.NamespaceDir = "/var/run/a4s/netns"
 	}
+	if config.CacheDir == "" {
+		config.CacheDir = filepath.Join(filepath.Dir(config.NamespaceDir), "cni")
+	}
 	if config.Timeout <= 0 {
 		config.Timeout = defaultCNITimeout
 	}
 	return config
 }
 
-// cniResult is the subset of the CNI result the node needs. The full spec
-// carries more, but a narrow decode keeps the node from depending on fields it
-// does not use.
-type cniResult struct {
-	CNIVersion string `json:"cniVersion"`
-	IPs        []struct {
-		Address   string `json:"address"`
-		Interface *int   `json:"interface,omitempty"`
-	} `json:"ips"`
-	Interfaces []struct {
-		Name    string `json:"name"`
-		Sandbox string `json:"sandbox,omitempty"`
-	} `json:"interfaces,omitempty"`
-}
-
 func (b *cniBackend) Attach(ctx context.Context, request NetworkRequest) (NetworkAttachment, error) {
 	b.mu.Lock()
-	if existing, ok := b.attachments[request.Allocation]; ok {
-		b.mu.Unlock()
+	defer b.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, b.config.Timeout)
+	defer cancel()
+
+	list, err := b.network()
+	if err != nil {
+		return NetworkAttachment{}, err
+	}
+	conf := b.runtimeConf(request.Allocation)
+	if existing, ok, err := b.current(list, conf); err != nil {
+		return NetworkAttachment{}, err
+	} else if ok {
 		// A replayed attach returns the existing namespace rather than creating
 		// a second one, which would strand the first.
 		existing.AlreadyAttached = true
 		return existing, nil
 	}
-	b.mu.Unlock()
 
-	address, reused, err := b.ipam.Assign(request.Allocation)
-	if err != nil {
+	// Whatever an interrupted attach or the previous boot left is released
+	// first. The plugin's record of addresses is on disk and outlives a reboot,
+	// and it refuses to give one container a second address.
+	if err := b.release(ctx, list, conf); err != nil {
+		return NetworkAttachment{}, fmt.Errorf("clear an earlier attachment: %w", err)
+	}
+	if err := b.namespaces.Create(conf.NetNS); err != nil {
 		return NetworkAttachment{}, err
 	}
-	namespace := filepath.Join(b.config.NamespaceDir, request.Allocation)
-
-	result, err := b.invoke(ctx, "ADD", request, namespace)
+	if request.Address != "" {
+		conf.Args = append(conf.Args, [2]string{"IP", request.Address})
+	}
+	attachment, err := b.add(ctx, list, conf)
+	if err == nil && request.Address != "" && attachment.Address != request.Address {
+		err = fmt.Errorf("the network gave address %s instead of %s", attachment.Address, request.Address)
+	}
 	if err != nil {
-		// Release the address so a failed attach does not leak it.
-		if !reused {
-			b.ipam.Release(request.Allocation)
-		}
-		return NetworkAttachment{}, err
+		// Leave nothing half made. The attach is retried, and it would find a
+		// namespace without a way out.
+		return NetworkAttachment{}, errors.Join(err, b.release(ctx, list, conf))
 	}
-	if len(result.IPs) > 0 {
-		// The plugin's IPAM is authoritative when it assigns one.
-		if assigned := hostFromCIDR(result.IPs[0].Address); assigned != "" {
-			address = assigned
-		}
-	}
-	interfaceName := "eth0"
-	for _, iface := range result.Interfaces {
-		if iface.Sandbox != "" {
-			interfaceName = iface.Name
-			break
-		}
-	}
-
-	attachment := NetworkAttachment{
-		Address: address, Namespace: namespace, Interface: interfaceName,
-	}
-	b.mu.Lock()
-	b.attachments[request.Allocation] = attachment
-	b.mu.Unlock()
 	return attachment, nil
+}
+
+func (b *cniBackend) add(ctx context.Context, list *libcni.NetworkConfigList, conf *libcni.RuntimeConf) (NetworkAttachment, error) {
+	result, err := b.cni.AddNetworkList(ctx, list, conf)
+	if err != nil {
+		return NetworkAttachment{}, fmt.Errorf("cni add: %w", err)
+	}
+	current, err := types100.NewResultFromResult(result)
+	if err != nil {
+		return NetworkAttachment{}, fmt.Errorf("read cni result: %w", err)
+	}
+	return attachmentFrom(current, conf.NetNS)
 }
 
 func (b *cniBackend) Detach(ctx context.Context, allocation string) (bool, error) {
 	b.mu.Lock()
-	attachment, attached := b.attachments[allocation]
-	b.mu.Unlock()
-	if !attached {
-		// A replayed detach must succeed rather than fail on absence.
-		return false, nil
-	}
-	request := NetworkRequest{Allocation: allocation, ContainerID: allocation}
-	if _, err := b.invoke(ctx, "DEL", request, attachment.Namespace); err != nil {
+	defer b.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, b.config.Timeout)
+	defer cancel()
+
+	list, err := b.network()
+	if err != nil {
 		return false, err
 	}
-	b.ipam.Release(allocation)
-	b.mu.Lock()
-	delete(b.attachments, allocation)
-	b.mu.Unlock()
-	_ = os.Remove(attachment.Namespace)
-	return true, nil
+	conf := b.runtimeConf(allocation)
+	_, attached, err := b.current(list, conf)
+	attached = attached || err != nil || b.namespaces.Alive(conf.NetNS)
+	// Released even with no sign of an attachment, because an address taken
+	// before a reboot shows none. Failing then is not an error: an allocation
+	// that never had a network can be deleted on a node without plugins.
+	if err := b.release(ctx, list, conf); err != nil && attached {
+		return false, err
+	}
+	return attached, nil
 }
 
 func (b *cniBackend) Check(ctx context.Context, allocation string) (NetworkAttachment, error) {
 	b.mu.Lock()
-	attachment, attached := b.attachments[allocation]
-	b.mu.Unlock()
-	if !attached {
+	defer b.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, b.config.Timeout)
+	defer cancel()
+
+	list, err := b.network()
+	if err != nil {
+		return NetworkAttachment{}, err
+	}
+	conf := b.runtimeConf(allocation)
+	attachment, ok, err := b.current(list, conf)
+	if err != nil {
+		return NetworkAttachment{}, err
+	}
+	if !ok {
 		return NetworkAttachment{}, fmt.Errorf("allocation %q has no network attachment", allocation)
 	}
-	request := NetworkRequest{Allocation: allocation, ContainerID: allocation}
-	if _, err := b.invoke(ctx, "CHECK", request, attachment.Namespace); err != nil {
+	if err := b.cni.CheckNetworkList(ctx, list, conf); err != nil {
 		return NetworkAttachment{}, fmt.Errorf("network check for %q: %w", allocation, err)
 	}
 	attachment.AlreadyAttached = true
@@ -188,112 +231,115 @@ func (b *cniBackend) Check(ctx context.Context, allocation string) (NetworkAttac
 
 func (b *cniBackend) Close() error { return nil }
 
-// invoke runs a CNI plugin with the environment and stdin the spec requires.
-func (b *cniBackend) invoke(ctx context.Context, command string, request NetworkRequest, namespace string) (cniResult, error) {
-	config, err := b.networkConfig()
+// current returns the attachment an allocation has now. Both halves are needed:
+// a result without its namespace is from before a reboot, and a namespace
+// without a result was never finished.
+func (b *cniBackend) current(list *libcni.NetworkConfigList, conf *libcni.RuntimeConf) (NetworkAttachment, bool, error) {
+	if !b.namespaces.Alive(conf.NetNS) {
+		return NetworkAttachment{}, false, nil
+	}
+	cached, err := b.cni.GetNetworkListCachedResult(list, conf)
 	if err != nil {
-		return cniResult{}, err
+		return NetworkAttachment{}, false, fmt.Errorf("read kept cni result: %w", err)
 	}
-	plugin, err := b.pluginPath(config)
+	if cached == nil {
+		return NetworkAttachment{}, false, nil
+	}
+	result, err := types100.NewResultFromResult(cached)
 	if err != nil {
-		return cniResult{}, err
+		return NetworkAttachment{}, false, fmt.Errorf("read kept cni result: %w", err)
 	}
-
-	ctx, cancel := context.WithTimeout(ctx, b.config.Timeout)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, plugin)
-	cmd.Env = append(os.Environ(),
-		"CNI_COMMAND="+command,
-		"CNI_CONTAINERID="+request.ContainerID,
-		"CNI_NETNS="+namespace,
-		"CNI_IFNAME=eth0",
-		"CNI_PATH="+b.config.BinDir,
-	)
-	cmd.Stdin = bytes.NewReader(config)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return cniResult{}, fmt.Errorf("cni %s failed: %w: %s", command, err, stderr.String())
-	}
-	// DEL and CHECK legitimately return no body.
-	if stdout.Len() == 0 {
-		return cniResult{}, nil
-	}
-	var result cniResult
-	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
-		return cniResult{}, fmt.Errorf("decode cni %s result: %w", command, err)
-	}
-	return result, nil
+	attachment, err := attachmentFrom(result, conf.NetNS)
+	return attachment, err == nil, err
 }
 
-// networkConfig loads the configured network definition, falling back to a
-// minimal bridge configuration so a node works without hand-written CNI files.
-func (b *cniBackend) networkConfig() ([]byte, error) {
-	path := filepath.Join(b.config.ConfDir, b.config.NetworkName+".conflist")
-	if raw, err := os.ReadFile(path); err == nil {
-		return raw, nil
+// release runs the plugins' teardown and removes the namespace. The plugins are
+// required to accept a teardown of something that is already gone.
+func (b *cniBackend) release(ctx context.Context, list *libcni.NetworkConfigList, conf *libcni.RuntimeConf) error {
+	target := *conf
+	if !b.namespaces.Alive(conf.NetNS) {
+		// No namespace to enter. The plugins still give back the address.
+		target.NetNS = ""
 	}
-	path = filepath.Join(b.config.ConfDir, b.config.NetworkName+".conf")
-	if raw, err := os.ReadFile(path); err == nil {
-		return raw, nil
+	if err := b.cni.DelNetworkList(ctx, list, &target); err != nil {
+		return fmt.Errorf("cni del: %w", err)
+	}
+	return b.namespaces.Remove(conf.NetNS)
+}
+
+func (b *cniBackend) runtimeConf(allocation string) *libcni.RuntimeConf {
+	return &libcni.RuntimeConf{
+		ContainerID: allocation, IfName: cniInterface,
+		NetNS: filepath.Join(b.config.NamespaceDir, allocation),
+		// Plugins refuse an argument they do not know unless told otherwise.
+		Args: [][2]string{{"IgnoreUnknown", "1"}},
+	}
+}
+
+// network loads the configured network definition, falling back to a minimal
+// bridge so a node works without hand-written CNI files.
+func (b *cniBackend) network() (*libcni.NetworkConfigList, error) {
+	base := filepath.Join(b.config.ConfDir, b.config.NetworkName)
+	if raw, err := os.ReadFile(base + ".conflist"); err == nil {
+		list, err := libcni.NetworkConfFromBytes(raw)
+		if err != nil {
+			return nil, fmt.Errorf("read network %q: %w", b.config.NetworkName, err)
+		}
+		return list, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read network %q: %w", b.config.NetworkName, err)
+	}
+	if raw, err := os.ReadFile(base + ".conf"); err == nil {
+		single, err := libcni.NetworkPluginConfFromBytes(raw)
+		if err != nil {
+			return nil, fmt.Errorf("read network %q: %w", b.config.NetworkName, err)
+		}
+		return libcni.ConfListFromConf(single)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read network %q: %w", b.config.NetworkName, err)
 	}
 	// The default keeps allocations on a node-local bridge with host-local IPAM
-	// and a firewall, which is the minimum a workload needs to be reachable
+	// and outbound NAT, which is the minimum a workload needs to be reachable
 	// from its own node's gateway.
-	return json.Marshal(map[string]any{
+	raw, err := json.Marshal(map[string]any{
 		"cniVersion": "1.0.0",
 		"name":       b.config.NetworkName,
-		"type":       "bridge",
-		"bridge":     b.config.NetworkName,
-		"isGateway":  true,
-		"ipMasq":     true,
-		"ipam": map[string]any{
-			"type":   "host-local",
-			"subnet": b.config.Subnet,
-			"routes": []map[string]string{{"dst": "0.0.0.0/0"}},
-		},
+		"plugins": []map[string]any{{
+			"type":      "bridge",
+			"bridge":    b.config.NetworkName,
+			"isGateway": true,
+			"ipMasq":    true,
+			"ipam": map[string]any{
+				"type":   "host-local",
+				"subnet": b.config.Subnet,
+				"routes": []map[string]string{{"dst": "0.0.0.0/0"}},
+			},
+		}},
 	})
+	if err != nil {
+		return nil, err
+	}
+	return libcni.NetworkConfFromBytes(raw)
 }
 
-// pluginPath resolves the plugin binary named by the configuration.
-func (b *cniBackend) pluginPath(config []byte) (string, error) {
-	var named struct {
-		Type    string `json:"type"`
-		Plugins []struct {
-			Type string `json:"type"`
-		} `json:"plugins"`
-	}
-	if err := json.Unmarshal(config, &named); err != nil {
-		return "", fmt.Errorf("decode network config: %w", err)
-	}
-	pluginType := named.Type
-	if pluginType == "" && len(named.Plugins) > 0 {
-		pluginType = named.Plugins[0].Type
-	}
-	if pluginType == "" {
-		return "", fmt.Errorf("network config names no plugin type")
-	}
-	path := filepath.Join(b.config.BinDir, pluginType)
-	if _, err := os.Stat(path); err != nil {
-		return "", fmt.Errorf("cni plugin %q not found in %s: %w", pluginType, b.config.BinDir, err)
-	}
-	return path, nil
-}
-
-func hostFromCIDR(value string) string {
-	host, _, found := cut(value, "/")
-	if !found {
-		return value
-	}
-	return host
-}
-
-func cut(value, sep string) (string, string, bool) {
-	for i := 0; i+len(sep) <= len(value); i++ {
-		if value[i:i+len(sep)] == sep {
-			return value[:i], value[i+len(sep):], true
+// attachmentFrom reads what the node needs out of a CNI result.
+func attachmentFrom(result *types100.Result, namespace string) (NetworkAttachment, error) {
+	attachment := NetworkAttachment{Namespace: namespace, Interface: cniInterface}
+	for _, ip := range result.IPs {
+		// Allocations are addressed by IPv4 throughout.
+		if v4 := ip.Address.IP.To4(); v4 != nil {
+			attachment.Address = v4.String()
+			break
 		}
 	}
-	return value, "", false
+	if attachment.Address == "" {
+		return NetworkAttachment{}, fmt.Errorf("the network assigned no IPv4 address")
+	}
+	for _, iface := range result.Interfaces {
+		if iface.Sandbox != "" {
+			attachment.Interface = iface.Name
+			break
+		}
+	}
+	return attachment, nil
 }
