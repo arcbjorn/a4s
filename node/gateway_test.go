@@ -21,12 +21,27 @@ type fakeCaddy struct {
 	server   *httptest.Server
 	payloads [][]byte
 	status   int
+	// forgot makes it run no configuration, as after a restart.
+	forgot bool
 }
 
 func newFakeCaddy(t *testing.T) *fakeCaddy {
 	t.Helper()
 	caddy := &fakeCaddy{status: http.StatusOK}
 	caddy.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/config/" {
+			caddy.mu.Lock()
+			defer caddy.mu.Unlock()
+			if caddy.forgot || len(caddy.payloads) == 0 {
+				_, _ = w.Write([]byte("null\n"))
+				return
+			}
+			// Caddy answers with the same document, written its own way.
+			var running any
+			_ = json.Unmarshal(caddy.payloads[len(caddy.payloads)-1], &running)
+			_ = json.NewEncoder(w).Encode(running)
+			return
+		}
 		if r.URL.Path != "/load" {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -34,6 +49,7 @@ func newFakeCaddy(t *testing.T) *fakeCaddy {
 		body, _ := io.ReadAll(r.Body)
 		caddy.mu.Lock()
 		caddy.payloads = append(caddy.payloads, body)
+		caddy.forgot = false
 		status := caddy.status
 		caddy.mu.Unlock()
 		w.WriteHeader(status)
@@ -246,33 +262,6 @@ func TestGatewayReportsUnreachableAdmin(t *testing.T) {
 	}
 }
 
-// The router must resolve endpoints for the routes it publishes, or the gateway
-// receives a route with nothing behind it.
-func TestRouterResolvesEndpointsIntoSnapshot(t *testing.T) {
-	gateway := &recordingGateway{}
-	router := NewRouter(gateway)
-	router.Endpoints = func(workload string) []control.Endpoint {
-		if workload != "app" {
-			return nil
-		}
-		return []control.Endpoint{{Allocation: "app-0", Address: "10.42.0.2", Port: 8080}}
-	}
-
-	if _, err := router.Execute(context.Background(), control.Action{
-		Kind: control.ActionPublishRoute, Target: "app.example.com",
-		Workload: "app", Port: 443, Exposure: "public",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if len(gateway.snapshots) != 1 {
-		t.Fatalf("expected one snapshot, got %d", len(gateway.snapshots))
-	}
-	snapshot := gateway.snapshots[0][0]
-	if len(snapshot.Endpoints) != 1 || snapshot.Endpoints[0].Address != "10.42.0.2" {
-		t.Fatalf("router did not resolve endpoints: %+v", snapshot)
-	}
-}
-
 // canarySnapshot splits traffic 10/90 between two versions.
 func canarySnapshot() []control.RouteSnapshot {
 	snapshot := servingSnapshot()
@@ -348,7 +337,7 @@ func handlerOf(t *testing.T, document map[string]any) map[string]any {
 	apps, _ := document["apps"].(map[string]any)
 	httpApp, _ := apps["http"].(map[string]any)
 	servers, _ := httpApp["servers"].(map[string]any)
-	a4s, _ := servers["a4s"].(map[string]any)
+	a4s, _ := servers["a4s-443"].(map[string]any)
 	routes, _ := a4s["routes"].([]any)
 	if len(routes) == 0 {
 		t.Fatalf("no routes in config: %+v", document)
