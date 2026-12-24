@@ -126,6 +126,10 @@ stable version and no compatibility guarantee, so everything below is under
 - `scripts/install-beside.sh` installs a4s on one host that already runs containers, and
   `scripts/remove-beside.sh` takes it away again.
 - `a4s server --file` accepts an inventory without a goal. Goals can be submitted later.
+- A public certificate that was issued and could not be downloaded is asked for again.
+  Caddy gives up on those. The node waits longer each time, because an authority issues
+  only a few for the same name.
+- `a4s diagnose` says that the gateway has no certificate, instead of a TLS error.
 
 ### December maintenance
 
