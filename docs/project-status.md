@@ -770,6 +770,27 @@ Not covered: more than two machines, a real tailnet, a public certificate, canar
 weights in Caddy, user namespaces, load, and hardware that is not emulated. It was
 done by hand and is not in CI, except for the packet test of the network policy.
 
+### Beside K3s on a real server
+
+A small server that already ran a K3s node, set up with `scripts/install-beside.sh`. One
+static page, public over IPv6.
+
+| What was done | Result |
+| --- | --- |
+| Install, and the page | It answered 7 seconds after the goal was submitted. a4s itself used about 165 MB |
+| The K3s node | Its pods, firewall rules and site stayed as they were |
+| A way out of the container | None, neither to the internet nor to the cluster |
+| Container killed | Back in under a second |
+| Node, server or containerd killed | No request failed, and the container stayed |
+| Caddy killed | Back after 6 and 12 seconds, with the certificate it had |
+| A certificate from Let's Encrypt | Issued and served. Two earlier attempts were issued too, but the download answered 404. The goal was blocked for as long as the page did not answer |
+
+Not tried there: a reboot, and removal, which was tried on an emulated machine only.
+
+Open: Caddy ended its attempts after the second failed download, and nothing asked again
+in the minute until the route was withdrawn. Publishing it anew got the certificate. Five
+identical certificates a week is the limit, so a retry must not run in a loop.
+
 ## Next milestone
 
 First verify the
