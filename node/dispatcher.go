@@ -274,8 +274,12 @@ func (d *Dispatcher) attest(evidence control.Evidence) (*control.AttestedEvidenc
 // one goal at a time, so a plan built on a newer revision was made after the
 // one before it had ended, with its results in view. Without this exception
 // every update of a single replica stood still between its delete and its
-// create until the first plan's envelope expired. A plan of another goal, or
-// one built on the same or an older revision, is still refused.
+// create until the first plan's envelope expired.
+//
+// Nor is the next set of names or rules, whichever goal it came with. Those
+// belong to the node and are computed from every goal, so the newer one is the
+// one to have. Any other plan of another goal, and every plan built on the same
+// or an older revision, is still refused.
 func (d *Dispatcher) checkLease(envelope ActionEnvelope) error {
 	target := envelope.Action.Target
 	if target == "" || envelope.LeaseID == "" {
@@ -288,7 +292,9 @@ func (d *Dispatcher) checkLease(envelope ActionEnvelope) error {
 	if held.leaseID == envelope.LeaseID {
 		return nil
 	}
-	if held.goalID == envelope.GoalID && envelope.WorldRevision > held.revision {
+	shared := envelope.Action.Kind == control.ActionPublishZone ||
+		envelope.Action.Kind == control.ActionApplyPolicy
+	if (shared || held.goalID == envelope.GoalID) && envelope.WorldRevision > held.revision {
 		return nil
 	}
 	return fmt.Errorf("target %q is held by lease %q until %s",
