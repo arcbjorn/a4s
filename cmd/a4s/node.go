@@ -396,6 +396,7 @@ func (c *cli) runNode(args []string) error {
 
 	if router != nil {
 		go reassertRoutes(supervisorCtx, logger, router)
+		go obtainCertificates(supervisorCtx, logger, router)
 	}
 
 	if *serverAddress == "" {
@@ -545,6 +546,32 @@ func reassertRoutes(ctx context.Context, logger *slog.Logger, router *a4snode.Ro
 
 // gatewayCheckInterval bounds how long a restarted gateway serves nothing.
 const gatewayCheckInterval = 10 * time.Second
+
+// obtainCertificates makes the gateway ask again for certificates that it gave
+// up on.
+func obtainCertificates(ctx context.Context, logger *slog.Logger, router *a4snode.Router) {
+	ticker := time.NewTicker(certificateCheckInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		hosts, err := router.ObtainCertificates(ctx, time.Now())
+		switch {
+		case err != nil:
+			logger.Warn("cannot make the gateway ask for certificates again",
+				slog.Any("hosts", hosts), slog.Any("error", err))
+		case len(hosts) > 0:
+			logger.Warn("made the gateway ask for certificates again", slog.Any("hosts", hosts))
+		}
+	}
+}
+
+// certificateCheckInterval separates the looks at which certificates the
+// gateway lacks. How often it is made to ask is up to the router.
+const certificateCheckInterval = time.Minute
 
 // superviseLoop reconciles observed local state toward the node's last
 // server-authorized desired state, once at the start and then periodically.
