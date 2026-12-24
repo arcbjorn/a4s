@@ -92,6 +92,26 @@ stable version and no compatibility guarantee, so everything below is under
 - Upgrade the nodes before the server, and read
   [the upgrade notes](docs/upgrading.md#honest-routes-and-scheduled-jobs).
 
+### Network policy filters containers
+
+- The rules are in each container's own network namespace, and see all of its
+  traffic. They were on the host's input and output, where they cut the host off and
+  never saw one container talk to another.
+- They are in place before the process starts, on every start, and after a reboot
+  without the server. A copy of a workload with a policy is created only where the
+  current policy is in force, and nowhere on a node without a firewall.
+- A rule that names a workload means its copies on the same node, at the addresses
+  they have now. It used to include the addresses of other nodes, which can belong
+  to another workload on this one, and it left out copies that were not ready yet.
+- Name lookups work under a policy. They were denied.
+- A wide egress range leaves out private networks, the tailnet and link-local.
+- Taking a permission away ends the connections it allowed.
+- The server sends permissions and no nftables script. `apply_policy` has a new
+  content, so upgrade nodes and server together.
+- `--nft` is `nft` by default. `--policy-state` names the kept policy.
+- An update does not stop the only copy of a filtered workload where the next one
+  could not start.
+
 ### December maintenance
 
 - Build with Go 1.26.12 or later. CI and releases use Go 1.27.5. Updated the
