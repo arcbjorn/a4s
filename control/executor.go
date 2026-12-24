@@ -42,6 +42,9 @@ type ReachabilityChecker interface {
 // a separate probe must produce allocation.ready evidence.
 type MemoryExecutor struct {
 	world World
+	// JobExit decides how a simulated copy of a job ends: whether it has, and with
+	// which exit code. Without one every job succeeds as soon as it is looked at.
+	JobExit func(Allocation) (finished bool, code int)
 }
 
 func NewMemoryExecutor(world World) *MemoryExecutor {
@@ -51,6 +54,19 @@ func NewMemoryExecutor(world World) *MemoryExecutor {
 
 func (e *MemoryExecutor) World() World {
 	return cloneWorld(e.world)
+}
+
+// observeJob reports how far a simulated copy of a job has got.
+func (e *MemoryExecutor) observeJob(allocation *Allocation) (bool, map[string]string, error) {
+	finished, code := true, 0
+	if e.JobExit != nil {
+		finished, code = e.JobExit(*allocation)
+	}
+	observed := map[string]string{"observer": "memory-executor"}
+	if finished {
+		observed["exit_code"] = fmt.Sprint(code)
+	}
+	return finished, observed, nil
 }
 
 // ObserveReadiness implements ReadinessObserver for the in-memory data plane.
@@ -70,6 +86,12 @@ func (e *MemoryExecutor) ObserveReadiness(target ProbeTarget) (bool, map[string]
 	// would hide every failure that begins with a node going away.
 	node, known := e.world.Nodes[allocation.Node]
 	reachable := known && node.Healthy
+	if target.Kind == ProbeJob {
+		if !reachable {
+			return false, nil, fmt.Errorf("node %q is not answering", allocation.Node)
+		}
+		return e.observeJob(allocation)
+	}
 	return reachable && allocation.Phase == AllocationRunning, map[string]string{
 		"phase":    string(allocation.Phase),
 		"observer": "memory-executor",
@@ -480,6 +502,9 @@ func simulateAction(world *World, action Action) error {
 		if action.Launch != nil {
 			world.Allocations[action.Target].Launch = action.Launch.Fingerprint()
 		}
+		if action.Job != nil {
+			copyCreated(world, world.Allocations[action.Target], *action.Job, world.Now())
+		}
 		node.Used = node.Used.Add(action.Resources)
 		node.BudgetUsed = node.BudgetUsed.Add(action.Budget)
 
@@ -682,7 +707,7 @@ func simulateAction(world *World, action Action) error {
 		// in the same proposal can be checked. Real readiness still requires
 		// probe evidence before the goal is considered achieved.
 		allocation.Phase = AllocationRunning
-		allocation.Ready = true
+		allocation.Ready = allocation.Slot.IsZero()
 
 	case ActionStopAllocation:
 		allocation, ok := world.Allocations[action.Target]
@@ -730,7 +755,7 @@ func simulateAction(world *World, action Action) error {
 		removeRoute(world, action.Target, action.Node)
 
 	case ActionAbandonAllocation:
-		return abandonAllocation(world, action.Node, action.Target)
+		return abandonAllocation(world, action.Node, action.Target, world.Now())
 
 	case ActionReclaimAllocation:
 		return reclaimAllocation(world, action.Node, action.Target)
