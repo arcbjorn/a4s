@@ -164,8 +164,9 @@ before promotion.
 
 This example and the supplied unit omit `--gateway-admin`, `--dns` and
 `--nft`. Gateway, DNS and firewall enforcement are disabled by default.
-Verify those capabilities separately on disposable hosts. A dry-run
-fingerprint alone cannot confirm enforcement.
+Verify those capabilities separately on disposable hosts. A goal that declares
+a network policy is blocked on a node without `--nft`, and on one that runs
+`--nft-dry-run`.
 
 ```bash
 /usr/local/bin/a4s node \
@@ -221,7 +222,9 @@ Replace the example's all-zero digest with a real one first; it satisfies format
 validation but identifies no registry object.
 
 The server records the goal and keeps driving it across restarts. To change it,
-submit the new version under the same id. To stop:
+submit the new version under the same id. A second goal for the same workload,
+volume, or route host is refused and the answer names the goal that has it. To
+stop:
 
 ```bash
 a4s withdraw --goal homepage-public --reason "moved to another cluster" \
@@ -229,11 +232,27 @@ a4s withdraw --goal homepage-public --reason "moved to another cluster" \
 ```
 
 Withdrawing removes nothing. The workloads keep running under their nodes'
-supervision, but the server no longer replaces, updates or measures them. Nodes
-can keep previously installed routes and names. Check actual traffic and
-the installed configuration separately. Withdrawal does not tear down
-resources, and expiry in a live read can lag while the event log is idle.
-Submitting the goal again resumes it.
+supervision, but the server no longer replaces or updates them. While other
+goals are being driven, a withdrawn workload that still answers keeps its
+service name, and its network policy stays part of the node's rules. Routes
+that were installed stay. Withdrawal does not tear down resources. Submitting
+the goal again resumes it, and another goal may take the workload over.
+
+### Updating a service that has a volume
+
+Its copy has to be stopped, let go of the volume, and be deleted before the new
+one starts. Deleting it needs a `destroy-stateful` approval for that goal. Until
+there is one the old version keeps running, and `a4s diagnose` names the
+approval that is missing:
+
+```bash
+a4s approve --goal shop --scope destroy-stateful --reason "update to 2.4" \
+  --server http://127.0.0.1:8080 --key-id ops --operator-key ~/.a4s/ops
+```
+
+The data stays on its volume and the new copy gets it back. The approval holds
+for an hour, or for `--lifetime`, and later updates of the same goal use it too
+while it does. Add `--revoke` to end it when the update is done.
 
 A goal given to `a4s server --file` is applied when the file's goal changes, not
 at every start, so it does not undo a later submission or withdrawal. Goals from
