@@ -91,7 +91,7 @@ submits the file goal on first use and when that goal changes. With
 | `command`, `args`, `env`, `files` | Optional. See [starting the process](#starting-the-process) |
 | `privileged` | Must be false in v1alpha1 |
 | `stateful` | Requires a declared volume and exactly one replica |
-| `node_loss` | `replace` or `wait`. Empty means `replace` for a workload without durable data. A workload with durable data always waits and refuses `replace` |
+| `node_loss` | `replace` or `wait`. Empty means `replace` for a workload without durable data. A workload with durable data always waits and refuses `replace`. `wait` also means that two copies never run at once during an update |
 
 `objective` is preserved in the accepted-goal event and can guide an agent, but
 hard authorization derives from structured fields and policy.
@@ -604,7 +604,12 @@ Kernel rules:
 - Workload equals the allocation's workload.
 - Stopping a ready allocation must leave at least the availability floor of
   ready replicas serving. The floor is the goal's replica count minus one, or
-  zero for a single-replica workload, which cannot be updated without a gap.
+  zero for a single replica.
+- The only ready copy of a service that can be updated beside itself is not
+  stopped while a new copy is there, or could be placed. See
+  [updating a single copy](#updating-a-single-copy).
+- A copy that is no longer needed is not stopped while a reachable gateway or
+  resolver still holds its address.
 
 Availability is counted across every replica currently serving the workload,
 whatever image it runs. Counting only replicas matching the goal's new image
@@ -616,6 +621,28 @@ replaced.
 The kernel applies this floor independently of the proposing agent. An agent
 that respects its own budget is convenient; an agent that cannot exceed the
 budget is a safety property.
+
+#### Updating a single copy
+
+A service with one replica has no other copy to answer while it is replaced. So
+the new version is first started beside it as a stand-in, `NAME-1`:
+
+1. The stand-in is created as soon as the running copy no longer matches the
+   goal. The kernel admits one, only while it is needed, and prefers the node the
+   copy runs on.
+2. Once it is measured ready, routes and names lead to it alone.
+3. `NAME-0` is stopped and created again in the new version.
+4. Once that one is ready, routes and names lead back to it, and the stand-in is
+   removed. The goal is met only then.
+
+A version that never becomes ready, or whose image cannot be fetched, stops at the
+first step, and the old one keeps serving. If the goal changes again after the
+second step, the stand-in keeps serving until the newest version does.
+
+The copy is stopped first, with a gap, when no node has room for a second one or a
+cluster ceiling forbids it, and for a workload that has durable data, is an agent,
+or sets `node_loss` to `wait`. A workload that must never run twice at once needs
+that setting. If the new version would fit nowhere even then, nothing is stopped.
 
 Node behavior:
 
