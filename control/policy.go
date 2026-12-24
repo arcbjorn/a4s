@@ -765,13 +765,18 @@ func validateApplyPolicy(goal Goal, world World, action Action) error {
 	// proposal's text at all. It recompiles the goal's declared intent itself
 	// and authorizes only an exact match. Checking the table name alone would
 	// admit "flush ruleset", or any statement an agent cared to write.
-	expected, err := compileGoalPolicy(goal, world, action.Node)
+	expected, needed, err := nodePolicy(goal, world, action.Node)
 	if err != nil {
 		return fmt.Errorf("apply policy: %w", err)
 	}
-	if action.Policy.Fingerprint() != expected.Fingerprint() {
-		return fmt.Errorf("policy for node %q differs from the ruleset the kernel compiles for goal %q",
-			action.Node, goal.ID)
+	matches := action.Policy.Fingerprint() == expected.Fingerprint()
+	if goal.Workload.Policy == nil && (needed || !matches) {
+		// All such a goal may do is have a ruleset removed that no goal needs.
+		return fmt.Errorf("goal %q declares no network policy", goal.ID)
+	}
+	if !matches {
+		return fmt.Errorf("policy for node %q differs from the ruleset the kernel compiles for goal %q "+
+			"and the goals it shares the node with", action.Node, goal.ID)
 	}
 	return nil
 }
@@ -798,10 +803,10 @@ func validatePublishZone(goal Goal, world World, action Action) error {
 	// Every record is what the kernel itself resolves from observed
 	// endpoints. A zone taken on trust could point any service name at any
 	// address, which is in-cluster DNS hijack.
-	expected := goalZone(goal, world, action.Node)
+	expected := nodeZone(goal, world, action.Node)
 	if action.Zone.Fingerprint() != expected.Fingerprint() {
-		return fmt.Errorf("zone for node %q differs from the records the kernel resolves for goal %q",
-			action.Node, goal.ID)
+		return fmt.Errorf("zone for node %q differs from the records the kernel resolves for goal %q "+
+			"and the goals it shares the node with", action.Node, goal.ID)
 	}
 	return nil
 }
@@ -1030,13 +1035,17 @@ func validateStartAllocation(goal Goal, world World, action Action) error {
 		if volume.Owner != action.Target {
 			return fmt.Errorf("volume %q is no longer owned by allocation %q", ref.Name, action.Target)
 		}
+		if !allocation.hasVolume(ref) {
+			return fmt.Errorf("allocation %q has volume %q at another path than the goal asks for",
+				action.Target, ref.Name)
+		}
 	}
 	// Every declared secret must be mounted before the workload starts, or
 	// it would run without credentials it was promised.
 	for _, ref := range goal.Workload.Secrets {
-		if allocation.Secrets[ref.Name] != ref.Version {
-			return fmt.Errorf("allocation %q is missing secret %q version %q",
-				action.Target, ref.Name, ref.Version)
+		if !allocation.hasSecret(ref) {
+			return fmt.Errorf("allocation %q is missing secret %q version %q at %s",
+				action.Target, ref.Name, ref.Version, ref.MountPath)
 		}
 	}
 	// A workload with a port needs its own address before it starts.
@@ -1193,6 +1202,8 @@ func cloneWorld(world World) World {
 		Approvals:   make(map[string]*Approval, len(world.Approvals)),
 		KnownGood:   make(map[string]string, len(world.KnownGood)),
 		Backoff:     make(map[string]*Backoff, len(world.Backoff)),
+		// Never written to, so the kernel's simulation can share them.
+		goals: world.goals,
 	}
 	for workload, image := range world.KnownGood {
 		clone.KnownGood[workload] = image
@@ -1271,6 +1282,7 @@ func cloneAllocation(allocation *Allocation) *Allocation {
 	clone := *allocation
 	clone.Volumes = maps.Clone(allocation.Volumes)
 	clone.Secrets = maps.Clone(allocation.Secrets)
+	clone.Mounts = maps.Clone(allocation.Mounts)
 	clone.Tools = slices.Clone(allocation.Tools)
 	return &clone
 }
