@@ -12,7 +12,7 @@ import (
 
 func zoneFor(node string) control.ServiceZone {
 	return control.ServiceZone{Node: node, Records: map[string][]control.ResolvedEndpoint{
-		control.ServiceName("api"): {{Address: "10.88.0.2", Port: 8000}}}}
+		control.ServiceName("api"): {{Address: "10.88.0.2", Port: 8000, Local: true}}}}
 }
 
 // The names a node had come back with it, before the server does.
@@ -37,20 +37,20 @@ func TestServiceNamesSurviveARestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := second.Lookup("api"); len(got) != 1 || got[0].Address != "10.88.0.2" {
+	if got := second.Lookup("api"); len(got) != 1 || got[0] != "10.88.0.2" {
 		t.Fatalf("after a restart api resolves to %v", got)
 	}
 
 	// Addresses are only right on the node they were computed for.
 	other, err := open("beta")
-	if _, served := other.Lookup("api"); err == nil || served {
+	if served := other.Lookup("api"); err == nil || len(served) > 0 {
 		t.Fatalf("a zone of another node was served: %v", err)
 	}
 	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	damaged, err := open("alpha")
-	if _, served := damaged.Lookup("api"); err == nil || served {
+	if served := damaged.Lookup("api"); err == nil || len(served) > 0 {
 		t.Fatalf("a damaged zone was not reported: %v", err)
 	}
 	if err := damaged.Apply(zoneFor("alpha")); err != nil {
