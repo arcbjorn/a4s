@@ -73,6 +73,27 @@ a4s version --json
 - Node daemons report the budget an agent reserved. The cluster's agent ceilings
   previously counted nothing on real nodes, and count agents created after the
   upgrade of their node.
+
+## Honest routes and scheduled jobs
+
+- Event log schema 4 records what a gateway was given and the runs of jobs. As
+  before, the first server start upgrades the log and older builds then refuse it.
+  Take the backup first, and upgrade a standby before its primary.
+- **Upgrade the nodes before the server.** The new server names addresses in
+  `publish_route` and the run in `create_allocation`. An older node refuses both,
+  so no route is updated and no job starts there. Nothing that runs is disturbed.
+- Every route is published and measured once more after the upgrade. A public
+  route whose approval has expired keeps serving. It needs a new approval if it
+  has to move to another node.
+- Goals with a `schedule` were started at once and restarted whenever they ended.
+  Now they run when they are due, for the first time after the upgrade at the next
+  due time that follows their submission. Remove `concurrency: allow`, set
+  `replicas` equal to `completions`, and remove routes from such goals first. A
+  goal that breaks one of these rules is suspended when the server starts.
+- Goals without a port get a network, an address and a service from the next copy
+  on. A copy that runs without one keeps running.
+- Give the node its Caddy's admin API as `host:port`. A Caddy whose API listens
+  elsewhere than on port 2019 could be configured only once before.
 - A route whose node no longer holds a replica of its workload no longer counts
   as served, and is published again. A public one needs a live approval.
 
