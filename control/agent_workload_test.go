@@ -322,7 +322,7 @@ func TestExhaustedAgentIsNotStarted(t *testing.T) {
 	world.Allocations["triage-0"] = &Allocation{
 		ID: "triage-0", Workload: "triage", Node: "base", Image: testImage,
 		Resources: goal.Workload.Resources, Phase: AllocationCreated,
-		Budget: budget, Tools: goal.Workload.Runtime.Tools,
+		Budget: budget, Tools: goal.Workload.Runtime.Tools, Address: "10.42.0.2",
 		Spent: Budget{Tokens: budget.Tokens + 1},
 	}
 
@@ -350,7 +350,7 @@ func TestAgentWithoutToolEnvelopeIsNotStarted(t *testing.T) {
 	world.Allocations["triage-0"] = &Allocation{
 		ID: "triage-0", Workload: "triage", Node: "base", Image: testImage,
 		Resources: goal.Workload.Resources, Phase: AllocationCreated,
-		Budget: goal.Workload.Runtime.Budget,
+		Budget: goal.Workload.Runtime.Budget, Address: "10.42.0.2",
 	}
 
 	proposal := Proposal{
