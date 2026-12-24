@@ -804,6 +804,18 @@ type Route struct {
 	// Node is where the gateway serving this route runs. Empty means that was
 	// never recorded.
 	Node string `json:"node,omitempty"`
+	// Fingerprint identifies the snapshot the gateway was given. Empty means
+	// that is not known, so it has to be given the current one.
+	Fingerprint string `json:"fingerprint,omitempty"`
+	// Reachable is what the last request through the gateway found, and
+	// ReachableExpiresAt is how long that holds.
+	Reachable          bool      `json:"reachable,omitempty"`
+	ReachableExpiresAt time.Time `json:"reachable_expires_at,omitempty"`
+	// Problem says why the last request was not answered.
+	Problem string `json:"problem,omitempty"`
+	// Leftover lists nodes the route moved away from, whose gateways may still
+	// serve it.
+	Leftover []string `json:"leftover,omitempty"`
 }
 
 // Queue is pending work agent instances pull from.
@@ -937,6 +949,8 @@ const (
 	ActionStopAllocation   ActionKind = "stop_allocation"
 	ActionDeleteAllocation ActionKind = "delete_allocation"
 	ActionPublishRoute     ActionKind = "publish_route"
+	// ActionRemoveRoute makes a gateway stop serving a host.
+	ActionRemoveRoute ActionKind = "remove_route"
 	// ActionApplyPolicy installs a compiled nftables ruleset on a node. The
 	// ruleset is compiled by the kernel from typed intent, so what a node
 	// applies is derived from what was authorized rather than supplied raw.
@@ -1021,6 +1035,9 @@ type Action struct {
 	// Zone carries the complete set of service names a publish_zone action
 	// installs on a node's resolver.
 	Zone *ServiceZone `json:"zone,omitempty"`
+	// Route carries everything a publish_route action gives the gateway for its
+	// host, the addresses to forward to included.
+	Route *RouteSnapshot `json:"route,omitempty"`
 	// Policy carries the compiled ruleset an apply_policy action installs.
 	Policy *CompiledPolicy `json:"policy,omitempty"`
 	// Protected lists the images a collect_images action must not reclaim. The
