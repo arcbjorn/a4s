@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Plan is what reconciliation would do to the current world, computed without
@@ -24,6 +25,9 @@ type Plan struct {
 	Blocked []Obstacle `json:"blocked,omitempty"`
 	// Consequences describes the world the plan would produce.
 	Consequences Consequences `json:"consequences"`
+	// NextRun is when a scheduled goal is due again. A job is idle nearly all of
+	// the time, and an idle one looks the same as one that never runs.
+	NextRun *time.Time `json:"next_run,omitempty"`
 }
 
 // PlannedStep is one authorized action the plan would take.
@@ -143,6 +147,14 @@ func DryRun(kernel Kernel, world World, goal Goal, agents ...Agent) Plan {
 		sim.Revision++
 	}
 
+	if next, ok := nextRun(goal, sim); ok {
+		plan.NextRun = &next
+	}
+	// A failed job asks for nothing more, and a plan without steps would read as
+	// though all were well.
+	if failed := failedRun(goal, sim); failed != nil {
+		plan.Blocked = append(plan.Blocked, Obstacle{AgentID: "verifier", Stage: "verify", Reason: failed.Error()})
+	}
 	plan.Achieved = achieved && len(plan.Steps) == 0
 	plan.Consequences = diffWorlds(before, sim)
 	return plan
@@ -196,10 +208,17 @@ func sortStrings(values []string) {
 }
 
 // String renders the plan for an operator.
+func (p Plan) writeNextRun(out *strings.Builder) {
+	if p.NextRun != nil {
+		fmt.Fprintf(out, "\nnext run is due at %s\n", p.NextRun.Format(time.RFC3339))
+	}
+}
+
 func (p Plan) String() string {
 	var out strings.Builder
 	if p.Achieved {
 		fmt.Fprintf(&out, "goal %s is already satisfied; no actions would run\n", p.GoalID)
+		p.writeNextRun(&out)
 		return out.String()
 	}
 	if len(p.Steps) == 0 && len(p.Blocked) == 0 {
@@ -253,5 +272,6 @@ func (p Plan) String() string {
 			fmt.Fprintf(&out, "  node %s: %s\n", node, usage)
 		}
 	}
+	p.writeNextRun(&out)
 	return out.String()
 }
