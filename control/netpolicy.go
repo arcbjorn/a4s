@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 )
 
@@ -161,6 +162,14 @@ var innerRanges = []netip.Prefix{
 	netip.MustParsePrefix("169.254.0.0/16"),
 	netip.MustParsePrefix("172.16.0.0/12"),
 	netip.MustParsePrefix("192.168.0.0/16"),
+}
+
+// IsPrivateRange reports whether a range is one that a policy for the internet
+// leaves out.
+func IsPrivateRange(prefix netip.Prefix) bool {
+	return slices.ContainsFunc(innerRanges, func(inner netip.Prefix) bool {
+		return inner.Bits() <= prefix.Bits() && inner.Contains(prefix.Addr())
+	})
 }
 
 // innerWithin lists the inner ranges a wider range happens to cover.
