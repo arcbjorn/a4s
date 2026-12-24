@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -191,6 +192,9 @@ type ContainerRuntime struct {
 	// node has a network capability, so a container joins the namespace CNI
 	// created for it rather than sharing the host network.
 	Namespaces func(string) string
+	// NetworkFault says what is wrong with an allocation's network if Namespaces
+	// finds none, so that it reaches whoever asked for the start.
+	NetworkFault func(string) error
 	// Sandbox is the host hardening applied to every container this runtime
 	// creates. The zero value means DefaultSandboxProfile.
 	Sandbox SandboxProfile
@@ -425,11 +429,17 @@ func (r *ContainerRuntime) containerSpec(entry DesiredAllocation) (ContainerSpec
 		HostUIDBase:   r.Sandbox.HostUIDBase,
 		UIDMapSize:    r.Sandbox.UIDMapSize,
 	}
+	unreachable := errors.New("none is attached")
+	if spec.Namespace == "" && r.NetworkFault != nil {
+		if err := r.NetworkFault(entry.ID); err != nil {
+			unreachable = err
+		}
+	}
 	if entry.Probe.Port > 0 && spec.Namespace == "" {
-		return ContainerSpec{}, fmt.Errorf("it serves port %d and has no network", entry.Probe.Port)
+		return ContainerSpec{}, fmt.Errorf("it serves port %d and has no network: %w", entry.Probe.Port, unreachable)
 	}
 	if entry.Address != "" && spec.Namespace == "" {
-		return ContainerSpec{}, fmt.Errorf("it has address %s and no network", entry.Address)
+		return ContainerSpec{}, fmt.Errorf("it has address %s and no network: %w", entry.Address, unreachable)
 	}
 	for _, ref := range entry.Volumes {
 		if !slices.ContainsFunc(spec.VolumeMounts, func(m VolumeMountSpec) bool { return m.Destination == ref.MountPath }) {
