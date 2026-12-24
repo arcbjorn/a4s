@@ -226,13 +226,30 @@ func (s *Server) Reconcile(goalID string, executor control.Executor, probers ...
 		return err
 	}
 
-	err := s.engine(executor, probers).Run(goal.Clone(), s.maxRounds)
+	engine := s.engine(executor, probers)
+	engine.Standing = func() error { return s.stands(goal) }
+	err := engine.Run(goal.Clone(), s.maxRounds)
 	// Witness whatever history now exists, including when the run failed: the
 	// events recorded before the failure are still history worth anchoring.
 	if anchorErr := s.witnessHead(); anchorErr != nil && err == nil {
 		err = anchorErr
 	}
 	return err
+}
+
+// stands reports how a goal changed since it was picked up to be driven. One
+// that was submitted again as it was, has not.
+func (s *Server) stands(goal control.Goal) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current, driven := s.goals[goal.ID]
+	if !driven {
+		return &control.GoalChanged{GoalID: goal.ID, How: "withdrawn"}
+	}
+	if !current.Equal(goal) {
+		return &control.GoalChanged{GoalID: goal.ID, How: "replaced"}
+	}
+	return nil
 }
 
 func (s *Server) engine(executor control.Executor, probers []control.Prober) *control.Engine {
