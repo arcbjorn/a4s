@@ -62,7 +62,8 @@ func (e *RollbackRequired) Error() string {
 // every deployment before it had a chance to come up.
 func RollbackTarget(goal Goal, world World) (string, bool) {
 	knownGood, recorded := world.KnownGood[goal.Workload.Name]
-	if !recorded || knownGood == goal.Workload.Image {
+	// What a job last served as, before it was one, is nothing to return to.
+	if !recorded || knownGood == goal.Workload.Image || goal.Workload.Schedule != nil {
 		// Nothing better to return to, or the goal already names the version
 		// that was last observed serving.
 		return "", false
@@ -156,6 +157,16 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 		ID: fmt.Sprintf("%s-r%d", descriptor.ID, world.Revision), AgentID: descriptor.ID,
 		GoalID: goal.ID, BasedOnRevision: world.Revision,
 		Reasoning: "retire one allocation that no longer matches the goal, within the availability budget",
+	}
+
+	// A job has no availability to protect. Its copies go when they have ended,
+	// one plan at a time like everything else.
+	if goal.Workload.Schedule != nil {
+		if ended := endedCopies(goal, world); len(ended) > 0 {
+			proposal.Reasoning = fmt.Sprintf("remove %q, which the job no longer needs", ended[0].ID)
+			proposal.Actions = retire(ended[0])
+		}
+		return proposal, nil
 	}
 
 	// A failed rollout is reported rather than silently reversed. Rolling back
