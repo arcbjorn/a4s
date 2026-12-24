@@ -736,7 +736,7 @@ rules on the host would have seen nothing.
 | A new workload whose first command makes connections | Open to the workload it names, by address and by service name. Closed to another workload, and to a private address in spite of a `0.0.0.0/0` rule for that port |
 | Order | The node had the policy before the copy was created |
 | A second replica of the permitted caller | Known to the filtered workload before the replica ran, and let in |
-| Reboot, server not running | The node took the policy from its own file. The filtered workloads came back with their rules. The permitted caller got through and two others did not |
+| Reboot, server not running | The node took the policy from its own file. The filtered workloads came back with their rules. Connections were tried once the server ran again, with the rules of the boot: the permitted caller got through and two others did not |
 | The policy dropped from a goal | The workload was opened without a restart. Right after a server start this waited behind the other goals for about a minute |
 | Node without `nft` | A new workload with a policy was not created, and the goal named the node and the reason. What was running stayed filtered |
 
