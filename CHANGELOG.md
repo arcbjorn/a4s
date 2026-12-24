@@ -146,6 +146,13 @@ stable version and no compatibility guarantee, so everything below is under
 - Set `node_loss` to `wait` for a service of which two copies must never run at
   once. It is still stopped first.
 
+- Replacing a copy no longer reloads Caddy, if the node is given a directory with
+  `--gateway-upstreams`. Every reload could close a connection that had just arrived.
+  The node keeps the addresses of the copies in files, and Caddy reads them for each
+  request. An operator who upgrades adds the option to the node's unit, or runs
+  `scripts/install-beside.sh` again.
+- Caddy avoids an upstream it could not reach for 2 seconds instead of 5, which is less
+  than a request is tried for.
 - A copy no longer fails to start because the host renumbered its own end of the
   network. `systemd-udevd` gives a new interface another hardware address, sometimes
   after the plugin has read it, and the check then refused a network that worked.
