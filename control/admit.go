@@ -104,6 +104,16 @@ func AdmitActionEvidence(action Action, evidence Evidence) error {
 			evidence.Kind, evidence.Target, action.Kind, want)
 	}
 	switch action.Kind {
+	case ActionCreateAllocation:
+		// A node that kept nothing about the run would treat the copy as a
+		// service, and start a finished job again.
+		want := map[string]string{}
+		observeJobTerms(want, action.Job)
+		for _, key := range []string{"slot", "completions", "retries", "deadline"} {
+			if evidence.Observed[key] != want[key] {
+				return fmt.Errorf("%s evidence reports %s %q, not %q", action.Kind, key, evidence.Observed[key], want[key])
+			}
+		}
 	case ActionAbandonAllocation, ActionReclaimAllocation, ActionRemoveAbandoned:
 		// The replacement shares the allocation id, so which node is meant is
 		// what tells the two copies apart.
@@ -131,6 +141,7 @@ func AdmitActionEvidence(action Action, evidence Evidence) error {
 var probeEvidence = map[string][]string{
 	CheckAllocationReady:   {EvidenceAllocationReady},
 	CheckAgentReady:        {EvidenceAgentReady},
+	CheckJobStarted:        {EvidenceJobObserved},
 	CheckRouteReachable:    {EvidenceRouteReachable},
 	CheckAllocationDrained: {EvidenceAllocationDrained, EvidenceAgentDraining},
 }
