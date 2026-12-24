@@ -57,6 +57,7 @@ containerd, networking implementations, model SDKs, and transport libraries.
 | `attest.go` | Node evidence signing and verification |
 | `schedule.go` | Cron parsing and scheduled-run evaluation |
 | `canary.go` | Canary steps, hold durations, and endpoint traffic weights |
+| `launch.go` | How a process starts: command, arguments, environment, files, and what they may not hold |
 | `spread.go` | Failure domains and per-domain replica ceilings |
 | `disruption.go` | Cluster disruption budget and per-target failure backoff |
 | `clusterbudget.go` | Cluster-wide compute, allocation, and agent spend ceilings |
@@ -196,12 +197,16 @@ The node package owns the host mutation trust boundary.
 | `listen.go` / `remote.go` | Node enrollment, the session registry, and short-lived capability issuance |
 | `session.go` / `session_linux.go` | Session limits, dead-peer detection, and the node's reconnect loop |
 | `desired.go` / `supervisor.go` | Durable authorized intent and local reconciliation |
-| `container_runtime.go` | Runtime-neutral action-to-container contract |
+| `container_runtime.go` | Runtime-neutral action-to-container contract, and the launch from the durable record |
+| `files.go` | Configuration, hosts and resolver files bound into containers |
+| `logs.go` | Allocation log rotation |
+| `registry.go` | Which sealed login belongs to which image registry |
 | `containerd_linux.go` | Linux containerd implementation and OCI profile |
 | `containerd_other.go` | Explicit unsupported-platform behavior |
-| `cni_linux.go` / `network.go` | Allocation namespaces and addressing through CNI |
+| `cni_linux.go` / `network.go` | Allocation addressing through CNI, called with `libcni` |
+| `netns_linux.go` | Creating, finding and removing network namespaces |
 | `dns.go` | Node-local resolver serving only the a4s zone, never forwarding |
-| `router.go` / `gateway.go` | Atomic route snapshots applied to the Caddy gateway |
+| `router.go` / `gateway.go` | Routing each action to its capability and serializing allocation changes; atomic route snapshots applied to the Caddy gateway |
 | `firewall.go` | nftables installation of the compiled ruleset |
 | `volume.go` / `snapshot.go` / `backup.go` / `handoff.go` | Fenced volumes, checksummed snapshots, off-host backup, ownership moves |
 | `secret.go` | Node-sealed secret material and tmpfs mounts |
@@ -219,6 +224,7 @@ Dependency direction:
 ```text
 node -> control, internal/fsutil
 node/containerd_linux -> containerd v2 client
+node/cni_linux        -> libcni
 ```
 
 The generic container runtime translates a broad `control.Action` into a much
@@ -369,6 +375,8 @@ it witnesses is replaced along with it.
 | `node/acceptance_denial_test.go` | The denial matrix driven over the real protocol |
 | `node/file_ledger_test.go` | Durable idempotency replay and corruption handling |
 | `node/container_runtime_test.go` | Narrow backend contract and hardened create spec |
+| `node/launch_test.go` | A complete start, and its return after a node restart and a reboot |
+| `node/cni_linux_test.go` | Plugin chains, kept results, and nothing left by a failed attach |
 | `server/apiauth_test.go` | Envelope binding, nonce single-use, and read authentication |
 | `server/standby_test.go` | Follower hash re-derivation and the anchored promotion gate |
 
