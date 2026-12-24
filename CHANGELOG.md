@@ -121,6 +121,12 @@ stable version and no compatibility guarantee, so everything below is under
   judges the calling workload, and ends its connections when the permission goes.
 - The server refuses an answer to `publish_zone` that names another zone than it sent.
 
+### Beside another platform
+
+- `scripts/install-beside.sh` installs a4s on one host that already runs containers, and
+  `scripts/remove-beside.sh` takes it away again.
+- `a4s server --file` accepts an inventory without a goal. Goals can be submitted later.
+
 ### December maintenance
 
 - Build with Go 1.26.12 or later. CI and releases use Go 1.27.5. Updated the
