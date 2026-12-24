@@ -24,6 +24,7 @@ func (g Goal) Clone() Goal {
 	if err := json.Unmarshal(raw, &clone); err != nil {
 		return g
 	}
+	clone.AcceptedAt = g.AcceptedAt
 	return clone
 }
 
