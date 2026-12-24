@@ -93,7 +93,10 @@ type Dispatcher struct {
 	// the difference between a control plane that knows it cannot measure and
 	// one that believes nothing is ready.
 	Observer control.ReadinessObserver
-	mu       sync.Mutex
+	// Jobs starts the copies that run once. A node without it refuses them,
+	// because it would restart a job that has finished.
+	Jobs *Jobs
+	mu   sync.Mutex
 	// leases records the last accepted lease per target so the node can refuse
 	// an envelope that contradicts a live claim. Guarded by mu.
 	leases map[string]heldLease
@@ -190,12 +193,21 @@ func (d *Dispatcher) Dispatch(ctx context.Context, signed SignedAction) (Dispatc
 // execute runs one authorized action. A start goes by the node's record.
 func (d *Dispatcher) execute(ctx context.Context, action control.Action) (control.Evidence, error) {
 	launcher, ok := d.Runtime.(Launcher)
+	if action.Job != nil && (d.Jobs == nil || d.Desired == nil || !ok) {
+		return control.Evidence{}, fmt.Errorf("this node cannot run jobs")
+	}
 	if action.Kind != control.ActionStartAllocation || d.Desired == nil || !ok {
 		return d.Runtime.Execute(ctx, action)
 	}
 	entry, known := d.Desired.Get(action.Target)
 	if !known {
 		return control.Evidence{}, fmt.Errorf("allocation %q was never created on this node", action.Target)
+	}
+	if entry.Job {
+		if d.Jobs == nil {
+			return control.Evidence{}, fmt.Errorf("this node cannot run jobs")
+		}
+		return d.Jobs.Start(ctx, launcher, entry.ID)
 	}
 	return launcher.Launch(ctx, entry)
 }
@@ -231,12 +243,14 @@ func (d *Dispatcher) probe(envelope ActionEnvelope) (DispatchResult, error) {
 	if observed == nil {
 		observed = map[string]string{}
 	}
-	observed["ready"] = fmt.Sprint(ready)
+	observed[target.Verdict()] = fmt.Sprint(ready)
 
 	kind := control.EvidenceAllocationReady
 	switch target.Kind {
 	case control.ProbeAgent:
 		kind = control.EvidenceAgentReady
+	case control.ProbeJob:
+		kind = control.EvidenceJobObserved
 	case control.ProbeRoute:
 		kind = control.EvidenceRouteReachable
 	}
