@@ -602,6 +602,9 @@ The following defects remain open after December maintenance. See the
 
 ## Known implementation constraints
 
+- Every change of a route reloads Caddy, and a connection that arrives in the few
+  milliseconds of a reload can be closed without an answer. An update of a single copy
+  changes its route twice.
 - Go 1.26.12 is the minimum and Go 1.27.5 is the CI and release pin. The
   containerd client is v2.3.8, x/crypto is v0.62.0 and modernc.org/sqlite is
   v1.64.0 (SQLite 3.54.1). The dependency and Go updates grew the unstripped
@@ -824,8 +827,23 @@ static page, public over IPv6.
 The new copy did not start because `systemd-udevd` had changed the hardware address of
 the host's end of its network after the plugin had reported it, so the plugin's check
 refused a network that worked. The check now leaves the host's own addresses out. The
-plugin accepted the recorded network without them on that server. The build with this fix
-has not run there yet.
+plugin accepted the recorded network without them on that server.
+
+| With that fix | Result |
+| --- | --- |
+| a4s replaced by the build with the fix | All 117 requests were answered, and the container stayed |
+| Its page changed five times in a row | Each update ended after 12 to 16 seconds. 791 of 792 requests were answered |
+| The address changed on purpose, 5 ms after it was recorded | Both new copies started. All 475 requests were answered |
+
+After the sixth update within ten minutes the disruption budget held back the removal of
+the stand-in, which is what it is for. Both copies served the new page meanwhile.
+
+The one lost request got no answer at all. Every change of a route gives Caddy a whole
+configuration, and Caddy then opens new listeners and closes the old ones. On an idle
+machine, without a4s, 270 reloads under about 690 connections a second lost 94 of 10387.
+`net.ipv4.tcp_migrate_req=1` ended the resets, which come from Linux dropping what waits on
+a closed listener. Connections that Caddy had just accepted were still closed: 57 of
+10526.
 
 Not tried there: a reboot, and removal, which was tried on an emulated machine only.
 
