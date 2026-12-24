@@ -555,9 +555,13 @@ mechanisms exercised in isolation from the remaining production checks.
   through either path, so a compromised enrolled node cannot mint authority.
 - Kernel-compiled firewall rules and zones. `apply_policy` and `publish_zone`
   are authorized only when their content matches what the kernel itself
-  compiles from all goals that share the node, and node-reported addresses must
-  be IPv4 addresses before they reach any rule. A goal without a policy can
-  only have a ruleset removed that no goal needs.
+  compiles from all goals, and node-reported addresses must be IPv4 addresses
+  before they reach any zone or route. A policy travels as typed permissions. The
+  node checks them and writes the rules, so the server cannot send it a script.
+- Network policy on container traffic. The rules are in each container's own
+  network namespace, before its process starts and after every reboot, without
+  the server. The kernel places no copy of a filtered workload on a node that has
+  not reported the current policy.
 - Scope checks compare action targets with the workload and resources of
   the supplied goal. A workload, a volume and a route host belong to one goal,
   checked when a goal is admitted, so no other goal can act on them.
@@ -585,8 +589,7 @@ mechanisms exercised in isolation from the remaining production checks.
   known-good for the workload at approval time. If signatures are required,
   the replacement needs its own valid attestation before retirement begins.
 - Process, TCP and HTTP readiness observers.
-- CNI and typed network policy adapters. Earlier kernel tests covered
-  ruleset application. Traffic isolation still requires verification.
+- CNI adapters.
 - Single-writer stateful ownership: volumes are generation-fenced durably on the
   node, and handoff is gated step by step on evidence.
 - Fuzzing of scenario validation, model output decoding, approval verification,
@@ -607,10 +610,10 @@ mechanisms exercised in isolation from the remaining production checks.
 
 ### Still required
 
-- Enforce network policy on container traffic. The rules sit on the host's own
-  input and output hooks, which bridged container traffic does not pass.
-- Keep network policy in force across a reboot. A node has no rules until the
-  server has sent them again.
+- Filter workloads that declare no policy, or decide that they may reach the host
+  and the provider's metadata service. Only a declared policy denies anything.
+- Tell callers on another node apart. They arrive through the gateway, so a policy
+  sees the node and not the workload.
 - Verify restart and recovery after effects that precede ledger writes,
   including a lost reply older than the attestation limit.
 - Server authentication during the node handshake. The server signs nothing
