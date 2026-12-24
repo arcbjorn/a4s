@@ -136,8 +136,17 @@ func (c *cli) runServer(args []string) error {
 		return fmt.Errorf("image-signers is required to require signed images")
 	}
 
+	nodeKeys := map[string]ed25519.PublicKey{}
+	if *nodeKeyDir != "" {
+		loaded, err := loadNodeKeys(*nodeKeyDir)
+		if err != nil {
+			return fmt.Errorf("load node keys: %w", err)
+		}
+		nodeKeys = loaded
+	}
+
 	instance, openErr := server.Open(server.Config{
-		EventLog: *eventLog, Base: base, OperatorKeys: operatorKeys,
+		EventLog: *eventLog, Base: base, OperatorKeys: operatorKeys, NodeKeys: nodeKeys,
 		Anchor: *anchorPath, ImageSigners: imageSigners,
 		RequireSignedImages: *requireSignedImages,
 		ClusterCeiling: control.Resources{
@@ -196,10 +205,6 @@ func (c *cli) runServer(args []string) error {
 			slog.String("goal", id), slog.String("reason", reason))
 	}
 	signingKey, err := loadPrivateKey(*signingKeyPath)
-	if err != nil {
-		return err
-	}
-	nodeKeys, err := loadNodeKeys(*nodeKeyDir)
 	if err != nil {
 		return err
 	}
