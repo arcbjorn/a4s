@@ -48,9 +48,26 @@ func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
 	// A queue-backed agent workload is sized by observed demand rather than by a
 	// fixed replica count, bounded by the queue's own worker ceiling.
 	desiredReplicas := desiredReplicas(goal, world)
+	// A job is sized by its run: what is due, less what already succeeded.
+	var job *JobTerms
+	var missing []int
+	if goal.Workload.Schedule != nil {
+		var terms JobTerms
+		terms, missing = missingCopies(goal, world)
+		job, desiredReplicas = &terms, terms.Completions
+		if desiredReplicas > 0 {
+			proposal.Reasoning = fmt.Sprintf("start the run due at %s", terms.Slot.Format(time.RFC3339))
+		}
+	}
 	for replica := 0; replica < desiredReplicas; replica++ {
 		allocationID := AllocationID(goal.Workload.Name, replica)
 		held := world.Allocations[allocationID]
+		// A failed copy waits before it is repeated, and does not hold up the
+		// others of its run.
+		if job != nil && held == nil &&
+			(!slices.Contains(missing, replica) || world.Backoff[allocationID].Active(world.Now())) {
+			continue
+		}
 		// A slot is free only once what held it is gone. Proposing one the
 		// rollout has yet to retire would have the kernel refuse the whole
 		// proposal, and with it the replica that can be created now.
@@ -112,7 +129,7 @@ func (PlacementAgent) Propose(goal Goal, world World) (Proposal, error) {
 			ID: createID, Kind: ActionCreateAllocation, Target: allocationID,
 			Workload: goal.Workload.Name, Node: node.ID, Image: goal.Workload.Image,
 			Replica: replica, Resources: goal.Workload.Resources,
-			Port: goal.Workload.Port, Launch: goal.Workload.LaunchSpec.action(),
+			Port: goal.Workload.Port, Launch: goal.Workload.LaunchSpec.action(), Job: job,
 		}
 		if runtime := goal.Workload.Runtime; runtime != nil {
 			create.Budget = runtime.Budget
@@ -167,7 +184,8 @@ func trimToLimit(proposal *Proposal, first int) bool {
 func unfinished(goal Goal, world World, allocation *Allocation) bool {
 	node := world.Nodes[allocation.Node]
 	return allocation.Phase == AllocationCreated && node.Schedulable() &&
-		allocation.runs(goal.Workload) && nodeAllowed(goal.Constraints, *node)
+		allocation.runs(goal.Workload) && nodeAllowed(goal.Constraints, *node) &&
+		(goal.Workload.Schedule == nil || currentCopy(goal, world, allocation) == nil)
 }
 
 // prepareAndStart appends every step between creating an allocation and it
@@ -234,9 +252,9 @@ func prepareAndStart(proposal *Proposal, goal Goal, world World, allocationID, n
 		})
 		startDeps = append(startDeps, mountID)
 	}
-	// A workload that serves a port needs its own address before it starts,
-	// so replicas on one node do not contend for a host port.
-	if goal.Workload.Port > 0 && held.Address == "" {
+	// Every workload needs its own address before it starts: to be reached
+	// without contending for a host port, and to reach anything itself.
+	if held.Address == "" {
 		attachID := "attach-" + allocationID
 		proposal.Actions = append(proposal.Actions, Action{
 			ID: attachID, Kind: ActionAttachNetwork, Target: allocationID,
@@ -250,15 +268,10 @@ func prepareAndStart(proposal *Proposal, goal Goal, world World, allocationID, n
 		Target: allocationID, Workload: goal.Workload.Name, Node: node,
 		DependsOn: startDeps,
 	})
-	// An agent declares agent readiness, which means provider reachable with
-	// budget remaining, rather than the process-level readiness an ordinary
-	// workload declares.
-	readyKind := CheckAllocationReady
-	if goal.Workload.Runtime != nil {
-		readyKind = CheckAgentReady
-	}
+	// What counts as started depends on the kind of workload: an agent has to
+	// reach its provider with budget remaining, and a job only has to have run.
 	proposal.ExpectedEvidence = append(proposal.ExpectedEvidence,
-		Check{Kind: readyKind, Target: allocationID, Want: "true"})
+		Check{Kind: startCheck(goal), Target: allocationID, Want: "true"})
 }
 
 func selectNode(goal Goal, world World, reserved map[string]Resources,
