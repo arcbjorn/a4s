@@ -39,6 +39,9 @@ type NetworkBackend interface {
 	// this explicitly, and it is how the node detects a namespace that was
 	// torn down underneath it.
 	Check(context.Context, string) (NetworkAttachment, error)
+	// Namespace returns the path of the allocation's network namespace, or
+	// nothing when it has none now. It asks no plugin and may be called often.
+	Namespace(string) string
 	Close() error
 }
 
@@ -150,6 +153,14 @@ func (n *Network) Attachment(ctx context.Context, allocation string) (NetworkAtt
 		return NetworkAttachment{}, fmt.Errorf("node has no network capability")
 	}
 	return n.backend.Check(ctx, allocation)
+}
+
+// Namespace returns where an allocation's network namespace is, or nothing.
+func (n *Network) Namespace(allocation string) string {
+	if n == nil || n.backend == nil {
+		return ""
+	}
+	return n.backend.Namespace(allocation)
 }
 
 func (n *Network) Close() error {
@@ -350,6 +361,12 @@ func (m *MemoryNetwork) Check(_ context.Context, allocation string) (NetworkAtta
 	}
 	attachment.AlreadyAttached = true
 	return attachment, nil
+}
+
+func (m *MemoryNetwork) Namespace(allocation string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.attachments[allocation].Namespace
 }
 
 func (m *MemoryNetwork) Close() error { return nil }
