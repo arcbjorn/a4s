@@ -401,6 +401,8 @@ func (b *containerdBackend) Inspect(ctx context.Context, id string) (BackendStat
 		Running:  status.Status == containerd.Running,
 		PID:      task.Pid(),
 		ExitCode: status.ExitStatus,
+		Exited:   status.Status == containerd.Stopped,
+		ExitedAt: status.ExitTime,
 	}, nil
 }
 
