@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/eventlog"
@@ -66,7 +67,16 @@ func (c *cli) plan(args []string) error {
 		if err != nil {
 			return err
 		}
-		world = projector.World()
+		world = projector.World().At(time.Now())
+		// The server knows since when a schedule has been standing, and a run
+		// that was missed since then is due.
+		events, err := store.ReplayEvents()
+		if err != nil {
+			return err
+		}
+		if standing := control.StandingGoal(events, scenario.Goal.ID); standing != nil {
+			scenario.Goal = scenario.Goal.AcceptedAfter(standing, time.Now())
+		}
 	}
 
 	kernel := control.Kernel{Policy: control.DefaultPolicy()}
