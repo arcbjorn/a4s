@@ -268,7 +268,8 @@ func (b *brokenNetwork) Detach(context.Context, string) (bool, error) { return f
 func (b *brokenNetwork) Check(context.Context, string) (NetworkAttachment, error) {
 	return NetworkAttachment{}, errors.New("no attachment")
 }
-func (b *brokenNetwork) Close() error { return nil }
+func (b *brokenNetwork) Namespace(string) string { return "" }
+func (b *brokenNetwork) Close() error            { return nil }
 
 // Released addresses must be reused, or a node exhausts its subnet after one
 // range's worth of lifetime attaches with nothing running.
