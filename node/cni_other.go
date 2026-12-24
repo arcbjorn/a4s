@@ -13,6 +13,7 @@ type CNIConfig struct {
 	NetworkName  string
 	Subnet       string
 	NamespaceDir string
+	CacheDir     string
 	Timeout      time.Duration
 }
 
