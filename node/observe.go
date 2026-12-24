@@ -93,7 +93,7 @@ func (o *RegistryObserver) ObserveReadiness(target control.ProbeTarget) (bool, m
 	if err != nil {
 		return false, nil, err
 	}
-	return evidence.Observed["ready"] == "true", evidence.Observed, nil
+	return evidence.Observed[target.Verdict()] == "true", evidence.Observed, nil
 }
 
 // executorFor returns an executor bound to the node's current session, on the
