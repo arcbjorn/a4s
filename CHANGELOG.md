@@ -6,6 +6,38 @@ stable version and no compatibility guarantee, so everything below is under
 
 ## Unreleased
 
+### Starting real services
+
+- A goal can say how its process starts: `command`, `args`, `env` and `files`.
+  Changing one replaces the allocation. None of them may hold a secret, and
+  validation refuses the obvious cases.
+- `create_allocation` records the allocation and builds nothing. The container
+  is built at the start, from that record. Previously it was built first, so a
+  workload ran without its network, volumes and secrets while every action
+  reported success. A start with something missing is now refused.
+- The node starts an exited task again, builds a container that is gone, and
+  brings everything back after a reboot, all without the server and at the
+  address each allocation had. An exited task previously stayed down.
+- Networks work on a real host. The node creates the namespaces, runs whole
+  plugin chains through `libcni`, and finds attachments again after its own
+  restart. The node unit no longer has settings that hid the namespaces from
+  containerd, and may listen on port 53.
+- Readiness probes of a service with a port reach it. The node command had left
+  the network out of its observer, so such a service never became ready.
+- Containers get `/etc/hosts` and `/etc/resolv.conf`. The a4s resolver refuses
+  names outside its zone, on which clients ask the next server, and no longer
+  denies a name that exists when asked for its IPv6 address.
+- Secret files can be read by images that do not run as root. The directory
+  above them is closed to everyone else.
+- Private registries: `--registry-logins` maps a host to a login sealed to the
+  node.
+- Allocation logs are rotated.
+- A node accepts the next plan of the same goal at once. It used to refuse it
+  until the previous plan's envelope expired, which added up to a minute to
+  every update and every retry.
+- Behaviour to check in existing goals: a create action must carry the goal's
+  port and launch settings, so a plan made by an older build is refused.
+
 ### December maintenance
 
 - Build with Go 1.26.12 or later. CI and releases use Go 1.27.5. Updated the
