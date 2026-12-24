@@ -11,7 +11,7 @@ import (
 // and has to report it.
 const Unverified = "unverified"
 
-// Why a node that was sent a ruleset does not enforce it.
+// Why a node that was sent a policy does not enforce it.
 const (
 	FirewallAbsent    = "absent"
 	FirewallRehearses = "rehearses"
@@ -51,42 +51,59 @@ func (e *PolicyUnenforced) Error() string {
 		e.Node, why, e.Workload)
 }
 
-// nodePolicy renders the one ruleset a node should have, from the policy of
-// every goal with a workload on it. The network agent proposes it and the
-// kernel renders it again to authorize the proposal, so both sides must derive
-// it identically; that is why it lives in one place.
+// nodePolicy renders the one policy a node should enforce, from every goal that
+// declares one. The network agent proposes it and the kernel renders it again to
+// authorize the proposal, so both sides must derive it identically; that is why
+// it lives in one place.
 //
-// The second result reports whether any policy applies on that node. If none
-// does, the ruleset removes what an earlier one installed.
-func nodePolicy(goal Goal, world World, node string) (CompiledPolicy, bool, error) {
+// It holds the workloads that do not run on this node as well. A copy placed
+// here is then filtered before its process starts, and where copies run changes
+// nothing about what the nodes hold.
+func nodePolicy(goal Goal, world World, node string) (CompiledPolicy, error) {
 	goals := world.sharing(goal)
 	ports := WorkloadPorts(goals)
 	var policies []NetworkPolicy
 	for _, each := range goals {
-		if each.Workload.Policy == nil || len(localAddresses(world, each.Workload.Name, node)) == 0 {
+		if each.Workload.Policy == nil {
 			continue
 		}
 		policy := *each.Workload.Policy
 		policy.Workload = each.Workload.Name
 		if _, err := CompilePolicies(world, ports, []NetworkPolicy{policy}, node); err != nil {
 			if each.Workload.Name == goal.Workload.Name {
-				return CompiledPolicy{}, false, err
+				return CompiledPolicy{}, err
 			}
 			// Another goal's mistake must not keep this one from being
-			// filtered. Without rules of its own that workload is denied.
-			continue
+			// filtered, nor open that workload: it is denied everything.
+			policy = NetworkPolicy{Workload: each.Workload.Name}
 		}
 		policies = append(policies, policy)
 	}
-	if len(policies) == 0 {
-		return CompiledPolicy{Node: node, Table: PolicyTable, Rules: []string{
-			// Added first, so that removing it also succeeds where it is gone.
-			fmt.Sprintf("add table inet %s", PolicyTable),
-			fmt.Sprintf("delete table inet %s", PolicyTable),
-		}}, false, nil
+	return CompilePolicies(world, ports, policies, node)
+}
+
+// checkFiltered refuses to put a copy of a workload with a policy on a node that
+// does not hold the current one. The node installs the rules before the process
+// starts, so a copy that gets past this is never open, not even for a moment.
+func checkFiltered(goal Goal, world World, id string) error {
+	if goal.Workload.Policy == nil {
+		return nil
 	}
-	compiled, err := CompilePolicies(world, ports, policies, node)
-	return compiled, true, err
+	node := world.Nodes[id]
+	if node == nil {
+		return fmt.Errorf("node %q does not exist", id)
+	}
+	if node.FirewallMissing != "" {
+		return &PolicyUnenforced{Workload: goal.Workload.Name, Node: id, Why: node.FirewallMissing}
+	}
+	compiled, err := nodePolicy(goal, world, id)
+	if err != nil {
+		return fmt.Errorf("network policy of workload %q: %w", goal.Workload.Name, err)
+	}
+	if node.PolicyFingerprint != compiled.Fingerprint() {
+		return fmt.Errorf("node %q does not hold the current network policy yet", id)
+	}
+	return nil
 }
 
 // policedNodes lists the reachable nodes that run a copy of this goal's
@@ -94,8 +111,15 @@ func nodePolicy(goal Goal, world World, node string) (CompiledPolicy, bool, erro
 func policedNodes(goal Goal, world World) []string {
 	var nodes []string
 	for id, node := range world.Nodes {
-		if node.Healthy && len(localAddresses(world, goal.Workload.Name, id)) > 0 {
-			nodes = append(nodes, id)
+		if !node.Healthy {
+			continue
+		}
+		for _, allocation := range world.Allocations {
+			if allocation.Workload == goal.Workload.Name && allocation.Node == id &&
+				allocation.Phase != AllocationStopped {
+				nodes = append(nodes, id)
+				break
+			}
 		}
 	}
 	slices.Sort(nodes)
@@ -103,14 +127,14 @@ func policedNodes(goal Goal, world World) []string {
 }
 
 // policyEnforced reports whether every reachable node running this goal's
-// workload has reported installing the ruleset the goals imply now. A goal that
+// workload has reported enforcing the policy the goals imply now. A goal that
 // declares no policy asks for nothing.
 func policyEnforced(goal Goal, world World) bool {
 	if goal.Workload.Policy == nil {
 		return true
 	}
 	for _, id := range policedNodes(goal, world) {
-		compiled, _, err := nodePolicy(goal, world, id)
+		compiled, err := nodePolicy(goal, world, id)
 		if err != nil || world.Nodes[id].PolicyFingerprint != compiled.Fingerprint() {
 			return false
 		}
