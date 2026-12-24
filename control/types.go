@@ -33,6 +33,9 @@ type WorkloadSpec struct {
 	Resources  Resources `json:"resources"`
 	Privileged bool      `json:"privileged,omitempty"`
 	Stateful   bool      `json:"stateful,omitempty"`
+	// LaunchSpec is how the process starts. Its fields sit directly on the
+	// workload: command, args, env, and files.
+	LaunchSpec
 	// Secrets names material this workload needs. Only references appear here.
 	Secrets []SecretRef `json:"secrets,omitempty"`
 	// Volumes names durable storage this workload needs. A workload declaring
@@ -557,15 +560,21 @@ func (n *Node) CanReach(provider string, now time.Time) bool {
 }
 
 type Allocation struct {
-	ID        string          `json:"id"`
-	Workload  string          `json:"workload"`
-	Replica   int             `json:"replica"`
-	Node      string          `json:"node"`
-	Image     string          `json:"image"`
-	Resources Resources       `json:"resources"`
-	Phase     AllocationPhase `json:"phase"`
-	Ready     bool            `json:"ready"`
-	Stateful  bool            `json:"stateful,omitempty"`
+	ID        string    `json:"id"`
+	Workload  string    `json:"workload"`
+	Replica   int       `json:"replica"`
+	Node      string    `json:"node"`
+	Image     string    `json:"image"`
+	Resources Resources `json:"resources"`
+	// Port is the port the node was told this allocation serves. Zero means it
+	// serves none, or was recorded before nodes reported it.
+	Port int `json:"port,omitempty"`
+	// Launch is the fingerprint of the launch settings this allocation was
+	// created with. Empty means the image's own.
+	Launch   string          `json:"launch,omitempty"`
+	Phase    AllocationPhase `json:"phase"`
+	Ready    bool            `json:"ready"`
+	Stateful bool            `json:"stateful,omitempty"`
 	// Volumes records the volumes attached to this allocation, with the
 	// generation each was attached at. A generation mismatch means this
 	// allocation has been fenced and must not write.
@@ -605,6 +614,15 @@ type Allocation struct {
 	// projection holds capability names and scopes, never the credentials the
 	// node resolves them to.
 	Tools []ToolGrant `json:"tools,omitempty"`
+}
+
+// runs reports whether this allocation was created from what the workload asks
+// for now. Every decision about whether a copy counts, has drifted, or may be
+// finished goes through here, so a new part of a workload cannot be forgotten
+// in one of them.
+func (a *Allocation) runs(w WorkloadSpec) bool {
+	return a.Workload == w.Name && a.Image == w.Image && a.Resources == w.Resources &&
+		a.Launch == w.LaunchSpec.Fingerprint() && (a.Port == 0 || a.Port == w.Port)
 }
 
 // Exhausted reports whether this allocation has consumed its budget.
@@ -859,6 +877,10 @@ type Action struct {
 	Resources Resources  `json:"resources,omitempty"`
 	Port      int        `json:"port,omitempty"`
 	Exposure  string     `json:"exposure,omitempty"`
+	// Launch is how a create_allocation action starts the workload's process.
+	// It travels with the reservation so the node holds everything it needs to
+	// start the container again without the server.
+	Launch *LaunchSpec `json:"launch,omitempty"`
 	// Volume names the volume this action operates on.
 	Volume *VolumeRef `json:"volume,omitempty"`
 	// Snapshot names the snapshot to restore from.
