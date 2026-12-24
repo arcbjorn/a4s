@@ -41,7 +41,7 @@ rm -f /etc/systemd/system/a4s-{node,server,caddy,containerd}.service /etc/system
 systemctl daemon-reload
 systemctl reset-failed 'a4s*' 2>/dev/null
 rm -rf --one-file-system /opt/a4s /etc/a4s /etc/a4s-server /var/lib/a4s /var/lib/a4s-server \
-	/var/lib/a4s-containerd /var/lib/a4s-caddy /var/log/a4s /run/a4s /run/a4s-containerd /var/lib/cni/networks/a4s0
+	/var/lib/a4s-containerd /var/lib/a4s-caddy /var/log/a4s /run/a4s /run/a4s-gateway /run/a4s-containerd /var/lib/cni/networks/a4s0
 rmdir /sys/fs/cgroup/a4s 2>/dev/null
 userdel a4s 2>/dev/null
 userdel a4s-caddy 2>/dev/null
