@@ -19,11 +19,11 @@ The text below describes `acd6926` and stays as it was. The first finding,
 [assemble the workload before starting it](#1-assemble-the-workload-before-starting-it),
 has been repaired since. So has the second,
 [one owner and a precise success condition](#2-give-each-workload-one-owner-and-a-precise-success-condition),
-and the part of the fourth that concerns shared names and rules. No test was
-changed for it. The suite stands at **13 passes and 3 failures**:
-`CordonDuringPullPreventsNewPlacement`, `RouteEvidenceRequiresServingEndpoint`
-and `ScheduledJobWaitsUntilDue`. The recommendation to hold migration has not
-changed.
+the third, [authorization across the dispatch interval](#3-preserve-authorization-across-the-dispatch-interval),
+the schedule gap of the fifth, and the fourth except for the firewall. No test was
+changed for it. **All 16 checks pass**, and CI runs them. The recommendation to
+hold migration has not changed: the checks cover what this review could reproduce,
+and the firewall, a second node and the release gates below are still open.
 
 | Part of the repair | Where |
 | --- | --- |
@@ -38,6 +38,11 @@ changed.
 | A dry run, no firewall and no resolver never count as installed | `control/projection.go`, `node/router.go` |
 | What a node installed is asked for again in every session | `ObserveSessions` in `server/server.go` |
 | Live reads are judged at the present time | `View` in `server/server.go` |
+| Each further action of a plan is authorized again before it is sent | `control/standing.go` |
+| A route names the ready copies, and counts once a request was answered | `control/route.go`, `Check` in `node/gateway.go` |
+| Tailnet hosts answer the tailnet only | `render` in `node/gateway.go` |
+| Routes survive a restart of the node and of Caddy | `Reassert` in `node/router.go` |
+| Jobs run when due, once, and end with their exit code | `control/job.go`, `node/job.go` |
 
 The source links in the findings point at current files. Line numbers have
 moved since.
