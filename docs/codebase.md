@@ -53,7 +53,7 @@ containerd, networking implementations, model SDKs, and transport libraries.
 | `rollout.go` | Drift retirement, availability floor, and rollback resolution |
 | `probe.go` | Readiness declarations and observation freshness |
 | `directory.go` / `resolve.go` | Service discovery and cluster-wide name zones |
-| `netpolicy.go` | Typed network intent compiled toward nftables |
+| `netpolicy.go` | Typed network intent compiled to permissions for a node |
 | `shared.go` | One node's names and rules, computed from every goal |
 | `ownership.go` | Which goal a workload, a volume or a host belongs to |
 | `attest.go` | Node evidence signing and verification |
@@ -213,7 +213,7 @@ The node package owns the host mutation trust boundary.
 | `netns_linux.go` | Creating, finding and removing network namespaces |
 | `dns.go` | Node-local resolver serving only the a4s zone, never forwarding |
 | `router.go` / `gateway.go` | Routing each action to its capability and serializing allocation changes; atomic route snapshots applied to the Caddy gateway |
-| `firewall.go` | nftables installation of the compiled ruleset |
+| `firewall.go` | nftables rules in each container's network namespace, before its process starts |
 | `volume.go` / `snapshot.go` / `backup.go` / `handoff.go` | Fenced volumes, checksummed snapshots, off-host backup, ownership moves |
 | `secret.go` | Node-sealed secret material and tmpfs mounts |
 | `database.go` / `postgres.go` | Engine-consistent database backup and readiness |
