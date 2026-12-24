@@ -358,6 +358,14 @@ func TestIncompleteAllocationIsNotStarted(t *testing.T) {
 			t.Errorf("%s: a container was built or started anyway", name)
 		}
 	}
+	// The reason reaches whoever asked, or nobody finds out why it does not start.
+	unreachable := entry
+	unreachable.Probe.Port = 8080
+	containers := NewContainerRuntime(&fakeBackend{})
+	containers.NetworkFault = func(string) error { return errors.New("the check said no") }
+	if _, err := containers.Launch(context.Background(), unreachable); err == nil || !strings.Contains(err.Error(), "the check said no") {
+		t.Errorf("the reason was lost: %v", err)
+	}
 	// The same through the node's capabilities, when one of them is missing.
 	for name, change := range map[string]func(*DesiredAllocation){
 		"network": func(e *DesiredAllocation) { e.Probe.Port = 8080 },
