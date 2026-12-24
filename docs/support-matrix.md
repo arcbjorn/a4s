@@ -10,9 +10,9 @@ run by hand; it does not imply production readiness. See
 | Component | Version | Notes |
 | --- | --- | --- |
 | Go | 1.26.12 or later | CI and release builds use the patch level in `.go-version`. |
-| containerd | 2.3.x | The node uses the official v2 Go client. v1 is not supported: the client API differs. |
+| containerd | 2.3.x, 2.4.x | The node uses the official v2 Go client. A service, its restart and a reboot were run by hand on 2.4.4. v1 is not supported: the client API differs. |
 | runc | 1.1 or later | Whatever containerd is configured to use. a4s does not invoke runc directly. |
-| CNI plugins | 1.4 or later | The node writes a `bridge` network configuration with `host-local` IPAM and invokes the plugin binaries in `--cni-bin`. |
+| CNI plugins | 1.4 or later | The node invokes the plugin binaries in `--cni-bin` through `libcni`, with its own `bridge` and `host-local` configuration unless `--cni-conf` has one. The bridge plugin needs `iptables` or `nft` for outbound NAT. Run by hand with 1.10.0. |
 | nftables | 1.0 or later | Only when `--nft` is set. The compiled ruleset uses `inet` tables and `ct state` matching. |
 | Caddy | 2.7 or later | Only when `--gateway-admin` is set. The node drives the admin API. Weighted upstreams need the `weighted_round_robin` policy. |
 | git | 2.30 or later | Only when `--git-remote` is set. The server invokes the binary; there is no shell involved and every call is timed out. |
