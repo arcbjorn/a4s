@@ -36,20 +36,24 @@ StateDirectory=a4s
 StateDirectoryMode=0700
 LogsDirectory=a4s/allocations
 
-ProtectHome=true
+# Do not add a setting that gives this unit a mount namespace of its own, such
+# as PrivateTmp, PrivateMounts, ProtectSystem, ProtectHome, ProtectKernelLogs,
+# ProtectKernelTunables, ReadOnlyPaths, or InaccessiblePaths. The node binds each
+# allocation's network namespace to a file under /run/a4s/netns. That bind is a
+# mount, so containerd has to share the node's view of the host's mounts. With a
+# separate view every container that has a network fails to start.
 NoNewPrivileges=true
 RestrictRealtime=true
 RestrictSUIDSGID=true
 LockPersonality=true
-ProtectKernelLogs=true
 ProtectClock=true
 ProtectHostname=true
 SystemCallArchitectures=native
 
 # CAP_NET_ADMIN for namespaces and nftables, CAP_SYS_ADMIN for mounts and the
-# runtime. Everything else is dropped, so a compromised node cannot reach
+# runtime, CAP_NET_BIND_SERVICE for the resolver's port 53. Everything else is dropped, so a compromised node cannot reach
 # capabilities its job never needs.
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_ADMIN CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_SETUID CAP_SETGID CAP_MKNOD CAP_AUDIT_WRITE
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_SYS_ADMIN CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_SETUID CAP_SETGID CAP_MKNOD CAP_AUDIT_WRITE
 
 [Install]
 WantedBy=multi-user.target
