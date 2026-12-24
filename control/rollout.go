@@ -1,6 +1,7 @@
 package control
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -225,6 +226,20 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 		return proposal, fmt.Errorf(
 			"stopping %q would leave %d ready replicas, below the availability floor of %d",
 			candidate.ID, available-1, floor)
+	}
+
+	// A copy whose successor could be started nowhere is worth more than none.
+	if goal.Workload.Policy != nil && candidate.Replica < authorizedReplicas(goal, world) {
+		node := world.Nodes[candidate.Node]
+		if node.FirewallMissing == "" && checkFiltered(goal, world, node.ID) != nil {
+			// The network agent asks this node first, and its answer may be
+			// that it filters nothing.
+			return proposal, nil
+		}
+		_, err := selectNode(goal, world, nil, nil, nil)
+		if unfiltered := (*PolicyUnenforced)(nil); errors.As(err, &unfiltered) {
+			return proposal, err
+		}
 	}
 
 	// An agent instance holding a task must finish it before it stops. Killing it
