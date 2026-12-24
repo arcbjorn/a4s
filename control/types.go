@@ -6,7 +6,10 @@
 package control
 
 import (
+	"fmt"
 	"math"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -369,6 +372,8 @@ type World struct {
 	// retries is what an engine lets its agents see of the actions that keep
 	// failing. It is not an observation and is never part of a projection.
 	retries *Retries
+	// goals are the accepted goals that share this world's nodes. See WithGoals.
+	goals []Goal
 	// ObservedAt is the time this snapshot represents. Freshness checks compare
 	// perishable observations against it, so evaluation is deterministic and
 	// does not depend on a hidden call to the system clock.
@@ -506,11 +511,17 @@ type Node struct {
 	// ZoneFingerprint is the digest of the service zone this node's resolver
 	// last accepted. Comparing it against the zone the world currently implies
 	// is what stops the network agent from republishing an unchanged zone every
-	// round.
+	// round. It is Unverified once the node has connected again, because a
+	// resolver starts empty.
 	ZoneFingerprint string `json:"zone_fingerprint,omitempty"`
 	// PolicyFingerprint is the digest of the nftables ruleset this node last
 	// installed, used the same way as ZoneFingerprint.
 	PolicyFingerprint string `json:"policy_fingerprint,omitempty"`
+	// ResolverMissing records that the node was sent a zone and serves no names.
+	// FirewallMissing records why it does not enforce a ruleset it was sent.
+	// Both are asked again after the node has connected again.
+	ResolverMissing bool   `json:"resolver_missing,omitempty"`
+	FirewallMissing string `json:"firewall_missing,omitempty"`
 	// Providers records which model providers this node can currently reach, as
 	// an observed fact rather than a configured intent. Provider egress is a
 	// scheduling constraint for agent workloads in the same way a pinned image
@@ -582,6 +593,10 @@ type Allocation struct {
 	// Secrets records the secret versions mounted for this allocation. Versions
 	// only: the world projection never holds secret material.
 	Secrets map[string]string `json:"secrets,omitempty"`
+	// Mounts records where each secret and volume sits inside the container, by
+	// secretKey or volumeKey. An attachment has no entry if it was reported
+	// before nodes said so, and is then taken to be where the goal wants it.
+	Mounts map[string]string `json:"mounts,omitempty"`
 	// Address is the allocation's own IP, assigned by CNI. Each allocation has
 	// its own network namespace, so replicas of one workload can run on the
 	// same node without contending for a host port.
@@ -614,15 +629,123 @@ type Allocation struct {
 	// projection holds capability names and scopes, never the credentials the
 	// node resolves them to.
 	Tools []ToolGrant `json:"tools,omitempty"`
+	// Envelope is the fingerprint of that grant, empty if the node did not
+	// report one.
+	Envelope string `json:"envelope,omitempty"`
 }
 
-// runs reports whether this allocation was created from what the workload asks
-// for now. Every decision about whether a copy counts, has drifted, or may be
-// finished goes through here, so a new part of a workload cannot be forgotten
-// in one of them.
+// runs reports whether this allocation is what the workload asks for now.
+// Every decision about whether a copy counts, has drifted, or may be finished
+// goes through here, so a new part of a workload cannot be forgotten in one of
+// them. TestEveryWorkloadChangeIsNoticed goes through the fields one by one.
 func (a *Allocation) runs(w WorkloadSpec) bool {
 	return a.Workload == w.Name && a.Image == w.Image && a.Resources == w.Resources &&
-		a.Launch == w.LaunchSpec.Fingerprint() && (a.Port == 0 || a.Port == w.Port)
+		a.Launch == w.LaunchSpec.Fingerprint() && (a.Port == 0 || a.Port == w.Port) &&
+		a.holds(w) && a.bounded(w.Runtime)
+}
+
+// holds reports whether the allocation has the secrets and volumes the workload
+// asks for, where it asks for them, and no others.
+//
+// One that has not started can still be given what is missing or outdated, so
+// for it only what nobody asks for any more is a difference: nothing takes an
+// attachment away from a copy that stays.
+func (a *Allocation) holds(w WorkloadSpec) bool {
+	secrets, volumes := make(map[string]bool), make(map[string]bool)
+	for _, ref := range w.Secrets {
+		secrets[ref.Name] = true
+		if a.Phase != AllocationCreated && !a.hasSecret(ref) {
+			return false
+		}
+	}
+	for _, ref := range w.Volumes {
+		volumes[ref.Name] = true
+		if a.Phase != AllocationCreated && !a.hasVolume(ref) {
+			return false
+		}
+	}
+	for name := range a.Secrets {
+		if !secrets[name] {
+			return false
+		}
+	}
+	for name := range a.Volumes {
+		if !volumes[name] {
+			return false
+		}
+	}
+	return true
+}
+
+// hasSecret and hasVolume report whether one attachment is there as declared.
+// Neither looks at who may write a volume now, which the volume itself says.
+func (a *Allocation) hasSecret(ref SecretRef) bool {
+	return a.Secrets[ref.Name] == ref.Version && a.mountedAt(secretKey(ref.Name), secretMount(ref))
+}
+
+func (a *Allocation) hasVolume(ref VolumeRef) bool {
+	_, held := a.Volumes[ref.Name]
+	return held && a.mountedAt(volumeKey(ref.Name), volumeMount(ref))
+}
+
+func (a *Allocation) mountedAt(key, want string) bool {
+	at, known := a.Mounts[key]
+	return !known || at == want
+}
+
+// bounded reports whether an agent allocation holds the ceiling and the tools
+// its runtime declares now. Lowering either one has to reach the copies that
+// already run, or it limits nothing.
+func (a *Allocation) bounded(runtime *AgentRuntime) bool {
+	if runtime == nil {
+		return true
+	}
+	return (a.Budget.IsZero() || a.Budget == runtime.Budget) &&
+		(a.Envelope == "" || a.Envelope == ToolFingerprint(runtime.Tools))
+}
+
+func secretKey(name string) string { return "secret:" + name }
+func volumeKey(name string) string { return "volume:" + name }
+
+func secretMount(ref SecretRef) string { return ref.MountPath }
+
+func volumeMount(ref VolumeRef) string {
+	if ref.ReadOnly {
+		return ref.MountPath + " (read-only)"
+	}
+	return ref.MountPath
+}
+
+// ObserveSecret and ObserveVolume add to evidence where an attachment sits in
+// the container, so that a goal moving it can be told from one that does not.
+func ObserveSecret(observed map[string]string, ref SecretRef) {
+	observed["mounted_at"] = secretMount(ref)
+}
+
+func ObserveVolume(observed map[string]string, ref VolumeRef) {
+	observed["mounted_at"] = volumeMount(ref)
+}
+
+// mounted records where evidence says an attachment sits.
+func (a *Allocation) mounted(key, at string) {
+	if at == "" {
+		delete(a.Mounts, key)
+		return
+	}
+	if a.Mounts == nil {
+		a.Mounts = make(map[string]string)
+	}
+	a.Mounts[key] = at
+}
+
+// ToolFingerprint identifies a tool envelope, whatever order it is written in.
+func ToolFingerprint(tools []ToolGrant) string {
+	lines := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		lines = append(lines, fmt.Sprintf("%q %q %t", tool.Name, tool.Scope, tool.Mutating))
+	}
+	slices.Sort(lines)
+	return digestOf(strings.Join(lines, "\n"))
 }
 
 // Exhausted reports whether this allocation has consumed its budget.
@@ -767,6 +890,9 @@ type AgentDescriptor struct {
 	// looks after is not part of any goal: a node being drained, or the copies a
 	// returned node still runs, leave every goal satisfied.
 	Upkeep bool `json:"upkeep,omitempty"`
+	// Shared marks an agent whose proposals are computed from the workloads of
+	// every goal, so all of them have to be freshly measured before it is asked.
+	Shared bool `json:"shared,omitempty"`
 }
 
 type Agent interface {
