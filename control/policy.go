@@ -1146,12 +1146,9 @@ func validateStopAllocation(goal Goal, world World, action Action) error {
 		if err := checkLastCopy(goal, world, allocation); err != nil {
 			return err
 		}
-		if err := checkRelieved(goal, world, allocation); err != nil {
-			return err
-		}
 	}
 
-	return nil
+	return checkRelieved(goal, world, allocation)
 }
 
 func validateDeleteAllocation(goal Goal, world World, action Action) error {
