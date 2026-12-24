@@ -70,6 +70,7 @@ func DefaultPolicy() Policy {
 			},
 			"network-agent": {
 				ActionPublishRoute: true,
+				ActionRemoveRoute:  true,
 				// Compiling and applying firewall policy is network work, and it
 				// belongs with the agent that already owns reachability.
 				ActionApplyPolicy: true,
@@ -289,6 +290,7 @@ var actionValidators = map[ActionKind]func(Goal, World, Action) error{
 	ActionStopAllocation:   validateStopAllocation,
 	ActionDeleteAllocation: validateDeleteAllocation,
 	ActionPublishRoute:     validatePublishRoute,
+	ActionRemoveRoute:      validateRemoveRoute,
 	ActionCordonNode:       validateCordonNode,
 	ActionUncordonNode:     validateUncordonNode,
 
@@ -305,7 +307,35 @@ func validateAction(goal Goal, world World, action Action) error {
 	if err := checkActionScope(goal, world, action); err != nil {
 		return err
 	}
+	if err := checkInService(world, action); err != nil {
+		return err
+	}
 	return validator(goal, world, action)
+}
+
+// placing are the steps that end in a new copy running on a node.
+var placing = map[ActionKind]bool{
+	ActionPullImage:        true,
+	ActionCreateAllocation: true,
+	ActionCreateVolume:     true,
+	ActionAttachVolume:     true,
+	ActionMountSecret:      true,
+	ActionGrantTools:       true,
+	ActionAttachNetwork:    true,
+	ActionStartAllocation:  true,
+}
+
+// checkInService refuses every step of a placement on a cordoned node.
+//
+// Refusing only the create would leave a copy that was created just before the
+// cordon to be prepared and started after it, on a machine that somebody is
+// waiting to see empty. It is refused here and not only in the agent, because a
+// cordon that only the proposing agent respected would be advisory.
+func checkInService(world World, action Action) error {
+	if node := world.Nodes[action.Node]; placing[action.Kind] && node != nil && node.Cordoned {
+		return fmt.Errorf("node %q is cordoned: %s", action.Node, node.CordonReason)
+	}
+	return nil
 }
 
 // allocationScoped are the actions whose target is an existing allocation.
@@ -407,12 +437,6 @@ func validateCreateAllocation(goal Goal, world World, action Action) error {
 	if !ok || !node.Healthy {
 		return fmt.Errorf("node %q is missing or unhealthy", action.Node)
 	}
-	if node.Cordoned {
-		// Refused here and not only in the agent. A cordon that only the
-		// proposing agent respected would be advisory, and the whole point of
-		// draining a node is that nothing lands on it while it empties.
-		return fmt.Errorf("node %q is cordoned: %s", action.Node, node.CordonReason)
-	}
 	if !nodeAllowed(goal.Constraints, *node) {
 		return fmt.Errorf("node %q violates placement constraints", action.Node)
 	}
@@ -465,11 +489,6 @@ func validateCreateVolume(goal Goal, world World, action Action) error {
 	node, ok := world.Nodes[action.Node]
 	if !ok || !node.Healthy {
 		return fmt.Errorf("node %q is missing or unhealthy", action.Node)
-	}
-	if node.Cordoned {
-		// New durable state must not land on a node that is being emptied, or
-		// the drain would never finish.
-		return fmt.Errorf("node %q is cordoned: %s", action.Node, node.CordonReason)
 	}
 	if existing, exists := world.Volumes[action.Volume.Name]; exists && existing.Node != action.Node {
 		// Creating the same volume on a second node would silently produce
@@ -1141,34 +1160,6 @@ func validateDeleteAllocation(goal Goal, world World, action Action) error {
 	return nil
 }
 
-func validatePublishRoute(goal Goal, world World, action Action) error {
-	if goal.Route == nil {
-		return fmt.Errorf("goal does not request a route")
-	}
-	if action.Target != goal.Route.Host || action.Port != goal.Route.Port || action.Exposure != goal.Route.Exposure {
-		return fmt.Errorf("route differs from goal")
-	}
-	if action.Workload != goal.Workload.Name {
-		return fmt.Errorf("workload differs from goal")
-	}
-	// A host already routed to another workload is not this goal's to take.
-	// Republishing would silently move live traffic, and a tailnet goal that
-	// needs no approval could capture a public host another goal was approved
-	// for.
-	if existing, ok := world.Routes[action.Target]; ok && existing.Workload != "" &&
-		existing.Workload != goal.Workload.Name {
-		return fmt.Errorf("host %q is already routed to workload %q", action.Target, existing.Workload)
-	}
-	if action.Exposure == "public" && !hasApproval(world, goal.ID, "public-route") {
-		return fmt.Errorf("public route requires public-route approval")
-	}
-	if matchingReadyAllocations(goal, world) < goal.Workload.Replicas {
-		return fmt.Errorf("workload is not ready")
-	}
-
-	return nil
-}
-
 func nodeAllowed(constraints Constraints, node Node) bool {
 	if len(constraints.AllowedNodes) > 0 {
 		allowed := false
@@ -1246,6 +1237,7 @@ func cloneWorld(world World) World {
 	}
 	for host, route := range world.Routes {
 		copyRoute := *route
+		copyRoute.Leftover = slices.Clone(route.Leftover)
 		clone.Routes[host] = &copyRoute
 	}
 	for name, volume := range world.Volumes {
