@@ -627,10 +627,11 @@ The following defects remain open after December maintenance. See the
   disruptions. Connections that are still open when a copy is stopped are cut
   unless the process finishes them on SIGTERM, and a caller that caches a service
   name can hold the old address for five seconds.
-- With several replicas a rollout still stops a copy before the gateway is told.
-  The gateway passes requests that cannot connect to another copy. If that one has
-  only just become ready, neither gateway nor names may know it yet, and requests fail
-  until they are told.
+- With several replicas one of them gets no requests while it waits to be replaced, so
+  an update runs on one replica less than the goal asks for, as it always did.
+- A canary's `hold_for` limits the share of requests, not the rollout. The rollout goes
+  on as soon as replicas are ready, and once the last old one is gone the new version
+  has everything, however short it has been held.
 - One dispatcher serializes all actions. There are no per-target concurrent
   leases yet.
 - The file ledger records success after host mutation. Recovery in that
@@ -827,9 +828,24 @@ On an emulated machine, with real containers and the units of `scripts/install-b
 | Node and server stopped | 0 of 20 | not asked | 0 |
 | Reboot with the server switched off | 0 of 20 once the page was back, which it was without help | not asked | not counted |
 
-The failures with two copies have nothing to do with the reload. The first copy had been
+The failures with two copies had nothing to do with the reload. The first copy had been
 replaced and was ready, but gateway and names still knew the second one only when that one
-was stopped. They were told 43 seconds later, on a machine this slow.
+was stopped. They were told 43 seconds later, on a machine this slow. A copy is now
+stopped only after they were told. That alone was not enough, as the second update with it
+showed:
+
+| Updates of two copies on the same machine | Failed, through the gateway | Failed, by name |
+| --- | --- | --- |
+| Told first, first update | 0 of 181 | 0 of 240 |
+| Told first, second update | 9 of 118 | 28 of 175 |
+| No copy stopped in doubt either, three updates | 0 of 475 | 0 of 619 |
+| The same, containerd frozen for 47 seconds after the first start | 0 of 255 | 0 of 318 |
+
+In the second one, the last measurement of the old copy ran out while a container took 23
+seconds to start, the next one got no answer, and the copy was taken for broken. The three
+updates after that did not meet this again by themselves, so the last row provokes it:
+the kernel kept the old copy "until it is known whether it serves". Requests were made
+until shortly before that copy was stopped in the end, not beyond.
 
 ### Beside K3s on a real server
 
