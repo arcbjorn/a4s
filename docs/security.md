@@ -205,8 +205,9 @@ schemas. Each a4s adapter exposes a smaller contract.
   so a retry with fresh timestamps is recognized while a key reused for
   different work is refused.
 - A local lease check rejects a different lease on a held target until
-  envelope expiry, except for the same goal's next plan, built on a newer
-  world revision. The table is process-local.
+  envelope expiry, except for the same goal's next plan and for a node's next
+  names or rules, each built on a newer world revision. The table is
+  process-local.
 
 ### Node enrollment
 
@@ -554,14 +555,19 @@ mechanisms exercised in isolation from the remaining production checks.
   through either path, so a compromised enrolled node cannot mint authority.
 - Kernel-compiled firewall rules and zones. `apply_policy` and `publish_zone`
   are authorized only when their content matches what the kernel itself
-  compiles from the goal, and node-reported addresses must be IPv4 addresses
-  before they reach any rule.
+  compiles from all goals that share the node, and node-reported addresses must
+  be IPv4 addresses before they reach any rule. A goal without a policy can
+  only have a ruleset removed that no goal needs.
 - Scope checks compare action targets with the workload and resources of
-  the supplied goal. Multiple goal IDs can still claim the same workload.
+  the supplied goal. A workload, a volume and a route host belong to one goal,
+  checked when a goal is admitted, so no other goal can act on them.
+- A dry run, a missing firewall and a missing resolver are reported as what they
+  are and never as installed. A declared policy that is not enforced blocks its
+  goal.
 - Controller key rotation, through an active/accepted/retired keyset that
   rotates without a coordinated fleet restart.
 - Node-attributed observations carry a measurement time. The engine
-  refreshes readiness, but live reads can use an old evaluation time.
+  refreshes readiness, and live reads are evaluated at the present time.
 - The controller leases selected allocation and route targets.
 - Exclusive event-log writer ownership through a local advisory lock.
   Introspection uses read-only WAL snapshots. Direct file approvals and
@@ -594,11 +600,13 @@ mechanisms exercised in isolation from the remaining production checks.
 
 ### Still required
 
-- Recheck conflicting decisions before dispatch and establish unique
-  workload ownership across active goals.
-- Require fresh evidence for the requested resource versions, real network
-  policy enforcement and service reachability. Refuse silent success from
-  absent adapters, dry runs or a gateway configured to return 503.
+- Recheck conflicting decisions before dispatch.
+- Require evidence of service reachability. A gateway configured to return 503
+  still counts as a published route.
+- Enforce network policy on container traffic. The rules sit on the host's own
+  input and output hooks, which bridged container traffic does not pass.
+- Keep network policy in force across a reboot. A node has no rules until the
+  server has sent them again.
 - Verify restart and recovery after effects that precede ledger writes,
   including a lost reply older than the attestation limit.
 - Server authentication during the node handshake. The server signs nothing
