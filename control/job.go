@@ -110,9 +110,15 @@ func (e *JobFailed) Error() string {
 }
 
 // failedRun returns the failure of a scheduled goal's latest run, or nil.
+//
+// Once the next run is due the failure is history. If that one does not start,
+// what keeps it from starting is what there is to know.
 func failedRun(goal Goal, world World) *JobFailed {
 	run := world.Jobs[goal.Workload.Name]
 	if goal.Workload.Schedule == nil || run.Failure(world.Now()) == "" {
+		return nil
+	}
+	if _, due := dueSlot(goal, world); due {
 		return nil
 	}
 	return &JobFailed{Workload: goal.Workload.Name, Slot: run.Slot, Reason: run.Failure(world.Now())}
