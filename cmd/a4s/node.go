@@ -58,6 +58,7 @@ func (c *cli) runNode(args []string) error {
 	secretRoot := flags.String("secret-root", "/run/a4s/secrets", "tmpfs directory for decrypted material")
 	gatewayAdmin := flags.String("gateway-admin", "", "Caddy admin API address (empty disables the gateway)")
 	routeState := flags.String("route-state", "/var/lib/a4s/routes.json", "published routes kept across a restart")
+	gatewayUpstreams := flags.String("gateway-upstreams", "", "directory for the addresses of copies, readable by Caddy 2.8 or later, so that replacing a copy does not reload it (empty keeps them in its configuration)")
 	gatewayConfig := flags.String("gateway-config", "/var/lib/a4s/gateway.json", "path for the applied gateway config")
 	acmeEmail := flags.String("acme-email", "", "contact address for certificate issuance")
 	tlsInternal := flags.Bool("tls-internal", false, "issue internal certificates instead of using ACME")
@@ -224,7 +225,7 @@ func (c *cli) runNode(args []string) error {
 	var router *a4snode.Router
 	if *gatewayAdmin != "" {
 		gateway, err := a4snode.NewCaddyGateway(a4snode.CaddyConfig{
-			AdminAddress: *gatewayAdmin, ConfigPath: *gatewayConfig,
+			AdminAddress: *gatewayAdmin, ConfigPath: *gatewayConfig, UpstreamDir: *gatewayUpstreams,
 			ACMEEmail: *acmeEmail, TLSInternal: *tlsInternal,
 		})
 		if err != nil {
