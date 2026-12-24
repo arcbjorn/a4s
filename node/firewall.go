@@ -73,6 +73,9 @@ func (f *Firewall) Execute(ctx context.Context, action control.Action) (control.
 				"fingerprint": fingerprint,
 				"rules":       fmt.Sprint(len(action.Policy.Rules)),
 				"changed":     "false",
+				// Said every time. A repeated answer without it would read as a
+				// policy that has been installed since the rehearsal.
+				"dry_run": fmt.Sprint(f.config.DryRun),
 			},
 		}, nil
 	}
