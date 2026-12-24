@@ -78,9 +78,13 @@ cat >/etc/a4s/containerd.toml <<U
 version = 3
 root = "/var/lib/a4s-containerd"
 state = "/run/a4s-containerd"
+# Two defaults of containerd that lie outside of what belongs to a4s.
+imports = ["/etc/a4s/containerd.d/*.toml"]
 disabled_plugins = ["io.containerd.cri.v1.images", "io.containerd.cri.v1.runtime", "io.containerd.grpc.v1.cri"]
 [grpc]
   address = "/run/a4s-containerd/containerd.sock"
+[plugins."io.containerd.internal.v1.opt"]
+  path = "/opt/a4s/containerd"
 U
 echo '{"admin":{"listen":"127.0.0.1:2019"}}' >/etc/a4s/caddy.json
 
