@@ -38,6 +38,34 @@ func TestServerStatusReportsRecoveredState(t *testing.T) {
 	}
 }
 
+// A machine is set up before anything runs on it, so its inventory has no goal.
+// A goal that is there and wrong is still refused.
+func TestInventoryNeedsNoGoal(t *testing.T) {
+	const world = `"world": {"revision": 0, "nodes": {"base": {"id": "base", "capacity": {"cpu_millis": 500, "memory_mb": 128}, "healthy": true}}}`
+	for name, test := range map[string]struct {
+		content string
+		valid   bool
+	}{
+		"nodes only":        {`{` + world + `}`, true},
+		"empty goal":        {`{"goal": {}, ` + world + `}`, false},
+		"misspelled goal":   {`{"gaol": {}, ` + world + `}`, false},
+		"no nodes":          {`{"world": {"revision": 0, "nodes": {}}}`, false},
+		"node without size": {`{"world": {"revision": 0, "nodes": {"base": {"id": "base"}}}}`, false},
+	} {
+		path := filepath.Join(t.TempDir(), "inventory.json")
+		if err := os.WriteFile(path, []byte(test.content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		inventory, goal, err := loadInventory(path)
+		if (err == nil) != test.valid {
+			t.Errorf("%s: %v", name, err)
+		}
+		if test.valid && (goal != nil || inventory.Nodes["base"] == nil) {
+			t.Errorf("%s: goal %v, nodes %v", name, goal, inventory.Nodes)
+		}
+	}
+}
+
 // An operator API that cannot bind must fail startup, not leave a daemon
 // running without one.
 func TestServerFailsWhenTheAPICannotBind(t *testing.T) {
