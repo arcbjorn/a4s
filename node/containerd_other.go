@@ -12,6 +12,7 @@ type ContainerdConfig struct {
 	Namespace   string
 	Snapshotter string
 	LogDir      string
+	Logins      *RegistryLogins
 }
 
 func OpenContainerd(context.Context, ContainerdConfig) (*ContainerRuntime, error) {
