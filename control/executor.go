@@ -105,6 +105,7 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 			"cpu_millis": fmt.Sprint(action.Resources.CPUMillis),
 			"memory_mb":  fmt.Sprint(action.Resources.MemoryMB),
 		}
+		ObserveLaunch(observed, action)
 		if !action.Budget.IsZero() {
 			observed["tokens"] = fmt.Sprint(action.Budget.Tokens)
 			observed["cost_millis"] = fmt.Sprint(action.Budget.CostMillis)
@@ -445,7 +446,10 @@ func simulateAction(world *World, action Action) error {
 		world.Allocations[action.Target] = &Allocation{
 			ID: action.Target, Workload: action.Workload, Replica: action.Replica,
 			Node: action.Node, Image: action.Image, Resources: action.Resources,
-			Phase: AllocationCreated, Budget: action.Budget,
+			Port: action.Port, Phase: AllocationCreated, Budget: action.Budget,
+		}
+		if action.Launch != nil {
+			world.Allocations[action.Target].Launch = action.Launch.Fingerprint()
 		}
 		node.Used = node.Used.Add(action.Resources)
 		node.BudgetUsed = node.BudgetUsed.Add(action.Budget)
