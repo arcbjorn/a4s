@@ -245,6 +245,9 @@ type CompositeRuntime struct {
 	// Firewall enforces network policy on the containers. Without it the node
 	// answers that it has none.
 	Firewall *Firewall
+	// Services carries connections to and from other nodes. Optional: without it
+	// workloads reach only what runs on their own node.
+	Services *Services
 	// Resolver answers a4s service names for workloads on this node. Optional:
 	// without it the node runs, its workloads just cannot resolve each other
 	// by name.
@@ -362,7 +365,12 @@ func (c *CompositeRuntime) execute(ctx context.Context, action control.Action) (
 				Observed: map[string]string{"enforced": "false"},
 			}, nil
 		}
-		return c.Firewall.Execute(ctx, action)
+		evidence, err := c.Firewall.Execute(ctx, action)
+		if c.Services != nil {
+			// Callers on other nodes are not stopped by any rule in a container.
+			c.Services.Rejudge()
+		}
+		return evidence, err
 	case control.ActionPublishZone:
 		if action.Zone == nil {
 			return control.Evidence{}, fmt.Errorf("publish zone requires a zone")
@@ -375,6 +383,17 @@ func (c *CompositeRuntime) execute(ctx context.Context, action control.Action) (
 				Kind: control.EvidenceZonePublished, Target: action.Node,
 				Observed: map[string]string{"served": "false"},
 			}, nil
+		}
+		// The name comes last, when what it leads to is there and may be used.
+		if c.Services != nil {
+			if err := c.Services.Apply(*action.Zone); err != nil {
+				return control.Evidence{}, err
+			}
+			if c.Firewall != nil {
+				if err := c.Firewall.Sync(ctx); err != nil {
+					return control.Evidence{}, err
+				}
+			}
 		}
 		if err := c.Resolver.Apply(*action.Zone); err != nil {
 			return control.Evidence{}, err
