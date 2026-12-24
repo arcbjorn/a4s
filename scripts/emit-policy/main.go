@@ -6,6 +6,7 @@ package main
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 
 	"github.com/arcbjorn/a4s/control"
@@ -31,7 +32,8 @@ func run() error {
 	}
 	rules, _ := compiled.For("api")
 	script, err := node.RenderRules(rules, "10.42.0.1", []string{"10.42.0.1", "9.9.9.9"},
-		map[string][]string{"web": {"10.42.0.9", "10.42.0.7"}, "db": {"10.42.0.4"}})
+		map[string][]string{"web": {"10.42.0.9", "10.42.0.7"}, "db": {"10.42.0.4"}},
+		map[string]netip.AddrPort{"db": netip.MustParseAddrPort("10.43.0.1:5432")})
 	if err != nil {
 		return err
 	}
