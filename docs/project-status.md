@@ -283,12 +283,15 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   set computed by the kernel from the world and checked against it, and a
   dry-run mode that reports exactly what a real run would reclaim.
 - Service directory and zone compilation for local allocation addresses
-  and remote gateway addresses. A zone holds the services of every goal and is
+  and the nodes that hold remote copies. A zone holds the services of every goal and is
   sent to each node that serves names, again after every new session. The node
   keeps it across a restart.
 - A node-local DNS resolver serving only that zone. It never forwards, so a
   name it does not know fails rather than escaping to public DNS. Oversized
   answers set the truncation flag and count only complete A records.
+- Connections to a service on another node. The caller's node carries them over mutual
+  TLS with the enrollment keys, and the node with the copy judges the calling workload
+  by its own network policy.
 - Typed network policy on container traffic. Intent is declared as ingress and
   egress rules naming workloads or CIDRs. The kernel compiles it to permissions,
   and the node writes nftables rules into each container's own network namespace,
@@ -554,7 +557,6 @@ The following defects remain open after December maintenance. See the
 
 - A workload without a network policy is not filtered. It reaches the host, its
   neighbours, and the internet.
-- A network policy sees a caller on another node as the gateway it came through.
 - The server never runs the storage agent, and nothing proposes a first backup.
   Backups are not taken or re-verified on their own.
 - A workload with a volume is updated only with a `destroy-stateful` approval,
