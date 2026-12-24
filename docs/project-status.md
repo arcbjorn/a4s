@@ -1,11 +1,11 @@
 # Project status
 
-Status date: 2026-12-22
+Status date: 2026-12-24
 
 Version: `0.2.0-dev`
 
-The standard suite and cross-builds pass. Migration checks still fail.
-Earlier revisions ran on real hardware. See
+The standard suite and cross-builds pass. A real service was started, broken and
+brought back on a Linux machine. Migration checks still fail. See
 [verification results](#verification-results) for coverage of this build
 and [security](security.md) for production blockers.
 
@@ -450,6 +450,13 @@ pair.
 
 ### Linux container runtime
 
+- A complete start: command, arguments, environment, files, volumes, secrets
+  and network are recorded first and the container is built from the record.
+- The same start for a task that exited, a container that is gone, and every
+  allocation after a reboot, without the server.
+- Network namespaces created by the node, plugin chains run through `libcni`,
+  and attachments found again after a restart.
+- Hosts and resolver files, private registry logins, and log rotation.
 - Official containerd v2 Go client integration behind a Linux build tag.
 - Configurable containerd socket, namespace, snapshotter, and log directory.
 - Five-second containerd health check at startup.
@@ -565,11 +572,12 @@ The following defects remain open after December maintenance. See the
 - The server is not authenticated during the handshake.
 - A ledger replay older than the attestation age is refused forever, which can
   wedge an idempotent retry after a long partition.
-- containerd tasks that are stopped, or created but never started, are not
-  replaced, so crashed containers are not restarted on a real node.
-- CNI integration does not create the namespace, sends CHECK without the
-  previous result, passes a conflist to one plugin, and keeps attachments only
-  in memory.
+- The server learns of a restart by the supervisor only through the next probe.
+  What the supervisor did is in the node's log.
+- When a host shuts down, containers are only asked to stop by systemd's last
+  step, after containerd is gone. One that ignores SIGTERM delays the reboot by
+  90 seconds.
+- Logs of a deleted allocation stay until somebody removes them.
 - Gateway routes are held in memory, so a node restart drops routes on the next
   publish, and canary weights never reach the gateway.
 - `Execute` takes no context, so a shutdown waits for the action in flight, and
@@ -596,6 +604,9 @@ The following defects remain open after December maintenance. See the
 - The node harness reports rejected and failed envelopes per message and keeps
   running. It still exits on an undecodable frame, because a malformed frame
   desynchronizes the stream.
+- An update of a single replica stops the old copy before it starts the new one,
+  so the service is away for as long as both take. A process that ignores
+  SIGTERM alone takes 30 seconds of that.
 - One dispatcher serializes all actions. There are no per-target concurrent
   leases yet.
 - The file ledger records success after host mutation. Recovery in that
@@ -603,8 +614,10 @@ The following defects remain open after December maintenance. See the
 - A workload without a port is never attached to a network, so a network
   policy it declares is admitted but never applied. The container gets an
   empty network namespace rather than the host's.
-- Existing stopped containerd tasks are reported as an error; lifecycle repair
-  is not implemented.
+- An allocation's settings may not hold a secret, and an application that takes
+  its password only from the environment needs a command that reads the file.
+- Containers have no Linux capabilities, so an image that starts as root and
+  switches users does not start. A goal cannot ask for one.
 - The container is hardened relative to image defaults, but it may still run as
   root inside its namespace. Do not treat the current OCI profile as a complete
   production sandbox.
@@ -615,7 +628,8 @@ Run `go test -race -tags=architecture -count=1 -v ./verification` to check
 cross-package behavior against the K3s replacement criteria. These opt-in
 tests assert the desired behavior and return a failure while gaps remain.
 Against `acd6926`, 3 cases passed and 13 failed in each of 10 runs, counting
-the three intent changes separately. The normal Go suite excludes this tag.
+the three intent changes separately. Since the start of a service was repaired,
+4 pass and 12 fail. The normal Go suite excludes this tag.
 The checks use temporary files, in-process executors, and test doubles for
 privileged host operations.
 
