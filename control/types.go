@@ -26,6 +26,10 @@ type Goal struct {
 	// Absent means a new replica takes an equal share as soon as it is ready,
 	// which is the existing behaviour.
 	Canary *Canary `json:"canary,omitempty"`
+	// AcceptedAt is since when this goal's schedule applies. The server fills it
+	// in from its history, and it is no part of the document: without it nothing
+	// says which scheduled times were missed and which came before the goal.
+	AcceptedAt time.Time `json:"-"`
 }
 
 type WorkloadSpec struct {
@@ -392,6 +396,9 @@ type World struct {
 	// A rollout can only roll back to a version this cluster actually saw
 	// working, never to one that merely looks older.
 	KnownGood map[string]string `json:"known_good,omitempty"`
+	// Jobs is the latest run of each scheduled workload. It decides whether a run
+	// is due, so it outlives the copies that did the work.
+	Jobs map[string]*JobRun `json:"jobs,omitempty"`
 	// Disruptions is the recent history of disruptive change, oldest first. It
 	// is what the kernel's disruption budget is measured against, and it is
 	// derived from evidence like everything else here: no agent writes it.
@@ -582,10 +589,13 @@ type Allocation struct {
 	Port int `json:"port,omitempty"`
 	// Launch is the fingerprint of the launch settings this allocation was
 	// created with. Empty means the image's own.
-	Launch   string          `json:"launch,omitempty"`
-	Phase    AllocationPhase `json:"phase"`
-	Ready    bool            `json:"ready"`
-	Stateful bool            `json:"stateful,omitempty"`
+	Launch string          `json:"launch,omitempty"`
+	Phase  AllocationPhase `json:"phase"`
+	Ready  bool            `json:"ready"`
+	// Slot is the scheduled time of the run this copy was created for. It is
+	// zero for a copy of a service, and what tells the two apart.
+	Slot     time.Time `json:"slot,omitzero"`
+	Stateful bool      `json:"stateful,omitempty"`
 	// Volumes records the volumes attached to this allocation, with the
 	// generation each was attached at. A generation mismatch means this
 	// allocation has been fenced and must not write.
@@ -639,7 +649,7 @@ type Allocation struct {
 // goes through here, so a new part of a workload cannot be forgotten in one of
 // them. TestEveryWorkloadChangeIsNoticed goes through the fields one by one.
 func (a *Allocation) runs(w WorkloadSpec) bool {
-	return a.Workload == w.Name && a.Image == w.Image && a.Resources == w.Resources &&
+	return a.Workload == w.Name && a.Slot.IsZero() == (w.Schedule == nil) && a.Image == w.Image && a.Resources == w.Resources &&
 		a.Launch == w.LaunchSpec.Fingerprint() && (a.Port == 0 || a.Port == w.Port) &&
 		a.holds(w) && a.bounded(w.Runtime)
 }
@@ -1021,6 +1031,9 @@ type Action struct {
 	// It travels with the reservation so the node holds everything it needs to
 	// start the container again without the server.
 	Launch *LaunchSpec `json:"launch,omitempty"`
+	// Job marks a create_allocation action as a copy of a job, and says for which
+	// run. The node starts such a copy once and never again.
+	Job *JobTerms `json:"job,omitempty"`
 	// Volume names the volume this action operates on.
 	Volume *VolumeRef `json:"volume,omitempty"`
 	// Snapshot names the snapshot to restore from.
@@ -1074,6 +1087,9 @@ const (
 	// it has reached its provider with budget remaining, which a TCP accept does
 	// not establish: an agent runtime can be listening and unable to work.
 	CheckAgentReady = "agent_ready"
+	// CheckJobStarted is what a started copy of a job is held to. A job is never
+	// ready: by the time anybody asks, it may have finished.
+	CheckJobStarted = "job_started"
 	// CheckAllocationDrained is proof an agent instance finished its task and
 	// holds no work, which is what makes stopping it safe.
 	CheckAllocationDrained = "allocation_drained"
