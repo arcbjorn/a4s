@@ -5,7 +5,7 @@ Status date: 2026-12-24
 Version: `0.2.0-dev`
 
 The standard suite and cross-builds pass. A real service was started, broken and
-brought back on a Linux machine. Migration checks still fail. See
+brought back on a Linux machine. The migration checks pass. See
 [verification results](#verification-results) for coverage of this build
 and [security](security.md) for production blockers.
 
@@ -65,7 +65,9 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   kernel.
 - Per-agent action capability grants.
 - Proposal action-count limit.
-- World-revision binding and stale-proposal rejection.
+- World-revision binding and stale-proposal rejection. Every further action of an
+  authorized plan is authorized again before it is sent, so a cordon, a revoked
+  approval or a changed goal stops the rest.
 - Ordered action dependencies.
 - Whole-proposal simulation against a cloned world before mutation.
   Unknown or malformed checks and a stop following a drain of the same
@@ -294,11 +296,17 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   egress. The table is replaced per node, compiled from the policies of every
   goal on it, and removed when none is left. A goal that declares a policy is
   met only where it is really installed.
-- Canary weights are computed from measured readiness and hold time.
-  The node router does not pass them to the gateway.
-- UTC cron parsing and schedule validation cover deadline, completions,
-  retries and concurrency. The production loop ignores due times and
-  lacks job completion tracking.
+- Routes name the copies they lead to. The kernel works them out, the gateway is
+  given them again when a copy is replaced, and a goal is met only while a request
+  through the gateway is answered. Tailnet hosts answer the tailnet only. A node
+  keeps its routes and gives them back to a gateway that restarted. A route no
+  goal asks for is removed.
+- Canary weights are computed from measured readiness and hold time, and reach
+  the gateway.
+- Scheduled jobs. A run starts when it is due, a missed one is made up for once,
+  and exit codes, retries and a deadline decide how it ended. A node starts a copy
+  at most once, also across restarts, and a server that restarts neither repeats
+  nor forgets a run.
 - Goals from a versioned repository. A git source mirrors a tracked ref into a
   bare repository and submits every goal document it finds through the same
   admission path as the operator API. Nothing is checked out, so a repository
@@ -499,20 +507,19 @@ pair.
 
 ## Simulated in `a4s simulate`
 
-The simulator uses placement and network agents with in-memory execution.
-These results do not establish that the node installed the configuration
+The simulator uses rollout, placement and network agents with in-memory
+execution. It starts at the scenario's `observed_at`, if there is one. These results do not establish that the node installed the configuration
 or that an application answered a request.
 
 - World materialization and revision changes.
 - Allocation readiness.
 - Route creation and reachability.
+- One run of a job that is due.
 - Placement across multiple observed nodes.
 - Public-route approval ingestion.
 
 The simulator can treat a running task as ready. The node's
-`RuntimeObserver` supports process, TCP and HTTP measurements. A gateway
-configuration receipt currently suffices for `route.reachable`, even for
-a route configured to return 503.
+`RuntimeObserver` supports process, TCP and HTTP measurements.
 
 ## Not implemented
 
@@ -531,6 +538,9 @@ a route configured to return 503.
   copies that use it.
 - Kubernetes manifest importer.
 - Distributed tracing. Structured logs and metrics exist; spans do not.
+- Volumes for scheduled jobs, so a4s cannot run a backup or an export to disk as
+  one.
+- Forwarding from a gateway to a copy on another node.
 - IPv6 allocation addressing. The CNI configuration and the policy compiler
   both assume IPv4.
 
@@ -579,8 +589,6 @@ The following defects remain open after December maintenance. See the
   step, after containerd is gone. One that ignores SIGTERM delays the reboot by
   90 seconds.
 - Logs of a deleted allocation stay until somebody removes them.
-- Gateway routes are held in memory, so a node restart drops routes on the next
-  publish, and canary weights never reach the gateway.
 - `Execute` takes no context, so a shutdown waits for the action in flight, and
   goals are driven one at a time. A node that hangs during a bulk operation
   such as an image pull delays every goal until that operation's limit of 35
@@ -626,11 +634,10 @@ The following defects remain open after December maintenance. See the
 ## Migration checks
 
 Run `go test -race -tags=architecture -count=1 -v ./verification` to check
-cross-package behavior against the K3s replacement criteria. These opt-in
-tests assert the desired behavior and return a failure while gaps remain.
-Against `acd6926`, 3 cases passed and 13 failed in each of 10 runs, counting
-the three intent changes separately. Since the start of a service was repaired,
-4 pass and 12 fail. The normal Go suite excludes this tag.
+cross-package behavior against the K3s replacement criteria. Against `acd6926`,
+3 cases passed and 13 failed, counting the three intent changes separately. All
+16 pass now, without a change to any of them. The normal Go suite excludes this
+tag, and CI runs it as a step of its own.
 The checks use temporary files, in-process executors, and test doubles for
 privileged host operations.
 
@@ -694,12 +701,37 @@ a file, a secret, a volume, and port 80.
 | A public image by its index digest | `nginxinc/nginx-unprivileged` ran. Stock `nginx` did not, for want of `CAP_CHOWN` |
 | A goal with `DB_PASSWORD` in `env` | Refused by the server |
 
-Not covered: a second machine, a route through Caddy, nftables, user namespaces,
-load, and hardware that is not emulated. It was done by hand and is not in CI.
+### Routes and jobs on the same machine
+
+Later the same day, with Caddy 2.11.9 beside the node and its admin API on a port
+of its own. Times are those of an emulated machine.
+
+| What was done | Result |
+| --- | --- |
+| A site published through Caddy | Answered over TLS, and the goal was met only then |
+| Its page changed | The copy was replaced, came back at another address, and the gateway was given it. One replica, so there was a gap |
+| Caddy restarted, server stopped | The node gave the routes back after 13 seconds |
+| Node restarted | The site kept answering |
+| A tailnet host | Answered the node and a Tailscale address. The connection of any other client was closed, while a public host on the same port answered it |
+| The route removed from the goal | Gone from the gateway after 3 seconds. The other site was not affected |
+| Node cordoned in the middle of a pull | The pull ended and nothing was created. After the cordon was lifted the service started |
+| A job | Nothing ran before it was due. It ran once, reached another service, and was removed |
+| A job that exits with 3, one retry | Two attempts. The goal then named the exit code |
+| A job that sleeps past its deadline | Stopped. The goal then named the deadline |
+| Server restarted and node killed during a job | The same process ran to its end. Started once, finished once |
+| Reboot in the middle of a job with a retry | The sites came back at the same addresses with the same routes, one copy after another, and counted as unreachable until then. The end of the job was not seen, so it counted as failed and was run again, although it had finished during the shutdown |
+
+The first attempt to change a route failed. Caddy's configuration did not name the
+admin API's address, so the first one had moved it to the default port. That is
+fixed, and the table was made with the fix.
+
+Not covered: a second machine, a public certificate, canary weights in Caddy,
+nftables, user namespaces, load, and hardware that is not emulated. It was done by
+hand and is not in CI.
 
 ## Next milestone
 
-First close the [migration checks](#migration-checks) and verify the
+First make network policy work on container traffic, and verify the
 [release gates](architecture-verification.md#release-gates-in-dependency-order)
 on disposable Linux nodes. Resolve the [open defects](#open-defects-from-the-november-2026-review)
 and the remaining [security requirements](security.md#required-before-production)
@@ -711,9 +743,7 @@ before production use. Operational priorities include the following.
 2. Record measured failure behavior under sustained load and multi-node
    operation, beyond the single verified round trip. The safeguards are now
    driven against each other in simulation, which found two deadlocks, but
-   nothing has observed them pacing a real cluster in trouble. The remote probe
-   path is unit-tested over the real transport and has not run against live
-   containerd.
+   nothing has observed them pacing a real cluster in trouble.
 3. Turn on `--require-signed-images` with a real build signer. The mechanism
    and the `a4s attest` tool exist; nothing in this repository's own examples
    uses them, because their digests are simulation placeholders.
