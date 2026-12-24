@@ -51,6 +51,38 @@ func TestUpdateOfSeveralCopiesMissesNoRequest(t *testing.T) {
 	}
 }
 
+// On a slow machine starting a copy takes so long that the last measurement of the
+// other one runs out, and the next one may get no answer. Not to know whether a
+// copy serves is no reason to stop it.
+func TestUnansweredMeasurementStopsNoCopy(t *testing.T) {
+	for copies := 2; copies <= 4; copies++ {
+		for _, takes := range []time.Duration{0, 8 * time.Second, 25 * time.Second} {
+			t.Run(fmt.Sprintf("%d copies, %v per action", copies, takes), func(t *testing.T) {
+				v := newVisited(t, routeGoal(copies), oneNode(copies))
+				v.slow = true
+				v.watched(t)
+				v.takes = takes
+				for n := 1; n <= 3; n++ {
+					v.goal.Workload.Image = version(n)
+					for range 90 {
+						for id := range v.world().Allocations {
+							if v.mute[id] == 0 && len(v.engine.Events)%3 == 0 {
+								v.mute[id] = 1
+							}
+						}
+						_ = v.pass(t, 20*time.Second)
+					}
+				}
+				clear(v.mute)
+				if err := v.pass(t, 10*time.Minute); err != nil {
+					t.Fatalf("%v\n%s", err, v.describe())
+				}
+				v.unbroken(t, "during the changes")
+			})
+		}
+	}
+}
+
 // Changes of version and count that come at any moment, some of them broken.
 func TestSeveralCopiesChangedAtAnyMomentMissNoRequest(t *testing.T) {
 	for seed := range uint64(150) {
@@ -58,6 +90,7 @@ func TestSeveralCopiesChangedAtAnyMomentMissNoRequest(t *testing.T) {
 		v := newVisited(t, routeGoal(2+random.IntN(3)), oneNode(4+random.IntN(2)))
 		v.slow = random.IntN(2) == 0
 		v.watched(t)
+		v.takes = time.Duration(random.IntN(25)) * time.Second
 		for n := 2; n < 10; n++ {
 			v.goal.Workload.Image = version(random.IntN(n))
 			if random.IntN(3) == 0 {
@@ -67,6 +100,9 @@ func TestSeveralCopiesChangedAtAnyMomentMissNoRequest(t *testing.T) {
 			v.advance(time.Duration(5+random.IntN(40)) * time.Second)
 			if random.IntN(4) == 0 {
 				v.fresh[fmt.Sprintf("web-%d", random.IntN(4))] = true // misses one measurement
+			}
+			if random.IntN(3) == 0 {
+				v.mute[fmt.Sprintf("web-%d", random.IntN(4))] = 1 + random.IntN(3)
 			}
 			_ = v.run(t)
 		}
@@ -183,5 +219,117 @@ func TestOutgoingCopyIsOneThatCanBeSpared(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// Which copy loses its requests and which is stopped has to be the same one, also
+// when the count drops while one of the copies that stay does not serve yet.
+func TestFewerCopiesWhileOneIsDown(t *testing.T) {
+	for down := range 2 {
+		t.Run(fmt.Sprintf("web-%d", down), func(t *testing.T) {
+			v := newVisited(t, routeGoal(4), oneNode(4))
+			v.watched(t)
+			id := fmt.Sprintf("web-%d", down)
+			v.down = id
+			_ = v.pass(t, time.Minute)
+			v.goal.Workload.Replicas = 2
+			_ = v.pass(t, 5*time.Minute)
+			if v.world().Allocations["web-3"] != nil {
+				t.Fatalf("nothing happens while %s is down:\n%s", id, v.describe())
+			}
+			v.unbroken(t, "while it is down")
+			v.down = ""
+			v.settle(t, "once it serves again")
+			v.unbroken(t, "all along")
+			v.want(t, "in the end", "a/web-0", "a/web-1")
+		})
+	}
+}
+
+// None of this may keep a service that is really down from being repaired by the
+// next version.
+func TestServiceThatIsDownIsRepaired(t *testing.T) {
+	for copies := 1; copies <= 4; copies++ {
+		t.Run(fmt.Sprintf("%d copies", copies), func(t *testing.T) {
+			v := newVisited(t, routeGoal(copies), oneNode(copies+1))
+			v.watched(t)
+			v.bad[v.goal.Workload.Image] = true
+			// Nobody looked for so long that what was known has run out.
+			v.advance(time.Minute)
+			if err := v.pass(t, 5*time.Minute); err == nil {
+				t.Fatal("a service nobody can reach counts as delivered")
+			}
+			v.goal.Workload.Image = version(1)
+			if err := v.pass(t, 30*time.Minute); err != nil {
+				t.Fatalf("%v\n%s", err, v.describe())
+			}
+			if held := v.world().Allocations; len(held) != copies {
+				t.Fatalf("%d copies instead of %d", len(held), copies)
+			}
+		})
+	}
+}
+
+// The kernel by itself stops nothing while it is not known who serves, or while a
+// new copy is about to.
+func TestKernelStopsNoCopyInDoubt(t *testing.T) {
+	cases := map[string]struct {
+		change func(map[string]*Allocation, time.Time)
+		want   string
+	}{
+		"its own measurement ran out": {func(held map[string]*Allocation, now time.Time) {
+			held["web-1"].ReadyExpiresAt = now.Add(-time.Second)
+		}, `until it is known whether "web-1" serves`},
+		"that of another ran out": {func(held map[string]*Allocation, now time.Time) {
+			held["web-0"].ReadyExpiresAt = now.Add(-time.Second)
+			held["web-1"].Ready, held["web-1"].ReadyExpiresAt = false, now.Add(-time.Minute)
+		}, `until it is known whether "web-0" serves`},
+		"a new one is starting": {func(held map[string]*Allocation, now time.Time) {
+			held["web-0"].Image, held["web-0"].Ready = version(1), false
+			held["web-1"].Ready, held["web-1"].ReadyExpiresAt = false, now.Add(-time.Minute)
+		}, `until "web-0" is ready`},
+		"it missed one measurement": {func(held map[string]*Allocation, now time.Time) {
+			held["web-0"].Ready, held["web-1"].Ready = false, false
+		}, "until it has been asked once more"},
+		"all are down": {func(held map[string]*Allocation, now time.Time) {
+			for _, one := range held {
+				one.Ready, one.ReadyExpiresAt = false, now.Add(-time.Minute)
+			}
+		}, ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			v := newVisited(t, routeGoal(2), oneNode(2))
+			v.watched(t)
+			v.goal.Workload.Image = version(1)
+			world := v.engine.observedWorld()
+			c.change(world.Allocations, world.Now())
+			err := v.engine.Kernel.Authorize(RolloutAgent{}.Descriptor(), v.goal, world, Proposal{
+				ID: "p", AgentID: "rollout-agent", GoalID: v.goal.ID, BasedOnRevision: world.Revision,
+				Actions: []Action{{ID: "stop", Kind: ActionStopAllocation, Target: "web-1", Workload: "web", Node: "a"}},
+			})
+			if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+				t.Fatalf("got %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// An update that waits for an operator has to say so.
+func TestUpdateThatNeedsAnApprovalSaysSo(t *testing.T) {
+	v := newVisited(t, routeGoal(2), oneNode(2))
+	v.watched(t)
+	v.goal.Workload.Image = version(1)
+	world := v.engine.observedWorld()
+	for _, held := range world.Allocations {
+		held.Stateful = true
+	}
+	proposal, err := RolloutAgent{}.Propose(v.goal, world)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = v.engine.Kernel.Authorize(RolloutAgent{}.Descriptor(), v.goal, world, proposal)
+	if err == nil || !strings.Contains(err.Error(), "requires destroy-stateful approval") {
+		t.Fatalf("got %v", err)
 	}
 }
