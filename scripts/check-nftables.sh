@@ -20,7 +20,7 @@ trap 'rm -rf "$work"' EXIT
 
 check='
   # Fail here and not halfway if this is still the host network.
-  [ "$(ip -o link | wc -l)" = 1 ]
+  [ -z "$(ip route)" ] || { echo "this is not a network of its own" >&2; exit 1; }
   nft -f "$1/rules.nft"
   nft list table inet a4s
   nft delete table inet a4s
