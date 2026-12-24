@@ -283,12 +283,15 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   set computed by the kernel from the world and checked against it, and a
   dry-run mode that reports exactly what a real run would reclaim.
 - Service directory and zone compilation for local allocation addresses
-  and remote gateway addresses. A zone holds the services of every goal and is
+  and the nodes that hold remote copies. A zone holds the services of every goal and is
   sent to each node that serves names, again after every new session. The node
   keeps it across a restart.
 - A node-local DNS resolver serving only that zone. It never forwards, so a
   name it does not know fails rather than escaping to public DNS. Oversized
   answers set the truncation flag and count only complete A records.
+- Connections to a service on another node. The caller's node carries them over mutual
+  TLS with the enrollment keys, and the node with the copy judges the calling workload
+  by its own network policy.
 - Typed network policy on container traffic. Intent is declared as ingress and
   egress rules naming workloads or CIDRs. The kernel compiles it to permissions,
   and the node writes nftables rules into each container's own network namespace,
@@ -554,7 +557,6 @@ The following defects remain open after December maintenance. See the
 
 - A workload without a network policy is not filtered. It reaches the host, its
   neighbours, and the internet.
-- A network policy sees a caller on another node as the gateway it came through.
 - The server never runs the storage agent, and nothing proposes a first backup.
   Backups are not taken or re-verified on their own.
 - A workload with a volume is updated only with a `destroy-stateful` approval,
@@ -741,8 +743,31 @@ rules on the host would have seen nothing.
 | Node without `nft` | A new workload with a policy was not created, and the goal named the node and the reason. What was running stayed filtered |
 | `nft` back | The workload was created and started with its rules. Its first start got no answer for two minutes, because containerd waited for its shim on the busy emulated machine. The second attempt, made without help, succeeded |
 
-Not covered: a second machine, a public certificate, canary weights in Caddy, user
-namespaces, load, and hardware that is not emulated. It was done by hand and is
+### Two machines
+
+Two emulated machines with 40 ms between them, the server on the first. The services
+called each other by name.
+
+| What was done | Result |
+| --- | --- |
+| A service on the other machine | Reached by its name and port, over HTTP and over a plain TCP echo. 30 MiB sent and returned at once came back identical |
+| A policy on the called service | The named workload got through. Another on the same machine was refused |
+| A container that connects to the port between the nodes | Got nowhere, for want of a key. One with a policy could not even connect |
+| A permission taken away during a connection | The connection ended in the same second |
+| Every packet between the machines dropped | An open connection ended after 18 seconds. New ones failed after at most 12 seconds, which is 6 since. Once the server had no contact, the name was gone |
+| The network back after 70 seconds | Connections worked again after 18 seconds, without help |
+| Node process restarted on either side, also without the server | New connections worked within 13 seconds |
+| Both machines rebooted | The services came back, and the caller reached the other machine under the same address |
+| One machine switched off hard | Its movable copy ran on the other one 6 minutes later, 5 of which are the grace period. A service pinned to the lost machine was not moved, and the goal said why |
+| That machine back | Its pinned services came back and could be reached 80 seconds after it answered. The surplus copy was stopped, and the machine took work again, without help |
+| Upgrade from the build before, nodes first | The filtered workload on the first machine kept its process. 24 seconds after the new server had started, a caller reached the other machine, which it could not before |
+
+A CPU limit counts from the first moment of a container. With 50 millicores of an
+emulated processor a start took 40 seconds, most of it for loading seccomp, and an
+answer from a service was too slow for a probe. With 1000 it was ready at once.
+
+Not covered: more than two machines, a real tailnet, a public certificate, canary
+weights in Caddy, user namespaces, load, and hardware that is not emulated. It was done by hand and is
 not in CI, except for the packet test of the network policy.
 
 ## Next milestone
