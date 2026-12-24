@@ -53,7 +53,8 @@ node-runtime boundary:
 - A durable node idempotency ledger that survives daemon restart.
 - A Linux node adapter for containerd pull/create/start with digest checks,
   resource limits, no-new-privileges, empty capabilities, and namespaced
-  cgroups.
+  cgroups. It brings a service back after a crash or a reboot without the
+  server, with its network, volumes, secrets, and files.
 - Nodes prove possession of their enrollment keys. Sessions support
   encryption, and actions require a trusted controller signature. Protect
   the connection because enrollment does not authenticate the server.
@@ -72,9 +73,9 @@ node-runtime boundary:
   gateway remain open.
 
 Earlier revisions ran against live containerd on linux/amd64 and linux/arm64.
-The current checks found missing network and mount configuration at the
-container backend and a route reported reachable while configured for HTTP
-503. See [project status](docs/project-status.md) and [security](docs/security.md).
+This one ran a service on linux/amd64 by hand, through a kill, restarts, and a
+reboot. The current checks still find a route reported reachable while
+configured for HTTP 503. See [project status](docs/project-status.md) and [security](docs/security.md).
 
 The example is an ordinary public web service and exercises only general
 infrastructure primitives.
