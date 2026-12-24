@@ -17,9 +17,12 @@ would leave these failures intact.
 
 The text below describes `acd6926` and stays as it was. The first finding,
 [assemble the workload before starting it](#1-assemble-the-workload-before-starting-it),
-has been repaired since. `FirstStartIncludesPreparedResources` passes without a
-change to the test, so the suite stands at **4 passes and 12 failures**. The
-other findings are open, and the recommendation to hold migration has not
+has been repaired since. So has the second,
+[one owner and a precise success condition](#2-give-each-workload-one-owner-and-a-precise-success-condition),
+and the part of the fourth that concerns shared names and rules. No test was
+changed for it. The suite stands at **13 passes and 3 failures**:
+`CordonDuringPullPreventsNewPlacement`, `RouteEvidenceRequiresServingEndpoint`
+and `ScheduledJobWaitsUntilDue`. The recommendation to hold migration has not
 changed.
 
 | Part of the repair | Where |
@@ -29,6 +32,12 @@ changed.
 | One path for the first start, a crash, a lost container and a reboot | `Launch` and `Resume` in `node/router.go` |
 | Namespaces, plugin chains and kept results | `node/netns_linux.go`, `node/cni_linux.go` |
 | Exited and never started tasks are cleared | `node/containerd_linux.go` |
+| One goal per workload, volume and host; accepted goals are copies | `control/ownership.go`, `server/goals.go` |
+| Secrets, volumes, mount paths, budget and tools count as drift | `runs` in `control/types.go` |
+| Names and rules are computed from every goal | `control/shared.go` |
+| A dry run, no firewall and no resolver never count as installed | `control/projection.go`, `node/router.go` |
+| What a node installed is asked for again in every session | `ObserveSessions` in `server/server.go` |
+| Live reads are judged at the present time | `View` in `server/server.go` |
 
 The source links in the findings point at current files. Line numbers have
 moved since.
