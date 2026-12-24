@@ -2,9 +2,13 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"sort"
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
@@ -108,8 +112,11 @@ func (s *Server) inventory() control.World {
 	return world
 }
 
-// admitGoal validates a goal and returns it as it will be stored.
+// admitGoal validates a goal and returns it as it will be stored. The caller's
+// goal is replaced by a copy first: what was judged and what is driven must be
+// the same thing, whatever becomes of the original.
 func (s *Server) admitGoal(goal *control.Goal) ([]byte, error) {
+	*goal = goal.Clone()
 	if err := validateGoal(*goal, s.inventory()); err != nil {
 		return nil, fmt.Errorf("reject goal %q: %w", goal.ID, err)
 	}
@@ -129,9 +136,69 @@ func validateGoal(goal control.Goal, world control.World) error {
 	return scenario.NormalizeAndValidate()
 }
 
+// suspendedGoal is a goal history holds that is not being driven, and why.
+type suspendedGoal struct {
+	goal   control.Goal
+	reason string
+}
+
+// standing returns every goal that has not been withdrawn and that a new
+// version of the named goal has to leave alone. The caller holds the mutex.
+//
+// A suspended goal that already lost to the named one is not among them.
+// Otherwise the goal being driven could not be updated until somebody had
+// withdrawn the one that is not.
+func (s *Server) standing(goalID string) []control.Goal {
+	goals := make([]control.Goal, 0, len(s.goals)+len(s.suspended))
+	for _, goal := range s.goals {
+		goals = append(goals, goal)
+	}
+	current, driven := s.goals[goalID]
+	for _, suspended := range s.suspended {
+		if driven && control.CheckOwnership(current, []control.Goal{suspended.goal}) != nil {
+			continue
+		}
+		goals = append(goals, suspended.goal)
+	}
+	sort.Slice(goals, func(i, j int) bool { return goals[i].ID < goals[j].ID })
+	return goals
+}
+
+// sharing returns the goal behind each workload that runs, or may still run,
+// ordered by workload. A withdrawn goal is among them until another one takes
+// its workload over: the workload was left running, so what depends on it was
+// too. Nothing here may be changed by the caller.
+func (s *Server) sharing() []control.Goal {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	byWorkload := make(map[string]control.Goal, len(s.goals)+len(s.retired))
+	for workload, goal := range s.retired {
+		byWorkload[workload] = goal
+	}
+	for _, id := range slices.Sorted(maps.Keys(s.suspended)) {
+		goal := s.suspended[id].goal
+		byWorkload[goal.Workload.Name] = goal
+	}
+	for _, goal := range s.goals {
+		byWorkload[goal.Workload.Name] = goal
+	}
+	goals := make([]control.Goal, 0, len(byWorkload))
+	for _, workload := range slices.Sorted(maps.Keys(byWorkload)) {
+		goals = append(goals, byWorkload[workload])
+	}
+	return goals
+}
+
 // acceptGoal makes a validated goal durable and then effective. The caller
 // holds the mutex.
+//
+// Ownership is checked here and not with the rest of the validation, because
+// it depends on the other goals: two that name one workload could otherwise
+// both be found acceptable at the same moment.
 func (s *Server) acceptGoal(source string, goal control.Goal) error {
+	if err := control.CheckOwnership(goal, s.standing(goal.ID)); err != nil {
+		return fmt.Errorf("reject goal %q: %w", goal.ID, err)
+	}
 	err := s.appendDecision(control.Event{
 		Type: control.EventGoalSubmitted, Actor: source, GoalID: goal.ID,
 		Target: goal.Workload.Name, Message: goal.Objective, Goal: &goal,
@@ -140,7 +207,11 @@ func (s *Server) acceptGoal(source string, goal control.Goal) error {
 	if err != nil && !errors.As(err, &unwitnessed) {
 		return err
 	}
+	if previous, ok := s.goals[goal.ID]; ok {
+		s.retired[previous.Workload.Name] = previous
+	}
 	s.goals[goal.ID] = goal
+	delete(s.retired, goal.Workload.Name)
 	delete(s.suspended, goal.ID)
 	s.runs.Forget(goal.ID)
 	s.retries.Forget(goal.ID)
@@ -164,8 +235,10 @@ func (s *Server) Withdraw(goalID, reason, operator string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, driven := s.goals[goalID]
-	if _, suspended := s.suspended[goalID]; !driven && !suspended {
+	goal, driven := s.goals[goalID]
+	if held, suspended := s.suspended[goalID]; suspended {
+		goal = held.goal
+	} else if !driven {
 		return fmt.Errorf("goal %q is not being driven", goalID)
 	}
 	message := "goal withdrawn"
@@ -182,6 +255,7 @@ func (s *Server) Withdraw(goalID, reason, operator string) error {
 	}
 	delete(s.goals, goalID)
 	delete(s.suspended, goalID)
+	s.retired[goal.Workload.Name] = goal
 	s.runs.Forget(goalID)
 	s.retries.Forget(goalID)
 	return err
@@ -229,14 +303,25 @@ func (s *Server) appendDecision(event control.Event) error {
 //
 // It is measured against the inventory, as when it was submitted. Suspending a
 // goal because a node is away would last after that node had returned.
+//
+// Before ownership was checked, two goals could be accepted for one workload.
+// The first one to name it keeps it, and the other is suspended.
 func (s *Server) recoverGoals(events []control.Event) {
 	world := s.inventory()
 	current := make(map[string]control.Goal)
-	for _, event := range events {
+	// since is where in history a goal began to stand without interruption.
+	since := make(map[string]int)
+	for index, event := range events {
+		previous, standing := current[event.GoalID]
 		switch event.Type {
 		case control.EventGoalSubmitted:
 			if event.Goal == nil {
 				continue
+			}
+			if standing {
+				s.retired[previous.Workload.Name] = previous
+			} else {
+				since[event.GoalID] = index
 			}
 			current[event.GoalID] = *event.Goal
 			if event.Actor == SourceFile {
@@ -245,15 +330,35 @@ func (s *Server) recoverGoals(events []control.Event) {
 				}
 			}
 		case control.EventGoalWithdrawn:
+			if standing {
+				s.retired[previous.Workload.Name] = previous
+			}
 			delete(current, event.GoalID)
 		}
 	}
-	for id, goal := range current {
+	order := slices.SortedFunc(maps.Keys(current), func(a, b string) int {
+		return cmp.Compare(since[a], since[b])
+	})
+	// The invalid ones first, and only then who owns what among the rest. A goal
+	// that cannot be driven must not keep the one that can from being driven.
+	var valid []control.Goal
+	for _, id := range order {
+		goal := current[id]
+		delete(s.retired, goal.Workload.Name)
 		if err := validateGoal(goal, world); err != nil {
-			s.suspended[id] = err.Error()
+			s.suspended[id] = suspendedGoal{goal: goal, reason: err.Error()}
 			continue
 		}
-		s.goals[id] = goal
+		valid = append(valid, goal)
+	}
+	var owners []control.Goal
+	for _, goal := range valid {
+		if err := control.CheckOwnership(goal, owners); err != nil {
+			s.suspended[goal.ID] = suspendedGoal{goal: goal, reason: err.Error()}
+			continue
+		}
+		owners = append(owners, goal)
+		s.goals[goal.ID] = goal
 	}
 }
 
@@ -263,8 +368,8 @@ func (s *Server) SuspendedGoals() map[string]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	suspended := make(map[string]string, len(s.suspended))
-	for id, reason := range s.suspended {
-		suspended[id] = reason
+	for id, held := range s.suspended {
+		suspended[id] = held.reason
 	}
 	return suspended
 }
