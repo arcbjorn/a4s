@@ -224,6 +224,7 @@ func projectInto(world *World, evidence Evidence) error {
 			allocation.Volumes = make(map[string]uint64)
 		}
 		allocation.Volumes[evidence.Target] = volume.Generation
+		allocation.mounted(volumeKey(evidence.Target), evidence.Observed["mounted_at"])
 
 	case EvidenceVolumeDetached:
 		volume, ok := world.Volumes[evidence.Target]
@@ -240,6 +241,7 @@ func projectInto(world *World, evidence Evidence) error {
 		}
 		if allocation, ok := world.Allocations[volume.Owner]; ok {
 			delete(allocation.Volumes, evidence.Target)
+			allocation.mounted(volumeKey(evidence.Target), "")
 		}
 		volume.Owner = ""
 		// The generation advances on release as well, so a writer that was
@@ -380,14 +382,33 @@ func projectInto(world *World, evidence Evidence) error {
 		if !ok {
 			return &unknownNodeError{evidence.Kind, evidence.Target}
 		}
+		// A node that has no firewall, or only rehearses one, was sent the rules
+		// and enforces nothing. Taking its answer for an installed policy would
+		// call an open service filtered. What it says instead is kept, so that
+		// it is not sent the same rules in every round.
+		switch {
+		case isDryRun(evidence):
+			node.FirewallMissing = FirewallRehearses
+			return nil
+		case evidence.Observed["enforced"] == "false":
+			node.FirewallMissing = FirewallAbsent
+			return nil
+		}
 		// Recording the applied fingerprint is what lets the next round tell a
 		// node already enforcing the current policy from one that is not.
+		node.FirewallMissing = ""
 		node.PolicyFingerprint = evidence.Observed["fingerprint"]
 
 	case EvidenceZonePublished:
 		node, ok := world.Nodes[evidence.Target]
 		if !ok {
 			return &unknownNodeError{evidence.Kind, evidence.Target}
+		}
+		// A node may serve no names at all. That is allowed, and it is not the
+		// same as serving these.
+		if node.ResolverMissing = evidence.Observed["served"] == "false"; node.ResolverMissing {
+			node.ZoneFingerprint = ""
+			return nil
 		}
 		// Recording what the resolver accepted is what lets the next round tell
 		// an already-current node from one that still needs the update.
@@ -524,6 +545,7 @@ func projectInto(world *World, evidence Evidence) error {
 		// Only the version is recorded. The projection is serialized into the
 		// durable log, so anything stored here is stored forever.
 		allocation.Secrets[name] = version
+		allocation.mounted(secretKey(name), evidence.Observed["mounted_at"])
 
 	case EvidenceNetworkAttached:
 		allocation, ok := world.Allocations[evidence.Target]
@@ -599,6 +621,7 @@ func projectInto(world *World, evidence Evidence) error {
 		if evidence.Kind == EvidenceNodeReachable {
 			node.Healthy = true
 			node.UnhealthySince = time.Time{}
+			node.forgetInstalled()
 			break
 		}
 		// The first observation of an outage is the one that dates it. A repeat
@@ -704,6 +727,9 @@ func projectInto(world *World, evidence Evidence) error {
 		for i := 0; i < count; i++ {
 			allocation.Tools = append(allocation.Tools, ToolGrant{})
 		}
+		// Only ever compared with the envelope the goal declares. A node that
+		// reports another one is asked to replace the copy, and gains nothing.
+		allocation.Envelope = evidence.Observed["envelope"]
 
 	case EvidenceAgentReady:
 		allocation, ok := world.Allocations[evidence.Target]
