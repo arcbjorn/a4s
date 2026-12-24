@@ -63,6 +63,7 @@ containerd, networking implementations, model SDKs, and transport libraries.
 | `standing.go` | Checking the rest of a plan again before each step |
 | `canary.go` | Canary steps, hold durations, and endpoint traffic weights |
 | `launch.go` | How a process starts: command, arguments, environment, files, and what they may not hold |
+| `standin.go` | Updating a service that has one copy: the stand-in, and when a copy is no longer needed |
 | `spread.go` | Failure domains and per-domain replica ceilings |
 | `disruption.go` | Cluster disruption budget and per-target failure backoff |
 | `clusterbudget.go` | Cluster-wide compute, allocation, and agent spend ceilings |
