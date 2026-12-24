@@ -332,6 +332,15 @@ its log to write the grant there directly.
 port. a4s replaces that Caddy's whole configuration as soon as the node has a
 route, so give it one that serves nothing else.
 
+- `--gateway-upstreams` names a directory, best below `/run`, where the node keeps the
+  addresses of the copies for Caddy to read. Caddy needs 2.8 or later and has to see
+  that directory. If it cannot, it answers 502 and the goal says so. Replacing a copy
+  then leaves Caddy's configuration alone. Without this option every replaced copy
+  reloads Caddy, and a connection that arrives in those milliseconds can be closed
+  without an answer. `scripts/install-beside.sh` sets it.
+- Caddy is still reloaded when a route appears, disappears or changes its host, port or
+  exposure, when it gets more copies than it ever had, when its last copy goes or its
+  first one comes, and at every step of a canary.
 - Published routes are kept in `--route-state`. A node or a Caddy that restarts
   has them back within about ten seconds, without the server.
 - A tailnet route answers Tailscale's addresses and the node itself. Everybody
