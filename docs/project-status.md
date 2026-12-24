@@ -289,13 +289,14 @@ See [production wiring](architecture-verification.md#5-separate-available-action
 - A node-local DNS resolver serving only that zone. It never forwards, so a
   name it does not know fails rather than escaping to public DNS. Oversized
   answers set the truncation flag and count only complete A records.
-- Typed network policy compiled to nftables. Intent is declared as ingress and
-  egress rules naming workloads or CIDRs; the compiler expands names to
-  observed endpoints and fails closed when nothing is serving. Ingress
-  defaults to the workload port. Only private CIDRs permit unrestricted
-  egress. The table is replaced per node, compiled from the policies of every
-  goal on it, and removed when none is left. A goal that declares a policy is
-  met only where it is really installed.
+- Typed network policy on container traffic. Intent is declared as ingress and
+  egress rules naming workloads or CIDRs. The kernel compiles it to permissions,
+  and the node writes nftables rules into each container's own network namespace,
+  with the addresses it handed out itself. They are there before the process
+  starts, and after a reboot without the server. Ingress defaults to the workload
+  port. Only private CIDRs permit unrestricted egress, and a wide one leaves
+  the private ranges out. A goal that declares a policy is met only where it is
+  really enforced, and its copies go nowhere else.
 - Routes name the copies they lead to. The kernel works them out, the gateway is
   given them again when a copy is replaced, and a goal is met only while a request
   through the gateway is answered. Tailnet hosts answer the tailnet only. A node
@@ -501,8 +502,8 @@ pair.
   run locally rather than on every push.
 - Build-time version, commit, and date stamping, with a release script
   producing checksummed binaries for four platforms.
-- CI runs `scripts/check-nftables.sh`, which applies the compiler's own output to a
-  real Linux kernel inside a separate network namespace.
+- CI runs `scripts/check-nftables.sh`, which sends real packets between containers'
+  worth of network namespaces on a real Linux kernel, with and without a policy.
 - Generic web-service example with an explicit public-route approval.
 
 ## Simulated in `a4s simulate`
@@ -551,11 +552,9 @@ The following defects remain open after December maintenance. See the
 
 ### Kernel
 
-- Network policy does not do its job yet. The rules sit on the host's input and
-  output hooks with a default of drop, so they deny traffic to and from the host
-  and do not see most traffic between containers. Do not use `--nft` on a host
-  that serves anything else.
-- A node has no firewall rules between a reboot and the server's next contact.
+- A workload without a network policy is not filtered. It reaches the host, its
+  neighbours, and the internet.
+- A network policy sees a caller on another node as the gateway it came through.
 - The server never runs the storage agent, and nothing proposes a first backup.
   Backups are not taken or re-verified on their own.
 - A workload with a volume is updated only with a `destroy-stateful` approval,
@@ -663,8 +662,8 @@ Go 1.26.12. The development binaries were built from `99be574` with Go
 
 The firewall script rendered the compiler output. Test doubles confirmed
 that failure to create a namespace prevents rule application and that
-`nft` failures propagate. The CI job that applies the rules to a live kernel
-passed on `0912d8e`.
+`nft` failures propagate. The CI job that applied those rules to a live kernel
+passed on `0912d8e`. The rules and the job are different ones since December.
 
 The later changes to node sessions, repair, durable goals, approvals, the anchor
 and lost nodes passed the same static checks, race tests, Go 1.26.12 tests, Linux
@@ -725,13 +724,29 @@ The first attempt to change a route failed. Caddy's configuration did not name t
 admin API's address, so the first one had moved it to the default port. That is
 fixed, and the table was made with the fix.
 
-Not covered: a second machine, a public certificate, canary weights in Caddy,
-nftables, user namespaces, load, and hardware that is not emulated. It was done by
-hand and is not in CI.
+### Network policy on the same machine
+
+With nftables 1.0.9 on kernel 6.8, on a bridge without `br_netfilter`, which is where
+rules on the host would have seen nothing.
+
+| What was done | Result |
+| --- | --- |
+| A node and its running workloads taken over from the build before | The policy of a running workload was in force 12 seconds later. Nothing was restarted |
+| Connections to it | Open for the named workload and for the node, closed for another. The host's own rules did not change |
+| A new workload whose first command makes connections | Open to the workload it names, by address and by service name. Closed to another workload, and to a private address in spite of a `0.0.0.0/0` rule for that port |
+| Order | The node had the policy before the copy was created |
+| A second replica of the permitted caller | Known to the filtered workload before the replica ran, and let in |
+| Reboot, server not running | The node took the policy from its own file. The filtered workloads came back with their rules. The permitted caller got through and two others did not |
+| The policy dropped from a goal | The workload was opened without a restart. Right after a server start this waited behind the other goals for about a minute |
+| Node without `nft` | A new workload with a policy was not created, and the goal named the node and the reason. What was running stayed filtered |
+
+Not covered: a second machine, a public certificate, canary weights in Caddy, user
+namespaces, load, and hardware that is not emulated. It was done by hand and is
+not in CI, except for the packet test of the network policy.
 
 ## Next milestone
 
-First make network policy work on container traffic, and verify the
+First verify the
 [release gates](architecture-verification.md#release-gates-in-dependency-order)
 on disposable Linux nodes. Resolve the [open defects](#open-defects-from-the-november-2026-review)
 and the remaining [security requirements](security.md#required-before-production)
