@@ -58,6 +58,9 @@ const (
 	EvidenceAllocationStopped = "allocation.stopped"
 	EvidenceAllocationDeleted = "allocation.deleted"
 	EvidenceAllocationFailed  = "allocation.failed"
+	// EvidenceJobObserved is a measurement of a copy of a job: still running, or
+	// finished and how.
+	EvidenceJobObserved = "job.observed"
 	// EvidenceRoutePublished says a gateway accepted a route, and
 	// EvidenceRouteReachable that a request through it was answered. Until the
 	// two were told apart, a gateway reported the second for the first.
@@ -170,13 +173,21 @@ func projectInto(world *World, evidence Evidence) error {
 		if err != nil {
 			return err
 		}
+		terms, err := observedJobTerms(evidence)
+		if err != nil {
+			return err
+		}
 		budget := observedBudget(evidence)
-		world.Allocations[evidence.Target] = &Allocation{
+		allocation := &Allocation{
 			ID: evidence.Target, Workload: evidence.Observed["workload"],
 			Replica: observedInt(evidence, "replica"), Node: node.ID,
 			Image: evidence.Observed["image"], Resources: resources,
 			Port: observedInt(evidence, "port"), Launch: evidence.Observed["launch"],
 			Phase: AllocationCreated, Budget: budget,
+		}
+		world.Allocations[evidence.Target] = allocation
+		if !terms.Slot.IsZero() {
+			copyCreated(world, allocation, terms, evidence.ObservedAt)
 		}
 		node.Used = node.Used.Add(resources)
 		node.BudgetUsed = node.BudgetUsed.Add(budget)
@@ -597,6 +608,13 @@ func projectInto(world *World, evidence Evidence) error {
 		}
 		applyReadiness(world, allocation, evidence)
 
+	case EvidenceJobObserved:
+		allocation, ok := world.Allocations[evidence.Target]
+		if !ok {
+			return fmt.Errorf("evidence %q names unknown allocation %q", evidence.Kind, evidence.Target)
+		}
+		return projectJob(world, allocation, evidence)
+
 	case EvidenceNodeCordoned:
 		node, ok := world.Nodes[evidence.Target]
 		if !ok {
@@ -653,7 +671,7 @@ func projectInto(world *World, evidence Evidence) error {
 	case EvidenceAllocationAbandoned:
 		// Not charged as a disruption. The capacity was lost with the node, and
 		// spending the budget on recording that would slow the repair.
-		return abandonAllocation(world, evidence.Observed["node"], evidence.Target)
+		return abandonAllocation(world, evidence.Observed["node"], evidence.Target, evidence.ObservedAt)
 
 	case EvidenceAllocationReclaimed:
 		return reclaimAllocation(world, evidence.Observed["node"], evidence.Target)
