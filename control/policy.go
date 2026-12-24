@@ -157,6 +157,7 @@ func (k Kernel) Authorize(actor AgentDescriptor, goal Goal, world World, proposa
 		return fmt.Errorf("agent %q has no capability grants", proposal.AgentID)
 	}
 
+	world.limits = &k.Policy
 	sim := cloneWorld(world)
 	completed := make(map[string]bool, len(proposal.Actions))
 	drains := make(map[string]bool)
@@ -479,8 +480,10 @@ func validateCreateAllocation(goal Goal, world World, action Action) error {
 	}
 	// A queue-backed agent workload may exceed the goal's replica count, but
 	// only up to the ceiling the queue declares. The kernel recomputes that
-	// bound itself rather than trusting the agent's arithmetic.
-	if action.Replica < 0 || action.Replica >= authorizedReplicas(goal, world) {
+	// bound itself rather than trusting the agent's arithmetic. The other way to
+	// be beyond the count is to stand in for the one copy while it is replaced.
+	standsIn := action.Replica == goal.Workload.Replicas && needsStandIn(goal, world)
+	if action.Replica < 0 || action.Replica >= authorizedReplicas(goal, world) && !standsIn {
 		return fmt.Errorf("replica index is outside goal")
 	}
 	// Spread is enforced here rather than trusted from the proposing agent. An
@@ -1140,6 +1143,12 @@ func validateStopAllocation(goal Goal, world World, action Action) error {
 			return fmt.Errorf("stopping %q would leave %d ready replicas, below the availability floor of %d",
 				action.Target, remaining, floor)
 		}
+		if err := checkLastCopy(goal, world, allocation); err != nil {
+			return err
+		}
+		if err := checkRelieved(goal, world, allocation); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -1207,7 +1216,7 @@ func cloneWorld(world World) World {
 		KnownGood:   make(map[string]string, len(world.KnownGood)),
 		Backoff:     make(map[string]*Backoff, len(world.Backoff)),
 		// Never written to, so the kernel's simulation can share them.
-		goals: world.goals,
+		goals: world.goals, limits: world.limits,
 	}
 	for workload, image := range world.KnownGood {
 		clone.KnownGood[workload] = image
@@ -1301,8 +1310,9 @@ func cloneAllocation(allocation *Allocation) *Allocation {
 }
 
 // disruptionFloor is the number of ready replicas that must survive any single
-// authorized disruption. A single-replica workload cannot be updated without a
-// gap, so its floor is zero; anything larger keeps a replica serving.
+// authorized disruption. It is zero for a single replica, which may have to stop
+// first because nothing fits beside it. See checkLastCopy for when it does not.
+// Anything larger keeps a replica serving.
 func disruptionFloor(goal Goal) int {
 	// Nobody is served by a job, nor by what is left of a service that became one.
 	if goal.Workload.Replicas <= 1 || goal.Workload.Schedule != nil {
