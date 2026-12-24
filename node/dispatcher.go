@@ -15,6 +15,14 @@ type Runtime interface {
 	Close() error
 }
 
+// Launcher is a runtime that starts an allocation from the node's own record
+// of it, rather than from what this process happens to remember. A node that is
+// restarted between two of the server's actions still starts what was
+// authorized.
+type Launcher interface {
+	Launch(context.Context, DesiredAllocation) (control.Evidence, error)
+}
+
 type DispatchResult struct {
 	EnvelopeDigest string           `json:"envelope_digest"`
 	Evidence       control.Evidence `json:"evidence"`
@@ -93,6 +101,8 @@ type Dispatcher struct {
 
 type heldLease struct {
 	leaseID   string
+	goalID    string
+	revision  uint64
 	expiresAt time.Time
 }
 
@@ -149,7 +159,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, signed SignedAction) (Dispatc
 	if err := d.narrowDesired(envelope.Action); err != nil {
 		return DispatchResult{}, err
 	}
-	evidence, err := d.Runtime.Execute(ctx, envelope.Action)
+	evidence, err := d.execute(ctx, envelope.Action)
 	if err != nil {
 		return DispatchResult{}, err
 	}
@@ -166,7 +176,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, signed SignedAction) (Dispatc
 	// Intent that adds or starts a workload is widened only after the mutation
 	// succeeded, so the node never supervises a workload the runtime failed to
 	// create.
-	if err := d.widenDesired(envelope.Action); err != nil {
+	if err := d.widenDesired(envelope.Action, evidence); err != nil {
 		return DispatchResult{}, err
 	}
 	d.noteLease(envelope)
@@ -175,6 +185,19 @@ func (d *Dispatcher) Dispatch(ctx context.Context, signed SignedAction) (Dispatc
 		return DispatchResult{}, err
 	}
 	return result, nil
+}
+
+// execute runs one authorized action. A start goes by the node's record.
+func (d *Dispatcher) execute(ctx context.Context, action control.Action) (control.Evidence, error) {
+	launcher, ok := d.Runtime.(Launcher)
+	if action.Kind != control.ActionStartAllocation || d.Desired == nil || !ok {
+		return d.Runtime.Execute(ctx, action)
+	}
+	entry, known := d.Desired.Get(action.Target)
+	if !known {
+		return control.Evidence{}, fmt.Errorf("allocation %q was never created on this node", action.Target)
+	}
+	return launcher.Launch(ctx, entry)
 }
 
 // probe measures readiness for one allocation and returns attested evidence.
@@ -246,6 +269,13 @@ func (d *Dispatcher) attest(evidence control.Evidence) (*control.AttestedEvidenc
 // checkLease refuses an envelope whose target is already claimed by a different
 // live lease. The node trusts the controller to allocate leases, so this only
 // catches a controller that contradicts itself within a lease's lifetime.
+//
+// The next plan of the same goal is not a contradiction. The controller drives
+// one goal at a time, so a plan built on a newer revision was made after the
+// one before it had ended, with its results in view. Without this exception
+// every update of a single replica stood still between its delete and its
+// create until the first plan's envelope expired. A plan of another goal, or
+// one built on the same or an older revision, is still refused.
 func (d *Dispatcher) checkLease(envelope ActionEnvelope) error {
 	target := envelope.Action.Target
 	if target == "" || envelope.LeaseID == "" {
@@ -256,6 +286,9 @@ func (d *Dispatcher) checkLease(envelope ActionEnvelope) error {
 		return nil
 	}
 	if held.leaseID == envelope.LeaseID {
+		return nil
+	}
+	if held.goalID == envelope.GoalID && envelope.WorldRevision > held.revision {
 		return nil
 	}
 	return fmt.Errorf("target %q is held by lease %q until %s",
@@ -272,7 +305,10 @@ func (d *Dispatcher) noteLease(envelope ActionEnvelope) {
 	if d.leases == nil {
 		d.leases = make(map[string]heldLease)
 	}
-	d.leases[target] = heldLease{leaseID: envelope.LeaseID, expiresAt: envelope.ExpiresAt}
+	d.leases[target] = heldLease{
+		leaseID: envelope.LeaseID, goalID: envelope.GoalID,
+		revision: envelope.WorldRevision, expiresAt: envelope.ExpiresAt,
+	}
 }
 
 // attribute completes evidence with facts only the node can supply: which node
@@ -296,6 +332,7 @@ func (d *Dispatcher) attribute(evidence control.Evidence, action control.Action)
 		evidence.Observed["replica"] = fmt.Sprint(action.Replica)
 		evidence.Observed["cpu_millis"] = fmt.Sprint(action.Resources.CPUMillis)
 		evidence.Observed["memory_mb"] = fmt.Sprint(action.Resources.MemoryMB)
+		control.ObserveLaunch(evidence.Observed, action)
 		// Without these the reservation is recorded as nothing, and no spend
 		// ceiling above this node can see it.
 		if budget := action.Budget; !budget.IsZero() {
@@ -338,21 +375,22 @@ func (d *Dispatcher) narrowDesired(action control.Action) error {
 
 // widenDesired records intent that adds supervision, after the mutation it
 // describes has succeeded.
-func (d *Dispatcher) widenDesired(action control.Action) error {
+func (d *Dispatcher) widenDesired(action control.Action, evidence control.Evidence) error {
 	if d.Desired == nil {
 		return nil
 	}
 	switch action.Kind {
 	case control.ActionCreateAllocation:
-		return d.Desired.Record(DesiredAllocation{
-			ID: action.Target, Workload: action.Workload, Image: action.Image,
-			Resources: action.Resources, Running: false,
-			Probe: control.ProbeTarget{
-				Allocation: action.Target, Kind: probeKindFor(action.Port),
-				Port: action.Port,
-			},
-			UpdatedAt: d.Now().UTC(),
-		})
+		entry := reservation(action)
+		entry.UpdatedAt = d.Now().UTC()
+		return d.Desired.Record(entry)
+	case control.ActionAttachNetwork:
+		return d.Desired.SetAddress(action.Target, evidence.Observed["address"])
+	case control.ActionMountSecret:
+		if action.Secret == nil {
+			return nil
+		}
+		return d.Desired.AddSecret(action.Target, *action.Secret)
 	case control.ActionAttachVolume:
 		if action.Volume == nil {
 			return nil
