@@ -100,7 +100,7 @@ func TestRenderedRules(t *testing.T) {
 		Egress: []control.Opening{{Workload: "db"}, {CIDR: "10.0.0.0/8", Port: 5432},
 			{CIDR: "0.0.0.0/0", Except: []string{"10.0.0.0/8", "169.254.0.0/16"}, Port: 443}}}
 	script, err := RenderRules(rules, "10.42.0.1", []string{"10.42.0.1", "fd00::1", "9.9.9.9"},
-		map[string][]string{"web": {"10.42.0.9", "10.42.0.7", "10.42.0.9"}, "db": {"10.42.0.4"}})
+		map[string][]string{"web": {"10.42.0.9", "10.42.0.7", "10.42.0.9"}, "db": {"10.42.0.4"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestRenderedRules(t *testing.T) {
 	if t.Failed() {
 		t.Log(script)
 	}
-	if _, err := RenderRules(rules, "nowhere", nil, nil); err == nil {
+	if _, err := RenderRules(rules, "nowhere", nil, nil, nil); err == nil {
 		t.Error("rules without the address of the node would fail every probe")
 	}
 }
