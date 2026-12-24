@@ -122,7 +122,7 @@ func TestCreateTargetIsBoundToReplica(t *testing.T) {
 	create := func(target string, replica int) Action {
 		return Action{ID: "c-" + target, Kind: ActionCreateAllocation, Target: target,
 			Workload: "app", Node: "base", Image: testImage, Replica: replica,
-			Resources: goal.Workload.Resources}
+			Resources: goal.Workload.Resources, Port: goal.Workload.Port}
 	}
 	for name, action := range map[string]Action{
 		"alias of replica 0":     create("app-0-extra", 0),
