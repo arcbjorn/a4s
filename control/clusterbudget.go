@@ -87,15 +87,19 @@ func (k Kernel) checkClusterBudget(world World, proposal Proposal) error {
 	if adding.Allocations == 0 {
 		return nil
 	}
+	return k.Policy.checkCeilings(world, adding)
+}
 
+// checkCeilings refuses what would take the cluster over one of its ceilings.
+func (p Policy) checkCeilings(world World, adding ClusterCommitment) error {
 	held := Commitment(world)
-	if exceeds(held.Allocations+adding.Allocations, k.Policy.MaxAllocations) {
+	if exceeds(held.Allocations+adding.Allocations, p.MaxAllocations) {
 		return fmt.Errorf(
 			"cluster allocation ceiling reached: %d live plus %d proposed exceeds %d",
-			held.Allocations, adding.Allocations, k.Policy.MaxAllocations)
+			held.Allocations, adding.Allocations, p.MaxAllocations)
 	}
 
-	ceiling := k.Policy.ClusterCeiling
+	ceiling := p.ClusterCeiling
 	total := held.Resources.Add(adding.Resources)
 	if exceeds(total.CPUMillis, ceiling.CPUMillis) {
 		return fmt.Errorf(
@@ -108,7 +112,7 @@ func (k Kernel) checkClusterBudget(world World, proposal Proposal) error {
 			held.Resources.MemoryMB, adding.Resources.MemoryMB, ceiling.MemoryMB)
 	}
 
-	spend := k.Policy.ClusterBudget
+	spend := p.ClusterBudget
 	committed := held.Budget.Add(adding.Budget)
 	for _, dimension := range []struct {
 		name          string
