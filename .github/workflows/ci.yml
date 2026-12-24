@@ -36,6 +36,11 @@ jobs:
         run: go mod tidy -diff
       - name: race tests
         run: go test -race ./...
+      # The acceptance cases of the design review. They all pass, and stay that way.
+      - name: design checks
+        run: |
+          go vet -tags=architecture ./verification
+          go test -race -count=1 -tags=architecture ./verification
       - name: whitespace
         run: git diff --check
 
