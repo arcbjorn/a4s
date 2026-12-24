@@ -2,11 +2,13 @@ package control
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 )
 
-// RolloutAgent replaces allocations whose image no longer matches the goal.
+// RolloutAgent replaces allocations that no longer match the goal: another
+// image, other settings, secrets, or volumes, or one replica too many.
 //
 // It replaces one allocation at a time and refuses to disrupt an allocation
 // while doing so would drop available replicas below the goal's availability
@@ -28,7 +30,8 @@ type RolloutAgent struct {
 func (RolloutAgent) Descriptor() AgentDescriptor {
 	return AgentDescriptor{
 		ID: "rollout-agent", Role: "replace drifted allocations within an availability budget",
-		Capabilities: []ActionKind{ActionStopAllocation, ActionDeleteAllocation},
+		Capabilities: []ActionKind{ActionStopAllocation, ActionDeleteAllocation,
+			ActionDrainAllocation, ActionDetachVolume},
 	}
 }
 
@@ -191,11 +194,7 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 	// serving. One that never started has nothing to stop either.
 	for _, allocation := range drifted {
 		if allocation.Phase != AllocationRunning {
-			proposal.Actions = []Action{{
-				ID: "delete-" + allocation.ID, Kind: ActionDeleteAllocation,
-				Target: allocation.ID, Workload: allocation.Workload,
-				Node: allocation.Node,
-			}}
+			proposal.Actions = retire(allocation)
 			return proposal, nil
 		}
 	}
@@ -236,20 +235,35 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 		return proposal, nil
 	}
 
-	stopID := "stop-" + candidate.ID
-	proposal.Actions = []Action{
-		{
-			ID: stopID, Kind: ActionStopAllocation,
-			Target: candidate.ID, Workload: candidate.Workload,
-			Node: candidate.Node,
-		},
-		{
-			ID: "delete-" + candidate.ID, Kind: ActionDeleteAllocation,
-			Target: candidate.ID, Workload: candidate.Workload,
-			Node: candidate.Node, DependsOn: []string{stopID},
-		},
-	}
+	proposal.Actions = retire(candidate)
 	return proposal, nil
+}
+
+// retire takes one allocation away: stop it if it runs, let go of its volumes,
+// and delete it.
+//
+// It is one plan on purpose. Deleting a copy that has held durable data needs
+// an operator's approval, and a plan is authorized as a whole, so without that
+// approval nothing is stopped and the service keeps running as it is.
+func retire(allocation *Allocation) []Action {
+	var actions []Action
+	var before []string
+	add := func(action Action) {
+		action.Target, action.Workload = allocation.ID, allocation.Workload
+		action.Node = allocation.Node
+		action.DependsOn = slices.Clone(before)
+		actions = append(actions, action)
+		before = append(before, action.ID)
+	}
+	if allocation.Phase == AllocationRunning {
+		add(Action{ID: "stop-" + allocation.ID, Kind: ActionStopAllocation})
+	}
+	for _, name := range slices.Sorted(maps.Keys(allocation.Volumes)) {
+		add(Action{ID: "detach-" + allocation.ID + "-" + name, Kind: ActionDetachVolume,
+			Volume: &VolumeRef{Name: name}})
+	}
+	add(Action{ID: "delete-" + allocation.ID, Kind: ActionDeleteAllocation})
+	return actions
 }
 
 // floor is the number of ready replicas a rollout must preserve.
