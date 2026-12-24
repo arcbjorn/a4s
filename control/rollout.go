@@ -1,7 +1,6 @@
 package control
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -235,13 +234,15 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 			return proposal, nil
 		}
 		return proposal, err
-	} else if checkRelieved(goal, world, candidate) != nil {
-		// The network agent tells the gateways and the nodes in this round.
-		return proposal, nil
 	} else if available-1 < floor {
 		return proposal, fmt.Errorf(
 			"stopping %q would leave %d ready replicas, below the availability floor of %d",
 			candidate.ID, available-1, floor)
+	}
+
+	if checkRelieved(goal, world, candidate) != nil {
+		// The network agent tells the gateways and the nodes in this round.
+		return proposal, nil
 	}
 
 	// A copy whose successor could be started nowhere is worth more than none.
@@ -253,8 +254,7 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 			// that it filters nothing.
 			return proposal, nil
 		}
-		_, err := selectNode(goal, world, nil, nil, nil)
-		if unfiltered := (*PolicyUnenforced)(nil); errors.As(err, &unfiltered) {
+		if err := checkSuccessorFiltered(goal, world, candidate); err != nil {
 			return proposal, err
 		}
 	}
