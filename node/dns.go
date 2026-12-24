@@ -31,7 +31,8 @@ const dnsTTL = 5
 // Resolver answers a4s service names for workloads on this node.
 //
 // It serves only the internal zone and refuses everything else rather than
-// forwarding. A resolver that fell back to the public internet would turn a
+// forwarding. A refusal says "not mine", so the caller's libc goes on to the
+// next server in its resolv.conf; "no such name" would have been final. A resolver that fell back to the public internet would turn a
 // typo in a service name into a request to a stranger's server, which is a
 // data-exfiltration path disguised as a convenience.
 type Resolver struct {
@@ -128,9 +129,8 @@ func (r *Resolver) Close() error {
 
 // answer builds a response for one query message.
 //
-// Only A queries in the internal zone are answered. Anything else gets an
-// authoritative name error, which is what keeps this resolver from being usable
-// as a general forwarder.
+// Only the internal zone is answered. A name outside it is refused, which is
+// what keeps this resolver from being usable as a general forwarder.
 func (r *Resolver) answer(query []byte) ([]byte, error) {
 	header, question, name, qtype, err := parseQuery(query)
 	if err != nil {
@@ -148,10 +148,10 @@ func (r *Resolver) answer(query []byte) ([]byte, error) {
 		return nil, fmt.Errorf("unsupported dns opcode %d", opcode)
 	}
 
-	// Header: same id, response bit, authoritative answer, recursion refused.
+	// Header: same id, response bit, recursion refused.
 	response := make([]byte, 0, maxDNSMessage)
 	response = append(response, header[0], header[1])
-	flags := uint16(0x8400) // QR + AA
+	flags := uint16(0x8000) // QR
 	if header[2]&0x01 != 0 {
 		// Echo the recursion-desired bit but never set recursion-available:
 		// this resolver does not recurse for anyone. header[2] is the first
@@ -160,13 +160,20 @@ func (r *Resolver) answer(query []byte) ([]byte, error) {
 	}
 
 	var answers []control.ResolvedEndpoint
-	if qtype == 1 { // A
-		if endpoints, known := r.Lookup(name); known {
+	endpoints, known := r.Lookup(name)
+	switch {
+	case !inServiceZone(name):
+		flags |= 0x0005 // REFUSED
+	case !known || len(endpoints) == 0:
+		flags |= 0x0400 | 0x0003 // AA + NXDOMAIN
+	default:
+		// The name exists, and that is the answer whatever type was asked for.
+		// "No such name" to an AAAA query makes musl drop the address it got
+		// for the A query it sent beside it.
+		flags |= 0x0400 // AA
+		if qtype == 1 { // A
 			answers = endpoints
 		}
-	}
-	if len(answers) == 0 {
-		flags |= 0x0003 // NXDOMAIN
 	}
 
 	response = binary.BigEndian.AppendUint16(response, flags)
@@ -199,6 +206,16 @@ func (r *Resolver) answer(query []byte) ([]byte, error) {
 	}
 	binary.BigEndian.PutUint16(response[6:8], count)
 	return response, nil
+}
+
+// inServiceZone reports whether a name is this resolver's to answer for: a bare
+// workload name, or anything under the service domain.
+func inServiceZone(name string) bool {
+	if _, ok := control.ParseServiceName(name); ok {
+		return true
+	}
+	name = strings.TrimSuffix(strings.ToLower(name), ".")
+	return name == control.ServiceDomain || strings.HasSuffix(name, "."+control.ServiceDomain)
 }
 
 // parseQuery extracts the header, raw question, name, and type from a query.
