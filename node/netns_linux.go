@@ -76,6 +76,28 @@ func (n linuxNamespaces) Remove(path string) error {
 	return nil
 }
 
+// inNetworkNamespace runs a function, and any program it starts, inside the
+// network namespace bound at path.
+func inNetworkNamespace(path string, run func() error) error {
+	done := make(chan error, 1)
+	go func() {
+		// Never unlocked, for the same reason as in Create.
+		runtime.LockOSThread()
+		done <- func() error {
+			namespace, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+			if err != nil {
+				return fmt.Errorf("open network namespace: %w", err)
+			}
+			defer unix.Close(namespace)
+			if err := unix.Setns(namespace, unix.CLONE_NEWNET); err != nil {
+				return fmt.Errorf("enter network namespace: %w", err)
+			}
+			return run()
+		}()
+	}()
+	return <-done
+}
+
 // prepareNamespace finishes the calling thread's new namespace. It belongs to
 // one allocation, so neither setting reaches the host or another workload.
 func prepareNamespace() error {
