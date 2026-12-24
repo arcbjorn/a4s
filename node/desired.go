@@ -18,8 +18,12 @@ import (
 )
 
 // DesiredAllocation is what the node believes should be running locally. It is
-// recorded when the server authorizes a start and cleared when the server
-// authorizes a stop or delete.
+// recorded when the server authorizes an allocation and removed when the server
+// authorizes its deletion.
+//
+// It holds everything needed to build and start the container again, because a
+// restart after a crash or a reboot has nobody to ask. It names secrets and
+// never holds one.
 type DesiredAllocation struct {
 	ID        string            `json:"id"`
 	Workload  string            `json:"workload"`
@@ -29,10 +33,18 @@ type DesiredAllocation struct {
 	// restarts a crashed task only while this is true.
 	Running bool                `json:"running"`
 	Probe   control.ProbeTarget `json:"probe"`
-	// Volumes records the storage the server authorized for this allocation,
-	// so a restarted node mounts exactly what it was told to.
-	Volumes  []control.VolumeRef `json:"volumes,omitempty"`
-	Restarts int                 `json:"restarts"`
+	// Launch is how the process starts. It never changes for an allocation: a
+	// changed goal gets a new one.
+	Launch *control.LaunchSpec `json:"launch,omitempty"`
+	// Volumes and Secrets record what the server authorized for this
+	// allocation, so a restarted node mounts exactly what it was told to and
+	// refuses to start without one of them.
+	Volumes []control.VolumeRef `json:"volumes,omitempty"`
+	Secrets []control.SecretRef `json:"secrets,omitempty"`
+	// Address is the allocation's IP. The server, the resolvers, and the
+	// firewall rules all hold it, so a reboot has to bring it back.
+	Address  string `json:"address,omitempty"`
+	Restarts int    `json:"restarts"`
 	// UpdatedAt records when intent last changed, for operator diagnosis.
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -142,8 +154,17 @@ func (s *DesiredState) Record(entry DesiredAllocation) error {
 	if existing, ok := s.entries[entry.ID]; ok {
 		entry.Restarts = existing.Restarts
 	}
-	entry.Volumes = slices.Clone(entry.Volumes)
-	return s.saveLocked(entry)
+	return s.saveLocked(entry.clone())
+}
+
+// clone copies what a caller could otherwise change behind the store's back.
+func (d DesiredAllocation) clone() DesiredAllocation {
+	d.Volumes, d.Secrets = slices.Clone(d.Volumes), slices.Clone(d.Secrets)
+	if d.Launch != nil {
+		launch := d.Launch.Clone()
+		d.Launch = &launch
+	}
+	return d
 }
 
 // Forget removes an allocation from desired state, which stops supervision.
@@ -158,47 +179,51 @@ func (s *DesiredState) Forget(id string) error {
 	return s.persist(entries)
 }
 
-// SetRunning updates only the running intent, leaving the rest of the record.
-func (s *DesiredState) SetRunning(id string, running bool) error {
+// update changes a copy of one record and saves it. An allocation the node was
+// never told about is left alone: only a server's create adds one.
+func (s *DesiredState) update(id string, change func(*DesiredAllocation)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, ok := s.entries[id]
 	if !ok {
 		return nil
 	}
-	entry.Running = running
+	entry = entry.clone()
+	change(&entry)
 	entry.UpdatedAt = time.Now().UTC()
 	return s.saveLocked(entry)
+}
+
+// SetRunning updates only the running intent, leaving the rest of the record.
+func (s *DesiredState) SetRunning(id string, running bool) error {
+	return s.update(id, func(entry *DesiredAllocation) { entry.Running = running })
+}
+
+// SetAddress records the address the allocation was given.
+func (s *DesiredState) SetAddress(id, address string) error {
+	return s.update(id, func(entry *DesiredAllocation) { entry.Address = address })
 }
 
 // AddVolume records that the server authorized a volume for an allocation.
 func (s *DesiredState) AddVolume(id string, ref control.VolumeRef) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entry, ok := s.entries[id]
-	if !ok {
-		return nil
-	}
-	for _, existing := range entry.Volumes {
-		if existing.Name == ref.Name {
-			return nil
+	return s.update(id, func(entry *DesiredAllocation) {
+		if !slices.ContainsFunc(entry.Volumes, func(v control.VolumeRef) bool { return v.Name == ref.Name }) {
+			entry.Volumes = append(entry.Volumes, ref)
 		}
-	}
-	entry.Volumes = append(slices.Clone(entry.Volumes), ref)
-	entry.UpdatedAt = time.Now().UTC()
-	return s.saveLocked(entry)
+	})
+}
+
+// AddSecret records that the server authorized a secret for an allocation. A
+// new version replaces the old one.
+func (s *DesiredState) AddSecret(id string, ref control.SecretRef) error {
+	return s.update(id, func(entry *DesiredAllocation) {
+		entry.Secrets = slices.DeleteFunc(entry.Secrets, func(r control.SecretRef) bool { return r.Name == ref.Name })
+		entry.Secrets = append(entry.Secrets, ref)
+	})
 }
 
 func (s *DesiredState) recordRestart(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entry, ok := s.entries[id]
-	if !ok {
-		return nil
-	}
-	entry.Restarts++
-	entry.UpdatedAt = time.Now().UTC()
-	return s.saveLocked(entry)
+	return s.update(id, func(entry *DesiredAllocation) { entry.Restarts++ })
 }
 
 // List returns desired allocations in stable order.
@@ -212,9 +237,7 @@ func (s *DesiredState) List() []DesiredAllocation {
 	sort.Strings(ids)
 	entries := make([]DesiredAllocation, 0, len(ids))
 	for _, id := range ids {
-		entry := s.entries[id]
-		entry.Volumes = slices.Clone(entry.Volumes)
-		entries = append(entries, entry)
+		entries = append(entries, s.entries[id].clone())
 	}
 	return entries
 }
@@ -223,6 +246,5 @@ func (s *DesiredState) Get(id string) (DesiredAllocation, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, ok := s.entries[id]
-	entry.Volumes = slices.Clone(entry.Volumes)
-	return entry, ok
+	return entry.clone(), ok
 }
