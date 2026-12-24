@@ -3,8 +3,16 @@ package node
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
+	"net"
+	"net/netip"
+	"os"
 	"os/exec"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,30 +23,65 @@ import (
 // the action stream.
 const DefaultFirewallTimeout = 10 * time.Second
 
-// FirewallConfig describes how the node applies network policy.
+// firewallTable is the nftables table a4s makes inside an allocation's network
+// namespace.
+const firewallTable = "a4s"
+
+// FirewallConfig describes how the node enforces network policy.
 type FirewallConfig struct {
 	// Command is the nft binary. Overridable so a test can substitute a
 	// recorder without a kernel.
 	Command string
 	Timeout time.Duration
-	// DryRun compiles and records the ruleset without installing it, which
-	// lets an operator inspect what would be applied on a host they are not
-	// ready to change.
+	// DryRun accepts a policy and enforces nothing, which it says every time.
 	DryRun bool
+	// Absent says that this node has no nft. It still keeps the policy, so that
+	// it can refuse to start what it would have to filter.
+	Absent bool
+	// StatePath, when set, is where the policy is kept across a restart. The
+	// node brings its workloads back without the server, and they must not come
+	// back open.
+	StatePath string
+	// Resolvers are the name servers the containers of this node are given.
+	Resolvers []string
+	// Allocations lists what this node runs, or is about to.
+	Allocations func() []FilteredAllocation
 }
 
-// Firewall installs compiled nftables policy on this node.
+// FilteredAllocation is what the firewall has to know about one allocation.
+type FilteredAllocation struct {
+	ID       string
+	Workload string
+	Address  string
+	// Namespace is the path of its network namespace, and empty when it has
+	// none at the moment.
+	Namespace string
+}
+
+// Firewall enforces network policy on the containers of this node.
 //
-// It applies a complete ruleset atomically through `nft -f -`, replacing the
-// a4s table wholesale. Applying rule by rule would leave the host in a
-// partially-enforced state whenever a single rule failed, which for a firewall
-// means either an unintended opening or an unintended outage.
+// The rules of an allocation are in its own network namespace. Everything it
+// sends or receives passes there, however the host connects its containers, and
+// a container has no capability to change them. The host's own firewall is not
+// involved: nothing here can lock an operator out, and reloading the host's
+// rules does not open a workload.
 type Firewall struct {
 	config FirewallConfig
+	// enter runs a function inside a network namespace, and source tells which
+	// address the host uses to reach a container. Tests replace both.
+	enter  func(namespace string, run func() error) error
+	source func(address string) (string, error)
+
 	mu     sync.Mutex
-	// applied is the fingerprint of the ruleset currently installed, so an
-	// unchanged policy is not reinstalled on every reconciliation.
-	applied string
+	policy control.CompiledPolicy
+	// known says that this node was sent a policy at some time. Until then
+	// there is nothing to enforce and nothing to take away.
+	known bool
+	// damaged is why the kept policy could not be read. Nobody can tell then
+	// what has to be filtered.
+	damaged error
+	// installed is the script each namespace was last given, by allocation.
+	installed map[string]string
 }
 
 func NewFirewall(config FirewallConfig) *Firewall {
@@ -48,72 +91,342 @@ func NewFirewall(config FirewallConfig) *Firewall {
 	if config.Timeout <= 0 {
 		config.Timeout = DefaultFirewallTimeout
 	}
-	return &Firewall{config: config}
+	return &Firewall{
+		config: config, enter: inNetworkNamespace, source: hostAddressTowards,
+		installed: map[string]string{},
+	}
 }
 
-// Execute applies a compiled policy.
+// Restore takes up the policy this node last accepted. Having none is normal.
+// With a damaged one no workload is started until the server has sent it again.
+func (f *Firewall) Restore(nodeID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	policy, err := f.read(nodeID)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		f.damaged = fmt.Errorf("network policy %s: %w", f.config.StatePath, err)
+		return f.damaged
+	}
+	f.policy, f.known = policy, true
+	return nil
+}
+
+func (f *Firewall) read(nodeID string) (control.CompiledPolicy, error) {
+	var policy control.CompiledPolicy
+	raw, err := os.ReadFile(f.config.StatePath)
+	if err != nil {
+		return policy, err
+	}
+	if err := json.Unmarshal(raw, &policy); err != nil {
+		return policy, err
+	}
+	if policy.Node != nodeID {
+		return policy, fmt.Errorf("it was compiled for node %q", policy.Node)
+	}
+	return policy, policy.Validate()
+}
+
+// Execute takes a policy from the server and enforces it on everything that
+// runs here. It is confirmed only when all of it is in force.
 func (f *Firewall) Execute(ctx context.Context, action control.Action) (control.Evidence, error) {
 	if action.Kind != control.ActionApplyPolicy {
 		return control.Evidence{}, fmt.Errorf("firewall does not support action kind %q", action.Kind)
 	}
 	if action.Policy == nil {
-		return control.Evidence{}, fmt.Errorf("apply policy requires a compiled ruleset")
+		return control.Evidence{}, fmt.Errorf("apply policy requires a compiled policy")
+	}
+	policy := *action.Policy
+	if err := policy.Validate(); err != nil {
+		return control.Evidence{}, err
+	}
+	if policy.Node != action.Node {
+		return control.Evidence{}, fmt.Errorf("network policy was compiled for node %q", policy.Node)
 	}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
-
-	fingerprint := action.Policy.Fingerprint()
-	if fingerprint == f.applied {
-		// Reapplying an identical ruleset would briefly flush the table, which
-		// drops in-flight connections for no benefit.
-		return control.Evidence{
-			Kind: control.EvidencePolicyApplied, Target: action.Node,
-			Observed: map[string]string{
-				"fingerprint": fingerprint,
-				"rules":       fmt.Sprint(len(action.Policy.Rules)),
-				"changed":     "false",
-				// Said every time. A repeated answer without it would read as a
-				// policy that has been installed since the rehearsal.
-				"dry_run": fmt.Sprint(f.config.DryRun),
-			},
-		}, nil
+	observed := map[string]string{
+		"fingerprint": policy.Fingerprint(),
+		"workloads":   fmt.Sprint(len(policy.Workloads)),
 	}
-
-	if !f.config.DryRun {
-		if err := f.apply(ctx, action.Policy.Script()); err != nil {
-			return control.Evidence{}, err
-		}
+	evidence := control.Evidence{Kind: control.EvidencePolicyApplied, Target: action.Node, Observed: observed}
+	if f.config.DryRun {
+		// Said every time. A repeated answer without it would read as a policy
+		// that has been in force since the rehearsal.
+		observed["dry_run"] = "true"
+		return evidence, nil
 	}
-	f.applied = fingerprint
-
-	return control.Evidence{
-		Kind: control.EvidencePolicyApplied, Target: action.Node,
-		Observed: map[string]string{
-			"fingerprint": fingerprint,
-			"rules":       fmt.Sprint(len(action.Policy.Rules)),
-			"changed":     "true",
-			"dry_run":     fmt.Sprint(f.config.DryRun),
-		},
-	}, nil
+	if err := f.keep(policy); err != nil {
+		return control.Evidence{}, err
+	}
+	f.policy, f.known, f.damaged = policy, true, nil
+	if f.config.Absent {
+		// A fact about the host, and trying again changes nothing.
+		evidence.Observed = map[string]string{"enforced": "false"}
+		return evidence, nil
+	}
+	if err := f.sync(ctx); err != nil {
+		return control.Evidence{}, err
+	}
+	observed["filtered"] = fmt.Sprint(f.filtered())
+	return evidence, nil
 }
 
-// apply feeds the ruleset to nft on stdin.
-func (f *Firewall) apply(ctx context.Context, script string) error {
-	ctx, cancel := context.WithTimeout(ctx, f.config.Timeout)
-	defer cancel()
-
-	command := exec.CommandContext(ctx, f.config.Command, "-f", "-")
-	command.Stdin = bytes.NewReader([]byte(script))
-	var stderr bytes.Buffer
-	command.Stderr = &stderr
-
-	if err := command.Run(); err != nil {
-		// nft reports the offending line on stderr, which is the only thing
-		// that makes a rejected ruleset debuggable.
-		return fmt.Errorf("apply nftables policy: %w: %s", err, stderr.String())
+func (f *Firewall) keep(policy control.CompiledPolicy) error {
+	if f.config.StatePath == "" {
+		return nil
+	}
+	raw, err := json.Marshal(policy)
+	if err != nil {
+		return fmt.Errorf("encode network policy: %w", err)
+	}
+	if err := writeAtomic(f.config.StatePath, raw); err != nil {
+		return fmt.Errorf("keep network policy: %w", err)
 	}
 	return nil
 }
 
+// Protect puts an allocation's rules in place before its process starts, and
+// gives the others the addresses they may now see. An error means that the
+// process must not start: it would be open, or stand at an address that a
+// neighbour still trusts because of who had it before.
+func (f *Firewall) Protect(ctx context.Context, entry DesiredAllocation) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.config.DryRun {
+		return nil
+	}
+	if f.damaged != nil {
+		return fmt.Errorf("nobody can tell what to filter until the server is back: %w", f.damaged)
+	}
+	if !f.known {
+		return nil
+	}
+	_, policed := f.policy.For(entry.Workload)
+	if f.config.Absent {
+		if policed {
+			return fmt.Errorf("workload %q has a network policy, and this node has no firewall", entry.Workload)
+		}
+		return nil
+	}
+	// The namespace may be a new one under the old name.
+	delete(f.installed, entry.ID)
+	if err := f.sync(ctx); err != nil {
+		return err
+	}
+	if policed && f.installed[entry.ID] == "" {
+		return fmt.Errorf("allocation %q has no network to filter", entry.ID)
+	}
+	return nil
+}
+
+// Sync brings the rules of everything that runs here in line with the policy.
+// It costs next to nothing when they already are.
+func (f *Firewall) Sync(ctx context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.known || f.config.DryRun || f.config.Absent {
+		return nil
+	}
+	return f.sync(ctx)
+}
+
+// Policed reports how many workloads the policy names.
+func (f *Firewall) Policed() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.policy.Workloads)
+}
+
+func (f *Firewall) sync(ctx context.Context) error {
+	if f.config.Allocations == nil {
+		return nil
+	}
+	allocations := f.config.Allocations()
+	addresses := map[string][]string{}
+	present := map[string]bool{}
+	for _, allocation := range allocations {
+		present[allocation.ID] = allocation.Namespace != ""
+		if address, err := netip.ParseAddr(allocation.Address); err == nil && address.Is4() {
+			addresses[allocation.Workload] = append(addresses[allocation.Workload], address.String())
+		}
+	}
+	for id := range f.installed {
+		if !present[id] {
+			delete(f.installed, id)
+		}
+	}
+	// One namespace that cannot be changed must not leave the others outdated.
+	var failures []error
+	for _, allocation := range allocations {
+		if allocation.Namespace == "" {
+			continue
+		}
+		script, err := f.script(allocation, addresses)
+		if err == nil && f.installed[allocation.ID] != script {
+			if err = f.install(ctx, allocation.Namespace, script); err == nil {
+				f.installed[allocation.ID] = script
+			}
+		}
+		if err != nil {
+			failures = append(failures, fmt.Errorf("filter %q: %w", allocation.ID, err))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (f *Firewall) script(allocation FilteredAllocation, addresses map[string][]string) (string, error) {
+	rules, policed := f.policy.For(allocation.Workload)
+	if !policed {
+		return unfilteredScript, nil
+	}
+	host, err := f.source(allocation.Address)
+	if err != nil {
+		return "", fmt.Errorf("find the address of this node: %w", err)
+	}
+	return RenderRules(rules, host, f.config.Resolvers, addresses)
+}
+
+func (f *Firewall) filtered() int {
+	count := 0
+	for _, script := range f.installed {
+		if script != unfilteredScript {
+			count++
+		}
+	}
+	return count
+}
+
+// install feeds a script to nft inside a namespace. nft carries it out as one
+// transaction, so there is no moment with half of the rules or with none.
+func (f *Firewall) install(ctx context.Context, namespace, script string) error {
+	ctx, cancel := context.WithTimeout(ctx, f.config.Timeout)
+	defer cancel()
+	return f.enter(namespace, func() error {
+		command := exec.CommandContext(ctx, f.config.Command, "-f", "-")
+		command.Stdin = strings.NewReader(script)
+		var stderr bytes.Buffer
+		command.Stderr = &stderr
+		if err := command.Run(); err != nil {
+			// nft reports the offending line on stderr, which is the only thing
+			// that makes a rejected script debuggable.
+			return fmt.Errorf("nft: %w: %s", err, strings.TrimSpace(stderr.String()))
+		}
+		return nil
+	})
+}
+
 func (f *Firewall) Close() error { return nil }
+
+// unfilteredScript takes away what an earlier policy installed. The table is
+// added first so that deleting it also succeeds where there is none.
+const unfilteredScript = "add table inet " + firewallTable + "\ndelete table inet " + firewallTable + "\n"
+
+// RenderRules writes the nftables script for one allocation's namespace.
+//
+// Two things hold for both directions. Loopback is open, which is the workload
+// talking to itself. And an answer passes only as an answer: a packet of the
+// side that opened a connection is judged every time, so taking a permission
+// away also ends the connections it allowed.
+func RenderRules(rules control.WorkloadRules, host string, resolvers []string,
+	addresses map[string][]string) (string, error) {
+
+	hostAddress, err := netip.ParseAddr(host)
+	if err != nil || !hostAddress.Is4() {
+		return "", fmt.Errorf("%q is not an IPv4 address of this node", host)
+	}
+	var in, out []string
+	for _, opening := range rules.Ingress {
+		if peer := match("saddr", opening, addresses); peer != "" {
+			in = append(in, fmt.Sprintf("%s tcp dport %d accept", peer, opening.Port))
+		}
+	}
+	var servers []string
+	for _, resolver := range resolvers {
+		if address, err := netip.ParseAddr(resolver); err == nil && address.Is4() {
+			servers = append(servers, address.String())
+		}
+	}
+	if len(servers) > 0 {
+		out = append(out, "ip daddr "+anyOf(servers)+" udp dport 53 accept",
+			"ip daddr "+anyOf(servers)+" tcp dport 53 accept")
+	}
+	for _, opening := range rules.Egress {
+		peer := match("daddr", opening, addresses)
+		switch {
+		case peer == "":
+		case opening.Port > 0:
+			out = append(out, fmt.Sprintf("%s tcp dport %d accept", peer, opening.Port))
+		default:
+			out = append(out, peer+" accept")
+		}
+	}
+
+	var script strings.Builder
+	script.WriteString(unfilteredScript)
+	fmt.Fprintf(&script, "table inet %s {\n", firewallTable)
+	chain := func(hook, loopback, last string, rules ...string) {
+		fmt.Fprintf(&script, "\tchain %s {\n\t\ttype filter hook %s priority 0; policy drop;\n", hook, hook)
+		for _, rule := range append([]string{
+			loopback + " \"lo\" accept",
+			"ct state established ct direction reply accept",
+			"ct state related accept",
+		}, append(rules, last)...) {
+			script.WriteString("\t\t" + rule + "\n")
+		}
+		script.WriteString("\t}\n")
+	}
+	// The node reaches its own containers: that is where probes and the gateway
+	// come from. What is refused is counted, for whoever looks for the reason.
+	chain("input", "iifname", "counter drop",
+		append([]string{"ip saddr " + hostAddress.String() + " accept"}, in...)...)
+	// The workload is told at once, instead of waiting for an answer.
+	chain("output", "oifname", "counter reject with icmpx type admin-prohibited", out...)
+	script.WriteString("}\n")
+	return script.String(), nil
+}
+
+// match renders the peer of an opening. A workload without a copy on this node
+// has no address, and an opening for nobody is no rule at all.
+func match(field string, opening control.Opening, addresses map[string][]string) string {
+	if opening.Workload != "" {
+		peers := addresses[opening.Workload]
+		if len(peers) == 0 {
+			return ""
+		}
+		return "ip " + field + " " + anyOf(peers)
+	}
+	peer := "ip " + field + " " + opening.CIDR
+	if len(opening.Except) > 0 {
+		peer += " ip " + field + " != " + anyOf(opening.Except)
+	}
+	return peer
+}
+
+func anyOf(values []string) string {
+	values = slices.Compact(slices.Sorted(slices.Values(values)))
+	return "{ " + strings.Join(values, ", ") + " }"
+}
+
+// hostAddressTowards asks the routing table which address this host uses to
+// reach a container. Nothing is sent: connecting a UDP socket only looks up the
+// route. It holds for a bridge and for whatever else a CNI configuration makes.
+func hostAddressTowards(address string) (string, error) {
+	target, err := netip.ParseAddr(address)
+	if err != nil {
+		return "", err
+	}
+	conn, err := net.DialUDP("udp4", nil, net.UDPAddrFromAddrPort(netip.AddrPortFrom(target, 9)))
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+	local, err := netip.ParseAddrPort(conn.LocalAddr().String())
+	if err != nil {
+		return "", err
+	}
+	return local.Addr().Unmap().String(), nil
+}
