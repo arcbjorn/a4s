@@ -73,7 +73,7 @@ func TestZoneThatCannotBeKeptIsAnError(t *testing.T) {
 // lost track of the node.
 func TestRepeatedRehearsalIsStillARehearsal(t *testing.T) {
 	firewall := NewFirewall(FirewallConfig{DryRun: true})
-	action := control.Action{Kind: control.ActionApplyPolicy, Node: "alpha", Policy: testRuleset("alpha")}
+	action := control.Action{Kind: control.ActionApplyPolicy, Node: "alpha", Policy: apiPolicy()}
 	for _, when := range []string{"first", "repeated"} {
 		evidence, err := firewall.Execute(context.Background(), action)
 		if err != nil {
