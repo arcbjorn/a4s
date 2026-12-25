@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -40,7 +41,15 @@ func routeSnapshot(goal Goal, world World, node string) RouteSnapshot {
 // routeInstalled reports whether the gateway serving a goal's route was given
 // the copies that are serving now. A copy that was replaced has a new address,
 // so the same route on the same node can still be out of date.
+//
+// It is also out of date on another node than the one the goal names.
 func routeInstalled(goal Goal, world World) bool {
+	route := world.Routes[goal.Route.Host]
+	return routeCurrent(goal, world) && (goal.Route.Node == "" || goal.Route.Node == route.Node)
+}
+
+// routeCurrent is routeInstalled on whichever node serves the route now.
+func routeCurrent(goal Goal, world World) bool {
 	route := world.Routes[goal.Route.Host]
 	if route == nil || route.Workload != goal.Workload.Name {
 		return false
@@ -60,10 +69,25 @@ func routeServed(goal Goal, world World) bool {
 		world.Routes[goal.Route.Host].ReachableAt(world.Now())
 }
 
-// routeNode picks the node whose gateway serves a route. That is the one serving it
-// already, as long as it is there and reaches a ready copy anywhere: a name in public
-// DNS leads to that node. Otherwise it is the first by name with a copy of its own.
+// routeNode picks the node whose gateway serves a route, or none if that cannot be
+// done now. It is the one the goal names, and until that one can, the one that served
+// the route before. Without a name it is the one serving the route already, as long as
+// it is there and reaches a ready copy anywhere: a name in public DNS leads to that
+// node. Otherwise it is the first by name with a copy of its own.
 func routeNode(goal Goal, world World) string {
+	serves := func(id string) bool {
+		node := world.Nodes[id]
+		return node != nil && node.Healthy && len(routeSnapshot(goal, world, id).Endpoints) > 0
+	}
+	if named := goal.Route.Node; named != "" {
+		if serves(named) {
+			return named
+		}
+		if route := routed(goal, world); route != nil && serves(route.Node) {
+			return route.Node
+		}
+		return ""
+	}
 	now := world.Now()
 	var nodes []string
 	for _, allocation := range withoutSuperseded(world, goal).Allocations {
@@ -75,11 +99,7 @@ func routeNode(goal Goal, world World) string {
 		return ""
 	}
 	if route := world.Routes[goal.Route.Host]; route != nil {
-		if slices.Contains(nodes, route.Node) {
-			return route.Node
-		}
-		if node := world.Nodes[route.Node]; node != nil && node.Healthy &&
-			len(routeSnapshot(goal, world, route.Node).Endpoints) > 0 {
+		if slices.Contains(nodes, route.Node) || serves(route.Node) {
 			return route.Node
 		}
 	}
@@ -100,6 +120,9 @@ func staleRoute(goal Goal, world World) []Action {
 		return nil
 	}
 	node := routeNode(goal, world)
+	if route := routed(goal, world); node == "" || route != nil && route.Node == node && routeCurrent(goal, world) {
+		return nil
+	}
 	snapshot := routeSnapshot(goal, world, node)
 	if len(snapshot.Endpoints) == 0 || checkLetIn(goal, world, snapshot, node) != nil {
 		return nil
@@ -109,6 +132,48 @@ func staleRoute(goal Goal, world World) []Action {
 		Target: goal.Route.Host, Workload: goal.Workload.Name, Node: node,
 		Port: goal.Route.Port, Exposure: goal.Route.Exposure, Route: &snapshot,
 	}}
+}
+
+// routeObstacle says why the node a goal names for its route cannot serve it. None of
+// this passes by waiting for a copy, and no other node is taken instead: the name in
+// DNS leads to this one, so a route elsewhere would only look as if it were served.
+func routeObstacle(goal Goal, world World) error {
+	if goal.Route == nil || goal.Route.Node == "" {
+		return nil
+	}
+	id, why := goal.Route.Node, ""
+	node := world.Nodes[id]
+	switch {
+	case node == nil || node.Absent:
+		why = "which is not in the inventory"
+	case !node.Healthy:
+		why = "which is out of contact"
+	case servingAllocations(goal, world) > 0 && len(routeSnapshot(goal, world, id).Endpoints) == 0:
+		why = "whose gateway reaches no node with a copy that serves"
+	default:
+		return nil
+	}
+	if route := routed(goal, world); route != nil && route.Node != id {
+		why += fmt.Sprintf("; node %q serves it until then", route.Node)
+	}
+	return fmt.Errorf("route %q is to be served by node %q, %s", goal.Route.Host, id, why)
+}
+
+// checkServedFrom refuses to put a copy where the gateway that the goal names could
+// not reach it. It would never get a request, and an update would end with it.
+//
+// A node that was retired reaches nothing. That is for routeObstacle to report, and
+// no reason to leave the workload without its copies.
+func checkServedFrom(goal Goal, world World, id string) error {
+	if goal.Route == nil || goal.Route.Node == "" {
+		return nil
+	}
+	gateway := world.Nodes[goal.Route.Node]
+	if gateway == nil || gateway.Absent || world.carries(gateway.ID, id) {
+		return nil
+	}
+	return fmt.Errorf("the gateway on node %q, which serves route %q, does not reach node %q",
+		gateway.ID, goal.Route.Host, id)
 }
 
 // checkLetIn refuses to give a gateway copies on other nodes only, while none of those
@@ -136,7 +201,8 @@ func routed(goal Goal, world World) *Route {
 // workload although the goal does not ask for it: a host it no longer names,
 // and its own host on a node the route has moved away from.
 //
-// What a node nobody can reach still serves is removed once it is back.
+// What a node nobody can reach still serves is removed once it is back. A gateway that
+// the route has left goes on until the next one answers, see handingOver.
 func unwantedRoutes(goal Goal, world World) []Action {
 	var actions []Action
 	for _, host := range sortedNames(world.Routes) {
@@ -145,6 +211,9 @@ func unwantedRoutes(goal Goal, world World) []Action {
 			continue
 		}
 		nodes := slices.Clone(route.Leftover)
+		if handingOver(goal, world, route) {
+			nodes = nil
+		}
 		if goal.Route == nil || goal.Route.Host != host {
 			nodes = append(nodes, route.Node)
 		}
@@ -159,6 +228,16 @@ func unwantedRoutes(goal Goal, world World) []Action {
 		}
 	}
 	return actions
+}
+
+// handingOver reports whether the gateways that a route has left are still needed,
+// because the one it moved to does not answer yet. For a public host that takes until
+// its name leads to the new node, which cannot get a certificate before.
+//
+// A goal that asks for something else than they serve does not need them.
+func handingOver(goal Goal, world World, route *Route) bool {
+	return goal.Route != nil && goal.Route.Host == route.Host && goal.Route.Port == route.Port &&
+		goal.Route.Exposure == route.Exposure && route.Handover && !route.ReachableAt(world.Now())
 }
 
 func sortedNames[V any](values map[string]V) []string {
@@ -179,6 +258,10 @@ func publishRoute(world *World, route Route) {
 				route.Leftover = append(route.Leftover, node)
 			}
 		}
+		left := world.Nodes[before.Node]
+		answered := before.Node != route.Node && before.Reachable && left != nil && left.Healthy
+		route.Handover = len(route.Leftover) > 0 && (before.Handover || answered) &&
+			before.Workload == route.Workload && before.Port == route.Port && before.Exposure == route.Exposure
 	}
 	world.Routes[route.Host] = &route
 }
@@ -193,6 +276,7 @@ func removeRoute(world *World, host, node string) {
 	left := slices.DeleteFunc(slices.Clone(route.Leftover), func(id string) bool { return id == node })
 	if node != "" && node != route.Node {
 		route.Leftover = left
+		route.Handover = route.Handover && len(left) > 0
 		return
 	}
 	if len(left) == 0 {
@@ -239,7 +323,11 @@ func routeProblem(route *Route) error {
 	if why == "" {
 		why = "it has not been measured since"
 	}
-	return fmt.Errorf("route %q is published on node %q and does not answer: %s", route.Host, route.Node, why)
+	err := fmt.Errorf("route %q is published on node %q and does not answer: %s", route.Host, route.Node, why)
+	if route.Handover {
+		return fmt.Errorf("%w; until it does, %s still serves it", err, strings.Join(route.Leftover, " and "))
+	}
+	return err
 }
 
 func validatePublishRoute(goal Goal, world World, action Action) error {
@@ -251,6 +339,9 @@ func validatePublishRoute(goal Goal, world World, action Action) error {
 	}
 	if action.Workload != goal.Workload.Name {
 		return fmt.Errorf("workload differs from goal")
+	}
+	if named := goal.Route.Node; named != "" && action.Node != named && action.Node != routeNode(goal, world) {
+		return fmt.Errorf("the goal wants route %q on node %q and not on %q", action.Target, named, action.Node)
 	}
 	// A host already routed to another workload is not this goal's to take.
 	// Republishing would silently move live traffic, and a tailnet goal that
@@ -298,6 +389,10 @@ func validateRemoveRoute(goal Goal, world World, action Action) error {
 		return fmt.Errorf("node %q is missing or unhealthy", action.Node)
 	}
 	if slices.Contains(route.Leftover, action.Node) {
+		if handingOver(goal, world, route) {
+			return fmt.Errorf("node %q serves host %q until the gateway on node %q answers",
+				action.Node, action.Target, route.Node)
+		}
 		return nil
 	}
 	if action.Node != route.Node {
