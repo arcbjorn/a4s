@@ -190,6 +190,11 @@ type Pacing struct {
 	Reason string
 	// Until is when the constraint lifts on its own.
 	Until time.Time
+	// Chosen reports that the goal waits because its operator wanted it to, and that
+	// nothing is wrong meanwhile: a canary holds, or visitors still come to a gateway
+	// that the route has left, and every copy serves. It is what sets a rollout that
+	// takes an hour on purpose apart from a crash loop, which is paced as well.
+	Chosen bool
 }
 
 func (p Pacing) Error() string {
@@ -206,6 +211,7 @@ func (p Pacing) Error() string {
 func (k Kernel) Paced(goal Goal, world World) (Pacing, bool) {
 	now := world.Now()
 	var pacing Pacing
+	chosen := false
 
 	// Backoff on this workload's own targets. The earliest expiry is the one
 	// worth reporting: it is when something could next move.
@@ -268,11 +274,16 @@ func (k Kernel) Paced(goal Goal, world World) (Pacing, bool) {
 	for _, allocation := range driftedAllocations(goal, world) {
 		for _, err := range []error{checkHeld(goal, world, allocation), checkRelieved(goal, world, allocation)} {
 			var hold Pacing
-			if errors.As(err, &hold) && (pacing.Until.IsZero() || hold.Until.Before(pacing.Until)) {
+			if !errors.As(err, &hold) {
+				continue
+			}
+			chosen = true
+			if pacing.Until.IsZero() || hold.Until.Before(pacing.Until) {
 				pacing = hold
 			}
 		}
 	}
+	pacing.Chosen = chosen && servingAllocations(goal, world) >= desiredReplicas(goal, world)
 	return pacing, !pacing.Until.IsZero()
 }
 
