@@ -120,6 +120,11 @@ func CompensatedGoal(goal Goal, world World) (Goal, string, bool) {
 	failedImage := goal.Workload.Image
 	goal.Workload.Image = target
 	goal.Workload.Attestation = goal.Workload.RollbackAttestation
+	if goal.Canary != nil {
+		// The way back is not held: the version that failed gets no more requests
+		// than the copies of the other one cannot carry.
+		goal.Canary = &Canary{Steps: []int{100}}
+	}
 	return goal, failedImage, true
 }
 
@@ -208,6 +213,19 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 			proposal.Actions = retire(allocation)
 			return proposal, nil
 		}
+	}
+
+	// What a canary holds back stays, whatever else there is to replace.
+	var held error
+	drifted = slices.DeleteFunc(drifted, func(a *Allocation) bool {
+		err := checkHeld(goal, world, a)
+		if held == nil {
+			held = err
+		}
+		return err != nil
+	})
+	if len(drifted) == 0 {
+		return proposal, held
 	}
 
 	floor := r.floor(goal)
