@@ -481,6 +481,8 @@ pair.
 - Network namespaces created by the node, plugin chains run through `libcni`,
   and attachments found again after a restart.
 - Hosts and resolver files, private registry logins, and log rotation.
+- Secrets from files that sops encrypted for the node, as files or as environment
+  variables that containerd never sees.
 - Official containerd v2 Go client integration behind a Linux build tag.
 - Configurable containerd socket, namespace, snapshotter, and log directory.
 - Five-second containerd health check at startup.
@@ -544,7 +546,7 @@ The simulator can treat a running task as ready. The node's
 - Model-backed storage scheduling. The storage agent is deterministic, and its
   cadence would come from reconciliation frequency rather than an internal timer.
 - Secret rotation without a workload restart, and a Vault-backed broker. The
-  file broker and staging path exist. Changing a secret version replaces the
+  broker and staging path exist. Changing a secret version replaces the
   copies that use it.
 - Kubernetes manifest importer.
 - Distributed tracing. Structured logs and metrics exist; spans do not.
@@ -655,8 +657,11 @@ The following defects remain open after December maintenance. See the
 - A workload without a port is never attached to a network, so egress rules it
   declares are admitted but never applied. The container gets an empty network
   namespace rather than the host's.
-- An allocation's settings may not hold a secret, and an application that takes
-  its password only from the environment needs a command that reads the file.
+- A secret as an environment variable can be read by every process of the container, like
+  any environment. The value is kept out of goals, events and containerd's files only.
+- Whether a node can open a secret file shows when it tries. The kernel does not place a
+  workload by that, so an update to a file that a node cannot open costs the copy there until
+  the goal is corrected. A workload with one copy keeps it.
 - Containers have no Linux capabilities, so an image that starts as root and
   switches users does not start. A goal cannot ask for one.
 - The container is hardened relative to image defaults, but it may still run as
