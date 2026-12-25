@@ -78,6 +78,15 @@ submits the file goal on first use and when that goal changes. With
 | `route` | no | One `tailnet` or `public` route |
 | `constraints` | yes in Go shape | May contain labels or allowed-node IDs |
 
+### Route fields
+
+| Field | Required | Rule |
+|---|---:|---|
+| `host` | yes | The name that is asked for. One goal per host |
+| `port` | yes | 1 through 65535 |
+| `exposure` | yes | `tailnet` or `public` |
+| `node` | no | The node whose gateway serves the route, for a name in DNS that leads there. See [which gateway serves a route](#gateway-snapshots) |
+
 ### Workload fields
 
 | Field | Rule |
@@ -642,6 +651,9 @@ the new version is first started beside it as a stand-in, `NAME-1`:
 4. Once that one is ready, routes and names lead back to it, and the stand-in is
    removed. The goal is met only then.
 
+`max_per_domain` does not count for such a workload. It has nothing to be spread from,
+and the stand-in may have to run beside it.
+
 A version that never becomes ready, or whose image cannot be fetched, stops at the
 first step, and the old one keeps serving. If the goal changes again after the
 second step, the stand-in keeps serving until the newest version does.
@@ -783,7 +795,8 @@ Required semantic fields: `id`, `kind`, `target`, `workload`, `node`, `port`,
 
 Kernel rules:
 
-- Goal requests the exact route.
+- Goal requests the exact route, and `node` is the one it names, if it names one. While
+  that one cannot serve, the gateway that did so far is kept up to date.
 - Workload equals the goal workload, and no other workload has the host.
 - `route` names exactly the copies that are ready and that node reaches. The kernel
   works the list out again and never takes it from the proposal.
@@ -1364,9 +1377,17 @@ that is replaced has a new address, so the route is published again.
   [copies on other nodes](node-runtime.md#copies-on-other-nodes). Where that is not
   possible, because a node has no `gateway_port` or no names, only the copies on the
   gateway's own node count.
-- The route stays on the node that serves it, as long as that node is healthy and
-  reaches a ready copy anywhere. A new one goes to the first node by name with a copy
-  of its own, and so does one whose node is lost.
+- A goal can name the `node` of its route. No other node takes over from it: the name in
+  DNS leads there, so a gateway elsewhere would only look as if it served the route.
+  While that node is away the goal is unmet and says so, and the route is back with it.
+  Copies are placed only where that gateway reaches them.
+- Otherwise the route stays on the node that serves it, as long as that node is healthy
+  and reaches a ready copy anywhere. A new one goes to the first node by name with a
+  copy of its own, and so does one whose node is lost. It does not come back by itself.
+- When a route moves, the gateway that answered until now goes on until the new one
+  answers. Until then no copy it may send requests to is stopped. If the goal has changed
+  port or exposure as well, the old gateway is stopped once the new one was given the
+  route, whether that one answers or not.
 - A gateway is given copies on other nodes only once at least one of them can be
   reached: the copy is on the gateway's node, or its node was told of the gateway.
 - Every 10 seconds the node compares what Caddy runs with what it should. After a
