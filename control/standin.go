@@ -95,7 +95,8 @@ func selectNear(goal Goal, world World, reserved map[string]Resources,
 	if goal.updatesBeside() {
 		for _, id := range sortedNames(world.Allocations) {
 			held := world.Allocations[id]
-			if held.Workload != goal.Workload.Name || world.Nodes[held.Node] == nil {
+			if held.Workload != goal.Workload.Name || world.Nodes[held.Node] == nil ||
+				checkServedFrom(goal, world, held.Node) != nil {
 				continue
 			}
 			near := world
