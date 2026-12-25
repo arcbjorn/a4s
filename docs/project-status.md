@@ -481,6 +481,8 @@ pair.
 - Network namespaces created by the node, plugin chains run through `libcni`,
   and attachments found again after a restart.
 - Hosts and resolver files, private registry logins, and log rotation.
+- Secrets from files that sops encrypted for the node, as files or as environment
+  variables that containerd never sees.
 - Official containerd v2 Go client integration behind a Linux build tag.
 - Configurable containerd socket, namespace, snapshotter, and log directory.
 - Five-second containerd health check at startup.
@@ -544,7 +546,7 @@ The simulator can treat a running task as ready. The node's
 - Model-backed storage scheduling. The storage agent is deterministic, and its
   cadence would come from reconciliation frequency rather than an internal timer.
 - Secret rotation without a workload restart, and a Vault-backed broker. The
-  file broker and staging path exist. Changing a secret version replaces the
+  broker and staging path exist. Changing a secret version replaces the
   copies that use it.
 - Kubernetes manifest importer.
 - Distributed tracing. Structured logs and metrics exist; spans do not.
@@ -655,8 +657,11 @@ The following defects remain open after December maintenance. See the
 - A workload without a port is never attached to a network, so egress rules it
   declares are admitted but never applied. The container gets an empty network
   namespace rather than the host's.
-- An allocation's settings may not hold a secret, and an application that takes
-  its password only from the environment needs a command that reads the file.
+- A secret as an environment variable can be read by every process of the container, like
+  any environment. The value is kept out of goals, events and containerd's files only.
+- Whether a node can open a secret file shows when it tries. The kernel does not place a
+  workload by that, so an update to a file that a node cannot open costs the copy there until
+  the goal is corrected. A workload with one copy keeps it.
 - Containers have no Linux capabilities, so an image that starts as root and
   switches users does not start. A goal cannot ask for one.
 - The container is hardened relative to image defaults, but it may still run as
@@ -924,6 +929,32 @@ Requests that take long were not tried: one that is with a lost copy ends with i
 covered either: a move with a name in public DNS and a certificate, more than two
 machines, load.
 `TestCaddyReachesCopiesOnOtherNodes` does most of this with a real Caddy and no containers.
+
+### Secret files and blocked requests on two machines
+
+The same two machines, with sops 3.13.3 and a file encrypted for both of them and for a
+recovery key. The site had two copies, one on each machine, with one entry of the file mounted and two
+as environment variables. nginx ran as its own user and put one of the two into its page.
+
+| What was done | Result |
+| --- | --- |
+| Both nodes updated, then the server | Each node made its age key. The copies kept running |
+| A goal before its file, and a file in plain text | Both refused, the second one before it was sent |
+| The file sent, and the goal | Both copies had all three values. The digest that `a4s secret` prints is the one of `sha256sum` |
+| Both machines searched for the values: event log, node and containerd state, logs, journal, `/etc`, `/run`, `/tmp`, process arguments | The mounted value and the variable that nginx does not use were in the memory file system for secrets only. The other one was also in the file nginx wrote |
+| Two rules added to the route | No copy was replaced. `/_next/image` got 404 also with two slashes, an escape, capitals and `..`, and so did a `Next-Action` header with another value, alone or next to a good one |
+| New values, and the rules taken away | Both copies replaced. 1 of 2200 requests failed, at the moment Caddy was reloaded for the rules |
+| A file that only one of the two machines can open | The goal says so. The other copy answered 12 of 12 requests. The copy on the machine without the key had been stopped for the update by then |
+| Writing to the node's program and to the secrets from inside of the container | Refused, both are mounted read-only |
+| A file whose key is at a key service that the file names | Run by hand, sops asked that service. The way the node runs it there is no network, and `TestSopsHasNoNetwork` checks that as root |
+| Both machines rebooted, with the server switched off on the first | Both copies back with all values, and the route with its rules. The first machine took two attempts: under the load of the start, sops did not finish within its 30 seconds |
+| A copy killed, still without the server | Back with all values |
+| One copy, and a new file that no machine can open | 0 of 744 requests failed. The old copy stayed and the goal says why |
+| The event log read by the build before this one | Refused with `invalid hash`, as the [upgrade notes](upgrading.md#secret-files-and-blocked-requests) say |
+Two faults were found on the way and are fixed. A node that was restarted right between
+attaching a network and writing down its address could install no network policy any more,
+so its goals stayed blocked. That one is older than secret files. And a container that runs as root could have
+put a file beside its secrets, which the next start would have read as more variables.
 
 ### Beside K3s on a real server
 
