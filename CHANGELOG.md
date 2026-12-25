@@ -190,6 +190,23 @@ stable version and no compatibility guarantee, so everything below is under
   after the plugin has read it, and the check then refused a network that worked.
   Any new copy could meet this. The start now also says why it has no network.
 
+### Secret files and blocked requests
+
+- A goal can name a file that sops encrypted, by its digest, and give a workload entries of it
+  as files (`key`) or as environment variables (`env`). The server passes the file on and
+  cannot open it. Each node has an age key of its own, a post-quantum one, which it makes at
+  its first start.
+- `a4s secret` sends such a file and prints its digest. Git ingestion takes files named
+  `*.enc.*` next to the goals, and a standby copies those that the goals name.
+- A secret as an environment variable is set by the node's own program inside of the container,
+  just before the process starts. containerd keeps the environment on disk and never gets it.
+- The login for a private registry can be such a file as well.
+- A route can `block` requests by path and header. The gateway answers them with 404.
+- Secrets sealed with `a4s seal` keep working.
+- Behaviour to check in existing goals: `/.a4s` inside of a container belongs to a4s.
+- Read [the upgrade notes](docs/upgrading.md#secret-files-and-blocked-requests) before the first
+  goal that uses any of this.
+
 ### December maintenance
 
 - Build with Go 1.26.12 or later. CI and releases use Go 1.27.5. Updated the
