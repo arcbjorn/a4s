@@ -81,7 +81,7 @@ func (r *Router) Execute(ctx context.Context, action control.Action) (control.Ev
 		evidence.Observed["workload"] = action.Workload
 		evidence.Observed["port"] = fmt.Sprint(action.Port)
 		evidence.Observed["exposure"] = action.Exposure
-		evidence.Observed["fingerprint"] = action.Route.Fingerprint()
+		control.ObserveRoute(evidence.Observed, *action.Route)
 	case control.ActionRemoveRoute:
 		if action.Target == "" {
 			return control.Evidence{}, fmt.Errorf("remove route requires a target")
