@@ -264,23 +264,32 @@ func BuildServiceZone(world World, ports map[string]int, fromNode string) Servic
 }
 
 // gatewaysTo lists, by workload, the other nodes whose gateway serves a route to what
-// one node runs. One that the route has left may still have requests to pass on.
+// one node runs. One that the route has left may still have requests to pass on, and
+// one that a goal names is let in before it is given the route.
 //
 // Whether a copy is ready makes no difference. The gateway is told which ones are,
 // and a request that is on its way must not end because a measurement was missed.
-func gatewaysTo(world World, id string) map[string][]string {
+func gatewaysTo(world World, goals []Goal, id string) map[string][]string {
 	gateways := map[string][]string{}
-	for _, route := range world.Routes {
+	letIn := func(workload string, nodes ...string) {
 		if !slices.ContainsFunc(sortedNames(world.Allocations), func(name string) bool {
 			held := world.Allocations[name]
-			return held.Workload == route.Workload && held.Node == id && held.Phase == AllocationRunning
+			return held.Workload == workload && held.Node == id && held.Phase == AllocationRunning
 		}) {
-			continue
+			return
 		}
-		for _, node := range append([]string{route.Node}, route.Leftover...) {
-			if node != "" && node != id && !slices.Contains(gateways[route.Workload], node) {
-				gateways[route.Workload] = append(gateways[route.Workload], node)
+		for _, node := range nodes {
+			if node != "" && node != id && !slices.Contains(gateways[workload], node) {
+				gateways[workload] = append(gateways[workload], node)
 			}
+		}
+	}
+	for _, route := range world.Routes {
+		letIn(route.Workload, append([]string{route.Node}, route.Leftover...)...)
+	}
+	for _, goal := range goals {
+		if goal.Route != nil {
+			letIn(goal.Workload.Name, goal.Route.Node)
 		}
 	}
 	if len(gateways) == 0 {
