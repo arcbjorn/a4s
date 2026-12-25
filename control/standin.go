@@ -86,9 +86,9 @@ func standInNode(goal Goal, world World) (*Node, error) {
 }
 
 // selectNear is selectNode, preferring a node that already runs the workload if
-// it is updated beside itself. A gateway serves only the copies on its own node,
-// and a name in public DNS points at one gateway, so an update must not wander
-// off to whichever node has more memory free.
+// it is updated beside itself. A name in public DNS points at one gateway, which may
+// reach no copy on another node, or only over a long way. So an update must not
+// wander off to whichever node has more memory free.
 func selectNear(goal Goal, world World, reserved map[string]Resources,
 	reservedBudget map[string]Budget, occupancy map[string]int) (*Node, error) {
 
@@ -329,8 +329,9 @@ func checkCovered(goal Goal, world World, allocation *Allocation) error {
 // is stopped, and perhaps to no other. That is as true of one that has just missed
 // a measurement. One that serves has to be left out of that list, too.
 //
-// A node out of contact is not waited for. Its gateway forwards only to its own
-// copies, and those cannot be stopped either.
+// A node out of contact is not waited for. Its own copies cannot be stopped either,
+// and a request it passes on to one that is gone elsewhere is refused there and goes
+// to the next copy it knows.
 func checkRelieved(goal Goal, world World, allocation *Allocation) error {
 	others := servingAllocations(goal, world)
 	if allocation.ReadyAt(world.Now()) {
