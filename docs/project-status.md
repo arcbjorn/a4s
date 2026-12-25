@@ -292,6 +292,8 @@ See [production wiring](architecture-verification.md#5-separate-available-action
 - Connections to a service on another node. The caller's node carries them over mutual
   TLS with the enrollment keys, and the node with the copy judges the calling workload
   by its own network policy.
+- Forwarding from a gateway to copies on other nodes, over the same kind of connection.
+  A request that cannot reach the copy it was meant for goes to another one, on any node.
 - Typed network policy on container traffic. Intent is declared as ingress and
   egress rules naming workloads or CIDRs. The kernel compiles it to permissions,
   and the node writes nftables rules into each container's own network namespace,
@@ -545,7 +547,6 @@ The simulator can treat a running task as ready. The node's
 - Distributed tracing. Structured logs and metrics exist; spans do not.
 - Volumes for scheduled jobs, so a4s cannot run a backup or an export to disk as
   one.
-- Forwarding from a gateway to a copy on another node.
 - IPv6 allocation addressing. The CNI configuration and the policy compiler
   both assume IPv4.
 
@@ -632,8 +633,12 @@ The following defects remain open after December maintenance. See the
   an update runs on one replica less than the goal asks for, as it always did.
 - A canary shares out the requests that come through the route. Callers of the service
   name reach all ready copies alike, so 10 percent on one of four replicas is a quarter
-  for them. A gateway knows only the copies on its own node, and the share counts among
-  those.
+  for them.
+- A gateway shares requests out equally among all copies, near and far. It does not
+  prefer those on its own node.
+- A route whose node is lost moves to another one, and does not come back by itself. A
+  name in public DNS has to follow, and a goal cannot say which node serves its route:
+  a new one goes to the first node by name that has a copy.
 - Only a change of the image is a canary. Changed settings or files are rolled out copy by
   copy without a hold.
 - One dispatcher serializes all actions. There are no per-target concurrent
@@ -880,6 +885,27 @@ That one had been taken by Caddy just before a canary began, and the file with i
 was removed 28 milliseconds later, before it was read. Such files now stay for a while.
 `TestCaddyFollowsCopiesWithoutAReload` goes back and forth between the two kinds of
 configuration, which finds this with a real Caddy.
+
+### A gateway and copies on two machines
+
+Two emulated machines with 40 ms between them, installed with `scripts/install-beside.sh`.
+The gateway was on the first, with half of the copies on each. Four clients asked it all
+the time, every second request a POST, each on a new connection.
+
+| What was done | Failed | What else |
+| --- | --- | --- |
+| Nothing, two copies | 0 of 274 | Half of the answers came from each machine, after 0.5 seconds at most |
+| A new page | 0 of 1472 | While the copy beside the gateway was replaced, the other machine answered everything |
+| A new image and four copies, steps 25 and 100 | 1 of 3406 | The new version had about a quarter until the hold was over. The one was reset when Caddy was reloaded for a step |
+| Both copies beside the gateway killed | 0 of 429 | |
+| Node process restarted beside the gateway | 0 of 391 | |
+| Node process restarted on the other machine | 0 of 459 | |
+| Every connection between the machines cut | 1 of 526 | A POST that was under way. All four copies had requests again within 15 seconds of the repair |
+| The other machine switched off hard | 1 of 883 | A POST that was under way. The longest answer took 11 seconds |
+
+Requests that take long were not tried: one that is with a lost copy ends with it. Not
+covered either: the loss of the machine with the gateway, more than two machines, load.
+`TestCaddyReachesCopiesOnOtherNodes` does most of this with a real Caddy and no containers.
 
 ### Beside K3s on a real server
 
