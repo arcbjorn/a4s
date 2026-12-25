@@ -40,9 +40,12 @@ type RouteInspector interface {
 // partially applied change cannot leave routing in a state no one authorized.
 type Router struct {
 	// Endpoints lists the copies of a workload this node runs. The server says
-	// which of them are ready, and the node forwards only to its own: an
-	// address it did not hand out is refused, whoever signed for it.
+	// which of them are ready, and an address that this node did not hand out is
+	// refused, whoever signed for it.
 	Endpoints func(workload string) []control.Endpoint
+	// Forwarder is the way to copies on other nodes. Those are named and not
+	// addressed, and their node decides who is let in. Nil means there is no way.
+	Forwarder *Forwarder
 	// StatePath, when set, is where the routes are kept across a restart. The
 	// gateway forgets them when it restarts, and the node has to be able to
 	// give them back without the server.
@@ -123,7 +126,7 @@ func (r *Router) accept(action control.Action) error {
 	}
 	local := r.Endpoints(route.Workload)
 	for _, endpoint := range forwarded {
-		if !slices.Contains(local, endpoint) {
+		if !r.Forwarder.Carries(endpoint) && !slices.Contains(local, endpoint) {
 			return fmt.Errorf("route %q forwards to %q at %s, which this node does not run",
 				route.Host, endpoint.Allocation, endpoint.HostPort())
 		}
@@ -145,6 +148,9 @@ func (r *Router) apply(ctx context.Context, routes map[string]control.RouteSnaps
 	}
 	// Before it is known whether it worked, for the reason ObtainCertificates has.
 	r.reloaded(time.Now())
+	if err := r.Forwarder.Apply(ordered(routes)); err != nil {
+		return err
+	}
 	return r.backend.Apply(ctx, ordered(routes))
 }
 
@@ -193,6 +199,9 @@ func (r *Router) Restore() error {
 func (r *Router) Reassert(ctx context.Context) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err := r.Forwarder.Apply(ordered(r.routes)); err != nil {
+		return false, err
+	}
 	inspector, ok := r.backend.(RouteInspector)
 	if !ok || len(r.routes) == 0 {
 		return false, nil
