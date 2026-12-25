@@ -186,6 +186,21 @@ func TestOldGatewayServesThoseWhoKnowTheOldAddress(t *testing.T) {
 	}
 }
 
+// A copy that died is replaced at once, also while the old gateway still knows it.
+func TestDeadCopyIsReplacedWhileTheRouteMoves(t *testing.T) {
+	v := newVisited(t, servedBy("a", 2), linked(lossWorld()))
+	v.watched(t)
+	v.goal = v.goal.Clone()
+	v.goal.Route.Node = "c"
+	v.settle(t, "with both")
+	v.observe(t, Evidence{Kind: EvidenceAllocationStopped, Target: "web-1", ExpiresAt: v.clock.Add(time.Minute),
+		Observed: map[string]string{"node": v.world().Allocations["web-1"].Node, "exit_code": "1"}})
+	err := v.pass(t, 40*time.Second)
+	if held := v.world().Allocations["web-1"]; err != nil || held == nil || !held.ReadyAt(v.clock) || len(v.given) != 2 {
+		t.Fatalf("not replaced: %v\n%s", err, v.describe())
+	}
+}
+
 // What the old gateway serves has to be what the goal asks for. A host that is taken
 // off the internet goes at once, wherever its route moves.
 func TestOldGatewayDoesNotServeWhatNobodyWants(t *testing.T) {
