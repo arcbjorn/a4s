@@ -1,10 +1,12 @@
 package control
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Updating a service that has one copy.
@@ -110,6 +112,26 @@ func selectNear(goal Goal, world World, reserved map[string]Resources,
 	return selectNode(goal, world, reserved, reservedBudget, occupancy)
 }
 
+// takesOver returns when the requests move to a stand-in that serves, if that is yet to
+// come. An image on trial has to serve for a while first: one that starts, answers, and
+// then ends would take the service with it if the copy from before were gone.
+func takesOver(goal Goal, world World) (time.Time, bool) {
+	now := world.Now()
+	own, beside := theCopy(goal, world), standIn(goal, world)
+	if !goal.OnTrial() || beside == nil || !beside.ReadyAt(now) ||
+		own == nil || !own.ReadyAt(now) || own.Image == goal.Workload.Image {
+		return time.Time{}, false
+	}
+	if node := world.Nodes[own.Node]; node == nil || node.Cordoned {
+		return time.Time{}, false
+	}
+	at := now.Add(min(provenAfter, goal.Update.TrialTime()/2) - beside.ReadyFor(now))
+	return at, at.After(now)
+}
+
+// provenAfter is how long a stand-in serves at most before it takes over.
+const provenAfter = time.Minute
+
 // checkFitsInstead reports why a new copy could not be placed even with this one
 // gone.
 func checkFitsInstead(goal Goal, world World, allocation *Allocation) error {
@@ -150,7 +172,8 @@ func checkLastCopy(goal Goal, world World, allocation *Allocation) error {
 //
 // The goal can move on while a stand-in has just taken over. Then neither is up to
 // date, and one of the two is enough. It is the stand-in that stays: requests go
-// to it already, and the copy is what is replaced next.
+// to it already, and the copy is what is replaced next. But if only one of them runs
+// an image that the goal still wants, or that did not fail before, that one stays.
 func superseded(goal Goal, world World) map[string]bool {
 	if goal.Workload.Schedule != nil {
 		return nil
@@ -180,9 +203,14 @@ func superseded(goal Goal, world World) map[string]bool {
 	if desired < 1 || len(serving) <= desired {
 		return next()
 	}
+	if _, yet := takesOver(goal, world); yet {
+		return map[string]bool{standIn(goal, world).ID: true}
+	}
 	byReplica := func(a, b *Allocation) int { return a.Replica - b.Replica }
 	if len(wanted) == 0 && goal.updatesBeside() {
-		wanted = []*Allocation{slices.MaxFunc(serving, byReplica)}
+		wanted = []*Allocation{slices.MaxFunc(serving, func(a, b *Allocation) int {
+			return cmp.Or(goal.trusts(a.Image)-goal.trusts(b.Image), byReplica(a, b))
+		})}
 	}
 	if len(wanted) < desired {
 		return next()
@@ -289,7 +317,7 @@ func withoutSuperseded(world World, goals ...Goal) World {
 // long as a measurement is good for, and is not taken away while its successor
 // starts. If that never serves, neither would the next.
 func checkCovered(goal Goal, world World, allocation *Allocation) error {
-	if goal.Workload.Schedule != nil {
+	if goal.Workload.Schedule != nil || goal.leaving() {
 		return nil
 	}
 	now := world.Now()
@@ -357,6 +385,9 @@ func checkRoutesLeft(goal Goal, world World) error {
 // and a request it passes on to one that is gone elsewhere is refused there and goes
 // to the next copy it knows.
 func checkRelieved(goal Goal, world World, allocation *Allocation) error {
+	if goal.leaving() {
+		return checkUnrouted(goal, world)
+	}
 	others := servingAllocations(goal, world)
 	if allocation.ReadyAt(world.Now()) {
 		others--
@@ -370,6 +401,10 @@ func checkRelieved(goal Goal, world World, allocation *Allocation) error {
 	if allocation.ReadyAt(world.Now()) && !superseded(goal, world)[allocation.ID] {
 		if err := checkMayDelete(goal, world, allocation); err != nil {
 			return err
+		}
+		if at, yet := takesOver(goal, world); yet {
+			return Pacing{Until: at, Reason: fmt.Sprintf(
+				"%q keeps serving until the image on trial has served for a while beside it", allocation.ID)}
 		}
 		return fmt.Errorf("%q is one of the copies that requests go to", allocation.ID)
 	}
