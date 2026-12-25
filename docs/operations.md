@@ -338,6 +338,9 @@ route, so give it one that serves nothing else.
   then leaves Caddy's configuration alone. Without this option every replaced copy
   reloads Caddy, and a connection that arrives in those milliseconds can be closed
   without an answer. `scripts/install-beside.sh` sets it.
+- [Copies on other nodes](node-runtime.md#copies-on-other-nodes) are reached as well, if
+  both nodes have `--dns`, and an `address` and a `gateway_port` in the inventory. A
+  name in public DNS can then stay on one node, wherever the copies run.
 - Caddy is still reloaded when a route appears, disappears or changes its host, port or
   exposure, when it gets more copies than it ever had, when its last copy goes or its
   first one comes, and at every step of a canary.
