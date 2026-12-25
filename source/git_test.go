@@ -23,6 +23,15 @@ type recordingSubmitter struct {
 	goals []control.Goal
 	files []string
 	err   error
+	// kept is what the repository was said to have, each time, and leaving the answer.
+	kept    []string
+	leaving []string
+	keepErr error
+}
+
+func (s *recordingSubmitter) Keep(present []string) ([]string, error) {
+	s.kept = append(s.kept, strings.Join(present, " "))
+	return s.leaving, s.keepErr
 }
 
 func (s *recordingSubmitter) Submit(goal control.Goal) error {
@@ -337,6 +346,8 @@ func (o oneOwner) Submit(goal control.Goal) error {
 	return nil
 }
 
+func (oneOwner) Keep([]string) ([]string, error) { return nil, nil }
+
 func (oneOwner) AddSecretFile([]byte) (string, error) { return "", errRefused{} }
 
 // Handing a workload from one goal to another is one commit. The goal taking it
@@ -413,4 +424,98 @@ func TestSyncReportsASecretInPlainText(t *testing.T) {
 		strings.Contains(reason, "hunter2") {
 		t.Fatalf("goals %v, rejected %v, %d files", result.Goals, result.Rejected, len(submitter.files))
 	}
+}
+
+// What the repository has is told with every new commit, whether it is accepted or not,
+// and never while a file of it cannot be read: that one may be the goal that is missing.
+func TestSyncTellsWhichGoalsThereAre(t *testing.T) {
+	git, remote := upstream(t, map[string]string{
+		"goals/api.json": goalJSON("api", 1), "goals/web.json": goalJSON("web", 1), "goals/README.md": "text",
+	})
+	submitter := &recordingSubmitter{}
+	repository := newRepository(t, git, remote, submitter)
+	sync := func(want ...string) (Result, error) {
+		t.Helper()
+		result, err := repository.Sync(context.Background())
+		if !slices.Equal(submitter.kept, want) {
+			t.Fatalf("told %q, want %q", submitter.kept, want)
+		}
+		submitter.kept = nil
+		return result, err
+	}
+	sync("api web")
+	sync()
+
+	submitter.err = errRefused{}
+	commitFiles(t, git, remote, map[string]string{"goals/api.json": goalJSON("api", 2)}, "refused")
+	sync("api web")
+	submitter.err = nil
+
+	commitFiles(t, git, remote, map[string]string{"goals/web.json": "{"}, "a typo")
+	if result, _ := sync(); len(result.Rejected) != 1 {
+		t.Fatalf("got %+v", result)
+	}
+	if err := os.Remove(filepath.Join(remote, "goals/web.json")); err != nil {
+		t.Fatal(err)
+	}
+	commitFiles(t, git, remote, nil, "gone")
+	submitter.leaving = []string{"web"}
+	if result, _ := sync("api"); !slices.Equal(result.Leaving, submitter.leaving) {
+		t.Fatalf("got %+v", result)
+	}
+	// Everything was accepted, so there is nothing to do again.
+	sync()
+
+	// It could not be written down. That is no commit that was applied.
+	submitter.keepErr = errRefused{}
+	commitFiles(t, git, remote, map[string]string{"goals/README.md": "other text"}, "readme")
+	for range 2 {
+		if result, err := sync("api"); err == nil || len(result.Goals) != 1 {
+			t.Fatalf("got %+v and %v", result, err)
+		}
+	}
+
+	// Nothing is left. The commit is read again until somebody has settled it.
+	if err := os.Remove(filepath.Join(remote, "goals/api.json")); err != nil {
+		t.Fatal(err)
+	}
+	commitFiles(t, git, remote, nil, "all gone")
+	for range 2 {
+		if result, err := sync(""); err == nil || !result.Changed || result.Rejected["goals"] == "" {
+			t.Fatalf("got %+v and %v", result, err)
+		}
+	}
+}
+
+// A goal gets another id. The new one is refused for as long as the old one holds the
+// workload, so the commit is read again until it is accepted.
+func TestSyncWaitsForWhatIsLeaving(t *testing.T) {
+	git, remote := upstream(t, map[string]string{"goals/a.json": goalJSON("a", 1), "goals/b.json": goalJSON("b", 1)})
+	submitter := &busy{refused: "b"}
+	submitter.leaving = []string{"old"}
+	repository := newRepository(t, git, remote, submitter)
+	for range 2 {
+		if result, err := repository.Sync(context.Background()); err != nil || !result.Changed || len(result.Rejected) != 1 {
+			t.Fatalf("got %+v and %v", result, err)
+		}
+	}
+	submitter.refused, submitter.leaving = "", nil
+	if result, err := repository.Sync(context.Background()); err != nil || !slices.Equal(result.Goals, []string{"a", "b"}) {
+		t.Fatalf("got %+v and %v", result, err)
+	}
+	if result, _ := repository.Sync(context.Background()); result.Changed {
+		t.Fatalf("read again: %+v", result)
+	}
+}
+
+type busy struct {
+	recordingSubmitter
+	refused string
+}
+
+func (b *busy) Submit(goal control.Goal) error {
+	if goal.ID == b.refused {
+		return errRefused{}
+	}
+	return b.recordingSubmitter.Submit(goal)
 }
