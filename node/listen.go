@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
+	"github.com/arcbjorn/a4s/internal/secretfile"
 )
 
 // Registry holds the currently connected, authenticated nodes.
@@ -309,6 +310,8 @@ type RegistryExecutor struct {
 	// RequireAttestation refuses evidence a node did not sign.
 	RequireAttestation bool
 	AttestationMaxAge  time.Duration
+	// Files is where encrypted files for nodes are, see RemoteExecutor.
+	Files *secretfile.Store
 
 	mu         sync.Mutex
 	goalID     string
@@ -391,6 +394,7 @@ func (e *RegistryExecutor) executorFor(nodeID string) (*RemoteExecutor, error) {
 	executor.NodeKeys = e.NodeKeys
 	executor.RequireAttestation = e.RequireAttestation
 	executor.AttestationMaxAge = e.AttestationMaxAge
+	executor.Files = e.Files
 	executor.Bind(e.goalID, e.proposalID, e.revision, e.leaseID)
 	e.executors[nodeID] = executor
 	return executor, nil
