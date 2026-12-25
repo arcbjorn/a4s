@@ -785,8 +785,9 @@ Kernel rules:
 
 - Goal requests the exact route.
 - Workload equals the goal workload, and no other workload has the host.
-- `route` names exactly the copies that are ready on that node. The kernel works
-  the list out again and never takes it from the proposal.
+- `route` names exactly the copies that are ready and that node reaches. The kernel
+  works the list out again and never takes it from the proposal.
+- At least one of them is on that node, or on one that was told to let its gateway in.
 - Every desired allocation is ready, for a route that is not served yet. One that
   is served is brought up to date with whatever is ready.
 - Public exposure has a granted `public-route` approval. Giving a gateway that
@@ -1354,12 +1355,20 @@ block the others, and its workload is denied everything.
 ## Gateway snapshots
 
 The server renders what a gateway is given for a route: the copies that are ready
-on that node, and their weights during a canary. The node checks the addresses
+and that node reaches, and their weights during a canary. The node checks the addresses
 and passes them to Caddy, whose whole configuration is replaced each time. A copy
 that is replaced has a new address, so the route is published again.
 
-- A gateway forwards only to copies on its own node. The route is served by the
-  node that serves it already, if it still has a ready copy.
+- A gateway forwards to every ready copy that its node can reach, and shares requests
+  out equally. A copy on another node is reached through that node, see
+  [copies on other nodes](node-runtime.md#copies-on-other-nodes). Where that is not
+  possible, because a node has no `gateway_port` or no names, only the copies on the
+  gateway's own node count.
+- The route stays on the node that serves it, as long as that node is healthy and
+  reaches a ready copy anywhere. A new one goes to the first node by name with a copy
+  of its own, and so does one whose node is lost.
+- A gateway is given copies on other nodes only once at least one of them can be
+  reached: the copy is on the gateway's node, or its node was told of the gateway.
 - Every 10 seconds the node compares what Caddy runs with what it should. After a
   restart of either, the routes are given back without the server.
 - Public and tailnet routes share the listener on port 443. For a tailnet host
