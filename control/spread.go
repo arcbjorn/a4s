@@ -52,8 +52,11 @@ func AllocationID(workload string, replica int) string {
 
 // MaxPerDomain reports the effective per-domain ceiling for a goal, or zero when
 // the workload declares none.
+//
+// One copy has nothing to be spread from but the stand-in it is updated with. Counting
+// that one would leave no place for the copy where a single node may run it.
 func (g Goal) MaxPerDomain() int {
-	if g.Workload.Placement == nil {
+	if g.Workload.Placement == nil || g.updatesBeside() {
 		return 0
 	}
 	return g.Workload.Placement.MaxPerDomain
