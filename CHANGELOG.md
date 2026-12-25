@@ -170,9 +170,9 @@ stable version and no compatibility guarantee, so everything below is under
   `address` and `gateway_port`. Update the nodes first and the server last.
 - `node` in a goal's `route` names the node whose gateway serves it. That node keeps the
   route while it is away, and copies are placed only where its gateway reaches them.
-- A route that moves is served by the old gateway until the new one answers. Before, the
-  old one was stopped as soon as the new one had its configuration, although a public host
-  had no certificate there yet.
+- A route that moves is served by the old gateway until the new one answers, and for ten
+  more minutes if the goal names the new node. Before, the old one was stopped as soon as
+  the new one had its configuration, although a public host had no certificate there yet.
 - A single copy with `max_per_domain` could not move to the only node its goal allowed:
   its stand-in there took its place, and the goal stayed unmet. The limit no longer
   counts for a workload with one copy, which is also updated without a gap now where only
