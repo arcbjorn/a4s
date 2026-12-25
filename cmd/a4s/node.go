@@ -403,6 +403,7 @@ func (c *cli) runNode(args []string) error {
 		// so a database is asked whether it accepts connections rather than
 		// whether its port is open.
 		Observer:    &a4snode.CompositeObserver{Runtime: observer, Routes: router, Jobs: jobs},
+		Images:      &a4snode.RegistryImages{Logins: &a4snode.RegistryLogins{Path: *registryLogins, Broker: broker}},
 		Ledger:      ledger,
 		Desired:     desired,
 		Jobs:        jobs,
