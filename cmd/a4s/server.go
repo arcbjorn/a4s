@@ -65,6 +65,8 @@ func (c *cli) runServer(args []string) error {
 	gitInterval := flags.Duration("git-interval", source.DefaultPollInterval,
 		"how often to poll the tracked ref")
 	gitSSHKey := flags.String("git-ssh-key", "", "SSH identity for the repository")
+	updateInterval := flags.Duration("update-interval", 10*time.Minute,
+		"how often to ask the registry for each goal with an update (0 looks for none)")
 	secretFiles := flags.String("secret-files", "",
 		"directory for the encrypted secret files that goals name (default: secret-files next to the event log)")
 	apiListen := flags.String("api", "", "address to serve the operator API on (empty disables it)")
@@ -77,6 +79,9 @@ func (c *cli) runServer(args []string) error {
 	}
 	if *eventLog == "" {
 		return fmt.Errorf("event-log is required")
+	}
+	if *updateInterval < 0 {
+		return fmt.Errorf("update-interval cannot be negative")
 	}
 	// Everything a serving run needs is checked before the event log is
 	// opened. Discovering a missing flag after recovery, a listener, and an
@@ -329,7 +334,7 @@ func (c *cli) runServer(args []string) error {
 	observer := a4snode.NewRegistryObserver(registry, *keyID, signingKey)
 	observer.NodeKeys = nodeKeys
 	observer.RequireAttestation = *requireAttestation
-	if err := reconcileLoop(ctx, logger, instance, executor, observer, registry, metrics, base); err != nil {
+	if err := reconcileLoop(ctx, logger, instance, executor, observer, registry, metrics, base, *updateInterval); err != nil {
 		return err
 	}
 	return shutdownCause(ctx)
@@ -353,6 +358,10 @@ func (g gitSubmitter) Submit(goal control.Goal) error {
 	return g.instance.SubmitAs(server.SourceGit, goal)
 }
 
+func (g gitSubmitter) Keep(present []string) ([]string, error) {
+	return g.instance.KeepFromGit(present)
+}
+
 func (g gitSubmitter) AddSecretFile(content []byte) (string, error) {
 	return g.instance.AddSecretFile(content)
 }
@@ -370,8 +379,15 @@ func defaultSecretFiles(eventLog string) string {
 func watchGitSource(ctx context.Context, logger *slog.Logger,
 	repository *source.Repository, interval time.Duration, metrics *obs.Metrics) {
 
+	// A commit is read again while something of it is not done, and that is told once.
+	var told string
 	_ = repository.Watch(ctx, interval, func(result source.Result, err error) {
 		recordGitSync(metrics, time.Now(), result, err)
+		now := fmt.Sprint(result.Commit, result.Leaving, result.Rejected, err)
+		if result.Changed && now == told {
+			return
+		}
+		told = now
 		if err != nil {
 			logger.Warn("git source sync failed", slog.Any("error", err))
 			return
@@ -383,6 +399,10 @@ func watchGitSource(ctx context.Context, logger *slog.Logger,
 			slog.String("commit", result.Commit),
 			slog.String("message", result.Message),
 			slog.Int("goals", len(result.Goals)))
+		if len(result.Leaving) > 0 {
+			logger.Warn("files of goals are gone from git, so their routes and copies are taken away",
+				slog.String("goals", strings.Join(result.Leaving, ", ")))
+		}
 		for file, reason := range result.Rejected {
 			// A rejected goal is the operator's problem to fix, so name the file.
 			logger.Warn("git source rejected a goal",
@@ -464,7 +484,7 @@ func (o outcomeLog) report(goalID string, level slog.Level, message string, attr
 // because the cause is usually a node that has not connected yet.
 func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Server,
 	executor *a4snode.RegistryExecutor, observer *a4snode.RegistryObserver,
-	registry *a4snode.Registry, metrics *obs.Metrics, inventory control.World) error {
+	registry *a4snode.Registry, metrics *obs.Metrics, inventory control.World, updates time.Duration) error {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	started, settled := time.Now(), false
@@ -475,6 +495,17 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 		return control.NewMeasuredProber(observer, map[string]control.ProbeTarget{})
 	}
 	outcomes := outcomeLog{logger: logger, last: make(map[string]string)}
+	lookups := outcomeLog{logger: logger, last: make(map[string]string)}
+	changed := func(change *server.ImageChange, err error) {
+		switch {
+		case err != nil:
+			logger.Warn("change the image of a goal", slog.Any("error", err))
+		case change != nil && change.Kind == server.ImageUndone:
+			logger.Warn(change.String(), slog.String("goal", change.GoalID))
+		case change != nil:
+			logger.Info(change.String(), slog.String("goal", change.GoalID))
+		}
+	}
 	states := newGoalStates(metrics)
 	// Nothing was checked yet. That is worth a call once it has gone on for a while.
 	metrics.SetGauge("a4s_goals_checked_timestamp_seconds", started.Unix())
@@ -513,10 +544,14 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 			}
 			goals := instance.Goals()
 			states.begin(goals, instance.SuspendedGoals())
+			ended := make(map[string]error, len(goals))
 			for _, goal := range goals {
 				metrics.Count("a4s_reconciliations_total")
+				leaving := instance.Leaving(goal.ID)
 				err := instance.Reconcile(goal.ID, executor, prober())
-				states.record(goal.ID, err)
+				ended[goal.ID] = err
+				changed(instance.JudgeImage(goal.ID, err))
+				states.record(goal.ID, err, instance.ImageStates()[goal.ID].Trying)
 				if err != nil {
 					// A goal held back by a safeguard is not a failure. Counting
 					// it as one would make a working governor indistinguishable
@@ -540,11 +575,25 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 						slog.Any("error", err))
 					continue
 				}
+				if leaving {
+					outcomes.report(goal.ID, slog.LevelInfo, "goal removed, nothing of it is left but its volumes")
+					continue
+				}
 				status := instance.Status()
 				outcomes.report(goal.ID, slog.LevelInfo, "goal converged",
 					slog.Uint64("revision", status.Revision),
 					slog.Int("allocations", status.Allocations),
 					slog.Int("routes", status.Routes))
+			}
+			if updates > 0 {
+				id, change, err := instance.FollowImage(ended, observer, updates)
+				if err != nil {
+					lookups.report(id, slog.LevelWarn, "the image of a goal is not updated", slog.Any("error", err))
+				} else if id != "" {
+					lookups.report(id, slog.LevelInfo, "the registry of a goal with an update answers")
+					changed(change, nil)
+				}
+				recordImages(metrics, instance.ImageStates())
 			}
 			// What the goals are reported as is as old as this.
 			metrics.SetGauge("a4s_goals_checked_timestamp_seconds", time.Now().Unix())
