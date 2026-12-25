@@ -98,10 +98,20 @@ func TestReplacingACopyKeepsTheConfiguration(t *testing.T) {
 func TestUpstreamFilesFollowTheRoutes(t *testing.T) {
 	caddy := newFakeCaddy(t)
 	gateway, held := fileGateway(t, caddy)
+	now := time.Now()
+	gateway.upstreams.now = func() time.Time { return now }
 	apply := func(routes ...control.RouteSnapshot) {
 		t.Helper()
-		if err := gateway.Apply(context.Background(), routes); err != nil {
-			t.Fatal(err)
+		before := len(held())
+		for _, passed := range []time.Duration{0, upstreamGrace - time.Second, time.Second} {
+			now = now.Add(passed)
+			if err := gateway.Apply(context.Background(), routes); err != nil {
+				t.Fatal(err)
+			}
+			// A request that Caddy already had may still ask for the old ones.
+			if got := held(); passed != time.Second && len(got) < before {
+				t.Fatalf("held %v right after the change", got)
+			}
 		}
 	}
 	other := routeTo("10.0.0.9")
@@ -215,6 +225,24 @@ func TestInSyncReadsTheUpstreamFiles(t *testing.T) {
 			t.Fatalf("%s was not repaired: %v", name, err)
 		}
 	}
+	// What a route has left behind goes without another change.
+	now := time.Now()
+	gateway.upstreams.now = func() time.Time { return now }
+	defer func() {
+		left := filepath.Join(dir, "gone.example.com_80.0")
+		if err := os.WriteFile(left, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, passed := range []time.Duration{0, upstreamGrace} {
+			now = now.Add(passed)
+			if same, err := gateway.InSync(t.Context(), routes); !same || err != nil {
+				t.Fatalf("not in sync: %v", err)
+			}
+			if _, err := os.Stat(left); (err == nil) != (passed == 0) {
+				t.Fatalf("after %v: %v", passed, err)
+			}
+		}
+	}()
 	repaired("the first start", func(string) error { return gateway.Apply(t.Context(), nil) })
 	repaired("another address", func(path string) error { return os.WriteFile(path, []byte("10.0.0.66:1"), 0o644) })
 	repaired("a missing file", os.Remove)
@@ -380,6 +408,43 @@ func TestCaddyFollowsCopiesWithoutAReload(t *testing.T) {
 		t.Errorf("Caddy was reloaded %d times for two copies", got-before)
 	}
 	t.Logf("%d requests answered", answered.Load())
+
+	// A canary has its addresses in the configuration, so going back and forth between
+	// the two reloads Caddy. That can close a connection, but a request Caddy has taken
+	// must still find its address.
+	canary := routeTo(one, two)
+	for i, weight := range []int{9, 1} {
+		canary.Weighted = append(canary.Weighted, control.WeightedEndpoint{Endpoint: canary.Endpoints[i], Weight: weight})
+	}
+	var refused atomic.Int64
+	done, visitors := make(chan struct{}), sync.WaitGroup{}
+	for range 8 {
+		visitors.Go(func() {
+			for {
+				select {
+				case <-done:
+					return
+				default:
+				}
+				if _, err := ask(); err != nil && strings.HasPrefix(err.Error(), "50") {
+					refused.Add(1)
+				}
+			}
+		})
+	}
+	for range 100 {
+		if err := gateway.Apply(t.Context(), []control.RouteSnapshot{canary}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
+		apply(one, two)
+		time.Sleep(20 * time.Millisecond)
+	}
+	close(done)
+	visitors.Wait()
+	if n := refused.Load(); n > 0 {
+		t.Errorf("Caddy found no copy for %d requests while a canary began", n)
+	}
 
 	// All of a sudden the last copy is another one: both positions were found dead.
 	stop(one)
