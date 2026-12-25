@@ -230,14 +230,25 @@ func unwantedRoutes(goal Goal, world World) []Action {
 	return actions
 }
 
+// handoverTime is how much longer a gateway serves a route that a goal has moved to
+// another node, once that one answers. A name in DNS is moved along, and whoever has
+// looked it up before still comes to the old address for as long as that is remembered.
+const handoverTime = 10 * time.Minute
+
 // handingOver reports whether the gateways that a route has left are still needed,
 // because the one it moved to does not answer yet. For a public host that takes until
 // its name leads to the new node, which cannot get a certificate before.
 //
-// A goal that asks for something else than they serve does not need them.
+// A goal that asks for something else than they serve does not need them. Where no goal
+// names the node, the route followed its copies and no name is moved along.
 func handingOver(goal Goal, world World, route *Route) bool {
-	return goal.Route != nil && goal.Route.Host == route.Host && goal.Route.Port == route.Port &&
-		goal.Route.Exposure == route.Exposure && route.Handover && !route.ReachableAt(world.Now())
+	if goal.Route == nil || goal.Route.Host != route.Host || goal.Route.Port != route.Port ||
+		goal.Route.Exposure != route.Exposure || !route.Handover {
+		return false
+	}
+	now := world.Now()
+	return !route.ReachableAt(now) ||
+		goal.Route.Node == route.Node && now.Before(route.AnsweredAt.Add(handoverTime))
 }
 
 func sortedNames[V any](values map[string]V) []string {
@@ -260,6 +271,9 @@ func publishRoute(world *World, route Route) {
 		}
 		left := world.Nodes[before.Node]
 		answered := before.Node != route.Node && before.Reachable && left != nil && left.Healthy
+		if before.Node == route.Node {
+			route.AnsweredAt = before.AnsweredAt
+		}
 		route.Handover = len(route.Leftover) > 0 && (before.Handover || answered) &&
 			before.Workload == route.Workload && before.Port == route.Port && before.Exposure == route.Exposure
 	}
@@ -301,6 +315,9 @@ func measureRoute(world *World, evidence Evidence) error {
 		route.Fingerprint = ""
 	}
 	route.Reachable = route.Fingerprint != "" && evidence.Observed["reachable"] == "true"
+	if route.Reachable && route.AnsweredAt.IsZero() {
+		route.AnsweredAt = evidence.ObservedAt
+	}
 	route.ReachableExpiresAt = evidence.ExpiresAt
 	route.Problem = evidence.Observed["problem"]
 	return nil
@@ -390,7 +407,7 @@ func validateRemoveRoute(goal Goal, world World, action Action) error {
 	}
 	if slices.Contains(route.Leftover, action.Node) {
 		if handingOver(goal, world, route) {
-			return fmt.Errorf("node %q serves host %q until the gateway on node %q answers",
+			return fmt.Errorf("node %q serves host %q until the gateway on node %q answers and visitors know the way there",
 				action.Node, action.Target, route.Node)
 		}
 		return nil
