@@ -322,6 +322,37 @@ func TestInvalidRecordedGoalIsSuspended(t *testing.T) {
 	}
 }
 
+// A name nobody knows is a mistake while a goal is new. Later it means that the
+// machine was retired, and the workload still has to be looked after.
+func TestRouteNodeHasToExistWhenAGoalIsNew(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	server := openServer(t, path)
+	defer func() { server.Close() }()
+	goal := testGoal()
+	goal.Route = &control.RouteSpec{Host: "app.example.com", Port: 443, Exposure: "tailnet", Node: "nowhere"}
+	if err := server.Submit(goal); err == nil || !strings.Contains(err.Error(), `route node "nowhere" is not in the inventory`) {
+		t.Fatalf("accepted: %v", err)
+	}
+	goal.Route.Node = "base"
+	if err := server.Submit(goal); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.Close(); err != nil {
+		t.Fatal(err)
+	}
+	inventory := baseWorld()
+	inventory.Nodes["other"] = inventory.Nodes["base"]
+	inventory.Nodes["other"].ID = "other"
+	delete(inventory.Nodes, "base")
+	var err error
+	if server, err = Open(Config{EventLog: path, Base: inventory}, control.NetworkAgent{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := server.Goals(); len(got) != 1 || len(server.SuspendedGoals()) != 0 {
+		t.Fatalf("driving %d goals, suspended %v", len(got), server.SuspendedGoals())
+	}
+}
+
 // A decision that reached history has been made, whether or not the anchor
 // could be told. Reporting it as refused would leave the caller and the server
 // disagreeing until the next restart.
