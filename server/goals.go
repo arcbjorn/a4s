@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
+	"github.com/arcbjorn/a4s/internal/secretfile"
 )
 
 // MaxGoalBytes bounds a goal as it is stored in history.
@@ -126,7 +127,11 @@ func (s *Server) admitGoal(goal *control.Goal) ([]byte, error) {
 		}
 	}
 	for _, version := range goal.Workload.SecretFiles() {
-		if _, err := s.SecretFile(version); err != nil {
+		_, err := s.SecretFile(version)
+		if errors.Is(err, secretfile.ErrMissing) {
+			return nil, fmt.Errorf("reject goal %q: the server does not have secret file %s; send it with a4s secret", goal.ID, version)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("reject goal %q: secret file %s: %w", goal.ID, version, err)
 		}
 	}
