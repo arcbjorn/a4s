@@ -182,6 +182,28 @@ func TestStartFiltersANewNamespaceAgain(t *testing.T) {
 }
 
 // The server is not needed to come back filtered.
+// The node was stopped after the network was made and before its address was written
+// down. That copy waits for its address, and the policy of all others must not wait for it.
+func TestUnfinishedNetworkHoldsNobodyUp(t *testing.T) {
+	f := newFilterFixture(t, FirewallConfig{})
+	f.allocations = webAndAPI()
+	f.allocations = append(f.allocations, FilteredAllocation{ID: "api-1", Workload: "api", Namespace: "/ns/api-1"})
+	if _, err := f.Execute(context.Background(), applyAction(apiPolicy())); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.scripts["/ns/api-0"], webMayCall) || f.scripts["/ns/api-1"] != "" {
+		t.Fatalf("got %q", f.scripts)
+	}
+	unfinished := DesiredAllocation{ID: "api-1", Workload: "api"}
+	if err := f.Protect(context.Background(), unfinished); err == nil || !strings.Contains(err.Error(), "no network to filter") {
+		t.Fatalf("starts unfiltered: %v", err)
+	}
+	f.allocations[len(f.allocations)-1].Address = "10.42.0.9"
+	if err := f.Protect(context.Background(), unfinished); err != nil || !strings.Contains(f.scripts["/ns/api-1"], webMayCall) {
+		t.Fatalf("not filtered with its address: %v", err)
+	}
+}
+
 func TestPolicySurvivesARestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "policy.json")
 	before := newFilterFixture(t, FirewallConfig{StatePath: path})
