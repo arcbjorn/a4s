@@ -14,6 +14,7 @@ import (
 
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/containerd/v2/contrib/seccomp"
+	"github.com/containerd/containerd/v2/core/containers"
 	"github.com/containerd/containerd/v2/core/remotes"
 	"github.com/containerd/containerd/v2/core/remotes/docker"
 	"github.com/containerd/containerd/v2/pkg/cio"
@@ -171,6 +172,9 @@ func (b *containerdBackend) Create(ctx context.Context, spec ContainerSpec) (boo
 		// arguments, which were written for that entrypoint.
 		opts = append(opts, oci.WithProcessArgs(slices.Concat(spec.Command, spec.Args)...))
 	}
+	if spec.Starter != "" {
+		opts = append(opts, startWithSecrets)
+	}
 	opts = append(opts, oci.WithEnv(spec.Env), oci.WithMounts(bindMounts(spec)))
 	if spec.Namespace != "" {
 		// Join the namespace CNI created for this allocation. Without this the
@@ -204,6 +208,12 @@ func (b *containerdBackend) Create(ctx context.Context, spec ContainerSpec) (boo
 	return true, nil
 }
 
+// startWithSecrets lets the node's program start the process of a container.
+func startWithSecrets(_ context.Context, _ oci.Client, _ *containers.Container, spec *oci.Spec) error {
+	spec.Process.Args = append([]string{starterPath, StartWithSecrets}, spec.Process.Args...)
+	return nil
+}
+
 // bindMounts lists everything bound into a container, outer paths first. A
 // file declared inside a volume has to be mounted after the volume, or the
 // volume hides it.
@@ -229,6 +239,9 @@ func bindMounts(spec ContainerSpec) []specs.Mount {
 	}
 	for _, mount := range spec.FileMounts {
 		bind(mount.Source, mount.Destination, "ro", "noexec")
+	}
+	if spec.Starter != "" {
+		bind(spec.Starter, starterPath, "ro")
 	}
 	slices.SortStableFunc(mounts, func(a, b specs.Mount) int {
 		return strings.Compare(filepath.Clean(a.Destination), filepath.Clean(b.Destination))
