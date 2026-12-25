@@ -98,6 +98,9 @@ func (s *Scenario) NormalizeAndValidate() error {
 		default:
 			return fmt.Errorf("route exposure must be tailnet or public")
 		}
+		if node := s.Goal.Route.Node; node != "" && !namePattern.MatchString(node) {
+			return fmt.Errorf("route node %q is not a valid node id", node)
+		}
 	}
 	return s.World.validate()
 }
