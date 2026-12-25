@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"errors"
@@ -223,10 +224,12 @@ func (c *cli) runNode(args []string) error {
 
 	// The gateway is optional: only a node that fronts public traffic needs one.
 	var router *a4snode.Router
+	gatewaySockets := cmp.Or(*gatewayUpstreams, a4snode.DefaultGatewaySockets)
 	if *gatewayAdmin != "" {
 		gateway, err := a4snode.NewCaddyGateway(a4snode.CaddyConfig{
 			AdminAddress: *gatewayAdmin, ConfigPath: *gatewayConfig, UpstreamDir: *gatewayUpstreams,
 			ACMEEmail: *acmeEmail, TLSInternal: *tlsInternal,
+			NodeID: *nodeID, SocketDir: gatewaySockets,
 		})
 		if err != nil {
 			return err
@@ -268,7 +271,7 @@ func (c *cli) runNode(args []string) error {
 		allocations := make([]a4snode.FilteredAllocation, 0, len(entries))
 		for _, entry := range entries {
 			allocations = append(allocations, a4snode.FilteredAllocation{
-				ID: entry.ID, Workload: entry.Workload, Address: entry.Address,
+				ID: entry.ID, Workload: entry.Workload, Address: entry.Address, Port: entry.Probe.Port,
 				Namespace: network.Namespace(entry.ID),
 			})
 		}
@@ -320,6 +323,12 @@ func (c *cli) runNode(args []string) error {
 				logger.Warn("starting without services on other nodes", slog.Any("error", err))
 			}
 			go services.Maintain(ctx)
+			if router != nil {
+				if router.Forwarder, err = a4snode.NewForwarder(services, gatewaySockets); err != nil {
+					return err
+				}
+				defer router.Forwarder.Close()
+			}
 		}
 		go serveNames(ctx, logger, resolver, *dnsListen)
 		defer resolver.Close()
