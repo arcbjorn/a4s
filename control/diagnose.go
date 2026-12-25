@@ -360,6 +360,12 @@ func suggestFor(message string, world World) string {
 		return "bring the node back, or submit the goal with node_loss set to replace"
 	case strings.Contains(message, "stays on cordoned node"):
 		return "add a node with room for it, or relax the goal's placement; the drain continues by itself"
+	case strings.Contains(message, "does not reach node"), strings.Contains(message, "reaches no node with a copy"):
+		return "give both nodes --dns, an address and a gateway_port, or keep the copies on the route's node with allowed_nodes"
+	case strings.Contains(message, "is to be served by node"):
+		return "bring the node back, or name another one as the node of the goal's route"
+	case strings.Contains(message, "until it does,") && strings.Contains(message, "still serves it"):
+		return "make the name lead to the new node; its gateway cannot get a certificate before"
 	case strings.Contains(message, "no healthy node"):
 		return "restore a healthy node that satisfies the placement constraints, or relax them"
 	case strings.Contains(message, "lacks capacity"):
