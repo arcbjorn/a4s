@@ -457,14 +457,12 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 		}, nil
 
 	case ActionPublishRoute:
-		return Evidence{
-			Kind: EvidenceRoutePublished, Target: action.Target,
-			Observed: map[string]string{
-				"workload": action.Workload, "exposure": action.Exposure,
-				"port": fmt.Sprint(action.Port), "node": action.Node,
-				"fingerprint": action.Route.Fingerprint(),
-			},
-		}, nil
+		observed := map[string]string{
+			"workload": action.Workload, "exposure": action.Exposure,
+			"port": fmt.Sprint(action.Port), "node": action.Node,
+		}
+		ObserveRoute(observed, *action.Route)
+		return Evidence{Kind: EvidenceRoutePublished, Target: action.Target, Observed: observed}, nil
 
 	case ActionRemoveRoute:
 		return Evidence{
@@ -749,7 +747,7 @@ func simulateAction(world *World, action Action) error {
 		publishRoute(world, Route{
 			Host: action.Target, Workload: action.Workload,
 			Port: action.Port, Exposure: action.Exposure, Node: action.Node,
-			Fingerprint: action.Route.Fingerprint(),
+			Fingerprint: action.Route.Fingerprint(), Rules: RulesFingerprint(action.Route.Block),
 		})
 
 	case ActionRemoveRoute:
