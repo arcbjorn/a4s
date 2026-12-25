@@ -1,10 +1,11 @@
 package control
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
+	"strings"
 )
 
 // RolloutAgent replaces allocations that no longer match the goal: another
@@ -63,7 +64,7 @@ func (e *RollbackRequired) Error() string {
 func RollbackTarget(goal Goal, world World) (string, bool) {
 	knownGood, recorded := world.KnownGood[goal.Workload.Name]
 	// What a job last served as, before it was one, is nothing to return to.
-	if !recorded || knownGood == goal.Workload.Image || goal.Workload.Schedule != nil {
+	if !recorded || knownGood == goal.Workload.Image || goal.Workload.Schedule != nil || goal.leaving() {
 		// Nothing better to return to, or the goal already names the version
 		// that was last observed serving.
 		return "", false
@@ -97,6 +98,10 @@ func RollbackTarget(goal Goal, world World) (string, bool) {
 // The second return value is the image being rolled back from, which the
 // rollout agent needs in order to know what to retire.
 func CompensatedGoal(goal Goal, world World) (Goal, string, bool) {
+	if goal.Updated != nil && goal.Updated.Undone && goal.Canary != nil {
+		// The way back is not held here either.
+		goal.Canary = &Canary{Steps: []int{100}}
+	}
 	approval := rollbackApproval(world, goal)
 	if approval == nil {
 		return goal, "", false
@@ -327,7 +332,7 @@ func retire(allocation *Allocation) []Action {
 		actions = append(actions, action)
 		before = append(before, action.ID)
 	}
-	if allocation.Phase == AllocationRunning {
+	if allocation.mayRun() {
 		add(Action{ID: "stop-" + allocation.ID, Kind: ActionStopAllocation})
 	}
 	for _, name := range slices.Sorted(maps.Keys(allocation.Volumes)) {
@@ -346,8 +351,8 @@ func (r RolloutAgent) floor(goal Goal) int {
 	return disruptionFloor(goal)
 }
 
-// driftedAllocations returns allocations that no longer match the goal, in
-// stable order so proposals are deterministic.
+// driftedAllocations returns allocations that no longer match the goal, the ones with
+// an image that failed first, in stable order so proposals are deterministic.
 func driftedAllocations(goal Goal, world World) []*Allocation {
 	var drifted []*Allocation
 	for _, allocation := range world.Allocations {
@@ -370,6 +375,8 @@ func driftedAllocations(goal Goal, world World) []*Allocation {
 			drifted = append(drifted, allocation)
 		}
 	}
-	sort.Slice(drifted, func(i, j int) bool { return drifted[i].ID < drifted[j].ID })
+	slices.SortFunc(drifted, func(a, b *Allocation) int {
+		return cmp.Or(goal.trusts(a.Image)-goal.trusts(b.Image), strings.Compare(a.ID, b.ID))
+	})
 	return drifted
 }
