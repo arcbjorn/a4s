@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
-	"maps"
 	"net"
 	"net/netip"
 	"path/filepath"
@@ -29,6 +28,7 @@ type serviceNode struct {
 	id          string
 	key         ed25519.PrivateKey
 	peer        control.ServicePeer
+	mu          sync.Mutex
 	allocations []FilteredAllocation
 	admits      func(caller, from, workload string, port int) error
 }
@@ -37,7 +37,11 @@ func (n *serviceNode) start(t *testing.T) {
 	t.Helper()
 	services, err := NewServices(ServicesConfig{
 		NodeID: n.id, Identity: n.key, Subnet: netip.MustParsePrefix("10.43.0.0/24"),
-		Allocations: func() []FilteredAllocation { return n.allocations },
+		Allocations: func() []FilteredAllocation {
+			n.mu.Lock()
+			defer n.mu.Unlock()
+			return n.allocations
+		},
 		Admits: func(caller, from, workload string, port int) error {
 			if n.admits == nil {
 				return nil
@@ -53,6 +57,13 @@ func (n *serviceNode) start(t *testing.T) {
 	services.config.Subnet = netip.PrefixFrom(netip.AddrFrom4([4]byte{127, 77, n.id[0], 0}), 24)
 	n.Services = services
 	t.Cleanup(func() { _ = services.Close() })
+}
+
+// runs replaces what a node runs.
+func (n *serviceNode) runs(allocations ...FilteredAllocation) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.allocations = allocations
 }
 
 func freePort(t *testing.T) int {
@@ -82,6 +93,7 @@ type servicePair struct {
 	alpha, beta *serviceNode
 	port        int
 	peers       map[string]control.ServicePeer
+	gateways    map[string][]string
 }
 
 // newServicePair runs api on beta, and web and stranger on alpha.
@@ -123,6 +135,9 @@ func (p *servicePair) publish() {
 		if id == "alpha" {
 			zone.Records[name] = []control.ResolvedEndpoint{{Address: p.beta.peer.Address, Port: p.beta.peer.Port,
 				Allocation: "api-0", Node: "beta", ServicePort: p.port}}
+		}
+		if id == "beta" {
+			zone.Gateways = p.gateways
 		}
 		if err := node.Apply(zone); err != nil {
 			p.t.Fatal(err)
@@ -340,50 +355,7 @@ func TestCopyThatIsNotHereIsNotDialed(t *testing.T) {
 // same, and the next one must not wait on the connection that is dead.
 func TestSilentNodeHoldsNobodyUp(t *testing.T) {
 	p := newServicePair(t, echoServer)
-	front, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer front.Close()
-	var cut atomic.Bool
-	go func() {
-		for {
-			conn, err := front.Accept()
-			if err != nil {
-				return
-			}
-			back, err := net.Dial("tcp4", net.JoinHostPort(p.beta.peer.Address, netPort(p.beta.peer.Port)))
-			if err != nil {
-				return
-			}
-			dead := &cut
-			if cut.Load() {
-				dead = new(atomic.Bool) // the cable is mended, the old connection is not
-			}
-			pass := func(to, from net.Conn) {
-				buffer := make([]byte, 32<<10)
-				for {
-					n, err := from.Read(buffer)
-					if err != nil {
-						return
-					}
-					if !dead.Load() {
-						_, _ = to.Write(buffer[:n])
-					}
-				}
-			}
-			go pass(back, conn)
-			go pass(conn, back)
-			t.Cleanup(func() { conn.Close(); back.Close() })
-		}
-	}()
-	zone := p.alpha.zone
-	peers := maps.Clone(zone.Peers)
-	peers["beta"] = control.ServicePeer{Address: "127.0.0.1", Port: front.Addr().(*net.TCPAddr).Port, Identity: p.beta.peer.Identity}
-	zone.Peers = peers
-	if err := p.alpha.Apply(zone); err != nil {
-		t.Fatal(err)
-	}
+	cut := p.cable(false)
 	if err := p.say(web); err != nil {
 		t.Fatal(err)
 	}
