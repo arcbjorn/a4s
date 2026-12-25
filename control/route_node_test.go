@@ -159,9 +159,13 @@ func TestOldGatewayServesThoseWhoKnowTheOldAddress(t *testing.T) {
 		if len(v.given) != 2 {
 			t.Fatalf("ended %s early", ends.Sub(v.clock))
 		}
+		// What waits for the update keeps its requests, at the new gateway as well.
+		if copies := v.given["c/"+routeHost].Endpoints; len(copies) != 2 {
+			t.Fatalf("the new gateway has %d copies while the update waits", len(copies))
+		}
 	}
 	var hold Pacing
-	if !errors.As(waits, &hold) || !hold.Until.Equal(ends) || !strings.Contains(hold.Reason, "visitors who still come to node a") {
+	if !errors.As(waits, &hold) || !hold.Until.Equal(ends) || !strings.Contains(hold.Reason, "visitors still come to node a") {
 		t.Fatalf("the update waits for %v", waits)
 	}
 	_ = v.pass(t, 2*time.Minute)
@@ -256,6 +260,23 @@ func TestLostGatewayDoesNotServeOnAfterItsReturn(t *testing.T) {
 	_ = v.pass(t, 3*time.Minute)
 	if _, still := v.given["a/"+routeHost]; still || v.route().Node == "a" {
 		t.Fatalf("it goes on: %+v", v.route())
+	}
+}
+
+// Nobody comes to a node that is gone, so an update has nothing to wait for.
+func TestUpdateDoesNotWaitForAnOldGatewayThatIsLost(t *testing.T) {
+	v := newVisited(t, servedBy("c", 2), linked(lossWorld()))
+	v.watched(t)
+	v.goal = v.goal.Clone()
+	v.goal.Route.Node = "a"
+	v.settle(t, "with both")
+	v.lose(t, "c")
+	v.goal.Workload.Image = version(2)
+	_ = v.pass(t, 6*time.Minute)
+	for id, held := range v.world().Allocations {
+		if held.Image != version(2) || !held.ReadyAt(v.clock) {
+			t.Errorf("%s was not updated: %s", id, v.describe())
+		}
 	}
 }
 
