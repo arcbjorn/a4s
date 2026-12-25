@@ -94,6 +94,21 @@ func TestFaultDuringAPlannedWaitIsTold(t *testing.T) {
 	}
 }
 
+// Every copy serves, and nobody gets to them: the gateway is down.
+func TestDeadRouteDuringAPlannedWaitIsTold(t *testing.T) {
+	v := canaryFleet(t, 2, oneNode(2), 10, 50, 100)
+	v.goal.Workload.Image = version(1)
+	if err := v.pass(t, 5*time.Minute); err == nil || !fine(err) {
+		t.Fatalf("before: %v", err)
+	}
+	world := v.world()
+	world.Routes[routeHost].Reachable = false
+	pacing, held := Kernel{Policy: DefaultPolicy()}.Paced(v.goal, world)
+	if !held || pacing.Chosen {
+		t.Fatalf("held %v: %+v", held, pacing)
+	}
+}
+
 // A backoff is waited for as well, and nobody chose it.
 func TestBackoffIsNotChosen(t *testing.T) {
 	world := recoveryWorld()
