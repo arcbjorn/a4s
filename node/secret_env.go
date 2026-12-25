@@ -50,20 +50,33 @@ func FindStarter() (string, error) {
 	return path, nil
 }
 
-// StartProcess becomes the program that args name, with the secrets of this container in
-// its environment. It returns only if that fails.
+// starterArgs is what a container starts with instead of its own process. It says which
+// secrets there are, because an image that runs as root can put more files beside them.
+func starterArgs(spec ContainerSpec, process []string) []string {
+	var names []string
+	for _, mount := range spec.SecretMounts {
+		if name, found := strings.CutPrefix(mount.Destination, secretEnvDir+"/"); found {
+			names = append(names, name)
+		}
+	}
+	return append([]string{starterPath, StartWithSecrets, strings.Join(names, ",")}, process...)
+}
+
+// StartProcess becomes a program, with secrets of this container in its environment. The
+// first of args lists the secrets, and the program follows. It returns only if that fails.
 func StartProcess(args []string) error {
 	return startProcess(secretEnvDir, args, syscall.Exec)
 }
 
 func startProcess(dir string, args []string, become func(string, []string, []string) error) error {
-	if len(args) == 0 {
+	if len(args) < 2 {
 		return errors.New("no program to start")
 	}
-	environment, err := secretEnvironment(dir, os.Environ())
+	environment, err := secretEnvironment(dir, strings.Split(args[0], ","), os.Environ())
 	if err != nil {
 		return err
 	}
+	args = args[1:]
 	program, err := exec.LookPath(args[0])
 	if err != nil {
 		return err
@@ -74,22 +87,18 @@ func startProcess(dir string, args []string, become func(string, []string, []str
 	return nil
 }
 
-// secretEnvironment adds the secrets in a directory to an environment. One takes the
+// secretEnvironment adds the named secrets in a directory to an environment. One takes the
 // place of a variable that the image sets, since most programs only see the first of two.
-func secretEnvironment(dir string, environment []string) ([]string, error) {
-	files, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, fmt.Errorf("read secrets: %w", err)
-	}
+func secretEnvironment(dir string, names, environment []string) ([]string, error) {
 	secrets := make(map[string]string)
-	for _, file := range files {
-		raw, err := os.ReadFile(filepath.Join(dir, file.Name()))
+	for _, name := range names {
+		raw, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			return nil, fmt.Errorf("read secrets: %w", err)
 		}
 		// Without the decoder's words: they can quote a value.
 		if err := json.Unmarshal(raw, &secrets); err != nil {
-			return nil, fmt.Errorf("secret %q is not a list of env variables", file.Name())
+			return nil, fmt.Errorf("secret %q is not a list of env variables", name)
 		}
 	}
 	environment = slices.DeleteFunc(slices.Clone(environment), func(variable string) bool {
