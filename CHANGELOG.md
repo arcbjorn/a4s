@@ -203,6 +203,8 @@ stable version and no compatibility guarantee, so everything below is under
 - The login for a private registry can be such a file as well.
 - A route can `block` requests by path and header. The gateway answers them with 404.
 - Secrets sealed with `a4s seal` keep working.
+- Fixed: a node that was restarted between attaching a network and writing down its address
+  could install no network policy any more, and the goals of its workloads stayed blocked.
 - Behaviour to check in existing goals: `/.a4s` inside of a container belongs to a4s.
 - Read [the upgrade notes](docs/upgrading.md#secret-files-and-blocked-requests) before the first
   goal that uses any of this.
