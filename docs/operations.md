@@ -492,7 +492,7 @@ address as `METRICS`.
 | Metric | Says |
 | --- | --- |
 | `a4s_goal_met{goal}` | 1 if the goal was met when it was last driven. 0 for one that is suspended |
-| `a4s_goal_waiting{goal}` | 1 while a goal that is not met waits because you wanted it to, and every copy serves: a canary holds, or a route has just moved |
+| `a4s_goal_waiting{goal}` | 1 while a goal that is not met waits because you wanted it to, every copy serves and the route answers: a canary holds, or a route has just moved |
 | `a4s_node_connected{node}` | For each node of the inventory, whether it is connected |
 | `a4s_goals_checked_timestamp_seconds` | When all goals were last driven. The values above are as old as this |
 | `a4s_git_read_timestamp_seconds` | When the repository was last read. Only with `--git-remote` |
