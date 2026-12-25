@@ -88,15 +88,22 @@ func TestLatestSubmissionWinsAndRepeatsAreNotRecorded(t *testing.T) {
 	}
 	server = reopen(t, server, path)
 	defer server.Close()
-	// Git resubmits every goal on each commit, including after a restart.
-	if err := server.SubmitAs(SourceGit, goalWithImage(nextImage)); err != nil {
-		t.Fatal(err)
+	if got := countEvents(server, control.EventGoalSubmitted); got != 2 {
+		t.Fatalf("two different goals were recorded %d times", got)
+	}
+	// Git resubmits every goal on each commit, including after a restart. That it asks
+	// for this one as well is recorded once.
+	for range 3 {
+		if err := server.SubmitAs(SourceGit, goalWithImage(nextImage)); err != nil {
+			t.Fatal(err)
+		}
+		server = reopen(t, server, path)
 	}
 	if got := drivenImage(server); got != nextImage {
 		t.Fatalf("driving %s after a restart", got)
 	}
-	if got := countEvents(server, control.EventGoalSubmitted); got != 2 {
-		t.Fatalf("two different goals were recorded %d times", got)
+	if got := countEvents(server, control.EventGoalSubmitted); got != 3 {
+		t.Fatalf("two different goals, and one of them from git as well, were recorded %d times", got)
 	}
 }
 
