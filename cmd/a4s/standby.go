@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/eventlog"
+	"github.com/arcbjorn/a4s/internal/secretfile"
 	"github.com/arcbjorn/a4s/obs"
 	"github.com/arcbjorn/a4s/server"
 )
@@ -45,6 +47,8 @@ func (c *cli) standby(args []string) error {
 		"scenario supplying the same base world the primary was started with")
 	interval := flags.Duration("interval", DefaultFollowInterval,
 		"how often to ask the primary for new records")
+	secretFiles := flags.String("secret-files", "",
+		"directory for the encrypted secret files that goals name (default: secret-files next to the event log)")
 	once := flags.Bool("once", false, "sync once and report, rather than following")
 	logLevel := flags.String("log-level", "info", "log verbosity: debug, info, warn, or error")
 	logFormat := flags.String("log-format", "text", "log format: text or json")
@@ -86,9 +90,10 @@ func (c *cli) standby(args []string) error {
 		return err
 	}
 	defer follower.Close()
+	files := secretfile.Store{Dir: cmp.Or(*secretFiles, defaultSecretFiles(*eventLog))}
 
 	if *once {
-		return syncStandby(logger, client, follower)
+		return syncStandby(logger, client, follower, files)
 	}
 
 	ctx, stop := signalContext()
@@ -101,7 +106,7 @@ func (c *cli) standby(args []string) error {
 	// is usually started because the operator wants a current replica, and an
 	// idle first tick is a window in which promotion would refuse for no
 	// reason other than nobody having asked yet.
-	if err := followTick(logger, client, follower); err != nil {
+	if err := followTick(logger, client, follower, files); err != nil {
 		return err
 	}
 	for {
@@ -110,7 +115,7 @@ func (c *cli) standby(args []string) error {
 			logger.Info("shutting down")
 			return nil
 		case <-ticker.C:
-			if err := followTick(logger, client, follower); err != nil {
+			if err := followTick(logger, client, follower, files); err != nil {
 				return err
 			}
 		}
@@ -126,8 +131,10 @@ func (c *cli) standby(args []string) error {
 // can never legitimately become the primary, and a loop that kept warning
 // every few seconds would bury the one failure its operator most needs to act
 // on. Exiting is what makes a supervisor restart it loudly or a person notice.
-func followTick(logger *slog.Logger, client *operatorClient, follower *server.Standby) error {
-	err := syncStandby(logger, client, follower)
+func followTick(logger *slog.Logger, client *operatorClient, follower *server.Standby,
+	files secretfile.Store) error {
+
+	err := syncStandby(logger, client, follower, files)
 	if err == nil {
 		return nil
 	}
@@ -143,7 +150,9 @@ func followTick(logger *slog.Logger, client *operatorClient, follower *server.St
 // It loops rather than making one request because the primary batches: a
 // follower that had been down for a day would otherwise catch up one batch per
 // tick and never converge on a busy cluster.
-func syncStandby(logger *slog.Logger, client *operatorClient, follower *server.Standby) error {
+func syncStandby(logger *slog.Logger, client *operatorClient, follower *server.Standby,
+	files secretfile.Store) error {
+
 	applied := 0
 	for {
 		head := follower.Head()
@@ -180,6 +189,41 @@ func syncStandby(logger *slog.Logger, client *operatorClient, follower *server.S
 			slog.Int("records", applied), slog.Uint64("head", head.Sequence))
 	} else {
 		logger.Debug("already caught up", slog.Uint64("head", head.Sequence))
+	}
+	return syncSecretFiles(client, files)
+}
+
+// syncSecretFiles copies the encrypted files that the goals name. They are not part of
+// the history, and without them a promoted replica could start no copy on a new node.
+func syncSecretFiles(client *operatorClient, files secretfile.Store) error {
+	answer, err := client.do(http.MethodGet, "/v1/goals", nil)
+	if err != nil {
+		return err
+	}
+	var goals []control.Goal
+	if err := json.Unmarshal(answer, &goals); err != nil {
+		return fmt.Errorf("decode goals: %w", err)
+	}
+	for _, goal := range goals {
+		for _, version := range goal.Workload.SecretFiles() {
+			if _, err := files.Get(version); err == nil {
+				continue
+			}
+			answer, err := client.do(http.MethodGet, "/v1/secrets/"+version, nil)
+			if err != nil {
+				return err
+			}
+			var body server.SecretFileBody
+			if err := json.Unmarshal(answer, &body); err != nil {
+				return fmt.Errorf("decode secret file: %w", err)
+			}
+			if got := control.SecretFileVersion(body.File); got != version {
+				return fmt.Errorf("the primary sent secret file %s for %s", got, version)
+			}
+			if _, err := files.Put(body.File); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
