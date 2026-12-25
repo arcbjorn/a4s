@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -63,6 +65,8 @@ func (c *cli) runServer(args []string) error {
 	gitInterval := flags.Duration("git-interval", source.DefaultPollInterval,
 		"how often to poll the tracked ref")
 	gitSSHKey := flags.String("git-ssh-key", "", "SSH identity for the repository")
+	secretFiles := flags.String("secret-files", "",
+		"directory for the encrypted secret files that goals name (default: secret-files next to the event log)")
 	apiListen := flags.String("api", "", "address to serve the operator API on (empty disables it)")
 	logLevel := flags.String("log-level", "info", "log verbosity: debug, info, warn, or error")
 	logFormat := flags.String("log-format", "text", "log format: text or json")
@@ -146,6 +150,7 @@ func (c *cli) runServer(args []string) error {
 	instance, openErr := server.Open(server.Config{
 		EventLog: *eventLog, Base: base, OperatorKeys: operatorKeys, NodeKeys: nodeKeys,
 		Anchor: *anchorPath, ImageSigners: imageSigners,
+		SecretFiles:         cmp.Or(*secretFiles, defaultSecretFiles(*eventLog)),
 		RequireSignedImages: *requireSignedImages,
 		ClusterCeiling: control.Resources{
 			CPUMillis: *maxCPU, MemoryMB: *maxMemory,
@@ -301,6 +306,7 @@ func (c *cli) runServer(args []string) error {
 	// the authenticated channel to stand behind the claim.
 	executor.NodeKeys = nodeKeys
 	executor.RequireAttestation = *requireAttestation
+	executor.Files = instance.SecretFiles()
 
 	// Readiness is measured on the node holding each allocation, on the same
 	// terms. Without this the control plane observes readiness once, when an
@@ -332,6 +338,15 @@ type gitSubmitter struct{ instance *server.Server }
 
 func (g gitSubmitter) Submit(goal control.Goal) error {
 	return g.instance.SubmitAs(server.SourceGit, goal)
+}
+
+func (g gitSubmitter) AddSecretFile(content []byte) (string, error) {
+	return g.instance.AddSecretFile(content)
+}
+
+// defaultSecretFiles is where a server and its standby keep encrypted secret files.
+func defaultSecretFiles(eventLog string) string {
+	return filepath.Join(filepath.Dir(eventLog), "secret-files")
 }
 
 // watchGitSource tracks a repository, logging what each sync applied.
