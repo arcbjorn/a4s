@@ -269,15 +269,17 @@ func (k Kernel) Paced(goal Goal, world World) (Pacing, bool) {
 		}
 	}
 
-	// The hold of a canary, and a gateway that a route has left while visitors still
-	// come to it.
+	// The hold of a canary, a gateway that a route has left while visitors still come to
+	// it, and an image on trial that has yet to take over.
 	for _, allocation := range driftedAllocations(goal, world) {
 		for _, err := range []error{checkHeld(goal, world, allocation), checkRelieved(goal, world, allocation)} {
 			var hold Pacing
 			if !errors.As(err, &hold) {
 				continue
 			}
-			chosen = true
+			// A trial goes on meanwhile, so this one is nothing its operator chose.
+			_, proving := takesOver(goal, world)
+			chosen = chosen || !proving
 			if pacing.Until.IsZero() || hold.Until.Before(pacing.Until) {
 				pacing = hold
 			}
@@ -286,6 +288,13 @@ func (k Kernel) Paced(goal Goal, world World) (Pacing, bool) {
 	pacing.Chosen = chosen && servingAllocations(goal, world) >= desiredReplicas(goal, world) &&
 		(goal.Route == nil || world.Routes[goal.Route.Host].ReachableAt(now))
 	return pacing, !pacing.Until.IsZero()
+}
+
+// waitsByChoice reports whether a run ended with a goal that waits because its operator
+// wanted it to.
+func waitsByChoice(outcome error) bool {
+	var pacing Pacing
+	return errors.As(outcome, &pacing) && pacing.Chosen
 }
 
 // replicaSlots lists every allocation id this goal may occupy, whether or not
