@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+
+	a4snode "github.com/arcbjorn/a4s/node"
 )
 
 // cli is the process boundary every command reads and writes through.
@@ -69,6 +71,10 @@ func (c *cli) run(args []string) error {
 		return c.keys(args[1:])
 	case "seal":
 		return c.seal(args[1:])
+	case "secret":
+		return c.secret(args[1:])
+	case a4snode.StartWithSecrets:
+		return a4snode.StartProcess(args[1:])
 	case "attest":
 		return c.attest(args[1:])
 	case "explain":
@@ -128,13 +134,14 @@ Usage:
            [--service-state FILE] [--keyset /path/keyset.json]
            [--nft /usr/sbin/nft] [--nft-dry-run] [--policy-state FILE]
            [--gateway-admin 127.0.0.1:2019 --acme-email you@example.com]
+           [--sops /usr/local/bin/sops] [--age-key FILE]
   a4s server --event-log /path [--file scenario.json] [--status]
              [--listen host:port --signing-key /path --node-keys /dir]
              [--api host:port --operator-keys /dir] [--require-encryption]
              [--require-attestation] [--anchor /path/anchor.jsonl]
              [--git-remote URL --git-mirror /path [--git-ref main]
               [--git-path goals] [--git-interval 30s] [--git-ssh-key /path]]
-             [--log-level info] [--log-format text|json]
+             [--secret-files /dir] [--log-level info] [--log-format text|json]
   a4s keygen --out /path
   a4s keys init --keyset /path/keyset.json --key-id control-1 --out /path/key
   a4s keys rotate --keyset /path/keyset.json --key-id control-2 --out /path/key2
@@ -163,6 +170,8 @@ signed with the operator key, so authority originates with a person rather
 than with possession of the network path:
 
   a4s submit --file scenario.json --server http://host:8443
+             --key-id ID --operator-key /path [--operator NAME]
+  a4s secret --file web.enc.yaml --server http://host:8443
              --key-id ID --operator-key /path [--operator NAME]
   a4s withdraw --goal ID --server http://host:8443 --key-id ID
                --operator-key /path [--reason TEXT]
