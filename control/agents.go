@@ -313,6 +313,7 @@ func selectNode(goal Goal, world World, reserved map[string]Resources,
 	bestFreeMemory := -1
 	unreachable := 0
 	crowded := 0
+	var unserved error
 	var unfiltered *PolicyUnenforced
 	for _, id := range ids {
 		node := world.Nodes[id]
@@ -324,6 +325,10 @@ func selectNode(goal Goal, world World, reserved map[string]Resources,
 			// failure say "spread" rather than "capacity", which are different
 			// problems with different fixes.
 			crowded++
+			continue
+		}
+		if err := checkServedFrom(goal, world, id); err != nil {
+			unserved = err
 			continue
 		}
 		// A workload that is to be filtered does not go where nothing filters.
@@ -358,6 +363,10 @@ func selectNode(goal Goal, world World, reserved map[string]Resources,
 			return nil, fmt.Errorf(
 				"no healthy node can reach provider %q with budget capacity for workload %q",
 				runtime.Provider, goal.Workload.Name)
+		}
+		if unserved != nil {
+			return nil, fmt.Errorf("no healthy node has room for workload %q where it is served: %w",
+				goal.Workload.Name, unserved)
 		}
 		if crowded > 0 {
 			return nil, fmt.Errorf(
@@ -440,6 +449,9 @@ func (NetworkAgent) Propose(goal Goal, world World) (Proposal, error) {
 		return proposal, nil
 	}
 	// Nothing is left to do, and still nobody gets an answer.
+	if err := routeObstacle(goal, world); err != nil {
+		return proposal, err
+	}
 	if goal.Route != nil && routeInstalled(goal, world) {
 		if route := world.Routes[goal.Route.Host]; !route.ReachableAt(world.Now()) {
 			return proposal, routeProblem(route)
