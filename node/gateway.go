@@ -296,6 +296,9 @@ func forward(snapshot control.RouteSnapshot, dials []string) map[string]any {
 // InSync reports whether Caddy runs what these snapshots render to, and finds the
 // addresses they name.
 func (g *CaddyGateway) InSync(ctx context.Context, snapshots []control.RouteSnapshot) (bool, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
 	document, err := g.render(snapshots)
 	if err != nil {
 		return false, err
@@ -328,7 +331,10 @@ func (g *CaddyGateway) InSync(ctx context.Context, snapshots []control.RouteSnap
 	if err := json.Unmarshal(document, &wanted); err != nil {
 		return false, err
 	}
-	return reflect.DeepEqual(running, wanted), nil
+	if !reflect.DeepEqual(running, wanted) {
+		return false, nil
+	}
+	return true, g.upstreams.prune(addresses)
 }
 
 // Check requests a route from the gateway on this node, by the name and the
