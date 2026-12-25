@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -153,6 +154,17 @@ func (n *Node) servesOthers() bool {
 	return n.Address != "" && n.GatewayPort > 0 && n.Identity != "" && !n.ResolverMissing
 }
 
+// carries reports whether one node can connect its workloads, and its gateway, to
+// copies on another. A node always reaches its own.
+func (w World) carries(from, to string) bool {
+	if from == to {
+		return true
+	}
+	caller, owner := w.Nodes[from], w.Nodes[to]
+	return caller != nil && caller.Identity != "" && !caller.ResolverMissing &&
+		owner != nil && owner.servesOthers()
+}
+
 // servicePeers lists the nodes that may connect to each other. A node that is out
 // of contact with the server stays on it: the server not seeing it is no reason
 // to end what its workloads are doing. One that was retired is gone.
@@ -191,6 +203,10 @@ type ServiceZone struct {
 	// Peers are the nodes that carry connections for each other, by id. This node
 	// is one of them, which tells it where to listen.
 	Peers map[string]ServicePeer `json:"peers,omitempty"`
+	// Gateways lists, by workload, the other nodes whose gateway serves a route to
+	// it, for the workloads with a copy here. A gateway passes requests of anybody
+	// on, so no network policy says who may, and this does.
+	Gateways map[string][]string `json:"gateways,omitempty"`
 }
 
 // Fingerprint is a stable digest of everything the zone publishes.
@@ -221,6 +237,9 @@ func (z ServiceZone) Fingerprint() string {
 		peer := z.Peers[id]
 		fmt.Fprintf(hash, "peer=%q %q %d %q\n", id, peer.Address, peer.Port, peer.Identity)
 	}
+	for _, workload := range sortedNames(z.Gateways) {
+		fmt.Fprintf(hash, "gateways=%q %q\n", workload, z.Gateways[workload])
+	}
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
@@ -242,4 +261,33 @@ func BuildServiceZone(world World, ports map[string]int, fromNode string) Servic
 		zone.Records[ServiceName(workload)] = endpoints
 	}
 	return zone
+}
+
+// gatewaysTo lists, by workload, the other nodes whose gateway serves a route to what
+// one node runs. One that the route has left may still have requests to pass on.
+//
+// Whether a copy is ready makes no difference. The gateway is told which ones are,
+// and a request that is on its way must not end because a measurement was missed.
+func gatewaysTo(world World, id string) map[string][]string {
+	gateways := map[string][]string{}
+	for _, route := range world.Routes {
+		if !slices.ContainsFunc(sortedNames(world.Allocations), func(name string) bool {
+			held := world.Allocations[name]
+			return held.Workload == route.Workload && held.Node == id && held.Phase == AllocationRunning
+		}) {
+			continue
+		}
+		for _, node := range append([]string{route.Node}, route.Leftover...) {
+			if node != "" && node != id && !slices.Contains(gateways[route.Workload], node) {
+				gateways[route.Workload] = append(gateways[route.Workload], node)
+			}
+		}
+	}
+	if len(gateways) == 0 {
+		return nil
+	}
+	for _, nodes := range gateways {
+		slices.Sort(nodes)
+	}
+	return gateways
 }
