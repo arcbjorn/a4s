@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // Updating a service that has one copy.
@@ -353,11 +354,19 @@ func checkRelieved(goal Goal, world World, allocation *Allocation) error {
 		if route.Workload != goal.Workload.Name {
 			continue
 		}
+		now := world.Now()
 		if slices.ContainsFunc(route.Leftover, answers) {
+			if route.ReachableAt(now) && handingOver(goal, world, route) {
+				return Pacing{
+					Reason: fmt.Sprintf("visitors who still come to node %s are sent to %q",
+						strings.Join(route.Leftover, " and "), allocation.ID),
+					Until: route.AnsweredAt.Add(handoverTime),
+				}
+			}
 			return fmt.Errorf("%q is still served for %q by a gateway the route has left", allocation.ID, host)
 		}
-		now := snapshotRoute(world, WorkloadPorts([]Goal{goal}), &goal, *route)
-		if answers(route.Node) && route.Fingerprint != now.Fingerprint() {
+		current := snapshotRoute(world, WorkloadPorts([]Goal{goal}), &goal, *route)
+		if answers(route.Node) && route.Fingerprint != current.Fingerprint() {
 			return fmt.Errorf("the gateway on node %q may still send requests for %q to %q",
 				route.Node, host, allocation.ID)
 		}
