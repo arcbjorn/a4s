@@ -22,6 +22,14 @@ func (s RouteSnapshot) Fingerprint() string {
 	return hex.EncodeToString(digest[:])
 }
 
+// ObserveRoute adds to the evidence of a published route what the gateway was given.
+func ObserveRoute(observed map[string]string, given RouteSnapshot) {
+	observed["fingerprint"] = given.Fingerprint()
+	if rules := RulesFingerprint(given.Block); rules != "" {
+		observed["rules"] = rules
+	}
+}
+
 // ReachableAt reports whether a request through the gateway was answered, and
 // recently enough to still say so.
 func (r *Route) ReachableAt(now time.Time) bool {
@@ -245,7 +253,8 @@ const handoverTime = 10 * time.Minute
 // once the new one answers.
 func handingOver(goal Goal, world World, route *Route) bool {
 	if goal.Route == nil || goal.Route.Host != route.Host || goal.Route.Port != route.Port ||
-		goal.Route.Exposure != route.Exposure || !route.Handover {
+		goal.Route.Exposure != route.Exposure || RulesFingerprint(goal.Route.Block) != route.Rules ||
+		!route.Handover {
 		return false
 	}
 	now := world.Now()
@@ -277,7 +286,8 @@ func publishRoute(world *World, route Route) {
 			route.AnsweredAt = before.AnsweredAt
 		}
 		route.Handover = len(route.Leftover) > 0 && (before.Handover || answered) &&
-			before.Workload == route.Workload && before.Port == route.Port && before.Exposure == route.Exposure
+			before.Workload == route.Workload && before.Port == route.Port && before.Exposure == route.Exposure &&
+			before.Rules == route.Rules
 	}
 	world.Routes[route.Host] = &route
 }
