@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -210,5 +211,20 @@ func TestCreateAppliesConfiguredSandboxProfile(t *testing.T) {
 	// The baseline controls stay on regardless of the profile.
 	if !got.NoNewPrivileges || len(got.Capabilities) != 0 {
 		t.Fatalf("baseline hardening was lost: %+v", got)
+	}
+}
+
+// Every network has an address, so one without was interrupted while it was made. Its
+// firewall rules cannot be written, and nobody would find the workload.
+func TestUnfinishedNetworkIsNotStartedIn(t *testing.T) {
+	runtime := NewContainerRuntime(&fakeBackend{})
+	runtime.Namespaces = func(string) string { return "/run/netns/web-0" }
+	entry := DesiredAllocation{ID: "web-0", Workload: "web", Image: testImage}
+	if _, err := runtime.containerSpec(entry); err == nil || !strings.Contains(err.Error(), "not finished") {
+		t.Fatalf("got %v", err)
+	}
+	entry.Address = "10.42.0.2"
+	if _, err := runtime.containerSpec(entry); err != nil {
+		t.Fatal(err)
 	}
 }
