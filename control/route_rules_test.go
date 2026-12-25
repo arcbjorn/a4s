@@ -104,8 +104,22 @@ func TestOldGatewayDoesNotOutliveNewRules(t *testing.T) {
 		if len(v.given) != 2 {
 			t.Fatalf("served by %d nodes", len(v.given))
 		}
+		// The new gateway cannot be told while its node is out of contact. The old one is
+		// stopped all the same.
+		world, stopped := v.world(), func(goal Goal, world World) bool {
+			return slices.ContainsFunc(unwantedRoutes(goal, world), func(action Action) bool {
+				return action.Node == "a" && validateRemoveRoute(goal, world, action) == nil
+			})
+		}
+		world.Nodes["c"].Healthy = false
+		if stopped(v.goal, world) {
+			t.Fatal("the old gateway is stopped without a reason")
+		}
 		v.goal = v.goal.Clone()
 		v.goal.Route.Block = rules
+		if !stopped(v.goal, world) {
+			t.Fatal("the old gateway goes on while the new one cannot be told")
+		}
 		_ = v.pass(t, time.Minute)
 		if len(v.given) != 1 || len(v.given["c/"+routeHost].Block) != 1 {
 			t.Fatalf("%+v, served by %d nodes", v.route(), len(v.given))
