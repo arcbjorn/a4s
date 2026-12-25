@@ -122,7 +122,7 @@ serves the authenticated operator API.
 | `approval_test.go` | Durable approval admission and restart survival |
 
 ```text
-server -> control, eventlog, obs
+server -> control, eventlog, obs, internal/secretfile
 ```
 
 ### `source`
@@ -207,7 +207,7 @@ The node package owns the host mutation trust boundary.
 | `container_runtime.go` | Runtime-neutral action-to-container contract, and the launch from the durable record |
 | `files.go` | Configuration, hosts and resolver files bound into containers |
 | `logs.go` | Allocation log rotation |
-| `registry.go` | Which sealed login belongs to which image registry |
+| `registry.go` | Which login belongs to which image registry |
 | `containerd_linux.go` | Linux containerd implementation and OCI profile |
 | `containerd_other.go` | Explicit unsupported-platform behavior |
 | `cni_linux.go` / `cni_check_linux.go` / `network.go` | Allocation addressing through CNI, called with `libcni` |
@@ -219,7 +219,9 @@ The node package owns the host mutation trust boundary.
 | `router.go` / `gateway.go` | Routing each action to its capability and serializing allocation changes; atomic route snapshots applied to the Caddy gateway |
 | `firewall.go` | nftables rules in each container's network namespace, before its process starts |
 | `volume.go` / `snapshot.go` / `backup.go` / `handoff.go` | Fenced volumes, checksummed snapshots, off-host backup, ownership moves |
-| `secret.go` | Node-sealed secret material and tmpfs mounts |
+| `secret.go` | Secret material, tmpfs mounts, and the older sealed format |
+| `sops.go` / `sops_linux.go` | Opening files that sops encrypted, without a network, and the node's age key |
+| `secret_env.go` | Secrets as environment variables: the program a container starts with |
 | `database.go` / `postgres.go` | Engine-consistent database backup and readiness |
 | `agent.go` | Per-allocation tool envelopes, budget meters, tool-call gate, drain |
 | `probe.go` | Readiness measurement and per-kind observer routing |
@@ -232,7 +234,7 @@ The node package owns the host mutation trust boundary.
 Dependency direction:
 
 ```text
-node -> control, internal/fsutil
+node -> control, internal/fsutil, internal/secretfile
 node/containerd_linux -> containerd v2 client
 node/cni_linux        -> libcni
 ```
@@ -259,7 +261,8 @@ Commands:
 | `plan` / `explain` / `diagnose` | Read-only introspection over the kernel and history |
 | `approve` / `history` | Signed operator grants and recorded-history queries |
 | `backup` / `restore` | Verified controller-state archives |
-| `submit` / `status` / `events` / `cordon` | Signed operator requests against a running server |
+| `submit` / `secret` / `status` / `events` / `cordon` | Signed operator requests against a running server |
+| `start-with-secrets` | Not for people: the first program of a container that gets secrets as variables |
 | `standby` | Follower replicating a primary's history over the operator API |
 | `version` | Stamped version, commit, and build date |
 
