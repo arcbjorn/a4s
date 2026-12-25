@@ -68,6 +68,8 @@ func (c *cli) runServer(args []string) error {
 	secretFiles := flags.String("secret-files", "",
 		"directory for the encrypted secret files that goals name (default: secret-files next to the event log)")
 	apiListen := flags.String("api", "", "address to serve the operator API on (empty disables it)")
+	metricsListen := flags.String("metrics", "",
+		"loopback, private or tailnet address to serve /metrics on without a signature, for a scraper (empty disables it)")
 	logLevel := flags.String("log-level", "info", "log verbosity: debug, info, warn, or error")
 	logFormat := flags.String("log-format", "text", "log format: text or json")
 	if err := flags.Parse(args); err != nil {
@@ -89,6 +91,11 @@ func (c *cli) runServer(args []string) error {
 		}
 		if *gitRemote != "" && *gitMirror == "" {
 			return fmt.Errorf("git-mirror is required with git-remote")
+		}
+		if *metricsListen != "" {
+			if err := metricsAddress(*metricsListen); err != nil {
+				return err
+			}
 		}
 	}
 	logger, err := obs.New(obs.Config{
@@ -252,8 +259,11 @@ func (c *cli) runServer(args []string) error {
 		slog.String("key_id", *keyID))
 
 	metrics := obs.NewMetrics()
+	api := server.NewAPI(instance, server.APIConfig{Logger: logger, Metrics: metrics})
+	if *metricsListen != "" {
+		go serveMetrics(ctx, logger, api.MetricsHandler(), *metricsListen, 5*time.Second)
+	}
 	if *apiListen != "" {
-		api := server.NewAPI(instance, server.APIConfig{Logger: logger, Metrics: metrics})
 		httpServer := &http.Server{
 			Addr:    *apiListen,
 			Handler: api.Handler(),
@@ -297,7 +307,10 @@ func (c *cli) runServer(args []string) error {
 		}
 		repository := source.NewRepository(
 			gitcmd.NewSource(git, mirror, *gitRemote, *gitRef), *gitPath, gitSubmitter{instance})
-		go watchGitSource(ctx, logger, repository, *gitInterval)
+		// Both are there from the start, so that a repository which is never read shows.
+		metrics.SetGauge("a4s_git_read_timestamp_seconds", time.Now().Unix())
+		metrics.SetGauge("a4s_git_rejected_files", 0)
+		go watchGitSource(ctx, logger, repository, *gitInterval, metrics)
 	}
 
 	executor := a4snode.NewRegistryExecutor(registry, *keyID, signingKey)
@@ -316,7 +329,7 @@ func (c *cli) runServer(args []string) error {
 	observer := a4snode.NewRegistryObserver(registry, *keyID, signingKey)
 	observer.NodeKeys = nodeKeys
 	observer.RequireAttestation = *requireAttestation
-	if err := reconcileLoop(ctx, logger, instance, executor, observer, registry, metrics); err != nil {
+	if err := reconcileLoop(ctx, logger, instance, executor, observer, registry, metrics, base); err != nil {
 		return err
 	}
 	return shutdownCause(ctx)
@@ -355,9 +368,10 @@ func defaultSecretFiles(eventLog string) string {
 // is a network problem, and a control plane that stopped tracking its repository
 // over a blip would need manual intervention to resume.
 func watchGitSource(ctx context.Context, logger *slog.Logger,
-	repository *source.Repository, interval time.Duration) {
+	repository *source.Repository, interval time.Duration, metrics *obs.Metrics) {
 
 	_ = repository.Watch(ctx, interval, func(result source.Result, err error) {
+		recordGitSync(metrics, time.Now(), result, err)
 		if err != nil {
 			logger.Warn("git source sync failed", slog.Any("error", err))
 			return
@@ -450,7 +464,7 @@ func (o outcomeLog) report(goalID string, level slog.Level, message string, attr
 // because the cause is usually a node that has not connected yet.
 func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Server,
 	executor *a4snode.RegistryExecutor, observer *a4snode.RegistryObserver,
-	registry *a4snode.Registry, metrics *obs.Metrics) error {
+	registry *a4snode.Registry, metrics *obs.Metrics, inventory control.World) error {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	started, settled := time.Now(), false
@@ -461,6 +475,9 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 		return control.NewMeasuredProber(observer, map[string]control.ProbeTarget{})
 	}
 	outcomes := outcomeLog{logger: logger, last: make(map[string]string)}
+	states := newGoalStates(metrics)
+	// Nothing was checked yet. That is worth a call once it has gone on for a while.
+	metrics.SetGauge("a4s_goals_checked_timestamp_seconds", started.Unix())
 	for {
 		select {
 		case <-ctx.Done():
@@ -475,6 +492,7 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 			}
 			connected := registry.Nodes()
 			metrics.SetGauge("a4s_connected_nodes", int64(len(connected)))
+			metrics.SetGauges("a4s_node_connected", "node", nodeStates(inventory, connected))
 			if !settled && settling(time.Since(started), instance.World(), connected) {
 				continue
 			}
@@ -493,9 +511,13 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 					logger.Warn("measure running workloads", slog.Any("error", err))
 				}
 			}
-			for _, goal := range instance.Goals() {
+			goals := instance.Goals()
+			states.begin(goals, instance.SuspendedGoals())
+			for _, goal := range goals {
 				metrics.Count("a4s_reconciliations_total")
-				if err := instance.Reconcile(goal.ID, executor, prober()); err != nil {
+				err := instance.Reconcile(goal.ID, executor, prober())
+				states.record(goal.ID, err)
+				if err != nil {
 					// A goal held back by a safeguard is not a failure. Counting
 					// it as one would make a working governor indistinguishable
 					// from a broken cluster on every dashboard watching this.
@@ -524,6 +546,8 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 					slog.Int("allocations", status.Allocations),
 					slog.Int("routes", status.Routes))
 			}
+			// What the goals are reported as is as old as this.
+			metrics.SetGauge("a4s_goals_checked_timestamp_seconds", time.Now().Unix())
 		}
 	}
 }
