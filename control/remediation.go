@@ -157,7 +157,7 @@ func (RemediationAgent) Propose(goal Goal, world World) (Proposal, error) {
 			Target: target, Workload: goal.Workload.Name, Node: node,
 		}
 		// One that was created and never started has nothing to stop.
-		if world.Allocations[target].Phase == AllocationRunning {
+		if world.Allocations[target].mayRun() {
 			remove.DependsOn = []string{stopID}
 			proposal.Actions = append(proposal.Actions, Action{
 				ID: stopID, Kind: ActionStopAllocation,
