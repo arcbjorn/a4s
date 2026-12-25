@@ -220,7 +220,8 @@ func outgoing(goal Goal, world World) *Allocation {
 	}
 	for _, allocation := range next {
 		node := world.Nodes[allocation.Node]
-		if node == nil || !node.Healthy || !allocation.ReadyAt(world.Now()) {
+		if node == nil || !node.Healthy || !allocation.ReadyAt(world.Now()) ||
+			checkHeld(goal, world, allocation) != nil {
 			continue
 		}
 		if checkMayDelete(goal, world, allocation) != nil ||
