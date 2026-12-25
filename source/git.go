@@ -9,6 +9,7 @@
 package source
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -34,6 +35,8 @@ const DefaultPollInterval = 30 * time.Second
 // own without a repository.
 type Submitter interface {
 	Submit(control.Goal) error
+	// AddSecretFile takes a file that sops encrypted and that goals can name.
+	AddSecretFile([]byte) (string, error)
 }
 
 // Repository is a git-backed source of goal documents.
@@ -108,6 +111,19 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 	goals := make(map[string]control.Goal)
 	var pending []string
 	sort.Strings(files)
+	// The secret files go first: a goal is refused for one that the server lacks.
+	for _, file := range files {
+		if !isSecretFile(file) {
+			continue
+		}
+		raw, err := r.readExactly(ctx, commit, file)
+		if err == nil {
+			_, err = r.Submitter.AddSecretFile(raw)
+		}
+		if err != nil {
+			result.reject(file, err.Error())
+		}
+	}
 	for _, file := range files {
 		if !isGoalDocument(file) {
 			continue
@@ -204,7 +220,23 @@ func (result *Result) reject(file, reason string) {
 // the directory — a README, a CI config — is ignored rather than rejected, so a
 // repository can hold more than goals.
 func isGoalDocument(file string) bool {
-	return strings.EqualFold(path.Ext(file), ".json")
+	return strings.EqualFold(path.Ext(file), ".json") && !isSecretFile(file)
+}
+
+// isSecretFile reports whether a path looks like a file that sops encrypted, which are
+// named like web.enc.yaml by custom. One that is not encrypted after all is rejected.
+func isSecretFile(file string) bool {
+	return strings.Contains(path.Base(file), ".enc.")
+}
+
+// readExactly returns a file with every byte it has. ReadFile leaves out the newlines at
+// its end, and then the digest is another one.
+func (r *Repository) readExactly(ctx context.Context, commit, file string) ([]byte, error) {
+	var content bytes.Buffer
+	err := new(gitcmd.Runner).RunPipe(ctx, gitcmd.Pipe{
+		Dir: r.Source.Dir, Args: []string{"cat-file", "blob", commit + ":" + file}, Stdout: &content,
+	})
+	return content.Bytes(), err
 }
 
 // decodeGoal strictly decodes one goal document.
