@@ -194,9 +194,12 @@ the failed image. Updating the goal to the known-good image ends the rollback.
 
 ## The node of a route
 
-- Update the server before a goal names a `node` for its route. An older server refuses
-  such a goal. After a rollback it ignores the field in goals it finds in the log, so the
-  route stays where it is and may move if that node is lost.
+- Update the server, and a standby, before a goal names a `node` for its route. An older
+  build refuses such a goal.
+- Take a [backup](#before-upgrading) right before the first such goal. Once the log holds
+  one, an older build refuses the whole log with `invalid hash`, also if the goal was
+  withdrawn since. Rolling back then means to restore that backup. A log without such a
+  goal can be read by both.
 
 ## Rolling back a4s itself
 
