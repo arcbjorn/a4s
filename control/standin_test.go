@@ -1,6 +1,8 @@
 package control
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -444,6 +446,108 @@ func TestSupersededIsTheSameForEveryGoal(t *testing.T) {
 		t.Fatalf("as accepted %v, as driven %v", accepted, driven)
 	}
 }
+
+// An update is undone, or the next version comes, just when the stand-in with the one
+// that failed serves. If the goal's settings change as well, then neither copy is up to
+// date. It is still the copy from before that keeps the requests.
+func TestStandInOfAFailedImageGoesFirst(t *testing.T) {
+	for _, then := range []string{"undone", "undone with other settings", "undone and the next version"} {
+		t.Run(then, func(t *testing.T) {
+			v := newVisited(t, followed(1, ImageUpdate{Tag: "latest", Trial: Duration(time.Minute)}), oneNode(3))
+			v.watched(t)
+			update := func(n int) {
+				if !v.offer(t, "latest", version(n)) {
+					t.Fatalf("version %d is not tried", n)
+				}
+			}
+			agents := v.engine.Agents
+			v.engine.Agents = []Agent{PlacementAgent{}}
+			update(1)
+			_ = v.pass(t, time.Minute)
+			v.engine.Agents = agents
+
+			v.goal = v.goal.Undone(v.clock)
+			if then != "undone" {
+				v.goal.Workload.Resources.MemoryMB++
+			}
+			if then == "undone and the next version" {
+				update(2)
+			}
+			world := v.engine.observedWorld()
+			if serving := servingAllocations(v.goal, world); serving != 2 {
+				t.Fatalf("%d copies serve, so this shows nothing", serving)
+			}
+			if leaving := superseded(v.goal, world); !leaving["web-1"] || leaving["web-0"] {
+				t.Fatalf("no more requests for %v", leaving)
+			}
+			if then != "undone" {
+				if first := driftedAllocations(v.goal, world)[0].ID; first != "web-1" {
+					t.Fatalf("%s is replaced first", first)
+				}
+			}
+			v.settle(t, then)
+			v.unbroken(t, then)
+			for id, held := range v.world().Allocations {
+				if held.Image != v.goal.Workload.Image || id != "web-0" {
+					t.Errorf("%s runs %s", id, held.Image[27:32])
+				}
+			}
+		})
+	}
+}
+
+// The server ends while a copy is started, and the goal has moved on when it is back. The
+// copy runs and nobody was told, and a node deletes nothing that runs.
+func TestCopyThatRunsUnnoticedIsReplaced(t *testing.T) {
+	for _, change := range []string{"image", "cordon"} {
+		t.Run(change, func(t *testing.T) {
+			h := newLossHarness(t, routeGoal(1), lossWorld())
+			unheard := errors.New("the answer was lost")
+			h.engine.Executor = executing(func(action Action) (Evidence, error) {
+				evidence, err := h.fleet.Execute(action)
+				if action.Kind == ActionStartAllocation {
+					return Evidence{}, cmp.Or(err, unheard)
+				}
+				return evidence, err
+			})
+			_ = h.run(t)
+			held := h.world().Allocations["web-0"]
+			if held == nil || held.Phase != AllocationCreated || len(h.fleet.running) != 1 {
+				t.Fatalf("%+v, running %v, so this shows nothing", held, h.fleet.copies())
+			}
+			h.engine.Executor = h.fleet
+			if change == "image" {
+				h.goal.Workload.Image = version(1)
+			} else {
+				h.observe(t, Evidence{Kind: EvidenceNodeCordoned, Target: held.Node, Observed: map[string]string{"node": held.Node}})
+			}
+			if err := h.pass(t, 10*time.Minute); err != nil {
+				t.Fatalf("%v\n%s", err, h.describe())
+			}
+		})
+	}
+}
+
+// The kernel asks for that stop whatever an agent proposes. A copy without a network was
+// never started, so it has nothing to stop.
+func TestKernelWantsWhatMayRunStopped(t *testing.T) {
+	goal, world := routeGoal(1), lossWorld()
+	held := &Allocation{ID: "web-0", Workload: "web", Node: "a", Image: spreadImage, Phase: AllocationCreated}
+	world.Allocations = map[string]*Allocation{held.ID: held}
+	action := Action{Target: held.ID, Workload: "web", Node: "a"}
+	for _, address := range []string{"", "10.42.0.1"} {
+		held.Address = address
+		stop, remove := validateStopAllocation(goal, world, action), validateDeleteAllocation(goal, world, action)
+		if started := address != ""; (stop == nil) != started || (remove == nil) == started {
+			t.Errorf("address %q: stop %v, delete %v", address, stop, remove)
+		}
+	}
+}
+
+// executing is a fleet that carries out actions in its own way.
+type executing func(Action) (Evidence, error)
+
+func (e executing) Execute(action Action) (Evidence, error) { return e(action) }
 
 // Changes that come at any moment, some of them broken, one on top of the other.
 func TestUpdatesAtAnyMomentMissNoRequest(t *testing.T) {
