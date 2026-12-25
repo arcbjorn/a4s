@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
+	"github.com/arcbjorn/a4s/internal/secretfile"
 )
 
 // DefaultEnvelopeTTL is how long an issued envelope remains valid. It is short
@@ -64,6 +66,9 @@ type RemoteExecutor struct {
 	// AttestationMaxAge bounds how long a signed observation may travel before it
 	// is refused, which stops a captured attestation being replayed later.
 	AttestationMaxAge time.Duration
+	// Files holds the encrypted files that nodes are sent with the action that names
+	// them. Nil sends none.
+	Files *secretfile.Store
 
 	sequence atomic.Uint64
 	mu       sync.Mutex
@@ -127,6 +132,9 @@ func (e *RemoteExecutor) Execute(action control.Action) (control.Evidence, error
 	if err != nil {
 		return control.Evidence{}, fmt.Errorf("sign action %q: %w", action.ID, err)
 	}
+	if signed.File, err = e.fileFor(action); err != nil {
+		return control.Evidence{}, fmt.Errorf("secret file for action %q: %w", action.ID, err)
+	}
 	response, err := e.Transport.Send(signed)
 	if err != nil {
 		return control.Evidence{}, fmt.Errorf("dispatch action %q: %w", action.ID, err)
@@ -138,6 +146,19 @@ func (e *RemoteExecutor) Execute(action control.Action) (control.Evidence, error
 		return control.Evidence{}, fmt.Errorf("node returned no result for action %q", action.ID)
 	}
 	return e.trustedEvidence(*response.Result, action)
+}
+
+// fileFor returns the encrypted file an action names. The node may have one that is
+// missing here, and says so if it does not.
+func (e *RemoteExecutor) fileFor(action control.Action) ([]byte, error) {
+	if e.Files == nil || action.Secret == nil || !control.IsSecretFile(action.Secret.Version) {
+		return nil, nil
+	}
+	file, err := e.Files.Get(action.Secret.Version)
+	if errors.Is(err, secretfile.ErrMissing) {
+		return nil, nil
+	}
+	return file, err
 }
 
 // trustedEvidence returns the evidence only if it is attributable to the node
