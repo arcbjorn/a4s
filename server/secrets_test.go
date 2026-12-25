@@ -31,7 +31,7 @@ func TestGoalNeedsItsSecretFiles(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	server.files = &secretfile.Store{Dir: filepath.Join(t.TempDir(), "files")}
-	if err := server.Submit(goalWithFile(encryptedFile)); err == nil || !strings.Contains(err.Error(), "this secret file is not here") {
+	if err := server.Submit(goalWithFile(encryptedFile)); err == nil || !strings.Contains(err.Error(), "send it with a4s secret") {
 		t.Fatalf("got %v", err)
 	}
 	if _, err := server.AddSecretFile([]byte("password: hunter2\n")); err == nil || strings.Contains(err.Error(), "hunter2") {
