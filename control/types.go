@@ -338,6 +338,9 @@ type RouteSpec struct {
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
 	Exposure string `json:"exposure"`
+	// Node is the one whose gateway serves the route, for a name in public DNS that
+	// leads there. No other takes over from it. Empty leaves the choice to a4s.
+	Node string `json:"node,omitempty"`
 }
 
 type Constraints struct {
@@ -847,6 +850,9 @@ type Route struct {
 	// Leftover lists nodes the route moved away from, whose gateways may still
 	// serve it.
 	Leftover []string `json:"leftover,omitempty"`
+	// Handover says that the leftovers answered when the route was moved, and serve
+	// the same as the gateway that takes over. They go on until that one answers.
+	Handover bool `json:"handover,omitempty"`
 }
 
 // Queue is pending work agent instances pull from.
