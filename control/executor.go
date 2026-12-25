@@ -498,6 +498,7 @@ func simulateAction(world *World, action Action) error {
 			ID: action.Target, Workload: action.Workload, Replica: action.Replica,
 			Node: action.Node, Image: action.Image, Resources: action.Resources,
 			Port: action.Port, Phase: AllocationCreated, Budget: action.Budget,
+			CreatedAt: world.Now(),
 		}
 		if action.Launch != nil {
 			world.Allocations[action.Target].Launch = action.Launch.Fingerprint()
