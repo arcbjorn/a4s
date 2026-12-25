@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/containerd/containerd/v2/core/remotes/docker"
+	"github.com/containerd/containerd/v2/pkg/oci"
+	specs "github.com/opencontainers/runtime-spec/specs-go"
 )
 
 // A file declared inside a volume has to be mounted after the volume.
@@ -77,5 +79,23 @@ func TestPrivateRegistryLogin(t *testing.T) {
 		} else if strings.Contains(err.Error(), "old-pass") {
 			t.Errorf("%s: the error repeats the password: %v", name, err)
 		}
+	}
+}
+
+// The program of the node starts the process, and nothing of the secrets is in the spec.
+func TestStarterComesFirst(t *testing.T) {
+	spec := &oci.Spec{Process: &specs.Process{Args: []string{"/app", "--serve"}}}
+	if err := startWithSecrets(t.Context(), nil, nil, spec); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/.a4s/start", "start-with-secrets", "/app", "--serve"}; !slices.Equal(spec.Process.Args, want) {
+		t.Fatalf("starts %q", spec.Process.Args)
+	}
+	mounts := bindMounts(ContainerSpec{Starter: "/opt/a4s",
+		SecretMounts: []SecretMountSpec{{Source: "/s/web", Destination: secretEnvDir + "/web"}}})
+	if len(mounts) != 2 || mounts[1].Source != "/opt/a4s" || mounts[1].Destination != "/.a4s/start" ||
+		!slices.Contains(mounts[1].Options, "ro") || slices.Contains(mounts[1].Options, "noexec") ||
+		!slices.Contains(mounts[0].Options, "noexec") {
+		t.Fatalf("%+v", mounts)
 	}
 }
