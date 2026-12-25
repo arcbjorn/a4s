@@ -390,8 +390,8 @@ route, so give it one that serves nothing else.
   minutes after the new one answers, for those who still know the old address. Give the
   name a lifetime of five minutes or less in time.
 - An update of the workload waits until such a move is over.
-- Caddy is still reloaded when a route appears, disappears or changes its host, port or
-  exposure, when it gets more copies than it ever had, when its last copy goes or its
+- Caddy is still reloaded when a route appears, disappears or changes its host, port,
+  exposure or [blocked requests](control-protocol.md#blocked-requests), when it gets more copies than it ever had, when its last copy goes or its
   first one comes, and at every step of a canary.
 - Published routes are kept in `--route-state`. A node or a Caddy that restarts
   has them back within about ten seconds, without the server.
