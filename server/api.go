@@ -115,11 +115,30 @@ func (a *API) metrics(writer http.ResponseWriter, _ *http.Request, _ RequestEnve
 		http.Error(writer, "metrics are not enabled", http.StatusNotFound)
 		return
 	}
+	a.writeMetrics(writer)
+}
+
+// MetricsHandler answers GET /metrics, and nothing else, without a signature.
+//
+// A scraper cannot sign requests, and a key given to one would be an operator's. This is
+// the same text as the operator API has. It names goals and nodes and says how they are,
+// so it belongs on an address that only the monitoring can reach, and never next to the
+// operator API, where a missing signature has to stay an error.
+func (a *API) MetricsHandler() http.Handler {
+	mux := http.NewServeMux()
+	if a.config.Metrics != nil {
+		mux.HandleFunc("GET /metrics", func(writer http.ResponseWriter, _ *http.Request) { a.writeMetrics(writer) })
+	}
+	return mux
+}
+
+func (a *API) writeMetrics(writer http.ResponseWriter) {
 	// Refresh the gauges that describe current world shape, so a scrape
 	// reports what is true now rather than at the last reconciliation.
 	status := a.server.Status()
 	a.config.Metrics.SetGauge("a4s_world_revision", int64(status.Revision))
 	a.config.Metrics.SetGauge("a4s_goals", int64(status.Goals))
+	a.config.Metrics.SetGauge("a4s_goals_suspended", int64(status.Suspended))
 	a.config.Metrics.SetGauge("a4s_nodes", int64(status.Nodes))
 	a.config.Metrics.SetGauge("a4s_allocations", int64(status.Allocations))
 	a.config.Metrics.SetGauge("a4s_routes", int64(status.Routes))
