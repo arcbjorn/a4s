@@ -256,8 +256,8 @@ func currentCopy(goal Goal, world World, allocation *Allocation) error {
 }
 
 // endedCopies returns the copies of a scheduled goal that are of no more use:
-// those that exited, those of a run that is over or replaced, those nobody
-// started before the goal changed, and those from when it was a service.
+// those that exited, those of a run that is over or replaced, those that nobody is
+// known to have started before the goal changed, and those from when it was a service.
 //
 // One that is running for the current run is never among them, whatever has
 // changed about the goal since. Half a job is worth nothing.
