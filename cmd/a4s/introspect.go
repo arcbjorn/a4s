@@ -75,7 +75,8 @@ func (c *cli) plan(args []string) error {
 			return err
 		}
 		if standing := control.StandingGoal(events, scenario.Goal.ID); standing != nil {
-			scenario.Goal = scenario.Goal.AcceptedAfter(standing, time.Now())
+			// And it goes on with the image that following a registry has led to.
+			scenario.Goal = scenario.Goal.Continues(standing).AcceptedAfter(standing, time.Now())
 		}
 	}
 
