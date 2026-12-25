@@ -77,6 +77,32 @@ submits the file goal on first use and when that goal changes. With
 | `workload` | yes | One stateless OCI service specification |
 | `route` | no | One `tailnet` or `public` route |
 | `constraints` | yes in Go shape | May contain labels or allowed-node IDs |
+| `update` | no | Which newer image of the same repository replaces this one |
+
+### Update fields
+
+| Field | Meaning |
+|---|---|
+| `tag` | Follow this tag to whatever image it points at, such as `latest` |
+| `versions` | Follow the highest release among the tags like `v1.4.2` or `1.4.2`: `"*"` for all, `"1"` for 1.x.y, `"1.4"` for 1.4.x. A tag with anything after the numbers is none. It never goes back to a lower one |
+| `trial` | How long a new image has to get any further, and then to serve, before it is kept. Between `1m` and `24h`, `10m` unless set |
+
+A goal names one of `tag` and `versions`. `image` stays required and names a digest: it is what
+runs until the registry has something else, and the repository it names is the only one that
+is asked.
+
+The server keeps what came of it in `updated` beside the goal it drives: the image the document
+named, the one before a trial, and the images that failed. A submitted goal with `updated` is
+refused. Every image that runs is a digest in history, as without `update`, and the kernel
+authorizes each step to it.
+
+Refused with `update`: a workload with durable data, since an older version may not read what a
+newer one has written; a schedule, since nothing shows whether the image works until the next
+run; an agent, since it would be taken from its task; an attestation, since that names one
+digest; and any goal on a server with `--require-signed-images`.
+
+When an image is not tried, what to do with one that failed, and what the trial does not see is in
+[operations](operations.md#updates-from-an-image-registry).
 
 ### Route fields
 
@@ -258,6 +284,11 @@ submitted document afterwards changes it.
 - Every reachable node that runs one has reported enforcing the policy the goals
   imply now, if this goal declares a network policy.
 - The route is recorded on a node that serves it, if the goal declares one.
+
+A goal that is leaving, because its file was deleted from the repository, is the other way
+round. It is met when no node that is in the inventory has a copy of the workload or its
+route any more. The kernel lets no copy be stopped before the route is gone, nor any at all while
+one with a volume lacks its `destroy-stateful` approval.
 
 A copy that does not match is drift, and the rollout agent replaces it. An
 attachment that was recorded before nodes reported its place is taken to be
@@ -708,7 +739,9 @@ the new version is first started beside it as a stand-in, `NAME-1`:
 1. The stand-in is created as soon as the running copy no longer matches the
    goal. The kernel admits one, only while it is needed, and prefers the node the
    copy runs on.
-2. Once it is measured ready, routes and names lead to it alone.
+2. Once it is measured ready, routes and names lead to it alone. One with an
+   image [on trial](operations.md#updates-from-an-image-registry) has to stay
+   ready for a minute first, or for half the trial if that is shorter.
 3. `NAME-0` is stopped and created again in the new version.
 4. Once that one is ready, routes and names lead back to it, and the stand-in is
    removed. The goal is met only then.
@@ -718,7 +751,9 @@ and the stand-in may have to run beside it.
 
 A version that never becomes ready, or whose image cannot be fetched, stops at the
 first step, and the old one keeps serving. If the goal changes again after the
-second step, the stand-in keeps serving until the newest version does.
+second step, the stand-in keeps serving until the newest version does. But if its
+image failed on trial, or only `NAME-0` runs the one the goal names now, it is
+`NAME-0` that keeps serving.
 
 The copy is stopped first, with a gap, when no node has room for a second one or a
 cluster ceiling forbids it, and for a workload that has durable data, is an agent,
@@ -1118,8 +1153,9 @@ Implemented event types:
 
 | Event | Meaning |
 |---|---|
-| `goal.submitted` | A goal was accepted; carries the document and its source |
-| `goal.withdrawn` | An operator stopped a goal being driven |
+| `goal.submitted` | A goal was accepted; carries the document and its source. From `updater`, with the kind `image.updated`, `image.kept` or `image.undone`, it is the server's own step for a goal with `update` |
+| `goal.leaving` | A goal's file is gone from the repository, and its route and copies are being taken away |
+| `goal.withdrawn` | An operator stopped a goal being driven. With the kind `removed`, nothing is left of one that was leaving |
 | `goal.accepted` | Evaluation began for an accepted goal |
 | `proposal.created` | An agent produced a nonempty proposal |
 | `proposal.approved` | The kernel authorized the whole proposal |
