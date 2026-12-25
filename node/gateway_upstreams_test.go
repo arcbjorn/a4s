@@ -253,40 +253,9 @@ func TestInSyncReadsTheUpstreamFiles(t *testing.T) {
 // replaced while clients open new connections all the time. It takes port 80 and half
 // a minute, so run it on a machine that serves nothing.
 func TestCaddyFollowsCopiesWithoutAReload(t *testing.T) {
-	binary := os.Getenv("A4S_CADDY_TEST")
-	if binary == "" {
-		t.Skip("set A4S_CADDY_TEST to a Caddy binary, on a machine that serves nothing")
-	}
-	dir := t.TempDir()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	admin := reserved.Addr().String()
-	_ = reserved.Close()
-	first := filepath.Join(dir, "caddy.json")
-	if err := os.WriteFile(first, fmt.Appendf(nil, `{"admin":{"listen":%q}}`, admin), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	output, err := os.Create(filepath.Join(dir, "caddy.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer output.Close()
-	caddy := exec.CommandContext(t.Context(), binary, "run", "--config", first)
-	caddy.Env = append(os.Environ(), "XDG_DATA_HOME="+dir, "XDG_CONFIG_HOME="+dir, "HOME="+dir)
-	caddy.Stdout, caddy.Stderr = output, output
-	if err := caddy.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = caddy.Process.Kill(); _ = caddy.Wait() }()
-	reloads := func() int {
-		raw, _ := os.ReadFile(output.Name())
-		// It says "load complete" about a configuration that it skipped as well.
-		return strings.Count(string(raw), `"server running"`)
-	}
-
-	gateway, err := NewCaddyGateway(CaddyConfig{AdminAddress: admin, UpstreamDir: filepath.Join(dir, "upstreams")})
+	caddy := startCaddy(t)
+	reloads := caddy.reloads
+	gateway, err := NewCaddyGateway(CaddyConfig{AdminAddress: caddy.admin, UpstreamDir: filepath.Join(caddy.dir, "upstreams")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,8 +308,7 @@ func TestCaddyFollowsCopiesWithoutAReload(t *testing.T) {
 			}
 		}
 		if time.Now().After(end) {
-			raw, _ := os.ReadFile(output.Name())
-			t.Fatalf("Caddy does not serve the route:\n%s", raw)
+			t.Fatalf("Caddy does not serve the route:\n%s", caddy.said())
 		}
 	}
 
@@ -460,4 +428,40 @@ func TestCaddyFollowsCopiesWithoutAReload(t *testing.T) {
 	if reloads() == 0 {
 		t.Fatal("reloads are not seen in the log, so nothing was measured")
 	}
+}
+
+// realCaddy is the one that A4S_CADDY_TEST names, with nothing configured but where it
+// is told what to do.
+type realCaddy struct{ dir, admin, log string }
+
+func (c *realCaddy) said() string { raw, _ := os.ReadFile(c.log); return string(raw) }
+
+// reloads counts them. It says "load complete" about a configuration that it skipped
+// as well.
+func (c *realCaddy) reloads() int { return strings.Count(c.said(), `"server running"`) }
+
+func startCaddy(t *testing.T) *realCaddy {
+	t.Helper()
+	binary := os.Getenv("A4S_CADDY_TEST")
+	if binary == "" {
+		t.Skip("set A4S_CADDY_TEST to a Caddy binary, on a machine that serves nothing")
+	}
+	dir := t.TempDir()
+	c := &realCaddy{dir: dir, admin: fmt.Sprintf("127.0.0.1:%d", freePort(t)), log: filepath.Join(dir, "caddy.log")}
+	first := filepath.Join(dir, "caddy.json")
+	if err := os.WriteFile(first, fmt.Appendf(nil, `{"admin":{"listen":%q}}`, c.admin), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output, err := os.Create(c.log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caddy := exec.Command(binary, "run", "--config", first)
+	caddy.Env = append(os.Environ(), "XDG_DATA_HOME="+dir, "XDG_CONFIG_HOME="+dir, "HOME="+dir)
+	caddy.Stdout, caddy.Stderr = output, output
+	if err := caddy.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = caddy.Process.Kill(); _ = caddy.Wait(); _ = output.Close() })
+	return c
 }
