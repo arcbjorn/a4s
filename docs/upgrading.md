@@ -213,6 +213,18 @@ the failed image. Updating the goal to the known-good image ends the rollback.
 - Secrets sealed with `a4s seal` keep working, and nothing has to be moved.
 - `/.a4s` inside of containers belongs to a4s. A goal that mounts something there is suspended.
 
+## Updates from a registry and deleted goal files
+
+- **Deleting a goal's file from the repository now stops the app.** Before, it did nothing.
+  Compare `a4s status` with the repository before the update: goals whose files were deleted
+  earlier and that are driven still end with the first commit the new build reads. Withdraw the ones
+  that should keep running. This concerns goals that came from the repository only.
+- Update every node before the first goal with `update`. An older node refuses the question with
+  `unknown field "update"`, and the goal keeps its image.
+- Take a [backup](#before-upgrading) right before the first such goal. Once the log holds one, an
+  older build refuses the whole log with `invalid hash`.
+- An older build does not know a goal that is leaving. It drives it as before.
+
 ## Rolling back a4s itself
 
 If a new a4s build misbehaves:
