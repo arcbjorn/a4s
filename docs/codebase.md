@@ -61,7 +61,7 @@ containerd, networking implementations, model SDKs, and transport libraries.
 | `job.go` | Runs of scheduled workloads: when one is due, what it needs, how it ended |
 | `route.go` | What a gateway is given for a route, and whether the route is served |
 | `standing.go` | Checking the rest of a plan again before each step |
-| `canary.go` | Canary steps, hold durations, and endpoint traffic weights |
+| `canary.go` | Canary steps, what a hold keeps back, and endpoint traffic weights |
 | `launch.go` | How a process starts: command, arguments, environment, files, and what they may not hold |
 | `standin.go` | Updating a service that has one copy: the stand-in. And which copy gets no more requests, because it is replaced next |
 | `spread.go` | Failure domains and per-domain replica ceilings |
