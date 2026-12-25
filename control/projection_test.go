@@ -89,10 +89,10 @@ func TestRunningEvidenceDoesNotImplyReadiness(t *testing.T) {
 	}
 }
 
-// ReadySince measures the current unbroken run of readiness. A gap in
-// measurement must restart it, or a version that flapped would look as though it
-// had been healthy the whole time and a canary hold would pass on that strength.
-func TestReadySinceRestartsAfterReadinessLapses(t *testing.T) {
+// ReadySince measures the current unbroken run of readiness. A gap in measurement
+// is no part of it, or a version nobody looked at would pass a canary hold. A look
+// that finds the copy down restarts it, as does a gap too long to say anything.
+func TestReadySinceCountsOnlyWhatWasMeasured(t *testing.T) {
 	start := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
 	world := projectionWorld()
 	world, err := Project(world, createdEvidence())
@@ -129,13 +129,23 @@ func TestReadySinceRestartsAfterReadinessLapses(t *testing.T) {
 		t.Fatalf("ReadyFor = %s, want 20s", held)
 	}
 
-	// An observation made after the previous one expired is a new run.
-	resumed := start.Add(5 * time.Minute)
+	// The previous measurement was good until 50 seconds. The two minutes after that
+	// do not count, and the 50 seconds stay.
+	resumed := start.Add(170 * time.Second)
+	if world, err = Project(world, ready(resumed)); err != nil {
+		t.Fatal(err)
+	}
+	if held := world.Allocations["app-0"].ReadyFor(resumed); held != 50*time.Second {
+		t.Fatalf("after a short gap ReadyFor = %s, want 50s", held)
+	}
+
+	// After a gap in which the node would have been given up it is a new run.
+	resumed = resumed.Add(30*time.Second + NodeFailureGrace)
 	if world, err = Project(world, ready(resumed)); err != nil {
 		t.Fatal(err)
 	}
 	if since := world.Allocations["app-0"].ReadySince; !since.Equal(resumed) {
-		t.Fatalf("a lapsed run kept its old clock: %s, want %s", since, resumed)
+		t.Fatalf("a run nobody saw kept its old clock: %s, want %s", since, resumed)
 	}
 
 	// Losing readiness outright clears it.
