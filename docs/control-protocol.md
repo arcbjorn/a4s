@@ -1385,7 +1385,9 @@ that is replaced has a new address, so the route is published again.
   and reaches a ready copy anywhere. A new one goes to the first node by name with a
   copy of its own, and so does one whose node is lost. It does not come back by itself.
 - When a route moves, the gateway that answered until now goes on until the new one
-  answers. Until then no copy it may send requests to is stopped. If the goal has changed
+  answers. If the goal names the new node, it goes on for ten more minutes, for visitors
+  who looked the name up before it was moved. In all that time no copy it may send
+  requests to is stopped, so an update waits, and says until when. If the goal has changed
   port or exposure as well, the old gateway is stopped once the new one was given the
   route, whether that one answers or not.
 - A gateway is given copies on other nodes only once at least one of them can be
