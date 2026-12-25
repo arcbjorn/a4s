@@ -87,8 +87,9 @@ type RouteSnapshot struct {
 	Weighted []WeightedEndpoint `json:"weighted,omitempty"`
 }
 
-// BuildRouteSnapshots resolves every route to the endpoints that serve it now on
-// the node its gateway runs on. The address of a copy means nothing elsewhere.
+// BuildRouteSnapshots resolves every route to the endpoints that serve it now and
+// that the node its gateway runs on can reach. The address of a copy means nothing
+// on another node: the gateway's node carries the connection to the copy's node.
 //
 // A route with no healthy endpoint is still included, carrying an empty
 // endpoint list. Dropping it would make the gateway silently forget a hostname
@@ -140,7 +141,7 @@ func snapshotRoute(world World, ports map[string]int, goal *Goal, route Route) R
 		serving = withoutSuperseded(world, effective)
 	}
 	for _, endpoint := range BuildDirectory(serving, ports)[route.Workload].Endpoints {
-		if route.Node == "" || endpoint.Node == route.Node {
+		if route.Node == "" || world.carries(route.Node, endpoint.Node) {
 			snapshot.Endpoints = append(snapshot.Endpoints, endpoint)
 		}
 	}
