@@ -47,6 +47,9 @@ type ContainerSpec struct {
 	// stays on the node's tmpfs; the container sees a file, never a value that
 	// passed through the control plane.
 	SecretMounts []SecretMountSpec
+	// Starter is the node's own program, which starts the container's process when that
+	// gets secrets as environment variables. See StartWithSecrets.
+	Starter string `json:",omitempty"`
 	// Namespace is the CNI-created network namespace the container must join.
 	// Empty means a new namespace with nothing in it but loopback, which is only
 	// appropriate for a workload that serves no port.
@@ -185,6 +188,9 @@ type ContainerRuntime struct {
 	// VolumeMountsFor resolves an allocation's volume mounts, so a container
 	// receives the storage that was attached to it.
 	VolumeMountsFor func(string) []VolumeMountSpec
+	// Starter is a static program that containers can run as StartWithSecrets. Empty
+	// means that this node sets no secrets as environment variables.
+	Starter string
 	// SecretMountsFor resolves an allocation's secret mounts, so a container
 	// receives the credentials that were mounted for it.
 	SecretMountsFor func(string) []SecretMountSpec
@@ -447,8 +453,14 @@ func (r *ContainerRuntime) containerSpec(entry DesiredAllocation) (ContainerSpec
 		}
 	}
 	for _, ref := range entry.Secrets {
-		if !slices.ContainsFunc(spec.SecretMounts, func(m SecretMountSpec) bool { return m.Destination == ref.MountPath }) {
+		if !slices.ContainsFunc(spec.SecretMounts, func(m SecretMountSpec) bool { return m.Destination == mountPath(ref) }) {
 			return ContainerSpec{}, fmt.Errorf("secret %q is not mounted for it", ref.Name)
+		}
+		if len(ref.Env) > 0 && r.Starter == "" {
+			return ContainerSpec{}, fmt.Errorf("secret %q is for env variables, which this node cannot set", ref.Name)
+		}
+		if len(ref.Env) > 0 {
+			spec.Starter = r.Starter
 		}
 	}
 	if launch := entry.Launch; launch != nil {
