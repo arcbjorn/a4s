@@ -851,8 +851,11 @@ type Route struct {
 	// serve it.
 	Leftover []string `json:"leftover,omitempty"`
 	// Handover says that the leftovers answered when the route was moved, and serve
-	// the same as the gateway that takes over. They go on until that one answers.
+	// the same as the gateway that takes over. They go on until that one answers, see
+	// handingOver.
 	Handover bool `json:"handover,omitempty"`
+	// AnsweredAt is when the gateway on this node first answered for the route.
+	AnsweredAt time.Time `json:"answered_at,omitempty"`
 }
 
 // Queue is pending work agent instances pull from.
