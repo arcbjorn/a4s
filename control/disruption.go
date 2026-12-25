@@ -263,22 +263,14 @@ func (k Kernel) Paced(goal Goal, world World) (Pacing, bool) {
 		}
 	}
 
-	// The hold of a canary.
+	// The hold of a canary, and a gateway that a route has left while visitors still
+	// come to it.
 	for _, allocation := range driftedAllocations(goal, world) {
-		var hold Pacing
-		if errors.As(checkHeld(goal, world, allocation), &hold) &&
-			(pacing.Until.IsZero() || hold.Until.Before(pacing.Until)) {
-			pacing = hold
-		}
-	}
-
-	// A gateway that a route has left, while visitors still come to it.
-	for _, id := range sortedNames(world.Allocations) {
-		var hold Pacing
-		if world.Allocations[id].Workload == goal.Workload.Name &&
-			errors.As(checkRelieved(goal, world, world.Allocations[id]), &hold) &&
-			(pacing.Until.IsZero() || hold.Until.Before(pacing.Until)) {
-			pacing = hold
+		for _, err := range []error{checkHeld(goal, world, allocation), checkRelieved(goal, world, allocation)} {
+			var hold Pacing
+			if errors.As(err, &hold) && (pacing.Until.IsZero() || hold.Until.Before(pacing.Until)) {
+				pacing = hold
+			}
 		}
 	}
 	return pacing, !pacing.Until.IsZero()
