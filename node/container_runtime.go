@@ -447,6 +447,9 @@ func (r *ContainerRuntime) containerSpec(entry DesiredAllocation) (ContainerSpec
 	if entry.Address != "" && spec.Namespace == "" {
 		return ContainerSpec{}, fmt.Errorf("it has address %s and no network: %w", entry.Address, unreachable)
 	}
+	if entry.Address == "" && spec.Namespace != "" {
+		return ContainerSpec{}, errors.New("its network was not finished")
+	}
 	for _, ref := range entry.Volumes {
 		if !slices.ContainsFunc(spec.VolumeMounts, func(m VolumeMountSpec) bool { return m.Destination == ref.MountPath }) {
 			return ContainerSpec{}, fmt.Errorf("volume %q is not attached to it", ref.Name)
