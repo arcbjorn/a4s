@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -1367,7 +1368,7 @@ func matchingReadyAllocations(goal Goal, world World) int {
 // goalDeclaresSecret reports whether the goal authorized this exact reference.
 func goalDeclaresSecret(goal Goal, ref SecretRef) bool {
 	for _, declared := range goal.Workload.Secrets {
-		if declared == ref {
+		if reflect.DeepEqual(declared, ref) {
 			return true
 		}
 	}
