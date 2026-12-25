@@ -80,6 +80,9 @@ func (s *Scenario) NormalizeAndValidate() error {
 	if err := validateLaunch(w.LaunchSpec); err != nil {
 		return err
 	}
+	if err := validateSecretEnv(w); err != nil {
+		return err
+	}
 	if err := validateMountPaths(w); err != nil {
 		return err
 	}
@@ -100,6 +103,9 @@ func (s *Scenario) NormalizeAndValidate() error {
 		}
 		if node := s.Goal.Route.Node; node != "" && !namePattern.MatchString(node) {
 			return fmt.Errorf("route node %q is not a valid node id", node)
+		}
+		if err := validateRouteRules(s.Goal.Route.Block); err != nil {
+			return err
 		}
 	}
 	return s.World.validate()
@@ -218,12 +224,22 @@ func validateSecrets(refs []SecretRef) error {
 		if !secretNamePattern.MatchString(ref.Name) {
 			return fmt.Errorf("secret name %q must be a short lowercase handle", ref.Name)
 		}
-		if ref.Version == "" || len(ref.Version) > maxSecretVersionLength {
+		if err := validateSecretFile(ref); err != nil {
+			return err
+		}
+		if ref.Version == "" || len(ref.Version) > maxSecretVersionLength && !IsSecretFile(ref.Version) {
 			return fmt.Errorf("secret %q needs a version of at most %d characters",
 				ref.Name, maxSecretVersionLength)
 		}
 		if strings.ContainsAny(ref.Version, "\n\r\t ") {
 			return fmt.Errorf("secret %q version must not contain whitespace", ref.Name)
+		}
+		if seenNames[ref.Name] {
+			return fmt.Errorf("secret %q is referenced twice", ref.Name)
+		}
+		seenNames[ref.Name] = true
+		if len(ref.Env) > 0 {
+			continue
 		}
 		if !strings.HasPrefix(ref.MountPath, "/") {
 			return fmt.Errorf("secret %q mount path must be absolute", ref.Name)
@@ -233,13 +249,9 @@ func validateSecrets(refs []SecretRef) error {
 		if strings.Contains(ref.MountPath, "..") {
 			return fmt.Errorf("secret %q mount path must not contain %q", ref.Name, "..")
 		}
-		if seenNames[ref.Name] {
-			return fmt.Errorf("secret %q is referenced twice", ref.Name)
-		}
 		if seenPaths[ref.MountPath] {
 			return fmt.Errorf("two secrets share mount path %q", ref.MountPath)
 		}
-		seenNames[ref.Name] = true
 		seenPaths[ref.MountPath] = true
 	}
 	return nil
