@@ -544,9 +544,23 @@ default only because enabling it refuses every goal written before it existed,
 including this repository's own examples, whose digests are placeholders nothing
 ever built. A production deployment should turn it on.
 
+A goal with [`update`](control-protocol.md#update-fields) is the opposite decision, made by its
+author: whoever can push to that image repository, or to that tag, decides what runs. It stays
+within the goal. The image comes from the one repository the goal names, runs with the goal's
+permissions, secrets and network policy and no others, and is recorded by digest. The trial
+protects from an image that does not work, not from one that does harm. Use it for images
+that you build yourself. The server refuses such goals under `--require-signed-images`, since
+an image found in a registry comes without an attestation.
+
+In the same way, whoever can push to the repository of goals can stop an app by deleting its
+file. Volumes are not removed by that. A file that cannot be read, or a repository without
+any goal, ends nothing.
+
 Still to add before production:
 
 - Registry allowlists.
+- Signatures for images that a goal follows, so that `update` and `--require-signed-images`
+  work together.
 - Policy for trusted builders and source repositories, beyond the key that
   signs. The kernel currently answers "did a trusted key vouch for this
   digest", not "was it built from the source we expect".
