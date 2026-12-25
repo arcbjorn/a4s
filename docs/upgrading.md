@@ -192,6 +192,12 @@ the failed image. Updating the goal to the known-good image ends the rollback.
   the routes were published again. An older node takes the address of a copy elsewhere
   for one of its own.
 
+## The node of a route
+
+- Update the server before a goal names a `node` for its route. An older server refuses
+  such a goal. After a rollback it ignores the field in goals it finds in the log, so the
+  route stays where it is and may move if that node is lost.
+
 ## Rolling back a4s itself
 
 If a new a4s build misbehaves:
