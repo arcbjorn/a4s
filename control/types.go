@@ -26,6 +26,11 @@ type Goal struct {
 	// Absent means a new replica takes an equal share as soon as it is ready,
 	// which is the existing behaviour.
 	Canary *Canary `json:"canary,omitempty"`
+	// Update has the goal follow its image's registry. Absent means it runs the image
+	// it names until somebody names another one.
+	Update *ImageUpdate `json:"update,omitempty"`
+	// Updated is what that has led to. The server keeps it.
+	Updated *UpdateState `json:"updated,omitempty"`
 	// AcceptedAt is since when this goal's schedule applies. The server fills it
 	// in from its history, and it is no part of the document: without it nothing
 	// says which scheduled times were missed and which came before the goal.
@@ -822,6 +827,13 @@ func (a *Allocation) Drained() bool {
 	return a != nil && a.Draining && a.Task == ""
 }
 
+// mayRun reports whether an allocation runs, as far as anybody knows. One that has its
+// network is started next. If the server ended before it was told how that went, the
+// copy may run without anybody having said so, and it has to be stopped like any other.
+func (a *Allocation) mayRun() bool {
+	return a.Phase == AllocationRunning || a.Phase == AllocationCreated && a.Address != ""
+}
+
 // ReadyAt reports whether the allocation is ready and that readiness has not
 // expired. Goal satisfaction must use this rather than the raw Ready flag, so a
 // stale observation cannot keep a dead workload looking healthy.
@@ -1077,6 +1089,9 @@ const (
 	// measurement an agent could request on its own schedule is a measurement an
 	// agent could time to its advantage.
 	ActionProbeReadiness ActionKind = "probe_readiness"
+	// ActionLookupImage asks a node what a registry has under the rule a goal follows it
+	// by. Like a probe it changes nothing, and no agent is granted it.
+	ActionLookupImage ActionKind = "lookup_image"
 )
 
 type Action struct {
@@ -1136,7 +1151,9 @@ type Action struct {
 	// Probe carries what a readiness measurement should look at. It travels in
 	// the signed envelope so the node measures what was authorized rather than
 	// deciding for itself what readiness means for a workload.
-	Probe     *ProbeTarget `json:"probe,omitempty"`
+	Probe *ProbeTarget `json:"probe,omitempty"`
+	// Update is the rule a lookup_image action follows the registry by.
+	Update    *ImageUpdate `json:"update,omitempty"`
 	DependsOn []string     `json:"depends_on,omitempty"`
 }
 
@@ -1187,6 +1204,10 @@ func (e Evidence) Fresh(now time.Time) bool {
 
 type EventType string
 
+// GoalRemoved tells the withdrawal of a goal that has left nothing behind from that of
+// one whose workload keeps running.
+const GoalRemoved = "removed"
+
 const (
 	// EventGoalSubmitted carries the goal document an operator, a repository, or
 	// the server's own scenario file asked for. The latest one for a goal is what
@@ -1194,6 +1215,10 @@ const (
 	EventGoalSubmitted EventType = "goal.submitted"
 	// EventGoalWithdrawn ends that. Nothing the goal created is removed.
 	EventGoalWithdrawn EventType = "goal.withdrawn"
+	// EventGoalLeaving says that a goal is over and that what it created is to go: its
+	// route and its copies, and no volume. Once nothing is left the goal is withdrawn,
+	// with GoalRemoved as the kind of that event.
+	EventGoalLeaving EventType = "goal.leaving"
 	// EventGoalAccepted marks the start of a run toward a goal.
 	EventGoalAccepted     EventType = "goal.accepted"
 	EventProposalCreated  EventType = "proposal.created"
