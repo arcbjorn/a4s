@@ -321,7 +321,12 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   bare repository and submits every goal document it finds through the same
   admission path as the operator API. Nothing is checked out, so a repository
   cannot write a working tree onto the control plane, and one malformed document
-  is reported without stopping the rest of the repository from converging.
+  is reported without stopping the rest of the repository from converging. A goal
+  whose file is deleted ends: its route and copies are taken away, its volumes stay.
+- Goals that follow an image registry, by tag or by release. A node looks up what
+  the registry has and whether it could run it. The server puts a new image on
+  trial, keeps it once the goal was met for the whole of it, and goes back by itself
+  otherwise. Every image that ran is a digest in history.
 
 ### Operator introspection
 
@@ -587,9 +592,14 @@ The following defects remain open after December maintenance. See the
   the shared anchor.
 - The best-effort Go history helpers omit read errors. The operator API uses
   checked reads.
-- The git source accepts a ref that moved backward. Deleting a goal file does
-  not withdraw the goal, which takes `a4s withdraw`, and a goal withdrawn while
-  its file remains comes back with the next commit.
+- The git source accepts a ref that moved backward. A goal withdrawn while its
+  file remains comes back with the next commit.
+- A goal whose `id` changes in the repository is taken away and started anew, so
+  its app is gone for a moment.
+- A trial of a new image sees what readiness sees. An app that answers its check
+  and does the rest wrong passes.
+- One node is asked whether an image has a part for its processor. If the nodes of
+  a workload differ, the others may find out only in the trial.
 
 ### Node
 
@@ -964,6 +974,50 @@ attaching a network and writing down its address could install no network policy
 so its goals stayed blocked. That one is older than secret files, and the machine that was
 stuck in it went on by itself with the fix. And a container that runs as root could have put
 a file beside its secrets, which the next start would have read as more variables.
+
+### Images that update themselves on two machines
+
+The same two machines, a registry on the first whose tags could be moved at will, and four
+goals with one copy each. The trial was one minute, the server asked every 15 seconds and read
+the repository every 20. One client asked all four sites once a second. The machines are so
+slow that starting a copy took 5 to 40 seconds.
+
+| What the tag was moved to | Result | Failed requests |
+| --- | --- | --- |
+| A good image | On trial at the next question. It took over after it had served for 30 seconds and passed after 3 minutes | 0 of 212 |
+| One that exits at once | Undone after about two minutes. The old copy served all the time | 0 of 288 |
+| One that runs and never answers | The same | 0 of 169 |
+| One that answers for 25 seconds and dies, again and again | Undone after about two minutes, and never got a request | 0 of 432 |
+| One that lacks a part in the registry | Not tried. The log names the missing part | 0 of 288 |
+| One for another processor | Not tried. The log says so | 0 of 288 |
+| With `"versions": "1"`: v1.1.0, v2.0.0 and v1.2.0-rc1 at once | v1.1.0 ran. The server was killed in the middle of the trial, which began anew and passed | 0 of 636 |
+
+| What was done in the repository | Result |
+| --- | --- |
+| A goal deleted in the middle of a canary, with copies on both machines | Its route went, then all copies on both |
+| A goal deleted while another file was broken | Nothing ended. `a4s_git_rejected_files` was 1 |
+| The broken file repaired | The deleted one was gone 35 seconds after the server had read it |
+| The file brought back | The site answered again after about a minute |
+| All files deleted | Nothing ended, and the log names the four goals |
+
+Then a goal with its one copy on the second machine, which had the build before this one.
+
+| What was done | Result |
+| --- | --- |
+| The goal with `update` | The app ran. The old node refused each question with `unknown field "update"`, and the server went on asking |
+| That node updated | The next question found the new image |
+| The image replaced where two copies did not fit | The old copy was stopped first, and the site was gone for about half a minute. Such an update is not tried any more, and the log names the reason |
+| The event log read by the build before this one | Refused with `invalid hash` |
+
+Three faults were found on the way and are fixed. An image that dies soon after its start had
+taken over from the old copy by then, so 34 of 367 requests failed until it was undone. Now it
+has to serve beside the old copy first. If a goal changed at the moment its image was undone,
+the copy with the failed image was the one that kept the requests. And a goal that changed
+while the server restarted in the middle of starting a copy stayed blocked for good, because
+the server wanted to delete a copy that was running. That one is older than updates.
+
+Not tried: a registry that is slow or away for long, and more than one copy while the image
+dies again and again. `TestFlappingImageIsUndone` covers the second one without containers.
 
 ### Beside K3s on a real server
 
