@@ -83,6 +83,8 @@ type Services struct {
 	inbound *http.Server
 	bound   netip.AddrPort
 	peers   map[string]*servicePeer
+	// beyond are the same nodes, with connections of their own for the gateway here.
+	beyond map[string]*servicePeer
 	// streams are the connections of other nodes to copies here.
 	streams map[*serviceStream]struct{}
 	next    int
@@ -105,11 +107,22 @@ type servicePeer struct {
 	failedAt time.Time
 }
 
+// serviceCall says what a connection to another node is for.
+type serviceCall struct {
+	workload string
+	port     int
+	// caller is the workload that connects. For a request that the gateway passes on
+	// it is empty, and route is the host that was asked for.
+	caller, route string
+	// allocation is the one copy that is meant. Empty leaves the choice to its node.
+	allocation string
+}
+
 // serviceStream is one connection from another node to a copy here.
 type serviceStream struct {
-	key, caller, workload string
-	port                  int
-	end                   context.CancelCauseFunc
+	serviceCall
+	key string
+	end context.CancelCauseFunc
 }
 
 const (
@@ -121,6 +134,10 @@ const (
 	// told instead of waiting on a machine that is gone.
 	servicePingAfter   = 10 * time.Second
 	servicePingTimeout = 5 * time.Second
+	// Requests of the gateway do not wait as long, and lose less when they are cut
+	// off for nothing: a visitor asks again, and many a workload does not connect again.
+	gatewayPingAfter   = 2 * time.Second
+	gatewayPingTimeout = 3 * time.Second
 	// How much one slow reader, and all of them together, may leave waiting here.
 	serviceStreamBuffer = 1 << 20
 	servicePeerBuffer   = 32 << 20
@@ -132,6 +149,8 @@ const (
 	workloadHeader = "A4s-Workload"
 	portHeader     = "A4s-Port"
 	callerHeader   = "A4s-Caller"
+	routeHeader    = "A4s-Route"
+	copyHeader     = "A4s-Allocation"
 )
 
 func NewServices(config ServicesConfig) (*Services, error) {
@@ -160,7 +179,7 @@ func NewServices(config ServicesConfig) (*Services, error) {
 	services := &Services{
 		config: config, certificate: certificate,
 		addresses: map[string]netip.Addr{}, listeners: map[string]*serviceListener{},
-		peers: map[string]*servicePeer{}, streams: map[*serviceStream]struct{}{},
+		peers: map[string]*servicePeer{}, beyond: map[string]*servicePeer{}, streams: map[*serviceStream]struct{}{},
 		reported: map[string]bool{},
 	}
 	return services, services.restore()
@@ -232,10 +251,12 @@ func (s *Services) Apply(zone control.ServiceZone) error {
 	if err := s.assign(); err != nil {
 		return err
 	}
-	for id, peer := range s.peers {
-		if zone.Peers[id] != peer.ServicePeer {
-			peer.client.CloseIdleConnections()
-			delete(s.peers, id)
+	for _, peers := range []map[string]*servicePeer{s.peers, s.beyond} {
+		for id, peer := range peers {
+			if zone.Peers[id] != peer.ServicePeer {
+				peer.client.CloseIdleConnections()
+				delete(peers, id)
+			}
 		}
 	}
 	s.judge()
@@ -470,8 +491,10 @@ func (s *Services) Close() error {
 	for _, listener := range s.listeners {
 		_ = listener.Close()
 	}
-	for _, peer := range s.peers {
-		peer.client.CloseIdleConnections()
+	for _, peers := range []map[string]*servicePeer{s.peers, s.beyond} {
+		for _, peer := range peers {
+			peer.client.CloseIdleConnections()
+		}
 	}
 	for stream := range s.streams {
 		stream.end(errors.New("the node is stopping"))
@@ -526,9 +549,14 @@ func (s *Services) carry(conn *net.TCPConn, workload string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	s.mu.Lock()
+	_, port := s.remote(workload)
+	s.mu.Unlock()
+	call := serviceCall{workload: workload, port: port, caller: caller}
+
 	var failures []error
 	for _, id := range s.candidates(workload) {
-		stream, err := s.open(ctx, id, caller, workload, conn)
+		stream, err := s.open(ctx, id, call, conn)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("node %q: %w", id, err))
 			continue
@@ -577,20 +605,33 @@ func (s *Services) candidates(workload string) []string {
 	return append(ready, failed...)
 }
 
-func (s *Services) peer(id string) (*servicePeer, error) {
+// connections are where the ones for a call are kept.
+func (s *Services) connections(call serviceCall) map[string]*servicePeer {
+	if call.route != "" {
+		return s.beyond
+	}
+	return s.peers
+}
+
+func (s *Services) peer(id string, call serviceCall) (*servicePeer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	known, ok := s.zone.Peers[id]
 	if !ok || known.Address == "" || known.Port <= 0 {
 		return nil, errors.New("nobody said where it is")
 	}
-	if s.peers[id] == nil {
-		s.peers[id] = s.newPeer(id, known)
+	peers := s.connections(call)
+	if peers[id] == nil {
+		peers[id] = s.newPeer(id, known, call)
 	}
-	return s.peers[id], nil
+	return peers[id], nil
 }
 
-func (s *Services) newPeer(id string, known control.ServicePeer) *servicePeer {
+func (s *Services) newPeer(id string, known control.ServicePeer, call serviceCall) *servicePeer {
+	pingAfter, pingTimeout := servicePingAfter, servicePingTimeout
+	if call.route != "" {
+		pingAfter, pingTimeout = gatewayPingAfter, gatewayPingTimeout
+	}
 	protocols := new(http.Protocols)
 	protocols.SetHTTP2(true)
 	peer := &servicePeer{ServicePeer: known}
@@ -601,7 +642,7 @@ func (s *Services) newPeer(id string, known control.ServicePeer) *servicePeer {
 		IdleConnTimeout:     2 * time.Minute,
 		DisableCompression:  true,
 		HTTP2: &http.HTTP2Config{
-			SendPingTimeout: servicePingAfter, PingTimeout: servicePingTimeout,
+			SendPingTimeout: pingAfter, PingTimeout: pingTimeout,
 			MaxReceiveBufferPerStream: serviceStreamBuffer, MaxReceiveBufferPerConnection: servicePeerBuffer,
 		},
 		TLSClientConfig: &tls.Config{
@@ -627,46 +668,42 @@ func (r *refusal) Error() string { return r.reason }
 // open asks another node for a connection to a service and returns what comes
 // back from it. Nothing of what the caller sends is read before the node has
 // agreed, so a refusal costs nothing and the next node can be asked.
-func (s *Services) open(ctx context.Context, id, caller, workload string, conn *net.TCPConn) (io.ReadCloser, error) {
-	peer, err := s.peer(id)
+func (s *Services) open(ctx context.Context, id string, call serviceCall, conn callerConn) (io.ReadCloser, error) {
+	peer, err := s.peer(id, call)
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	_, port := s.remote(workload)
-	s.mu.Unlock()
-
-	stream, reused, err := s.request(ctx, peer, caller, workload, port, conn)
+	begun := time.Now()
+	stream, reused, err := s.request(ctx, peer, call, conn)
 	var refused *refusal
-	if err != nil && reused && !errors.As(err, &refused) && !errors.Is(err, errSilent) {
+	if err != nil && reused && !errors.As(err, &refused) && time.Since(begun) < serviceDialTimeout {
 		// The connection was from before and may have died since, as it does when
-		// the other node restarts. That says nothing about the node now.
-		stream, _, err = s.request(ctx, peer, caller, workload, port, conn)
+		// the other node restarts. That says nothing about the node now. A node that
+		// was silent for longer would only make the caller wait once more.
+		stream, _, err = s.request(ctx, peer, call, conn)
 	}
-	if err != nil && !errors.As(err, &refused) {
-		s.mu.Lock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil || errors.As(err, &refused) {
+		peer.failedAt = time.Time{}
+	} else {
 		peer.failedAt = time.Now()
-		if s.peers[id] == peer {
+		if peers := s.connections(call); peers[id] == peer {
 			// Whoever comes next starts with a connection of its own, and not on
 			// the one that got no answer. Streams that are on it stay there until
 			// it is found dead.
-			s.peers[id] = s.newPeer(id, peer.ServicePeer)
-			s.peers[id].failedAt = peer.failedAt
+			peers[id] = s.newPeer(id, peer.ServicePeer, call)
+			peers[id].failedAt = peer.failedAt
 			peer.client.CloseIdleConnections()
 		}
-		s.mu.Unlock()
 	}
 	return stream, err
 }
 
-// errSilent means that a node was asked and said nothing. Asking again would only
-// make the caller wait as long once more.
-var errSilent = errors.New("no answer in time")
-
 // request makes one attempt, and reports whether it was on a connection that was
 // there already.
-func (s *Services) request(ctx context.Context, peer *servicePeer, caller, workload string, port int,
-	conn *net.TCPConn) (stream io.ReadCloser, reused bool, err error) {
+func (s *Services) request(ctx context.Context, peer *servicePeer, call serviceCall,
+	conn callerConn) (stream io.ReadCloser, reused bool, err error) {
 
 	ctx, cancel := context.WithCancel(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		GotConn: func(got httptrace.GotConnInfo) { reused = got.Reused },
@@ -678,9 +715,15 @@ func (s *Services) request(ctx context.Context, peer *servicePeer, caller, workl
 		cancel()
 		return nil, false, err
 	}
-	request.Header.Set(workloadHeader, workload)
-	request.Header.Set(portHeader, strconv.Itoa(port))
-	request.Header.Set(callerHeader, caller)
+	request.Header.Set(workloadHeader, call.workload)
+	request.Header.Set(portHeader, strconv.Itoa(call.port))
+	for header, value := range map[string]string{
+		callerHeader: call.caller, routeHeader: call.route, copyHeader: call.allocation,
+	} {
+		if value != "" {
+			request.Header.Set(header, value)
+		}
+	}
 
 	// The other node has to answer in time as well, not only to be there.
 	limit := time.AfterFunc(2*serviceDialTimeout, cancel)
@@ -689,7 +732,7 @@ func (s *Services) request(ctx context.Context, peer *servicePeer, caller, workl
 		if err == nil {
 			_ = response.Body.Close()
 		}
-		err = errSilent
+		err = errors.New("no answer in time")
 	}
 	if err == nil && response.StatusCode != http.StatusOK {
 		reason, _ := io.ReadAll(io.LimitReader(response.Body, 512))
@@ -706,9 +749,15 @@ func (s *Services) request(ctx context.Context, peer *servicePeer, caller, workl
 	return &download{ReadCloser: response.Body, cancel: cancel}, reused, nil
 }
 
+// callerConn is what is needed of a connection whose bytes are sent to another node.
+type callerConn interface {
+	io.Reader
+	SetReadDeadline(time.Time) error
+}
+
 // gated is a request body that is read only once the request was accepted.
 type gated struct {
-	conn     *net.TCPConn
+	conn     callerConn
 	open     chan bool
 	ready    bool
 	accepted atomic.Bool
@@ -757,11 +806,13 @@ func (s *Services) serve(writer http.ResponseWriter, request *http.Request) {
 	port, _ := strconv.Atoi(request.Header.Get(portHeader))
 	ctx, end := context.WithCancelCause(request.Context())
 	defer end(nil)
-	stream := &serviceStream{
-		key: peerKey(*request.TLS), caller: request.Header.Get(callerHeader),
-		workload: request.Header.Get(workloadHeader), port: port, end: end,
-	}
-	if request.Method != http.MethodPost || request.URL.Path != servicePath || stream.caller == "" {
+	stream := &serviceStream{key: peerKey(*request.TLS), end: end, serviceCall: serviceCall{
+		workload: request.Header.Get(workloadHeader), port: port,
+		caller: request.Header.Get(callerHeader), route: request.Header.Get(routeHeader),
+		allocation: request.Header.Get(copyHeader),
+	}}
+	if request.Method != http.MethodPost || request.URL.Path != servicePath ||
+		(stream.caller == "") == (stream.route == "") {
 		http.Error(writer, "not a connection to a service", http.StatusBadRequest)
 		return
 	}
@@ -835,6 +886,14 @@ func (s *Services) permitted(stream *serviceStream) error {
 	if from == "" {
 		return errors.New("the caller's node is not part of this cluster any more")
 	}
+	if stream.route != "" {
+		// As on the gateway's own node, no policy is asked about its requests. What
+		// lets them in is a route to this workload that was given to that node.
+		if !slices.Contains(s.zone.Gateways[stream.workload], from) {
+			return fmt.Errorf("the gateway of node %q serves no route to %s", from, stream.workload)
+		}
+		return nil
+	}
 	if s.config.Admits == nil {
 		return nil
 	}
@@ -862,16 +921,23 @@ func (s *Services) Rejudge() {
 // ready, and the node checks that they are here: an address may have been given
 // to another workload since.
 func (s *Services) dialCopy(ctx context.Context, stream *serviceStream) (*net.TCPConn, error) {
+	var addresses []string
 	here := map[string]string{}
 	for _, allocation := range s.config.Allocations() {
-		if allocation.Workload == stream.workload && allocation.Address != "" {
-			here[allocation.ID] = allocation.Address
+		if allocation.Workload != stream.workload || allocation.Address == "" {
+			continue
+		}
+		here[allocation.ID] = allocation.Address
+		// The gateway was told which copies are ready, and passes on to the one it
+		// names. As for a copy on its own node, being here is enough.
+		if allocation.ID == stream.allocation && allocation.Port == stream.port {
+			addresses = append(addresses, net.JoinHostPort(allocation.Address, strconv.Itoa(allocation.Port)))
 		}
 	}
 	s.mu.Lock()
-	var addresses []string
 	for _, endpoint := range s.zone.Records[control.ServiceName(stream.workload)] {
-		if endpoint.Local && endpoint.Port == stream.port && here[endpoint.Allocation] == endpoint.Address {
+		if stream.allocation == "" && endpoint.Local && endpoint.Port == stream.port &&
+			here[endpoint.Allocation] == endpoint.Address {
 			addresses = append(addresses, endpoint.HostPort())
 		}
 	}
@@ -880,6 +946,9 @@ func (s *Services) dialCopy(ctx context.Context, stream *serviceStream) (*net.TC
 	s.mu.Unlock()
 
 	err := fmt.Errorf("no copy of %s is ready here", stream.workload)
+	if stream.allocation != "" {
+		err = fmt.Errorf("%s is not here, or not on port %d", stream.allocation, stream.port)
+	}
 	for i := range addresses {
 		var conn net.Conn
 		dialer := net.Dialer{Timeout: serviceDialTimeout / 2}
