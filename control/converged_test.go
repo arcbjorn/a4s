@@ -84,6 +84,9 @@ func TestAttachmentsHaveToMatch(t *testing.T) {
 		want   bool
 	}{
 		"secret moved": {func(w *WorkloadSpec, _ *Allocation) { w.Secrets[0].MountPath = "/etc/token" }, false},
+		"secret as a variable": {func(w *WorkloadSpec, _ *Allocation) {
+			w.Secrets[0].MountPath, w.Secrets[0].Env = "", []string{"TOKEN"}
+		}, false},
 		"secret added": {func(w *WorkloadSpec, _ *Allocation) {
 			w.Secrets = append(w.Secrets, SecretRef{Name: "b", Version: "1"})
 		}, false},
