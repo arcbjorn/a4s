@@ -79,8 +79,15 @@ func (v *visited) visit(when string) {
 		}
 	}
 	for at, snapshot := range v.given {
+		gateway, _, _ := strings.Cut(at, "/")
 		for _, endpoint := range snapshot.Endpoints {
 			call("a visitor through "+at, endpoint.HostPort())
+		}
+		// A node that turns a request away costs nothing, as long as another takes it.
+		if !slices.ContainsFunc(snapshot.Endpoints, func(endpoint Endpoint) bool {
+			return endpoint.Node == gateway || slices.Contains(v.zones[endpoint.Node].Gateways[snapshot.Workload], gateway)
+		}) {
+			v.missed = append(v.missed, fmt.Sprintf("after %s, nobody lets a visitor through %s in", when, at))
 		}
 	}
 	for node, zone := range v.zones {
