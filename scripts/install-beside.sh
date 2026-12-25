@@ -25,6 +25,8 @@ MEMORY_MAX=${MEMORY_MAX:-400M}
 CPU_MILLIS=${CPU_MILLIS:-500}
 MEMORY_MB=${MEMORY_MB:-128}
 NODE_ID=${NODE_ID:-$(hostname -s)}
+# Where a scraper may read the metrics, such as 100.64.0.7:7481. Without it, nowhere.
+METRICS=${METRICS:-}
 
 die() { echo "install-beside: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run it as root"
@@ -162,7 +164,7 @@ ExecStart=/opt/a4s/bin/a4s server \\
     --event-log /var/lib/a4s-server/events.log --anchor /var/lib/a4s-server/anchor.jsonl \\
     --signing-key /etc/a4s-server/control-1 --key-id control-1 \\
     --listen 127.0.0.1:7443 --node-keys /etc/a4s-server/nodes \\
-    --api 127.0.0.1:7480 --operator-keys /etc/a4s-server/operators \\
+    --api 127.0.0.1:7480 --operator-keys /etc/a4s-server/operators${METRICS:+ --metrics $METRICS} \\
     --require-encryption --require-attestation --log-format json
 User=a4s
 Group=a4s
