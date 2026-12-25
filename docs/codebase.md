@@ -154,7 +154,7 @@ diagnostics never contaminate the protocol stream.
 | File | Responsibility |
 |---|---|
 | `log.go` | Level and format selection, refusing an unrecognized value |
-| `metrics.go` | Counters and gauges behind a closed set of outcome labels |
+| `metrics.go` | Counters and gauges behind a closed set of outcome labels, and gauges with a value per goal or node |
 | `text.go` | Prometheus text exposition rendering, without a client library |
 
 ### `internal/fsutil`
