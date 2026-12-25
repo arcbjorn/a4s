@@ -114,8 +114,16 @@ func (s *Server) inventory() control.World {
 // the same thing, whatever becomes of the original.
 func (s *Server) admitGoal(goal *control.Goal) ([]byte, error) {
 	*goal = goal.Clone()
-	if err := validateGoal(*goal, s.inventory()); err != nil {
+	inventory := s.inventory()
+	if err := validateGoal(*goal, inventory); err != nil {
 		return nil, fmt.Errorf("reject goal %q: %w", goal.ID, err)
+	}
+	// Only a goal that is new is refused for this. One that was accepted goes on being
+	// driven without its node, for the sake of everything but the route.
+	if route := goal.Route; route != nil && route.Node != "" {
+		if node := inventory.Nodes[route.Node]; node == nil || node.Absent {
+			return nil, fmt.Errorf("reject goal %q: route node %q is not in the inventory", goal.ID, route.Node)
+		}
 	}
 	document, err := json.Marshal(goal)
 	if err != nil {
