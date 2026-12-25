@@ -60,9 +60,9 @@ func routeServed(goal Goal, world World) bool {
 		world.Routes[goal.Route.Host].ReachableAt(world.Now())
 }
 
-// routeNode picks the node whose gateway serves a route. A gateway forwards
-// only to copies on its own node, so it is one that has a ready copy: the one
-// serving the route already if it still does, and the first by name otherwise.
+// routeNode picks the node whose gateway serves a route. That is the one serving it
+// already, as long as it is there and reaches a ready copy anywhere: a name in public
+// DNS leads to that node. Otherwise it is the first by name with a copy of its own.
 func routeNode(goal Goal, world World) string {
 	now := world.Now()
 	var nodes []string
@@ -74,8 +74,14 @@ func routeNode(goal Goal, world World) string {
 	if len(nodes) == 0 {
 		return ""
 	}
-	if route := world.Routes[goal.Route.Host]; route != nil && slices.Contains(nodes, route.Node) {
-		return route.Node
+	if route := world.Routes[goal.Route.Host]; route != nil {
+		if slices.Contains(nodes, route.Node) {
+			return route.Node
+		}
+		if node := world.Nodes[route.Node]; node != nil && node.Healthy &&
+			len(routeSnapshot(goal, world, route.Node).Endpoints) > 0 {
+			return route.Node
+		}
 	}
 	return slices.Min(nodes)
 }
@@ -95,7 +101,7 @@ func staleRoute(goal Goal, world World) []Action {
 	}
 	node := routeNode(goal, world)
 	snapshot := routeSnapshot(goal, world, node)
-	if len(snapshot.Endpoints) == 0 {
+	if len(snapshot.Endpoints) == 0 || checkLetIn(goal, world, snapshot, node) != nil {
 		return nil
 	}
 	return []Action{{
@@ -103,6 +109,19 @@ func staleRoute(goal Goal, world World) []Action {
 		Target: goal.Route.Host, Workload: goal.Workload.Name, Node: node,
 		Port: goal.Route.Port, Exposure: goal.Route.Exposure, Route: &snapshot,
 	}}
+}
+
+// checkLetIn refuses to give a gateway copies on other nodes only, while none of those
+// nodes was told that this gateway may forward to it. Every request would be turned
+// away there. One copy that takes them is enough: whoever is refused asks the next.
+func checkLetIn(goal Goal, world World, snapshot RouteSnapshot, gateway string) error {
+	for _, endpoint := range snapshot.Endpoints {
+		if endpoint.Node == gateway ||
+			world.Nodes[endpoint.Node].ZoneFingerprint == nodeZone(goal, world, endpoint.Node).Fingerprint() {
+			return nil
+		}
+	}
+	return fmt.Errorf("no node with a copy knows yet that the gateway on node %q forwards to it", gateway)
 }
 
 // routed returns the goal's route if it is already served for this workload.
@@ -259,12 +278,12 @@ func validatePublishRoute(goal Goal, world World, action Action) error {
 	// anywhere.
 	snapshot := routeSnapshot(goal, world, action.Node)
 	if len(snapshot.Endpoints) == 0 {
-		return fmt.Errorf("node %q has no ready copy to route %q to", action.Node, action.Target)
+		return fmt.Errorf("node %q reaches no ready copy to route %q to", action.Node, action.Target)
 	}
 	if action.Route == nil || action.Route.Fingerprint() != snapshot.Fingerprint() {
-		return fmt.Errorf("route %q does not name the copies serving on node %q", action.Target, action.Node)
+		return fmt.Errorf("route %q does not name the copies that node %q reaches", action.Target, action.Node)
 	}
-	return nil
+	return checkLetIn(goal, world, snapshot, action.Node)
 }
 
 func validateRemoveRoute(goal Goal, world World, action Action) error {
