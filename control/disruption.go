@@ -192,7 +192,7 @@ type Pacing struct {
 	Until time.Time
 	// Chosen reports that the goal waits because its operator wanted it to, and that
 	// nothing is wrong meanwhile: a canary holds, or visitors still come to a gateway
-	// that the route has left, and every copy serves. It is what sets a rollout that
+	// that the route has left, every copy serves and the route answers. It is what sets a rollout that
 	// takes an hour on purpose apart from a crash loop, which is paced as well.
 	Chosen bool
 }
@@ -283,7 +283,8 @@ func (k Kernel) Paced(goal Goal, world World) (Pacing, bool) {
 			}
 		}
 	}
-	pacing.Chosen = chosen && servingAllocations(goal, world) >= desiredReplicas(goal, world)
+	pacing.Chosen = chosen && servingAllocations(goal, world) >= desiredReplicas(goal, world) &&
+		(goal.Route == nil || world.Routes[goal.Route.Host].ReachableAt(now))
 	return pacing, !pacing.Until.IsZero()
 }
 
