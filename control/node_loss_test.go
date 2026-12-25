@@ -44,7 +44,11 @@ func (f *fleet) Execute(action Action) (Evidence, error) {
 	case ActionStartAllocation:
 		f.running[key] = true
 		f.starts++
-	case ActionStopAllocation, ActionDeleteAllocation, ActionRemoveAbandoned:
+	case ActionDeleteAllocation:
+		if f.running[key] {
+			return Evidence{}, fmt.Errorf("container %q is still running", action.Target)
+		}
+	case ActionStopAllocation, ActionRemoveAbandoned:
 		delete(f.running, key)
 	}
 	evidence, err := f.MemoryExecutor.Execute(action)
@@ -106,6 +110,9 @@ func newLossHarness(t *testing.T, goal Goal, world World) *lossHarness {
 func (h *lossHarness) observe(t *testing.T, evidence Evidence) {
 	t.Helper()
 	evidence.ObservedAt = h.clock
+	if held := h.world().Allocations[evidence.Target]; held != nil && evidence.Kind == EvidenceAllocationFailed {
+		delete(h.fleet.running, CopyKey(held.Node, held.ID))
+	}
 	if err := h.executor.Project(evidence); err != nil {
 		t.Fatal(err)
 	}
