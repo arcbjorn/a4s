@@ -639,6 +639,12 @@ mechanisms exercised in isolation from the remaining production checks.
   confinement.
 - Least-privilege service units with signal handling and graceful shutdown.
 
+- `--metrics` serves counts, goal and node names, and whether goals are met to everyone who
+  reaches its address, without a signature. It is off unless given, refuses an address that is
+  not loopback, private or tailnet, and is a listener of its own that has nothing else. Reasons,
+  images, addresses and secrets are never in it. Every reader on that network learns which
+  goals exist, so do not put anything private into a goal's ID.
+
 ### Still required
 
 - Filter workloads that declare no policy, or decide that they may reach the host
