@@ -294,6 +294,9 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   by its own network policy.
 - Forwarding from a gateway to copies on other nodes, over the same kind of connection.
   A request that cannot reach the copy it was meant for goes to another one, on any node.
+- A goal can name the node whose gateway serves its route. When a route moves, the old
+  gateway serves it until the new one answers, and for ten more minutes if the goal names
+  the new node.
 - Typed network policy on container traffic. Intent is declared as ingress and
   egress rules naming workloads or CIDRs. The kernel compiles it to permissions,
   and the node writes nftables rules into each container's own network namespace,
@@ -636,9 +639,13 @@ The following defects remain open after December maintenance. See the
   for them.
 - A gateway shares requests out equally among all copies, near and far. It does not
   prefer those on its own node.
-- A route whose node is lost moves to another one, and does not come back by itself. A
-  name in public DNS has to follow, and a goal cannot say which node serves its route:
-  a new one goes to the first node by name that has a copy.
+- A route whose goal names no node moves to another one if its node is lost, and does not
+  come back by itself. A name in public DNS has to follow. One whose goal names a node is
+  away as long as that node is.
+- Moving a public route to another node takes until its name in DNS leads there and the
+  new gateway has a certificate. Certificates are not handed over, so visitors can meet
+  a gateway without one for some minutes. An update of the workload waits until the old
+  gateway is done, which takes ten minutes after that.
 - Only a change of the image is a canary. Changed settings or files are rolled out copy by
   copy without a hold.
 - One dispatcher serializes all actions. There are no per-target concurrent
@@ -903,8 +910,19 @@ the time, every second request a POST, each on a new connection.
 | Every connection between the machines cut | 1 of 526 | A POST that was under way. All four copies had requests again within 15 seconds of the repair |
 | The other machine switched off hard | 1 of 883 | A POST that was under way. The longest answer took 11 seconds |
 
+Then the goal named the machine for its route. Clients asked both gateways all the time.
+
+| What was done | Failed | What else |
+| --- | --- | --- |
+| Route moved, the new gateway refused every request for two minutes | 0 of 1693 at the old gateway | The goal said that the new one does not answer and which one serves. The old one was stopped after the new one answered |
+| One copy, on the machine without the gateway, two updates | 0 of 4906 | |
+| Route moved back, and a new page right after that | 0 of 6416 at the new gateway, 0 of 5759 at the old one | The update waited for the ten minutes, said so, and began 6 seconds after them |
+| The same once more, with the first minute and a half of the wait | 0 of 866 at the new gateway | Both copies got half of the requests while the update waited. Before, one of them got none |
+| The machine named for the route switched off hard | Not counted | No other gateway was given the route, and the goal said why. The machine took 5 minutes to start. The route worked again a minute and a half later, and 7 minutes after the loss the goal was met |
+
 Requests that take long were not tried: one that is with a lost copy ends with it. Not
-covered either: the loss of the machine with the gateway, more than two machines, load.
+covered either: a move with a name in public DNS and a certificate, more than two
+machines, load.
 `TestCaddyReachesCopiesOnOtherNodes` does most of this with a real Caddy and no containers.
 
 ### Beside K3s on a real server
