@@ -5,6 +5,7 @@
 #   install-beside.sh <directory with the parts>
 #
 # The parts: a4s, caddy, runc, containerd.tar.gz and cni.tar.gz, already verified.
+# With a sops binary among them, 3.12 or later, goals can use secret files.
 #
 # Nothing here is shared with the neighbour. a4s has its own containerd with its
 # own socket and state, its own CNI plugins and its own networks. No package is
@@ -56,8 +57,10 @@ if [ ! -e /etc/a4s/node.json ]; then
 fi
 
 install -d -m 755 /opt/a4s/bin /opt/a4s/cni /etc/a4s /etc/a4s-server/nodes /etc/a4s-server/operators
-for part in a4s caddy runc; do install -m 755 "$parts/$part" /opt/a4s/bin/$part.new; done
-for part in a4s caddy runc; do mv /opt/a4s/bin/$part.new /opt/a4s/bin/$part; done
+binaries="a4s caddy runc"
+[ ! -s "$parts/sops" ] || binaries="$binaries sops"
+for part in $binaries; do install -m 755 "$parts/$part" /opt/a4s/bin/$part.new; done
+for part in $binaries; do mv /opt/a4s/bin/$part.new /opt/a4s/bin/$part; done
 tar -C /opt/a4s --no-same-owner --unlink-first -xzf "$parts/containerd.tar.gz" \
 	bin/containerd bin/containerd-shim-runc-v2 bin/ctr
 tar -C /opt/a4s/cni --no-same-owner --unlink-first -xzf "$parts/cni.tar.gz" ./bridge ./host-local ./loopback
