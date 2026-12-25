@@ -36,7 +36,7 @@ const deadPeerLimit = 30 * time.Second
 
 func answerLimit(kind control.ActionKind) time.Duration {
 	switch kind {
-	case control.ActionProbeReadiness:
+	case control.ActionProbeReadiness, control.ActionLookupImage:
 		return probeAnswerLimit
 	case control.ActionPullImage, control.ActionCollectImages,
 		control.ActionSnapshotVolume, control.ActionRestoreSnapshot,
