@@ -15,8 +15,6 @@ import (
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/containerd/v2/contrib/seccomp"
 	"github.com/containerd/containerd/v2/core/containers"
-	"github.com/containerd/containerd/v2/core/remotes"
-	"github.com/containerd/containerd/v2/core/remotes/docker"
 	"github.com/containerd/containerd/v2/pkg/cio"
 	"github.com/containerd/containerd/v2/pkg/oci"
 	"github.com/containerd/errdefs"
@@ -105,18 +103,6 @@ func (b *containerdBackend) Pull(ctx context.Context, image string) (string, err
 		return "", err
 	}
 	return pulled.Target().Digest.String(), nil
-}
-
-// registryResolver reaches registries over TLS and logs in where the node has a
-// login for that host. The password goes to the registry's own token service
-// and nowhere else.
-func registryResolver(ctx context.Context, logins *RegistryLogins, more ...docker.RegistryOpt) remotes.Resolver {
-	authorizer := docker.NewDockerAuthorizer(docker.WithAuthCreds(func(host string) (string, string, error) {
-		return logins.Login(ctx, host)
-	}))
-	return docker.NewResolver(docker.ResolverOptions{
-		Hosts: docker.ConfigureDefaultRegistries(append(more, docker.WithAuthorizer(authorizer))...),
-	})
 }
 
 // keep reports whether the container that already has this name is the one asked
