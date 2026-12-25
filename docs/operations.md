@@ -62,7 +62,7 @@ Recommended dedicated paths:
 
 ```text
 /etc/a4s/                     trusted keys, keyset, and configuration
-/var/lib/a4s/                 event log, ledgers, volumes, and sealed secrets
+/var/lib/a4s/                 event log, ledgers, volumes, encrypted secrets, and the node's age key
 /var/log/a4s/allocations/     allocation stdout and stderr
 /usr/local/bin/a4s            binary
 ```
@@ -224,7 +224,8 @@ that already runs containers of its own, for example a K3s node. Use it to try a
 machine you know. It is not a production layout: server and node share the host.
 
 ```bash
-# a4s, caddy, runc, containerd.tar.gz and cni.tar.gz, with their checksums verified
+# a4s, caddy, runc, containerd.tar.gz and cni.tar.gz, with their checksums verified,
+# and sops, if goals are to use secret files
 sudo ./scripts/install-beside.sh ./parts
 sudo ./scripts/remove-beside.sh --yes      # takes all of it away, with its data
 ```
@@ -272,6 +273,42 @@ service name, and its network policy stays in force. Its route
 stays as it was last published, so remove the route from the goal first if the
 host should no longer be served. No further run of a job is started. Withdrawal does not tear down resources. Submitting
 the goal again resumes it, and another goal may take the workload over.
+
+### Giving a service its secrets
+
+Install [sops](https://github.com/getsops/sops/releases) 3.12 or later on every node, in the
+`PATH` of its unit, and compare its checksum. On the machine where secrets are written, age
+1.3 or later is needed as well.
+
+1. Make one recovery key with `age-keygen -pq`, and keep it offline. It opens every file if
+   the nodes are gone.
+2. Note the public key of each node. The node writes it to its key file and says so in its log:
+
+   ```bash
+   sudo grep 'public key' /var/lib/a4s/age-key.txt
+   ```
+
+3. Put the recipients in `.sops.yaml`: the nodes that run the workload, and the recovery key.
+   Then encrypt. The public keys are long, about 2000 characters each.
+
+   ```yaml
+   creation_rules:
+     - path_regex: web\.enc\.yaml$
+       age: age1pq1<edge-1>,age1pq1<edge-2>,age1pq1<recovery>
+   ```
+
+   ```bash
+   sops edit web.enc.yaml                 # DB_PASSWORD: "..."
+   a4s secret --file web.enc.yaml $API    # sends it and prints sha256:...
+   ```
+
+4. Name that digest in the goal's [`secrets`](control-protocol.md#secrets) and submit the goal.
+   With `--git-remote`, put the `.enc.yaml` next to the goals instead: the server takes it from
+   there, and `sha256sum web.enc.yaml` is the digest.
+
+To change a value, encrypt the file again and put its new digest in the goal. The copies are
+replaced one at a time. To take a node away, remove it from the recipients **and change the
+values**: it could open the file until now.
 
 ### Updating a service
 
@@ -496,6 +533,12 @@ a4s backup --verify /backups/events-<stamp>.log
 
 The verify step is what distinguishes a recovery point from a file that happens
 to exist. Do not copy the database by hand while a writer is running.
+
+Secret files are not in the event log. They are in `secret-files` next to it, encrypted, and
+the server needs them to start a workload on a node that never ran it. Keep them in git, or
+back up the directory. A node's age key needs no backup if every file is encrypted for an
+offline recovery key too: a new node makes a new key, and the recovery key opens the files
+to encrypt them for it.
 
 containerd metadata and snapshots are external state. The control plane
 reconciles them against durable goals and observations; they are not a
