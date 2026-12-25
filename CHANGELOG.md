@@ -164,6 +164,10 @@ stable version and no compatibility guarantee, so everything below is under
 - A gap in the measurements shorter than five minutes no longer starts a hold again.
 - Replacing a copy no longer reloads Caddy, if the node is given a directory with
   `--gateway-upstreams`. Every reload could close a connection that had just arrived.
+- A gateway forwards to copies on other nodes too, over the connections between nodes.
+  A route stays on its node when its copies move, the share of a canary counts all
+  copies, and a request that cannot reach one copy goes to another. It needs `--dns`,
+  `address` and `gateway_port`. Update the nodes first and the server last.
 - The address files of that directory stay for 30 seconds after the last route has let go
   of them. They were removed at once, and a request that Caddy had already taken was
   answered with 502 when a canary began.
