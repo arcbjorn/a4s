@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/arcbjorn/agentic-git/pkg/gitcmd"
 
 	"github.com/arcbjorn/a4s/control"
+	"github.com/arcbjorn/a4s/internal/secretfile"
 )
 
 const testImage = "registry.example/web@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
@@ -19,6 +21,7 @@ const testImage = "registry.example/web@sha256:ccccccccccccccccccccccccccccccccc
 // recordingSubmitter stands in for the server's admission path.
 type recordingSubmitter struct {
 	goals []control.Goal
+	files []string
 	err   error
 }
 
@@ -28,6 +31,15 @@ func (s *recordingSubmitter) Submit(goal control.Goal) error {
 	}
 	s.goals = append(s.goals, goal)
 	return nil
+}
+
+func (s *recordingSubmitter) AddSecretFile(content []byte) (string, error) {
+	if err := secretfile.Check(content); err != nil {
+		return "", err
+	}
+	version := control.SecretFileVersion(content)
+	s.files = append(s.files, version)
+	return version, nil
 }
 
 func goalJSON(id string, replicas int) string {
@@ -325,6 +337,8 @@ func (o oneOwner) Submit(goal control.Goal) error {
 	return nil
 }
 
+func (oneOwner) AddSecretFile([]byte) (string, error) { return "", errRefused{} }
+
 // Handing a workload from one goal to another is one commit. The goal taking it
 // over may well come first by name.
 func TestSyncDoesNotDependOnFileOrder(t *testing.T) {
@@ -341,5 +355,62 @@ func TestSyncDoesNotDependOnFileOrder(t *testing.T) {
 	}
 	if len(result.Goals) != 2 || len(result.Rejected) != 0 || owner["a"] != "web" || owner["b"] != "api" {
 		t.Fatalf("accepted %v, rejected %v, owners %v", result.Goals, result.Rejected, owner)
+	}
+}
+
+const encryptedFile = "web: ENC[AES256_GCM,data:eA==]\nsops:\n    mac: ENC[AES256_GCM,data:eA==]\n"
+
+// needsFile refuses a goal whose secret file it does not have, like the server.
+type needsFile struct{ *recordingSubmitter }
+
+func (s needsFile) Submit(goal control.Goal) error {
+	for _, version := range goal.Workload.SecretFiles() {
+		if !slices.Contains(s.files, version) {
+			return errRefused{}
+		}
+	}
+	return s.recordingSubmitter.Submit(goal)
+}
+
+// A repository holds the encrypted files next to the goals that name them. The digest is
+// the one that sha256sum prints, down to the newlines at the end.
+func TestSyncBringsSecretFiles(t *testing.T) {
+	for name, content := range map[string]string{
+		"one newline": encryptedFile, "none": strings.TrimSpace(encryptedFile), "three": encryptedFile + "\n\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			goal := strings.Replace(goalJSON("web", 1), `"replicas"`,
+				`"secrets": [{"name": "web", "version": "`+control.SecretFileVersion([]byte(content))+`", "env": ["A"]}], "replicas"`, 1)
+			git, remote := upstream(t, map[string]string{
+				// Read in this order, the goal comes before its file.
+				"goals/a.json": goal, "goals/web.enc.yaml": content,
+				"goals/also.enc.json": `{"a":"ENC[x]","sops":{"mac":"ENC[AES256_GCM,data:eA==]"}}`,
+			})
+			submitter := needsFile{&recordingSubmitter{}}
+			result, err := newRepository(t, git, remote, submitter).Sync(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Goals) != 1 || len(result.Rejected) != 0 || len(submitter.files) != 2 {
+				t.Fatalf("goals %v, rejected %v, %d files", result.Goals, result.Rejected, len(submitter.files))
+			}
+		})
+	}
+}
+
+// Somebody commits a secret before encrypting it. It is reported, and goes no further.
+func TestSyncReportsASecretInPlainText(t *testing.T) {
+	git, remote := upstream(t, map[string]string{
+		"goals/web.json": goalJSON("web", 1), "goals/web.enc.yaml": "password: hunter2\n",
+	})
+	submitter := &recordingSubmitter{}
+	result, err := newRepository(t, git, remote, submitter).Sync(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reason := result.Rejected["goals/web.enc.yaml"]
+	if len(submitter.files) != 0 || len(result.Goals) != 1 || !strings.Contains(reason, "not encrypted with sops") ||
+		strings.Contains(reason, "hunter2") {
+		t.Fatalf("goals %v, rejected %v, %d files", result.Goals, result.Rejected, len(submitter.files))
 	}
 }
