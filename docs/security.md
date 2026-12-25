@@ -568,7 +568,11 @@ mechanisms exercised in isolation from the remaining production checks.
 - Every further action of a plan is authorized again when it is about to be sent,
   against the world and the goal as they are by then.
 - The addresses a gateway forwards to are worked out by the kernel, and a node
-  refuses one it did not hand out. A tailnet route answers only the tailnet's
+  refuses one it did not hand out. A copy on another node is named and not addressed.
+  Its node lets a gateway in only for a workload the server has named that gateway for.
+  So a node that was taken over reaches the workloads its gateway serves, and those whose
+  policy lets in a workload it claims to run. The sockets for Caddy are open to every
+  process on the host, as the copies on the host itself are. A tailnet route answers only the tailnet's
   address ranges and the node itself.
 - A route counts as served only after a request through the gateway was answered.
 - The kernel works out which run of a job is due, and under what terms.
