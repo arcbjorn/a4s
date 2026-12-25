@@ -67,6 +67,9 @@ type SecretBroker interface {
 type SecretMount struct {
 	Name    string
 	Version string
+	// Key and Env say what was taken from an encrypted file.
+	Key string
+	Env []string
 	// Path is where the material sits on the node's tmpfs.
 	Path string
 	// MountPath is where the goal declared the workload reads it, which is
@@ -74,6 +77,23 @@ type SecretMount struct {
 	MountPath string
 	// AlreadyMounted reports an idempotent repeat.
 	AlreadyMounted bool
+}
+
+// holds reports whether the material is what a reference asks for.
+func (m SecretMount) holds(ref control.SecretRef) bool {
+	return m.Version == ref.Version && m.Key == ref.Key && slices.Equal(m.Env, ref.Env)
+}
+
+// secretEnvDir is where a container finds the secrets it gets as environment variables.
+// See StartWithSecrets.
+const secretEnvDir = control.NodeDir + "/env"
+
+// mountPath is where the container finds a secret.
+func mountPath(ref control.SecretRef) string {
+	if len(ref.Env) > 0 {
+		return secretEnvDir + "/" + ref.Name
+	}
+	return ref.MountPath
 }
 
 // Secrets handles secret actions on the node. It is a separate capability from
@@ -122,7 +142,7 @@ func (s *Secrets) Execute(ctx context.Context, action control.Action) (control.E
 	if err != nil {
 		return control.Evidence{}, err
 	}
-	return mountEvidence(action.Target, mount), nil
+	return mountEvidence(action.Target, *action.Secret, mount), nil
 }
 
 // Mount puts one secret in place for an allocation.
@@ -136,11 +156,11 @@ func (s *Secrets) Mount(ctx context.Context, allocation string, ref control.Secr
 	}
 	s.mu.Lock()
 	existing, ok := s.mounts[allocation][ref.Name]
-	if ok && existing.Version == ref.Version {
+	if ok && existing.holds(ref) {
 		// A replayed mount returns the existing one rather than re-fetching,
 		// which would ask the broker for material the node already holds. Where
 		// the container finds it is not part of the material and may differ.
-		existing.MountPath = ref.MountPath
+		existing.MountPath = mountPath(ref)
 		s.mounts[allocation][ref.Name] = existing
 		s.mu.Unlock()
 		existing.AlreadyMounted = true
@@ -163,7 +183,10 @@ func (s *Secrets) Mount(ctx context.Context, allocation string, ref control.Secr
 	if err != nil {
 		return SecretMount{}, err
 	}
-	mount := SecretMount{Name: ref.Name, Version: ref.Version, Path: path, MountPath: ref.MountPath}
+	mount := SecretMount{
+		Name: ref.Name, Version: ref.Version, Key: ref.Key, Env: slices.Clone(ref.Env),
+		Path: path, MountPath: mountPath(ref),
+	}
 
 	s.mu.Lock()
 	if s.mounts[allocation] == nil {
@@ -175,14 +198,14 @@ func (s *Secrets) Mount(ctx context.Context, allocation string, ref control.Secr
 }
 
 // mountEvidence reports version and location only. Material never appears.
-func mountEvidence(allocation string, mount SecretMount) control.Evidence {
+func mountEvidence(allocation string, ref control.SecretRef, mount SecretMount) control.Evidence {
 	observed := map[string]string{
 		"secret":     mount.Name,
 		"version":    mount.Version,
 		"mount_path": mount.Path,
 		"repeated":   fmt.Sprintf("%t", mount.AlreadyMounted),
 	}
-	control.ObserveSecret(observed, control.SecretRef{MountPath: mount.MountPath})
+	control.ObserveSecret(observed, ref)
 	return control.Evidence{
 		Kind: control.EvidenceSecretMounted, Target: allocation, Observed: observed,
 	}
@@ -266,10 +289,13 @@ type SealedSecret struct {
 	Ciphertext   []byte `json:"ciphertext"`
 }
 
-// FileBroker decrypts sealed secrets from a directory using the node's identity
-// key. It is the initial backend; Vault or another store satisfies the same
+// FileBroker decrypts secrets that lie on this node: files that sops encrypted, and
+// those that were sealed to the node's identity key. Another store satisfies the same
 // interface without changing anything above it.
 type FileBroker struct {
+	// Sops opens the encrypted files. Nil means this node opens none.
+	Sops *SopsFiles
+
 	dir    string
 	nodeID string
 	// secretKey is the X25519 private key derived from the node's Ed25519
@@ -287,7 +313,10 @@ func NewFileBroker(dir, nodeID string, identity ed25519.PrivateKey) (*FileBroker
 	return &FileBroker{dir: dir, nodeID: nodeID, secretKey: x25519FromEd25519(identity)}, nil
 }
 
-func (b *FileBroker) Fetch(_ context.Context, ref control.SecretRef) (SecretMaterial, error) {
+func (b *FileBroker) Fetch(ctx context.Context, ref control.SecretRef) (SecretMaterial, error) {
+	if control.IsSecretFile(ref.Version) {
+		return b.Sops.Fetch(ctx, ref)
+	}
 	path := filepath.Join(b.dir, ref.Name+"."+ref.Version+".sealed")
 	raw, err := os.ReadFile(path)
 	if err != nil {
