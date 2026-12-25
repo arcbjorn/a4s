@@ -65,6 +65,9 @@ func (s *Scenario) NormalizeAndValidate() error {
 	if err := validateCanary(s.Goal); err != nil {
 		return err
 	}
+	if err := validateUpdate(s.Goal); err != nil {
+		return err
+	}
 	if err := validateJobRoute(s.Goal); err != nil {
 		return err
 	}
