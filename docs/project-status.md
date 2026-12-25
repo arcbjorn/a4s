@@ -173,7 +173,7 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   separately from a reconciliation that actually failed. Without it a working
   governor is indistinguishable from a broken cluster on every dashboard.
 - Positive probes renew readiness before expiry, preserving continuous canary
-  holds. Relative integer weights preserve small shares across many endpoints.
+  holds. A gap in the measurements lengthens a hold and does not start it again. Relative integer weights preserve small shares across many endpoints.
 - Readiness re-measured every round rather than only after an action, and the
   world's snapshot time taken from the control plane's clock rather than from
   the last thing that happened. Both were deadlocks found by driving the
@@ -306,7 +306,8 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   keeps its routes and gives them back to a gateway that restarted. A route no
   goal asks for is removed.
 - Canary weights are computed from measured readiness and hold time, and reach
-  the gateway.
+  the gateway. The rollout waits for every hold as well, and the kernel stops no old copy
+  before.
 - Scheduled jobs. A run starts when it is due, a missed one is made up for once,
   and exit codes, retries and a deadline decide how it ended. A node starts a copy
   at most once, also across restarts, and a server that restarts neither repeats
@@ -629,9 +630,12 @@ The following defects remain open after December maintenance. See the
   name can hold the old address for five seconds.
 - With several replicas one of them gets no requests while it waits to be replaced, so
   an update runs on one replica less than the goal asks for, as it always did.
-- A canary's `hold_for` limits the share of requests, not the rollout. The rollout goes
-  on as soon as replicas are ready, and once the last old one is gone the new version
-  has everything, however short it has been held.
+- A canary shares out the requests that come through the route. Callers of the service
+  name reach all ready copies alike, so 10 percent on one of four replicas is a quarter
+  for them. A gateway knows only the copies on its own node, and the share counts among
+  those.
+- Only a change of the image is a canary. Changed settings or files are rolled out copy by
+  copy without a hold.
 - One dispatcher serializes all actions. There are no per-target concurrent
   leases yet.
 - The file ledger records success after host mutation. Recovery in that
