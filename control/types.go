@@ -600,6 +600,9 @@ type Allocation struct {
 	Launch string          `json:"launch,omitempty"`
 	Phase  AllocationPhase `json:"phase"`
 	Ready  bool            `json:"ready"`
+	// CreatedAt is when the copy was created, which tells the version that was
+	// there first from the one that is being rolled out.
+	CreatedAt time.Time `json:"created_at,omitzero"`
 	// Slot is the scheduled time of the run this copy was created for. It is
 	// zero for a copy of a service, and what tells the two apart.
 	Slot     time.Time `json:"slot,omitzero"`
@@ -625,10 +628,11 @@ type Allocation struct {
 	// Zero means readiness was never observed with an expiry.
 	ReadyExpiresAt time.Time `json:"ready_expires_at,omitempty"`
 	// ReadySince is when the current unbroken run of readiness began. It is
-	// cleared whenever readiness lapses, so it measures the length of the
-	// current healthy run rather than the total time ever spent ready. A canary
+	// cleared when the copy is found not to serve, so it measures the length of
+	// the current healthy run rather than the total time ever spent ready. A canary
 	// hold is derived from it, which is why it has to reset: a version that
-	// flapped and recovered has not been healthy for the whole interval.
+	// flapped and recovered has not been healthy for the whole interval. A gap in
+	// the measurements moves it on by as much, see applyReadiness.
 	ReadySince time.Time `json:"ready_since,omitempty"`
 	// Budget is the ceiling this agent allocation holds against its node, and
 	// Spent is what it has consumed so far. Both are empty for ordinary
