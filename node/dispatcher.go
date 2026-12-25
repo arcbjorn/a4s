@@ -94,6 +94,8 @@ type Dispatcher struct {
 	// the difference between a control plane that knows it cannot measure and
 	// one that believes nothing is ready.
 	Observer control.ReadinessObserver
+	// Images asks the registries. Optional, like the observer.
+	Images ImageLookup
 	// Jobs starts the copies that run once. A node without it refuses them,
 	// because it would restart a job that has finished.
 	Jobs *Jobs
@@ -135,6 +137,10 @@ func (d *Dispatcher) Dispatch(ctx context.Context, signed SignedAction) (Dispatc
 	// lease either, because measuring conflicts with nothing.
 	if envelope.Action.Kind == control.ActionProbeReadiness {
 		return d.probe(envelope)
+	}
+	// What a registry has is a measurement as well.
+	if envelope.Action.Kind == control.ActionLookupImage {
+		return d.lookupImage(ctx, envelope.Action)
 	}
 	// Deduplicate on the work being authorized rather than on the exact
 	// envelope, so a legitimate retry is recognized while a key reused for
@@ -283,6 +289,31 @@ func (d *Dispatcher) probe(envelope ActionEnvelope) (DispatchResult, error) {
 		// plane keeps is one it knows the age of.
 		ExpiresAt: d.Now().UTC().Add(control.DefaultReadinessTTL),
 	}, envelope.Action)
+	attested, err := d.attest(evidence)
+	if err != nil {
+		return DispatchResult{}, err
+	}
+	return DispatchResult{Evidence: evidence, Attested: attested}, nil
+}
+
+func (d *Dispatcher) lookupImage(ctx context.Context, action control.Action) (DispatchResult, error) {
+	if d.Images == nil {
+		return DispatchResult{}, fmt.Errorf("node asks no registries")
+	}
+	if action.Update == nil || action.Image == "" {
+		return DispatchResult{}, fmt.Errorf("a lookup names an image and a rule to follow it by")
+	}
+	if err := action.Update.Validate(); err != nil {
+		return DispatchResult{}, err
+	}
+	found, err := d.Images.Lookup(ctx, action.Image, *action.Update)
+	if err != nil {
+		return DispatchResult{}, err
+	}
+	evidence := d.attribute(control.Evidence{
+		Kind: control.EvidenceImageFound, Target: action.Image,
+		Observed: map[string]string{"digest": found.Digest, "tag": found.Tag},
+	}, action)
 	attested, err := d.attest(evidence)
 	if err != nil {
 		return DispatchResult{}, err
