@@ -478,6 +478,44 @@ container, task, and snapshot identities and use the disposable host's normal
 recovery or teardown process. Orphans are discovered and reported, but their
 removal is an authorized action rather than a node decision.
 
+## Monitoring
+
+`a4s server --metrics 100.64.0.7:7481` answers `GET /metrics` in the Prometheus text format,
+which VictoriaMetrics and Prometheus read. Without the option nothing is served there.
+
+A scraper cannot sign requests, so this address asks for no signature. It names your goals and
+nodes and says how they are, and it changes nothing. The server refuses an address that is not
+a loopback, private or tailnet one. If the host does not have the address yet, as right after a
+boot, the server starts without it and keeps trying. `scripts/install-beside.sh` takes the
+address as `METRICS`.
+
+| Metric | Says |
+| --- | --- |
+| `a4s_goal_met{goal}` | 1 if the goal was met when it was last driven. 0 for one that is suspended |
+| `a4s_goal_waiting{goal}` | 1 while a goal that is not met waits because you wanted it to, and every copy serves: a canary holds, or a route has just moved |
+| `a4s_node_connected{node}` | For each node of the inventory, whether it is connected |
+| `a4s_goals_checked_timestamp_seconds` | When all goals were last driven. The values above are as old as this |
+| `a4s_git_read_timestamp_seconds` | When the repository was last read. Only with `--git-remote` |
+| `a4s_git_rejected_files` | Goal and secret files that were refused in the commit that applies |
+
+The counts of `a4s status` are there too. The reason why a goal is not met is not: it can name
+things that a reader of metrics should not see. `a4s diagnose --event-log PATH --goal ID` gives it.
+
+These conditions are worth an alert. A goal is not met for a moment in every update, so ask for
+a share of the time and not for a state:
+
+```promql
+up{job="a4s"} == 0
+a4s_node_connected == 0
+avg_over_time((a4s_goal_met + a4s_goal_waiting)[15m:1m]) < 0.5
+time() - a4s_goals_checked_timestamp_seconds > 900
+time() - a4s_git_read_timestamp_seconds > 900
+a4s_git_rejected_files > 0
+```
+
+The server cannot report that its own host is gone, nor that a site cannot be reached from
+outside. Ask the public address of a site from another machine as well.
+
 ## Restart and replay test
 
 A kill, a restart and a reboot must each bring the workload back with the same
