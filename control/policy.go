@@ -448,6 +448,9 @@ func validateCreateAllocation(goal Goal, world World, action Action) error {
 	if !nodeAllowed(goal.Constraints, *node) {
 		return fmt.Errorf("node %q violates placement constraints", action.Node)
 	}
+	if err := checkServedFrom(goal, world, action.Node); err != nil {
+		return err
+	}
 	if action.Workload != goal.Workload.Name {
 		return fmt.Errorf("workload differs from goal")
 	}
