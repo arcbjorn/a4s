@@ -173,7 +173,7 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   separately from a reconciliation that actually failed. Without it a working
   governor is indistinguishable from a broken cluster on every dashboard.
 - Positive probes renew readiness before expiry, preserving continuous canary
-  holds. Relative integer weights preserve small shares across many endpoints.
+  holds. A gap in the measurements lengthens a hold and does not start it again. Relative integer weights preserve small shares across many endpoints.
 - Readiness re-measured every round rather than only after an action, and the
   world's snapshot time taken from the control plane's clock rather than from
   the last thing that happened. Both were deadlocks found by driving the
@@ -306,7 +306,8 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   keeps its routes and gives them back to a gateway that restarted. A route no
   goal asks for is removed.
 - Canary weights are computed from measured readiness and hold time, and reach
-  the gateway.
+  the gateway. The rollout waits for every hold as well, and the kernel stops no old copy
+  before.
 - Scheduled jobs. A run starts when it is due, a missed one is made up for once,
   and exit codes, retries and a deadline decide how it ended. A node starts a copy
   at most once, also across restarts, and a server that restarts neither repeats
@@ -629,9 +630,12 @@ The following defects remain open after December maintenance. See the
   name can hold the old address for five seconds.
 - With several replicas one of them gets no requests while it waits to be replaced, so
   an update runs on one replica less than the goal asks for, as it always did.
-- A canary's `hold_for` limits the share of requests, not the rollout. The rollout goes
-  on as soon as replicas are ready, and once the last old one is gone the new version
-  has everything, however short it has been held.
+- A canary shares out the requests that come through the route. Callers of the service
+  name reach all ready copies alike, so 10 percent on one of four replicas is a quarter
+  for them. A gateway knows only the copies on its own node, and the share counts among
+  those.
+- Only a change of the image is a canary. Changed settings or files are rolled out copy by
+  copy without a hold.
 - One dispatcher serializes all actions. There are no per-target concurrent
   leases yet.
 - The file ledger records success after host mutation. Recovery in that
@@ -846,6 +850,23 @@ seconds to start, the next one got no answer, and the copy was taken for broken.
 updates after that did not meet this again by themselves, so the last row provokes it:
 the kernel kept the old copy "until it is known whether it serves". Requests were made
 until shortly before that copy was stopped in the end, not beyond.
+
+### A canary that holds
+
+One emulated machine, one page with four copies, the steps 10, 50 and 100 and a hold of two
+minutes. Two clients asked for it through the gateway all the time. This machine is so slow
+that starting a copy took one to two minutes and a route up to 26 seconds.
+
+| What was done | Result |
+| --- | --- |
+| A new image | One new copy with about 10 percent for two minutes, then two with half for two minutes, then the rest. None of 3255 requests failed |
+| A new image, called off during the first hold | No answer came from it after about half a minute. None of 1515 requests failed |
+| A new image whose only copy was frozen during the first hold | Six requests got no answer until it was noticed. Then it had none, and in more than three minutes no other copy was replaced |
+| That one thawed and called off | One of about 1000 requests failed, at the moment Caddy was reloaded |
+
+In between the new version had up to 37 percent while an old copy was being replaced, which is
+what one of three copies gets. It also had about a quarter for half a minute twice, when an
+old copy had not been measured in time.
 
 ### Beside K3s on a real server
 
