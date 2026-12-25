@@ -47,7 +47,7 @@ func newRoundTripAt(t *testing.T, ledgerPath, desiredPath string, backend *super
 		t.Fatal(err)
 	}
 	runtime := NewContainerRuntime(backend)
-	// Stands in for the network capability, which has a rig of its own.
+	// Stands in for the network capability, which has a rig of its own. See attached.
 	runtime.Namespaces = func(allocation string) string { return "/run/netns/" + allocation }
 	dispatcher := &Dispatcher{
 		NodeID: "base", Keys: map[string]ed25519.PublicKey{"control-1": publicKey},
@@ -80,6 +80,14 @@ func newRoundTripAt(t *testing.T, ledgerPath, desiredPath string, backend *super
 	}
 }
 
+// attached records what the network capability would: the address of an allocation.
+func (r *roundTrip) attached(t *testing.T, allocation string) {
+	t.Helper()
+	if err := r.desired.SetAddress(allocation, "10.42.0.2"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The control plane issues a signed capability and the node performs the
 // mutation. This is the seam the whole design rests on.
 func TestRemoteExecutorRoundTrip(t *testing.T) {
@@ -98,6 +106,7 @@ func TestRemoteExecutorRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected create evidence: %+v", evidence)
 	}
 
+	rig.attached(t, "web-0")
 	evidence, err = rig.executor.Execute(control.Action{
 		ID: "start-web-0", Kind: control.ActionStartAllocation, Target: "web-0", Workload: "web",
 	})
@@ -168,6 +177,7 @@ func TestReplayAfterNodeRestartDoesNotDuplicate(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	first.attached(t, "web-0")
 	if _, err := first.executor.Execute(action); err != nil {
 		t.Fatal(err)
 	}
