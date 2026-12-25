@@ -2,6 +2,7 @@ package control
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 )
@@ -23,6 +24,7 @@ type Canary struct {
 	// never finishes.
 	Steps []int `json:"steps"`
 	// HoldFor is how long a step must be observed healthy before the next one.
+	// Until then the rollout replaces no further copy either.
 	// Zero means advance as soon as the step's replicas are ready, which is
 	// appropriate only when readiness is a strong signal on its own.
 	HoldFor Duration `json:"hold_for,omitempty"`
@@ -82,48 +84,114 @@ type CanaryState struct {
 	// Complete is true when every ready allocation runs the target image.
 	Complete bool `json:"complete"`
 	// HeldFor is how long the target side has been continuously healthy, taken
-	// from its least-established replica. It is what a hold is measured against,
-	// and reporting it is what lets an operator see why a canary is waiting
-	// rather than guessing that it is stuck.
+	// from its least-established replica.
 	HeldFor Duration `json:"held_for,omitempty"`
+	// Copies is how many replicas may run the target now. The rollout takes no
+	// other copy away until the hold of this step is over.
+	Copies int `json:"copies,omitempty"`
+	// HeldUntil is when the hold of this step ends if nothing fails meanwhile. It
+	// is zero while no hold is running.
+	HeldUntil time.Time `json:"held_until,omitzero"`
 }
 
-// EvaluateCanary computes the authorized traffic share for a canary rollout.
-//
-// The step is derived from what is actually ready rather than from a counter:
-// a canary that advanced on a timer would keep shifting traffic toward a version
-// whose replicas had since failed their probes. Deriving it means a regression in
-// readiness pulls traffic back automatically.
-func EvaluateCanary(goal Goal, world World) CanaryState {
-	canary := goal.Canary
-	state := CanaryState{Target: goal.Workload.Image}
-	if canary == nil {
-		return state
+// copiesFor is how many of the replicas a step needs on the new version. One
+// always stays on the old version until the last step, to take the other requests
+// and to be there if the new version fails.
+func copiesFor(step, replicas int) int {
+	if step >= 100 {
+		return replicas
 	}
-	now := world.Now()
-	// The hold clock is the shortest continuous readiness on the target side.
-	// Taking the minimum rather than the maximum means adding a replica starts
-	// the new step's hold instead of inheriting the previous step's, which is
-	// what makes each step actually observed before the next.
-	held := time.Duration(-1)
+	return max(1, min((step*replicas+99)/100, replicas-1))
+}
+
+// returning reports whether the goal asks for the version that was there before
+// the others, as when an operator calls a rollout off. That one has proven itself
+// already, and holding it back would leave requests with the version they want to be
+// rid of.
+//
+// It is told by when the copies were created. How long they have been ready says
+// nothing, because a restart of the node starts that over for all of them.
+func returning(goal Goal, world World) bool {
+	var target, other time.Time
 	for _, allocation := range world.Allocations {
-		if allocation.Workload != goal.Workload.Name {
+		created := allocation.CreatedAt
+		if allocation.Workload != goal.Workload.Name || created.IsZero() {
 			continue
 		}
-		if !allocation.ReadyAt(now) {
+		first := &other
+		if allocation.Image == goal.Workload.Image {
+			first = &target
+		}
+		if first.IsZero() || created.Before(*first) {
+			*first = created
+		}
+	}
+	return !target.IsZero() && target.Before(other)
+}
+
+// EvaluateCanary computes the authorized traffic share for a canary rollout, and
+// how many replicas may run the new version so far.
+//
+// Both are derived from what is actually ready rather than from a counter: a
+// canary that advanced on a timer would keep shifting traffic toward a version
+// whose replicas had since failed their probes. Deriving it means a regression in
+// readiness pulls traffic back automatically.
+//
+// A step begins once the replicas it needs are ready and the hold of the step
+// before is over. The copies that came first count for the first steps, so one more
+// copy starts the hold of its own step and does not take back the earlier ones.
+func EvaluateCanary(goal Goal, world World) CanaryState {
+	state := CanaryState{Target: goal.Workload.Image}
+	if goal.Canary == nil {
+		return state
+	}
+	steps, hold := goal.Canary.Steps, goal.Canary.HoldFor.Duration()
+	if returning(goal, world) {
+		steps, hold = []int{100}, 0
+	}
+	now := world.Now()
+	replicas := desiredReplicas(goal, world)
+	var since []time.Time
+	before := 0
+	for _, allocation := range world.Allocations {
+		if allocation.Workload != goal.Workload.Name || !allocation.ReadyAt(now) {
 			continue
 		}
 		if allocation.Image == goal.Workload.Image {
-			state.TargetReady++
-			if ready := allocation.ReadyFor(now); held < 0 || ready < held {
-				held = ready
-			}
+			since = append(since, now.Add(-allocation.ReadyFor(now)))
 		} else {
 			state.PreviousReady++
+			before = max(before, allocation.Replica+1)
 		}
 	}
-	if held > 0 {
-		state.HeldFor = Duration(held)
+	slices.SortFunc(since, time.Time.Compare)
+	state.TargetReady = len(since)
+	if len(since) > 0 {
+		state.HeldFor = Duration(now.Sub(since[len(since)-1]))
+	}
+
+	reached, ends := -1, time.Time{}
+	for position, step := range steps {
+		needed := copiesFor(step, replicas)
+		if len(since) < needed {
+			break
+		}
+		begun := since[needed-1]
+		if begun.Before(ends) {
+			begun = ends
+		}
+		if begun.After(now) {
+			break
+		}
+		reached, ends = position, begun.Add(hold)
+	}
+	state.Copies = copiesFor(steps[max(reached, 0)], replicas)
+	if reached >= 0 && reached < len(steps)-1 {
+		if ends.After(now) {
+			state.HeldUntil = ends
+		} else {
+			state.Copies = copiesFor(steps[reached+1], replicas)
+		}
 	}
 
 	// Nothing else is serving, so the target carries everything. This covers the
@@ -142,32 +210,57 @@ func EvaluateCanary(goal Goal, world World) CanaryState {
 		return state
 	}
 
-	// The authorized share is the largest step the ready proportion supports.
-	// Weighting beyond that would send more traffic to the new version than its
-	// replica count can carry.
-	total := state.TargetReady + state.PreviousReady
-	proportion := state.TargetReady * 100 / total
-	// Index zero rather than the largest matching step, so the first step is
-	// always available once one replica is ready: a canary with a 10% first step
-	// still starts on a 3-replica workload where one ready replica is 33%.
-	index := 0
-	for position, step := range canary.Steps {
-		if step <= proportion {
-			index = position
-		}
-	}
-	// A hold caps how far the ladder may climb. Each step must be observed
-	// healthy for HoldFor before the next becomes available, so a version that
-	// is ready but has not been ready for long enough waits at its current
-	// share. The bound is derived from observation rather than latched, which
-	// means a replica that flaps back also pulls the authorized share down.
-	if hold := canary.HoldFor.Duration(); hold > 0 {
-		if reached := int(time.Duration(state.HeldFor) / hold); reached < index {
-			index = reached
-		}
-	}
-	state.Step = canary.Steps[index]
+	// A rollout relies on the service coping with one copy less. So a copy takes at
+	// most what it would take then, on either side. The new version waits with its
+	// share for the copies to carry it, and gets more than its step when too few are
+	// left of the old one, such as between two steps. A service that grows at the
+	// same time had fewer copies before, and those keep what they carried.
+	carry := func(copies, of int) int { return min(100, copies*100/max(1, of-1)) }
+	share := min(steps[max(reached, 0)], carry(state.TargetReady, replicas))
+	even := state.TargetReady * 100 / (state.TargetReady + state.PreviousReady)
+	beyond := 100 - carry(state.PreviousReady, min(before, replicas))
+	state.Step = max(1, share, min(beyond, even))
 	return state
+}
+
+// checkHeld refuses to replace a copy of the old version while a canary holds, or
+// while the copies its step needs are not all ready. Without that a hold would limit
+// the share of requests only, and only until the last old copy is gone.
+//
+// A copy that leaves for another reason is not held: one that is beyond the count,
+// or on a node an operator is emptying. Nor is one that does not serve while the
+// service is short of copies, since what replaces it may be the repair.
+func checkHeld(goal Goal, world World, allocation *Allocation) error {
+	desired := desiredReplicas(goal, world)
+	if goal.Canary == nil || goal.Workload.Schedule != nil ||
+		allocation.Image == goal.Workload.Image || allocation.Replica >= desired {
+		return nil
+	}
+	if node := world.Nodes[allocation.Node]; node == nil || node.Cordoned {
+		return nil
+	}
+	if !allocation.ReadyAt(world.Now()) && servingAllocations(goal, world) < max(1, disruptionFloor(goal)) {
+		return nil
+	}
+	// A place that is empty is filled with the new version, so it counts as that.
+	next := desired + 1
+	for _, held := range world.Allocations {
+		if held.Workload == goal.Workload.Name && held.Phase == AllocationRunning &&
+			held.Image != goal.Workload.Image && held.Replica < desired {
+			next--
+		}
+	}
+	state := EvaluateCanary(goal, world)
+	if next <= state.Copies {
+		return nil
+	}
+	if !state.HeldUntil.IsZero() {
+		return Pacing{Until: state.HeldUntil, Reason: fmt.Sprintf(
+			"the canary of %q holds with %d of %d copies on the new version",
+			goal.Workload.Name, state.Copies, desired)}
+	}
+	return fmt.Errorf("%q stays until the canary has %d ready copies of the new version, there are %d",
+		allocation.ID, state.Copies, state.TargetReady)
 }
 
 // WeightEndpoints distributes traffic across endpoints according to a canary.
@@ -207,11 +300,12 @@ func WeightEndpoints(goal Goal, world World, endpoints []Endpoint) []WeightedEnd
 	}
 
 	// One side being empty means there is nothing to split: whoever is serving
-	// takes all of it, and a zero-weight snapshot would black-hole the route.
+	// takes all of it, and a zero-weight snapshot would black-hole the route. An
+	// endpoint without any share is left out.
 	switch {
-	case len(target) == 0:
+	case len(target) == 0 || state.Step <= 0:
 		return equalWeights(previous, versions)
-	case len(previous) == 0:
+	case len(previous) == 0 || state.Step >= 100:
 		return equalWeights(target, versions)
 	}
 
