@@ -271,6 +271,16 @@ func (k Kernel) Paced(goal Goal, world World) (Pacing, bool) {
 			pacing = hold
 		}
 	}
+
+	// A gateway that a route has left, while visitors still come to it.
+	for _, id := range sortedNames(world.Allocations) {
+		var hold Pacing
+		if world.Allocations[id].Workload == goal.Workload.Name &&
+			errors.As(checkRelieved(goal, world, world.Allocations[id]), &hold) &&
+			(pacing.Until.IsZero() || hold.Until.Before(pacing.Until)) {
+			pacing = hold
+		}
+	}
 	return pacing, !pacing.Until.IsZero()
 }
 
