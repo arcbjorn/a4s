@@ -37,6 +37,7 @@ func newRemoteFixture(t *testing.T) remoteFixture {
 	instance, err := server.Open(server.Config{
 		EventLog: eventLog, Base: scenario.World,
 		OperatorKeys: map[string]ed25519.PublicKey{"op-1": public},
+		SecretFiles:  defaultSecretFiles(eventLog),
 	}, control.PlacementAgent{}, control.NetworkAgent{})
 	if err != nil {
 		t.Fatal(err)
