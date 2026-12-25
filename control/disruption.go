@@ -1,6 +1,7 @@
 package control
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -259,6 +260,15 @@ func (k Kernel) Paced(goal Goal, world World) (Pacing, bool) {
 					Until: until,
 				}
 			}
+		}
+	}
+
+	// The hold of a canary.
+	for _, allocation := range driftedAllocations(goal, world) {
+		var hold Pacing
+		if errors.As(checkHeld(goal, world, allocation), &hold) &&
+			(pacing.Until.IsZero() || hold.Until.Before(pacing.Until)) {
+			pacing = hold
 		}
 	}
 	return pacing, !pacing.Until.IsZero()
