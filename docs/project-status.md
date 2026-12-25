@@ -394,7 +394,12 @@ pair.
   chosen at startup and an unrecognized value refused rather than defaulted.
 - In-process metrics with a Prometheus text endpoint: world revision, node,
   allocation, route and event counts, connected nodes, reconciliation
-  outcomes, and operator request outcomes from a closed set.
+  outcomes, and operator request outcomes from a closed set. `--metrics` serves
+  them to a scraper without a signature, on a loopback, private or tailnet
+  address only, with what an alert needs: whether each goal is met or waits on
+  purpose, which nodes are connected, when the goals were last driven, and
+  whether the repository could be read. See
+  [Monitoring](operations.md#monitoring).
 
 ### Controller state and key custody
 
