@@ -334,9 +334,10 @@ Secrets never enter goals, agent context, proposals, events, or logs.
 
 The node receives opaque, node-scoped encrypted material from a secret broker,
 decrypts it into a tmpfs or runtime credential mount, and reports only secret
-version evidence. Initial backends can be encrypted files keyed to node
-identity or the existing Vault. The interface must allow replacing Vault
-without changing workload goals.
+version evidence. The material is a file that sops encrypted with age for the nodes that
+need it. The goal pins its digest, the server passes it on without being able to open it, and
+each node has a key of its own. There is no secrets service to run, and none that a start
+depends on. See [the secrets policy](security.md#secrets-policy).
 
 ### Observability
 
