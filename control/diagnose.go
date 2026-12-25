@@ -55,6 +55,7 @@ func (LogDiagnoser) Diagnose(goalID string, events []Event, world World) Diagnos
 		completed    = make(map[string]bool)
 		unreadyProbe []Event
 		withdrawn    *Event
+		leaving      *Event
 		// touched is this goal's footprint: every target it has acted on. The
 		// governor's state is keyed by target and is cluster-wide, so without a
 		// footprint a diagnosis would report another goal's backoff as if it
@@ -70,7 +71,9 @@ func (LogDiagnoser) Diagnose(goalID string, events []Event, world World) Diagnos
 		}
 		switch event.Type {
 		case EventGoalSubmitted:
-			withdrawn = nil
+			withdrawn, leaving = nil, nil
+		case EventGoalLeaving:
+			leaving = &event
 		case EventGoalWithdrawn:
 			withdrawn = &event
 		case EventGoalAchieved:
@@ -112,7 +115,16 @@ func (LogDiagnoser) Diagnose(goalID string, events []Event, world World) Diagnos
 			Sequence: withdrawn.Sequence,
 		})
 		diagnosis.Suggestion = "submit the goal again to resume it; its workloads were left running"
+		if withdrawn.Kind == GoalRemoved {
+			diagnosis.Findings[0].Cause = "removed"
+			diagnosis.Suggestion = "submit the goal again to have it back"
+		}
 		return diagnosis
+	}
+	if leaving != nil {
+		diagnosis.Findings = append(diagnosis.Findings, Finding{
+			Cause: "being removed", Detail: leaving.Actor + ": " + leaving.Message, Sequence: leaving.Sequence,
+		})
 	}
 
 	if diagnosis.Converged {
