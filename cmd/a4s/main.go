@@ -141,7 +141,7 @@ Usage:
              [--require-attestation] [--anchor /path/anchor.jsonl]
              [--git-remote URL --git-mirror /path [--git-ref main]
               [--git-path goals] [--git-interval 30s] [--git-ssh-key /path]]
-             [--secret-files /dir] [--log-level info] [--log-format text|json]
+             [--metrics 100.64.0.7:7481] [--secret-files /dir] [--log-level info] [--log-format text|json]
   a4s keygen --out /path
   a4s keys init --keyset /path/keyset.json --key-id control-1 --out /path/key
   a4s keys rotate --keyset /path/keyset.json --key-id control-2 --out /path/key2
