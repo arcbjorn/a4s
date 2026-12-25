@@ -1,6 +1,7 @@
 package control
 
 import (
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -84,8 +85,12 @@ func TestNamingANodeBringsTheRouteBack(t *testing.T) {
 	v.goal = v.goal.Clone()
 	v.goal.Route.Node = "a"
 	v.settle(t, "once the goal names the node")
-	if route := v.route(); route.Node != "a" || len(route.Leftover) != 0 || len(v.given) != 1 {
+	if route := v.route(); route.Node != "a" || len(v.given) != 2 {
 		t.Fatalf("%+v, served by %d nodes", route, len(v.given))
+	}
+	_ = v.pass(t, handoverTime)
+	if route := v.route(); len(route.Leftover) != 0 || len(v.given) != 1 {
+		t.Fatalf("later: %+v, served by %d nodes", route, len(v.given))
 	}
 	v.unbroken(t, "the way back")
 }
@@ -124,11 +129,61 @@ func TestOldGatewayServesUntilTheNewOneAnswers(t *testing.T) {
 	}
 
 	waiting = false
+	_ = v.pass(t, handoverTime+5*time.Minute)
 	v.settle(t, "once the new one answers")
 	if route := v.route(); route.Node != "c" || len(route.Leftover) != 0 || route.Handover || len(v.given) != 1 {
 		t.Fatalf("%+v, served by %d nodes", route, len(v.given))
 	}
 	v.unbroken(t, "the whole move")
+}
+
+// Whoever looked the name up before it was moved comes to the old gateway for a while.
+// Nothing is wrong meanwhile, so the goal is met. Only what would take a copy away
+// from the old one waits.
+func TestOldGatewayServesThoseWhoKnowTheOldAddress(t *testing.T) {
+	v := newVisited(t, servedBy("a", 2), linked(lossWorld()))
+	v.watched(t)
+	v.goal = v.goal.Clone()
+	v.goal.Route.Node = "c"
+	started := v.clock
+	v.settle(t, "with both")
+	route := v.route()
+	if route.Node != "c" || !slices.Equal(route.Leftover, []string{"a"}) || len(v.given) != 2 || !route.AnsweredAt.After(started) {
+		t.Fatalf("%+v, served by %d nodes", route, len(v.given))
+	}
+	ends := route.AnsweredAt.Add(handoverTime)
+	v.goal.Workload.Image = version(2)
+	var waits error
+	for v.clock.Add(30 * time.Second).Before(ends) {
+		waits = v.pass(t, 20*time.Second)
+		if len(v.given) != 2 {
+			t.Fatalf("ended %s early", ends.Sub(v.clock))
+		}
+	}
+	var hold Pacing
+	if !errors.As(waits, &hold) || !hold.Until.Equal(ends) || !strings.Contains(hold.Reason, "visitors who still come to node a") {
+		t.Fatalf("the update waits for %v", waits)
+	}
+	_ = v.pass(t, 2*time.Minute)
+	if len(v.given) != 1 {
+		t.Fatalf("goes on: %+v", v.route())
+	}
+	v.settle(t, "after the update")
+	v.unbroken(t, "all the time")
+	for id, held := range v.world().Allocations {
+		if held.Image != version(2) {
+			t.Errorf("%s was not updated", id)
+		}
+	}
+
+	// A goal that names no node any more has nobody to wait for.
+	v.goal.Route.Node = "a"
+	v.settle(t, "on the way back")
+	v.goal.Route.Node = ""
+	v.settle(t, "without a name")
+	if len(v.given) != 1 {
+		t.Fatalf("served by %d nodes", len(v.given))
+	}
 }
 
 // What the old gateway serves has to be what the goal asks for. A host that is taken
@@ -231,7 +286,7 @@ func TestRouteNodeThatCannotServe(t *testing.T) {
 			v.wantBehind(t, "in the meantime", "a: a/web-0")
 			// It is told of new copies until then, and an update goes through.
 			v.goal.Workload.Image = version(2)
-			_ = v.pass(t, 5*time.Minute)
+			_ = v.pass(t, handoverTime+5*time.Minute)
 			if held := v.world().Allocations["web-0"]; held == nil || held.Image != version(2) || !held.ReadyAt(v.clock) ||
 				len(v.world().Allocations) != 1 {
 				t.Errorf("not updated: %s", v.describe())
