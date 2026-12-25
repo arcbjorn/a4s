@@ -292,6 +292,14 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 		// upkeep are asked first, and the rest only once that has changed
 		// something.
 		achieved := goalAchieved(effective, e.observedWorld())
+		if effective.leaving() {
+			if err := checkMayLeave(effective, e.observedWorld()); err != nil {
+				return errors.Join(err, e.record(Event{
+					Type: EventGoalBlocked, Actor: "coordinator", GoalID: goal.ID,
+					Target: goal.Workload.Name, Message: err.Error(),
+				}))
+			}
+		}
 		progress, stopped := false, false
 		for _, agent := range e.Agents {
 			if achieved && !progress && !agent.Descriptor().Upkeep {
@@ -400,6 +408,14 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 					return err
 				}
 				return pacing
+			}
+			if effective.leaving() {
+				if left := leavingObstacle(effective, e.observedWorld()); left != nil {
+					return errors.Join(left, e.record(Event{
+						Type: EventGoalBlocked, Actor: "coordinator", GoalID: goal.ID,
+						Target: goal.Workload.Name, Message: left.Error(),
+					}))
+				}
 			}
 			if err := e.record(Event{Type: EventGoalBlocked, Actor: "coordinator", GoalID: goal.ID, Message: "no agent produced an authorized action"}); err != nil {
 				return err
@@ -870,6 +886,9 @@ func (e *Engine) write(event Event) error {
 }
 
 func goalAchieved(goal Goal, world World) bool {
+	if goal.leaving() {
+		return len(remains(goal, world)) == 0
+	}
 	if goal.Workload.Schedule != nil {
 		return jobSettled(goal, world) && policyEnforced(goal, world)
 	}
