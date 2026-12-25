@@ -15,6 +15,7 @@ import (
 
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/obs"
+	"github.com/arcbjorn/a4s/server"
 	"github.com/arcbjorn/a4s/source"
 )
 
@@ -37,26 +38,44 @@ func TestGoalStates(t *testing.T) {
 	// What was not looked at yet is not claimed to be anything.
 	reports(t, metrics, "!a4s_goal_met", "!a4s_goal_waiting")
 
-	states.record("api", nil)
-	states.record("job", fmt.Errorf("run: %w", control.Pacing{Reason: "a backoff"}))
-	states.record("web", fmt.Errorf("run: %w", control.Pacing{Reason: "a canary holds", Chosen: true}))
+	states.record("api", nil, false)
+	states.record("job", fmt.Errorf("run: %w", control.Pacing{Reason: "a backoff"}), false)
+	states.record("web", fmt.Errorf("run: %w", control.Pacing{Reason: "a canary holds", Chosen: true}), false)
 	reports(t, metrics,
 		`a4s_goal_met{goal="api"} 1`, `a4s_goal_waiting{goal="api"} 0`,
 		`a4s_goal_met{goal="job"} 0`, `a4s_goal_waiting{goal="job"} 0`,
 		`a4s_goal_met{goal="web"} 0`, `a4s_goal_waiting{goal="web"} 1`)
 
+	// Nor is one overdue while a new image is on trial and enough copies serve.
+	states.record("web", errors.New("copies left to replace"), true)
+	reports(t, metrics, `a4s_goal_met{goal="web"} 0`, `a4s_goal_waiting{goal="web"} 1`)
+	states.record("web", nil, true)
+	reports(t, metrics, `a4s_goal_met{goal="web"} 1`, `a4s_goal_waiting{goal="web"} 0`)
 	// A new version of a goal says nothing about how it is.
-	states.record("api", &control.GoalChanged{})
+	states.record("api", &control.GoalChanged{}, false)
 	reports(t, metrics, `a4s_goal_met{goal="api"} 1`)
-	states.record("api", errors.New("node away"))
+	states.record("api", errors.New("node away"), false)
 	reports(t, metrics, `a4s_goal_met{goal="api"} 0`, `a4s_goal_waiting{goal="api"} 0`)
 
 	// One is withdrawn, and one is suspended after it was met.
-	states.record("job", nil)
+	states.record("job", nil, false)
 	states.begin(goals[:1], map[string]string{"job": "a reason that nobody but an operator may read"})
 	reports(t, metrics, `!goal="web"`, `a4s_goal_met{goal="job"} 0`, `a4s_goal_met{goal="api"} 0`, "!reason")
 	states.begin(goals[:1], nil)
 	reports(t, metrics, `!goal="job"`)
+}
+
+func TestImageStatesAreReported(t *testing.T) {
+	metrics := obs.NewMetrics()
+	recordImages(metrics, map[string]server.ImageState{
+		"api": {Checked: time.Unix(100, 0)}, "web": {Checked: time.Unix(200, 0), Undone: true, Trying: true},
+	})
+	reports(t, metrics,
+		`a4s_image_checked_timestamp_seconds{goal="api"} 100`, `a4s_image_checked_timestamp_seconds{goal="web"} 200`,
+		`a4s_image_update_undone{goal="api"} 0`, `a4s_image_update_undone{goal="web"} 1`)
+	// One that follows nothing any more is not reported as it was last seen.
+	recordImages(metrics, map[string]server.ImageState{"api": {Checked: time.Unix(300, 0)}})
+	reports(t, metrics, `a4s_image_checked_timestamp_seconds{goal="api"} 300`, `!goal="web"`)
 }
 
 func TestNodeStates(t *testing.T) {
