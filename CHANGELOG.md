@@ -152,6 +152,16 @@ stable version and no compatibility guarantee, so everything below is under
 - Set `node_loss` to `wait` for a service of which two copies must never run at
   once. It is still stopped first.
 
+- The `hold_for` of a canary holds the rollout, not only the share of requests. Before,
+  the copies were replaced as fast as they came up, and a canary with a hold of 30
+  minutes was over within three.
+- Another copy of the new version no longer sets the share back to the first step.
+- Going back to the version that was there first, or an approved rollback, is not held.
+  Before, that version was treated as the new one, and the bad one could keep most of the
+  requests.
+- The last old copies are not left with more requests than they would get with one
+  replica missing.
+- A gap in the measurements shorter than five minutes no longer starts a hold again.
 - Replacing a copy no longer reloads Caddy, if the node is given a directory with
   `--gateway-upstreams`. Every reload could close a connection that had just arrived.
   The node keeps the addresses of the copies in files, and Caddy reads them for each
