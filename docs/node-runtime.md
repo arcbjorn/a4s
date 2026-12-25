@@ -278,6 +278,21 @@ To see what a workload may do, and how many packets were refused:
 nsenter --net=/run/a4s/netns/web-0 nft list table inet a4s
 ```
 
+## Secrets
+
+The server sends the encrypted file along with the first action that needs it, and the
+node keeps it in `--secret-dir`. sops opens it with the key in `--age-key`, which the node
+makes at its first start. What a workload gets lies in `--secret-root`, which has to be in
+memory, and is gone after a reboot. The node then opens the file again, without the server.
+
+- `--sops` names the program, `sops` by default. It has to be 3.12 or later: older ones do
+  not know the node's kind of key. A node without it runs everything but workloads with
+  such secrets.
+- For secrets as environment variables a container starts with the node's own a4s binary,
+  which is bound read-only at `/.a4s/start` and becomes the workload's process. That needs a
+  static binary, as `scripts/build-release.sh` makes them. The node says in its log if its
+  own is not.
+
 ## Private registries
 
 `--registry-logins` names a JSON file that maps a registry host to a secret sealed
@@ -288,7 +303,9 @@ to this node:
 ```
 
 The content of the secret is `{"username": "...", "password": "..."}`, sealed with
-`a4s seal` like any other. The file is read on every pull, so a new version needs
+`a4s seal`. A `version` that is the digest of a sops file works as well. That file then has
+the two entries `username` and `password`, and lies in `--secret-dir` as
+`sha256-<64 digits>.enc`. The file is read on every pull, so a new version needs
 no restart. A host that is not in the file is pulled from anonymously.
 
 ## Logs
