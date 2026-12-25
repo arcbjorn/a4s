@@ -13,6 +13,7 @@ import (
 
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/obs"
+	"github.com/arcbjorn/a4s/server"
 	"github.com/arcbjorn/a4s/source"
 )
 
@@ -43,8 +44,9 @@ func (g *goalStates) begin(goals []control.Goal, suspended map[string]string) {
 	g.publish()
 }
 
-// record notes how driving a goal ended.
-func (g *goalStates) record(id string, err error) {
+// record notes how driving a goal ended, and whether it has a new image on trial while
+// enough copies serve.
+func (g *goalStates) record(id string, err error, trying bool) {
 	var changed *control.GoalChanged
 	if errors.As(err, &changed) {
 		return
@@ -54,7 +56,7 @@ func (g *goalStates) record(id string, err error) {
 	switch {
 	case err == nil:
 		g.met[id] = 1
-	case errors.As(err, &pacing) && pacing.Chosen:
+	case trying, errors.As(err, &pacing) && pacing.Chosen:
 		g.waiting[id] = 1
 	}
 	g.publish()
@@ -63,6 +65,20 @@ func (g *goalStates) record(id string, err error) {
 func (g *goalStates) publish() {
 	g.metrics.SetGauges("a4s_goal_met", "goal", g.met)
 	g.metrics.SetGauges("a4s_goal_waiting", "goal", g.waiting)
+}
+
+// recordImages notes for every goal that follows a registry when that last answered, and
+// whether what it has was tried and undone.
+func recordImages(metrics *obs.Metrics, states map[string]server.ImageState) {
+	checked, undone := make(map[string]int64, len(states)), make(map[string]int64, len(states))
+	for id, state := range states {
+		checked[id], undone[id] = state.Checked.Unix(), 0
+		if state.Undone {
+			undone[id] = 1
+		}
+	}
+	metrics.SetGauges("a4s_image_checked_timestamp_seconds", "goal", checked)
+	metrics.SetGauges("a4s_image_update_undone", "goal", undone)
 }
 
 // nodeStates says for each node of the inventory whether it is connected. A node that
