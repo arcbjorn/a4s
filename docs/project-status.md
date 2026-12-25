@@ -933,12 +933,13 @@ machines, load.
 ### Secret files and blocked requests on two machines
 
 The same two machines, with sops 3.13.3 and a file encrypted for both of them and for a
-recovery key. The site had two copies, one on each machine, with one entry of the file mounted and two
-as environment variables. nginx ran as its own user and put one of the two into its page.
+recovery key. The site had two copies, one on each machine, with one entry of the file
+mounted and two as environment variables. nginx ran as its own user and put one of the two
+into its page.
 
 | What was done | Result |
 | --- | --- |
-| Both nodes updated, then the server | Each node made its age key. The copies kept running |
+| Both nodes updated, then the server | Each node made its age key |
 | A goal before its file, and a file in plain text | Both refused, the second one before it was sent |
 | The file sent, and the goal | Both copies had all three values. The digest that `a4s secret` prints is the one of `sha256sum` |
 | Both machines searched for the values: event log, node and containerd state, logs, journal, `/etc`, `/run`, `/tmp`, process arguments | The mounted value and the variable that nginx does not use were in the memory file system for secrets only. The other one was also in the file nginx wrote |
@@ -949,12 +950,15 @@ as environment variables. nginx ran as its own user and put one of the two into 
 | A file whose key is at a key service that the file names | Run by hand, sops asked that service. The way the node runs it there is no network, and `TestSopsHasNoNetwork` checks that as root |
 | Both machines rebooted, with the server switched off on the first | Both copies back with all values, and the route with its rules. The first machine took two attempts: under the load of the start, sops did not finish within its 30 seconds |
 | A copy killed, still without the server | Back with all values |
+| Node process restarted | The copy kept running with its values |
 | One copy, and a new file that no machine can open | 0 of 744 requests failed. The old copy stayed and the goal says why |
 | The event log read by the build before this one | Refused with `invalid hash`, as the [upgrade notes](upgrading.md#secret-files-and-blocked-requests) say |
+
 Two faults were found on the way and are fixed. A node that was restarted right between
 attaching a network and writing down its address could install no network policy any more,
-so its goals stayed blocked. That one is older than secret files. And a container that runs as root could have
-put a file beside its secrets, which the next start would have read as more variables.
+so its goals stayed blocked. That one is older than secret files, and the machine that was
+stuck in it went on by itself with the fix. And a container that runs as root could have put
+a file beside its secrets, which the next start would have read as more variables.
 
 ### Beside K3s on a real server
 
