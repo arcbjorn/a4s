@@ -167,6 +167,7 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 		if snapshot.Exposure == "tailnet" {
 			match["remote_ip"] = map[string]any{"ranges": tailnetSources}
 		}
+		routes[snapshot.Port] = append(routes[snapshot.Port], blocked(match, snapshot.Block)...)
 		routes[snapshot.Port] = append(routes[snapshot.Port], map[string]any{
 			"match":  []map[string]any{match},
 			"handle": []map[string]any{g.forward(snapshot, dials)},
@@ -224,6 +225,33 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 	return json.MarshalIndent(map[string]any{
 		"admin": map[string]any{"listen": g.admin}, "apps": apps,
 	}, "", "  ")
+}
+
+// blocked renders what a route answers with 404, ahead of what it passes on. The matcher
+// of the route is part of each, so that nobody learns of a route that is not for them.
+func blocked(route map[string]any, rules []control.RouteRule) []map[string]any {
+	routes := make([]map[string]any, 0, len(rules))
+	for _, rule := range rules {
+		match := maps.Clone(route)
+		if rule.Path != "" {
+			match["path"] = []string{rule.Path}
+		}
+		if rule.Header != "" {
+			match["header"] = map[string]any{rule.Header: []string{"*"}}
+		}
+		if rule.Unless != "" {
+			// All values of the header at once, with commas between them. Caddy's own
+			// matcher for headers is content if one of several fits.
+			match["not"] = []map[string]any{{"vars_regexp": map[string]any{
+				"{http.request.header." + rule.Header + "}": map[string]any{"pattern": rule.Pattern()},
+			}}}
+		}
+		routes = append(routes, map[string]any{
+			"match":  []map[string]any{match},
+			"handle": []map[string]any{{"handler": "static_response", "status_code": http.StatusNotFound}},
+		})
+	}
+	return routes
 }
 
 // plainPort is the one port Caddy serves without TLS.
