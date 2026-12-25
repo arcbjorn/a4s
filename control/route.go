@@ -236,11 +236,13 @@ func unwantedRoutes(goal Goal, world World) []Action {
 const handoverTime = 10 * time.Minute
 
 // handingOver reports whether the gateways that a route has left are still needed,
-// because the one it moved to does not answer yet. For a public host that takes until
-// its name leads to the new node, which cannot get a certificate before.
+// because the one it moved to does not answer yet, or has only just begun to. For a
+// public host that takes until its name leads to the new node, which cannot get a
+// certificate before.
 //
-// A goal that asks for something else than they serve does not need them. Where no goal
-// names the node, the route followed its copies and no name is moved along.
+// A goal that asks for something else than they serve does not need them. Where the goal
+// names no node, the route followed its copies, no name is moved along, and they are done
+// once the new one answers.
 func handingOver(goal Goal, world World, route *Route) bool {
 	if goal.Route == nil || goal.Route.Host != route.Host || goal.Route.Port != route.Port ||
 		goal.Route.Exposure != route.Exposure || !route.Handover {
