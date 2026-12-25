@@ -38,6 +38,9 @@ type SignedAction struct {
 	EnvelopeBytes json.RawMessage `json:"envelope"`
 	KeyID         string          `json:"key_id"`
 	Signature     string          `json:"signature"`
+	// File is the encrypted file whose digest the envelope names. It is not signed, and
+	// need not be: the node takes it only if it has that digest.
+	File []byte `json:"file,omitempty"`
 }
 
 // Envelope decodes the carried bytes without checking the signature. Callers
