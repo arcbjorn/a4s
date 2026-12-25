@@ -96,6 +96,31 @@ func (o *RegistryObserver) ObserveReadiness(target control.ProbeTarget) (bool, m
 	return evidence.Observed[target.Verdict()] == "true", evidence.Observed, nil
 }
 
+// LookupImage asks a node what a registry has for a goal that follows it.
+func (o *RegistryObserver) LookupImage(nodeID string, goal control.Goal) (control.ResolvedImage, error) {
+	executor, err := o.executorFor(nodeID)
+	if err != nil {
+		return control.ResolvedImage{}, err
+	}
+	o.mu.Lock()
+	o.sequence++
+	id := fmt.Sprintf("lookup-%s-%d", goal.Workload.Name, o.sequence)
+	o.mu.Unlock()
+	executor.Bind(goal.ID, id, 0, id)
+	evidence, err := executor.Execute(control.Action{
+		ID: id, Kind: control.ActionLookupImage, Target: goal.Workload.Name,
+		Workload: goal.Workload.Name, Node: nodeID, Image: goal.Workload.Image, Update: goal.Update,
+	})
+	if err != nil {
+		return control.ResolvedImage{}, err
+	}
+	if evidence.Kind != control.EvidenceImageFound || evidence.Target != goal.Workload.Image {
+		return control.ResolvedImage{}, fmt.Errorf("node %q answered a lookup of %s with %q about %s",
+			nodeID, goal.Workload.Image, evidence.Kind, evidence.Target)
+	}
+	return control.ResolvedImage{Digest: evidence.Observed["digest"], Tag: evidence.Observed["tag"]}, nil
+}
+
 // executorFor returns an executor bound to the node's current session, on the
 // same terms as RegistryExecutor: a cached executor is reused only while its
 // connection is still the one the registry holds.
