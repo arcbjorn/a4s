@@ -87,10 +87,12 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/diagnose/{goal}", a.authenticated(a.diagnose))
 	mux.HandleFunc("GET /v1/nodes/{node}/evacuation", a.authenticated(a.evacuation))
 	mux.HandleFunc("GET /v1/records", a.authenticated(a.records))
+	mux.HandleFunc("GET /v1/secrets/{version}", a.authenticated(a.secretFile))
 
 	// Writes.
 	mux.HandleFunc("POST /v1/goals", a.authenticated(a.submitGoal))
 	mux.HandleFunc("POST /v1/goals/{goal}/withdraw", a.authenticated(a.withdrawGoal))
+	mux.HandleFunc("POST /v1/secrets", a.authenticated(a.addSecretFile))
 	mux.HandleFunc("POST /v1/approvals", a.authenticated(a.approve))
 	mux.HandleFunc("POST /v1/approvals/revoke", a.authenticated(a.revoke))
 	mux.HandleFunc("POST /v1/nodes/{node}/cordon", a.authenticated(a.cordon))
@@ -365,6 +367,40 @@ func (a *API) submitGoal(writer http.ResponseWriter, request *http.Request, enve
 	a.config.Logger.Info("goal accepted",
 		slog.String("goal", goal.ID), slog.String("operator", envelope.IssuedBy))
 	writeJSON(writer, http.StatusCreated, map[string]string{"goal": goal.ID})
+}
+
+// SecretFileBody carries an encrypted file to the server and back.
+type SecretFileBody struct {
+	Version string `json:"version,omitempty"`
+	File    []byte `json:"file,omitempty"`
+}
+
+// addSecretFile takes an encrypted file that a goal is going to name.
+func (a *API) addSecretFile(writer http.ResponseWriter, request *http.Request, envelope RequestEnvelope) {
+	var body SecretFileBody
+	if err := decodeBody(request, &body); err != nil {
+		http.Error(writer, err.Error(), http.StatusBadRequest)
+		return
+	}
+	version, err := a.server.AddSecretFile(body.File)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	a.config.Logger.Info("secret file stored",
+		slog.String("version", version), slog.String("operator", envelope.IssuedBy))
+	writeJSON(writer, http.StatusCreated, SecretFileBody{Version: version})
+}
+
+// secretFile returns an encrypted file, for a standby to keep as well.
+func (a *API) secretFile(writer http.ResponseWriter, request *http.Request, _ RequestEnvelope) {
+	version := request.PathValue("version")
+	file, err := a.server.SecretFile(version)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusNotFound)
+		return
+	}
+	writeJSON(writer, http.StatusOK, SecretFileBody{Version: version, File: file})
 }
 
 // withdrawGoal stops the server driving a goal, leaving its workloads running.
