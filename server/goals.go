@@ -28,6 +28,8 @@ const (
 	SourceController = "controller"
 	SourceGit        = "git"
 	SourceFile       = "file"
+	// SourceUpdater is the server itself, for a goal that follows an image registry.
+	SourceUpdater = "updater"
 )
 
 // Submit records an operator goal. Validation happens before acceptance so an
@@ -48,7 +50,10 @@ func (s *Server) SubmitAs(source string, goal control.Goal) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if current, ok := s.goals[goal.ID]; ok && current.Equal(goal) {
+	// What the repository asks for is recorded once as its own, even if somebody else
+	// had asked for the same: when it no longer asks, that is what ends the goal.
+	if current, ok := s.goals[goal.ID]; ok && !s.leaving[goal.ID] && current.Document().Equal(goal) &&
+		(source != SourceGit || s.fromGit[goal.ID]) {
 		return nil
 	}
 	return s.acceptGoal(source, goal)
@@ -115,6 +120,12 @@ func (s *Server) inventory() control.World {
 // the same thing, whatever becomes of the original.
 func (s *Server) admitGoal(goal *control.Goal) ([]byte, error) {
 	*goal = goal.Clone()
+	if goal.Updated != nil {
+		return nil, fmt.Errorf("reject goal %q: updated is kept by the server and cannot be submitted", goal.ID)
+	}
+	if goal.Update != nil && s.policy.RequireSignedImages {
+		return nil, fmt.Errorf("reject goal %q: images have to be signed here, and one that is found in a registry is not", goal.ID)
+	}
 	inventory := s.inventory()
 	if err := validateGoal(*goal, inventory); err != nil {
 		return nil, fmt.Errorf("reject goal %q: %w", goal.ID, err)
@@ -214,6 +225,20 @@ func (s *Server) acceptGoal(source string, goal control.Goal) error {
 	if err := control.CheckOwnership(goal, s.standing(goal.ID)); err != nil {
 		return fmt.Errorf("reject goal %q: %w", goal.ID, err)
 	}
+	before, driven := s.goals[goal.ID]
+	if !driven {
+		// One that was withdrawn goes on from what is still running.
+		before, driven = s.retired[goal.Workload.Name]
+	}
+	if driven {
+		goal = goal.Continues(&before)
+	}
+	return s.stand(control.Event{Actor: source, Message: goal.Objective}, goal)
+}
+
+// stand records a goal as the one that is driven from now on. The event says who wanted
+// that and why. The caller holds the mutex.
+func (s *Server) stand(event control.Event, goal control.Goal) error {
 	var previous *control.Goal
 	if current, ok := s.goals[goal.ID]; ok {
 		previous = &current
@@ -222,10 +247,9 @@ func (s *Server) acceptGoal(source string, goal control.Goal) error {
 	// accepted exactly when it was.
 	at := time.Now().UTC()
 	goal = goal.AcceptedAfter(previous, at)
-	err := s.appendDecision(control.Event{
-		At: at, Type: control.EventGoalSubmitted, Actor: source, GoalID: goal.ID,
-		Target: goal.Workload.Name, Message: goal.Objective, Goal: &goal,
-	})
+	event.At, event.Type, event.GoalID = at, control.EventGoalSubmitted, goal.ID
+	event.Target, event.Goal = goal.Workload.Name, &goal
+	err := s.appendDecision(event)
 	var unwitnessed *witnessError
 	if err != nil && !errors.As(err, &unwitnessed) {
 		return err
@@ -236,6 +260,10 @@ func (s *Server) acceptGoal(source string, goal control.Goal) error {
 	s.goals[goal.ID] = goal
 	delete(s.retired, goal.Workload.Name)
 	delete(s.suspended, goal.ID)
+	delete(s.leaving, goal.ID)
+	if event.Actor == SourceGit {
+		s.fromGit[goal.ID] = true
+	}
 	s.runs.Forget(goal.ID)
 	s.retries.Forget(goal.ID)
 	return err
@@ -276,12 +304,20 @@ func (s *Server) Withdraw(goalID, reason, operator string) error {
 	if err != nil && !errors.As(err, &unwitnessed) {
 		return err
 	}
+	s.forget(goalID)
+	s.retired[goal.Workload.Name] = goal
+	return err
+}
+
+// forget drops everything known about a goal that is no longer driven. The caller holds
+// the mutex.
+func (s *Server) forget(goalID string) {
 	delete(s.goals, goalID)
 	delete(s.suspended, goalID)
-	s.retired[goal.Workload.Name] = goal
+	delete(s.leaving, goalID)
+	delete(s.fromGit, goalID)
 	s.runs.Forget(goalID)
 	s.retries.Forget(goalID)
-	return err
 }
 
 // witnessError reports a decision that is in history but not in the anchor. It
@@ -352,16 +388,24 @@ func (s *Server) recoverGoals(events []control.Event) {
 				since[event.GoalID] = index
 			}
 			current[event.GoalID] = event.Goal.AcceptedAfter(before, event.At)
-			if event.Actor == SourceFile {
-				if document, err := json.Marshal(event.Goal); err == nil {
+			delete(s.leaving, event.GoalID)
+			switch event.Actor {
+			case SourceFile:
+				if document, err := json.Marshal(event.Goal.Document()); err == nil {
 					s.fileGoals[event.GoalID] = document
 				}
+			case SourceGit:
+				s.fromGit[event.GoalID] = true
 			}
+		case control.EventGoalLeaving:
+			s.leaving[event.GoalID] = standing
 		case control.EventGoalWithdrawn:
-			if standing {
+			if standing && event.Kind != control.GoalRemoved {
 				s.retired[previous.Workload.Name] = previous
 			}
 			delete(current, event.GoalID)
+			delete(s.leaving, event.GoalID)
+			delete(s.fromGit, event.GoalID)
 		}
 	}
 	order := slices.SortedFunc(maps.Keys(current), func(a, b string) int {
@@ -373,7 +417,8 @@ func (s *Server) recoverGoals(events []control.Event) {
 	for _, id := range order {
 		goal := current[id]
 		delete(s.retired, goal.Workload.Name)
-		if err := validateGoal(goal, world); err != nil {
+		// Whether a goal could be met does not matter to one that is taken away.
+		if err := validateGoal(goal, world); err != nil && !s.leaving[id] {
 			s.suspended[id] = suspendedGoal{goal: goal, reason: err.Error()}
 			continue
 		}
@@ -383,6 +428,7 @@ func (s *Server) recoverGoals(events []control.Event) {
 	for _, goal := range valid {
 		if err := control.CheckOwnership(goal, owners); err != nil {
 			s.suspended[goal.ID] = suspendedGoal{goal: goal, reason: err.Error()}
+			delete(s.leaving, goal.ID)
 			continue
 		}
 		owners = append(owners, goal)
