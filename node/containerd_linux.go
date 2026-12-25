@@ -173,7 +173,7 @@ func (b *containerdBackend) Create(ctx context.Context, spec ContainerSpec) (boo
 		opts = append(opts, oci.WithProcessArgs(slices.Concat(spec.Command, spec.Args)...))
 	}
 	if spec.Starter != "" {
-		opts = append(opts, startWithSecrets)
+		opts = append(opts, startWithSecrets(spec))
 	}
 	opts = append(opts, oci.WithEnv(spec.Env), oci.WithMounts(bindMounts(spec)))
 	if spec.Namespace != "" {
@@ -209,9 +209,11 @@ func (b *containerdBackend) Create(ctx context.Context, spec ContainerSpec) (boo
 }
 
 // startWithSecrets lets the node's program start the process of a container.
-func startWithSecrets(_ context.Context, _ oci.Client, _ *containers.Container, spec *oci.Spec) error {
-	spec.Process.Args = append([]string{starterPath, StartWithSecrets}, spec.Process.Args...)
-	return nil
+func startWithSecrets(container ContainerSpec) oci.SpecOpts {
+	return func(_ context.Context, _ oci.Client, _ *containers.Container, spec *oci.Spec) error {
+		spec.Process.Args = starterArgs(container, spec.Process.Args)
+		return nil
+	}
 }
 
 // bindMounts lists everything bound into a container, outer paths first. A
