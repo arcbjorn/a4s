@@ -184,6 +184,14 @@ a4s approve --server http://control:8080 --goal web-public \
 A rollback remains active while the grant is valid and the goal asks for
 the failed image. Updating the goal to the known-good image ends the rollback.
 
+## Copies on other nodes behind a gateway
+
+- Update every node before the server. An older node refuses a route that names a copy
+  on another node, and lets no gateway of another node in.
+- Before a node goes back to an older build, take the server back first and wait until
+  the routes were published again. An older node takes the address of a copy elsewhere
+  for one of its own.
+
 ## Rolling back a4s itself
 
 If a new a4s build misbehaves:
