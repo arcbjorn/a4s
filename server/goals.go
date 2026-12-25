@@ -125,6 +125,11 @@ func (s *Server) admitGoal(goal *control.Goal) ([]byte, error) {
 			return nil, fmt.Errorf("reject goal %q: route node %q is not in the inventory", goal.ID, route.Node)
 		}
 	}
+	for _, version := range goal.Workload.SecretFiles() {
+		if _, err := s.SecretFile(version); err != nil {
+			return nil, fmt.Errorf("reject goal %q: secret file %s: %w", goal.ID, version, err)
+		}
+	}
 	document, err := json.Marshal(goal)
 	if err != nil {
 		return nil, fmt.Errorf("encode goal %q: %w", goal.ID, err)
