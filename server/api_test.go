@@ -309,6 +309,33 @@ func TestAPIMetricsReportWorldShape(t *testing.T) {
 	}
 }
 
+// A scraper reads the same text without a signature, on a handler of its own that has
+// nothing else. The operator API goes on refusing it.
+func TestMetricsHandlerHasNothingElse(t *testing.T) {
+	api, _ := operatorAPI(t)
+	ask := func(method, path string) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		api.MetricsHandler().ServeHTTP(recorder, httptest.NewRequest(method, path, nil))
+		return recorder
+	}
+	answer := ask(http.MethodGet, "/metrics")
+	if answer.Code != http.StatusOK || !strings.Contains(answer.Body.String(), "a4s_goals_suspended 0") ||
+		!strings.HasPrefix(answer.Header().Get("Content-Type"), "text/plain") {
+		t.Fatalf("%d %v\n%s", answer.Code, answer.Header(), answer.Body)
+	}
+	for _, path := range []string{"/", "/v1/metrics", "/v1/status", "/v1/world", "/v1/goals", "/v1/events", "/v1/health", "/metrics/"} {
+		if got := ask(http.MethodGet, path).Code; got != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", path, got)
+		}
+	}
+	if got := ask(http.MethodPost, "/metrics").Code; got != http.StatusMethodNotAllowed {
+		t.Errorf("POST /metrics = %d, want 405", got)
+	}
+	if got := ask(http.MethodPost, "/v1/goals").Code; got != http.StatusNotFound {
+		t.Errorf("POST /v1/goals = %d, want 404", got)
+	}
+}
+
 // Reads describe the whole cluster and must not be readable without a key.
 func TestAPIReadsRequireAuthentication(t *testing.T) {
 	api, _ := operatorAPI(t)
