@@ -328,10 +328,31 @@ type SecretRef struct {
 	Name string `json:"name"`
 	// Version pins which revision to mount. Rotating a secret means changing
 	// this, so a rollout is an ordinary goal change with an audit trail.
+	//
+	// The SHA-256 of an encrypted file, written "sha256:" and 64 digits, pins that very
+	// file, like an image. See IsSecretFile. Anything else names a secret that was
+	// sealed for the node.
 	Version string `json:"version"`
 	// MountPath is where the node places the decrypted material inside the
 	// container's filesystem.
 	MountPath string `json:"mount_path"`
+	// Key is the entry of an encrypted file whose value is mounted.
+	Key string `json:"key,omitempty"`
+	// Env names entries of an encrypted file that the process gets as environment
+	// variables, instead of a file at MountPath.
+	Env []string `json:"env,omitempty"`
+}
+
+// RouteRule describes requests that a gateway answers with 404 and does not pass on:
+// those that have everything the rule names.
+type RouteRule struct {
+	// Path is an exact path, or everything that begins like it if it ends in "*".
+	Path string `json:"path,omitempty"`
+	// Header is one that the request has.
+	Header string `json:"header,omitempty"`
+	// Unless is a regular expression. A request whose header matches it as a whole is
+	// passed on.
+	Unless string `json:"unless,omitempty"`
 }
 
 type RouteSpec struct {
@@ -341,6 +362,8 @@ type RouteSpec struct {
 	// Node is the one whose gateway serves the route, for a name in public DNS that
 	// leads there. No other takes over from it. Empty leaves the choice to a4s.
 	Node string `json:"node,omitempty"`
+	// Block lists requests that never reach the workload.
+	Block []RouteRule `json:"block,omitempty"`
 }
 
 type Constraints struct {
@@ -732,7 +755,15 @@ func (a *Allocation) bounded(runtime *AgentRuntime) bool {
 func secretKey(name string) string { return "secret:" + name }
 func volumeKey(name string) string { return "volume:" + name }
 
-func secretMount(ref SecretRef) string { return ref.MountPath }
+func secretMount(ref SecretRef) string {
+	switch {
+	case len(ref.Env) > 0:
+		return "env " + strings.Join(ref.Env, ",")
+	case ref.Key != "":
+		return ref.MountPath + " (" + ref.Key + ")"
+	}
+	return ref.MountPath
+}
 
 func volumeMount(ref VolumeRef) string {
 	if ref.ReadOnly {
@@ -841,6 +872,8 @@ type Route struct {
 	// Fingerprint identifies the snapshot the gateway was given. Empty means
 	// that is not known, so it has to be given the current one.
 	Fingerprint string `json:"fingerprint,omitempty"`
+	// Rules identifies what the gateway was told to block, see RulesFingerprint.
+	Rules string `json:"rules,omitempty"`
 	// Reachable is what the last request through the gateway found, and
 	// ReachableExpiresAt is how long that holds.
 	Reachable          bool      `json:"reachable,omitempty"`
