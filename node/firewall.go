@@ -52,11 +52,14 @@ type FirewallConfig struct {
 	Services func(workload string) (netip.AddrPort, bool)
 }
 
-// FilteredAllocation is what the firewall has to know about one allocation.
+// FilteredAllocation is what has to be known about one allocation to judge who may
+// connect to it.
 type FilteredAllocation struct {
 	ID       string
 	Workload string
 	Address  string
+	// Port is where it serves. The firewall takes ports from the policy instead.
+	Port int
 	// Namespace is the path of its network namespace, and empty when it has
 	// none at the moment.
 	Namespace string
