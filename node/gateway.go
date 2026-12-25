@@ -40,6 +40,9 @@ type CaddyConfig struct {
 	// which must be able to. A copy is then replaced without a new configuration.
 	// Empty keeps them in the configuration.
 	UpstreamDir string
+	// NodeID is this node, and SocketDir is where the gateway finds copies on others.
+	// See Forwarder.
+	NodeID, SocketDir string
 	// ACMEEmail is the contact address for certificate issuance.
 	ACMEEmail string
 	// TLSInternal issues certificates of the gateway's own authority for public
@@ -120,7 +123,7 @@ func (g *CaddyGateway) Apply(ctx context.Context, snapshots []control.RouteSnaps
 	}
 	// The addresses go first, so there is never a configuration that names a file
 	// which does not exist.
-	addresses, err := g.upstreams.wanted(snapshots)
+	addresses, err := g.upstreams.wanted(snapshots, g.dial)
 	if err != nil {
 		return err
 	}
@@ -166,7 +169,7 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 		}
 		routes[snapshot.Port] = append(routes[snapshot.Port], map[string]any{
 			"match":  []map[string]any{match},
-			"handle": []map[string]any{forward(snapshot, dials)},
+			"handle": []map[string]any{g.forward(snapshot, dials)},
 		})
 		if snapshot.Exposure == "tailnet" {
 			// Anybody else gets no answer. Without this Caddy would send an
@@ -240,13 +243,22 @@ func (g *CaddyGateway) dialsFor(snapshot control.RouteSnapshot) ([]string, error
 	}
 	dials := make([]string, 0, len(snapshot.Endpoints))
 	for _, endpoint := range snapshot.Endpoints {
-		dials = append(dials, endpoint.HostPort())
+		dials = append(dials, g.dial(snapshot, endpoint))
 	}
 	return dials, nil
 }
 
+// dial is where the gateway connects to for a copy. The address of one on another
+// node belongs to nobody here, or to somebody else.
+func (g *CaddyGateway) dial(snapshot control.RouteSnapshot, endpoint control.Endpoint) string {
+	if g.config.NodeID == "" || endpoint.Node == "" || endpoint.Node == g.config.NodeID {
+		return endpoint.HostPort()
+	}
+	return "unix/" + gatewaySocket(g.config.SocketDir, snapshot, endpoint)
+}
+
 // forward renders the handler that passes a route's requests on to these addresses.
-func forward(snapshot control.RouteSnapshot, dials []string) map[string]any {
+func (g *CaddyGateway) forward(snapshot control.RouteSnapshot, dials []string) map[string]any {
 	// Caddy takes the weights of a canary by position. So the upstreams come
 	// from the weighted list then: a weight applied to the wrong one would send
 	// traffic to the version it was meant to hold back.
@@ -254,7 +266,7 @@ func forward(snapshot control.RouteSnapshot, dials []string) map[string]any {
 	upstreams := make([]map[string]any, 0, len(snapshot.Endpoints))
 	weights := make([]any, 0, len(weighted))
 	for _, endpoint := range weighted {
-		upstreams = append(upstreams, map[string]any{"dial": endpoint.HostPort()})
+		upstreams = append(upstreams, map[string]any{"dial": g.dial(snapshot, endpoint.Endpoint)})
 		weights = append(weights, endpoint.Weight)
 	}
 	if len(weighted) == 0 {
@@ -303,7 +315,7 @@ func (g *CaddyGateway) InSync(ctx context.Context, snapshots []control.RouteSnap
 	if err != nil {
 		return false, err
 	}
-	addresses, err := g.upstreams.wanted(snapshots)
+	addresses, err := g.upstreams.wanted(snapshots, g.dial)
 	if err != nil {
 		return false, err
 	}
