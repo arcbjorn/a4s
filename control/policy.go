@@ -1115,11 +1115,15 @@ func validateStopAllocation(goal Goal, world World, action Action) error {
 	if !ok {
 		return fmt.Errorf("allocation %q does not exist", action.Target)
 	}
-	if allocation.Phase != AllocationRunning {
+	if !allocation.mayRun() {
 		return fmt.Errorf("allocation %q is not running", action.Target)
 	}
 	if action.Workload != allocation.Workload {
 		return fmt.Errorf("workload differs from allocation")
+	}
+	if allocation.Phase == AllocationCreated {
+		// It has never served and holds no work, so it goes as it would without a stop.
+		return nil
 	}
 	if err := checkJobStop(goal, world, allocation); err != nil {
 		return err
@@ -1168,7 +1172,7 @@ func validateDeleteAllocation(goal Goal, world World, action Action) error {
 	}
 	// Deleting a running allocation would destroy a workload without the
 	// operator ever observing it stop. Stop is a required prior step.
-	if allocation.Phase == AllocationRunning {
+	if allocation.mayRun() {
 		return fmt.Errorf("allocation %q must be stopped before deletion", action.Target)
 	}
 	if action.Workload != allocation.Workload {
