@@ -727,6 +727,7 @@ func projectInto(world *World, evidence Evidence) error {
 			Host: evidence.Target, Workload: evidence.Observed["workload"],
 			Port: observedInt(evidence, "port"), Exposure: evidence.Observed["exposure"],
 			Node: evidence.Observed["node"], Fingerprint: evidence.Observed["fingerprint"],
+			Rules: evidence.Observed["rules"],
 		})
 
 	case EvidenceRouteRemoved:
