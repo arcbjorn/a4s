@@ -208,9 +208,9 @@ func superseded(goal Goal, world World) map[string]bool {
 // enough others serve: should one of them fail, requests go to this one again.
 //
 // One that will not be stopped has to keep its requests. That is so for what
-// waits for an operator, and where a successor could not be started.
+// waits for an operator, where a successor could not be started, and while a route moves.
 func outgoing(goal Goal, world World) *Allocation {
-	if servingAllocations(goal, world)-1 < max(1, disruptionFloor(goal)) {
+	if servingAllocations(goal, world)-1 < max(1, disruptionFloor(goal)) || checkRoutesLeft(goal, world) != nil {
 		return nil
 	}
 	next := driftedAllocations(goal, world)
@@ -325,6 +325,28 @@ func checkCovered(goal Goal, world World, allocation *Allocation) error {
 	return nil
 }
 
+// checkRoutesLeft refuses to stop any copy while a gateway that a route has left still
+// serves it. That one is not told of changes, and sends requests to all it knew.
+func checkRoutesLeft(goal Goal, world World) error {
+	for _, host := range sortedNames(world.Routes) {
+		route := world.Routes[host]
+		if route.Workload != goal.Workload.Name || !slices.ContainsFunc(route.Leftover, func(id string) bool {
+			return world.Nodes[id] != nil && world.Nodes[id].Healthy
+		}) {
+			continue
+		}
+		left := strings.Join(route.Leftover, " and ")
+		if route.ReachableAt(world.Now()) && handingOver(goal, world, route) {
+			return Pacing{
+				Reason: fmt.Sprintf("visitors still come to node %s, which knows the copies that run now", left),
+				Until:  route.AnsweredAt.Add(handoverTime),
+			}
+		}
+		return fmt.Errorf("route %q is still served by node %s, which knows the copies that run now", host, left)
+	}
+	return nil
+}
+
 // checkRelieved refuses to stop a copy while others serve and somebody has not
 // been told which: a gateway that was not given the current list of copies, or a
 // node that still answers with the old one. Requests would go on to the copy that
@@ -342,6 +364,9 @@ func checkRelieved(goal Goal, world World, allocation *Allocation) error {
 	if goal.Workload.Schedule != nil || others < 1 {
 		return nil
 	}
+	if err := checkRoutesLeft(goal, world); err != nil {
+		return err
+	}
 	if allocation.ReadyAt(world.Now()) && !superseded(goal, world)[allocation.ID] {
 		if err := checkMayDelete(goal, world, allocation); err != nil {
 			return err
@@ -353,17 +378,6 @@ func checkRelieved(goal Goal, world World, allocation *Allocation) error {
 		route := world.Routes[host]
 		if route.Workload != goal.Workload.Name {
 			continue
-		}
-		now := world.Now()
-		if slices.ContainsFunc(route.Leftover, answers) {
-			if route.ReachableAt(now) && handingOver(goal, world, route) {
-				return Pacing{
-					Reason: fmt.Sprintf("visitors who still come to node %s are sent to %q",
-						strings.Join(route.Leftover, " and "), allocation.ID),
-					Until: route.AnsweredAt.Add(handoverTime),
-				}
-			}
-			return fmt.Errorf("%q is still served for %q by a gateway the route has left", allocation.ID, host)
 		}
 		current := snapshotRoute(world, WorkloadPorts([]Goal{goal}), &goal, *route)
 		if answers(route.Node) && route.Fingerprint != current.Fingerprint() {
