@@ -58,6 +58,9 @@ const (
 	EvidenceAllocationStopped = "allocation.stopped"
 	EvidenceAllocationDeleted = "allocation.deleted"
 	EvidenceAllocationFailed  = "allocation.failed"
+	// EvidenceImageFound is what a registry has for a goal that follows it. It says
+	// nothing about the world, and nothing here takes it in.
+	EvidenceImageFound = "image.found"
 	// EvidenceJobObserved is a measurement of a copy of a job: still running, or
 	// finished and how.
 	EvidenceJobObserved = "job.observed"
