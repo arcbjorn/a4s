@@ -5,6 +5,7 @@ go 1.26.12
 toolchain go1.27.5
 
 require (
+	filippo.io/age v1.4.0
 	filippo.io/edwards25519 v1.2.0
 	github.com/arcbjorn/agentic-git v0.1.1
 	github.com/containerd/containerd/v2 v2.3.8
@@ -17,6 +18,7 @@ require (
 )
 
 require (
+	filippo.io/hpke v0.4.0 // indirect
 	github.com/Microsoft/go-winio v0.6.3-0.20251027160822-ad3df93bed29 // indirect
 	github.com/Microsoft/hcsshim v0.15.0-rc.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
