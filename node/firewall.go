@@ -65,6 +65,11 @@ type FilteredAllocation struct {
 	Namespace string
 }
 
+// networked reports whether the allocation has a network to filter. One without an
+// address was interrupted while it got its network: nothing was started in it, and nothing
+// is before it has one.
+func (a FilteredAllocation) networked() bool { return a.Namespace != "" && a.Address != "" }
+
 // Firewall enforces network policy on the containers of this node.
 //
 // The rules of an allocation are in its own network namespace. Everything it
@@ -306,7 +311,7 @@ func (f *Firewall) sync(ctx context.Context) error {
 	addresses := map[string][]string{}
 	present := map[string]bool{}
 	for _, allocation := range allocations {
-		present[allocation.ID] = allocation.Namespace != ""
+		present[allocation.ID] = allocation.networked()
 		if address, err := netip.ParseAddr(allocation.Address); err == nil && address.Is4() {
 			addresses[allocation.Workload] = append(addresses[allocation.Workload], address.String())
 		}
@@ -319,7 +324,7 @@ func (f *Firewall) sync(ctx context.Context) error {
 	// One namespace that cannot be changed must not leave the others outdated.
 	var failures []error
 	for _, allocation := range allocations {
-		if allocation.Namespace == "" {
+		if !allocation.networked() {
 			continue
 		}
 		script, err := f.script(allocation, addresses)
