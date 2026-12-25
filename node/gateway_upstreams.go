@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"time"
 
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/internal/fsutil"
@@ -23,7 +24,17 @@ import (
 //
 // The files hold what the server authorized and nothing else, as the configuration
 // does. Only the node writes them.
-type upstreamFiles struct{ dir string }
+type upstreamFiles struct {
+	dir string
+	// unused is since when no route has needed a file that is still there.
+	unused map[string]time.Time
+	now    func() time.Time
+}
+
+// upstreamGrace is for how long a file stays that no route needs any more. Caddy goes on
+// with the requests it has when it is given another configuration, and those read the
+// address only when they are passed on.
+const upstreamGrace = 30 * time.Second
 
 // upstreamDirectory is what may be named inside a placeholder of Caddy's.
 var upstreamDirectory = regexp.MustCompile(`^(/[A-Za-z0-9._-]+)+$`)
@@ -42,7 +53,7 @@ func openUpstreamFiles(dir string) (*upstreamFiles, error) {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("open upstream directory to the gateway: %w", err)
 	}
-	return &upstreamFiles{dir: dir}, nil
+	return &upstreamFiles{dir: dir, now: time.Now}, nil
 }
 
 // serves reports whether a route's addresses can be kept in files. The weights of a
@@ -138,8 +149,8 @@ func (u *upstreamFiles) same(files map[string]string) (bool, error) {
 	return true, nil
 }
 
-// prune removes what no route uses any more. It comes after the configuration that
-// stopped naming those files.
+// prune removes what no route has used for a while. It comes after the configuration
+// that stopped naming those files, and again whenever that is compared.
 func (u *upstreamFiles) prune(files map[string]string) error {
 	if u == nil {
 		return nil
@@ -148,9 +159,19 @@ func (u *upstreamFiles) prune(files map[string]string) error {
 	if err != nil {
 		return fmt.Errorf("read upstream directory: %w", err)
 	}
+	before, now := u.unused, u.now()
+	u.unused = map[string]time.Time{}
 	for _, entry := range entries {
 		path := filepath.Join(u.dir, entry.Name())
 		if _, used := files[path]; used || !upstreamName(entry.Name()) {
+			continue
+		}
+		since, known := before[path]
+		if !known {
+			since = now
+		}
+		if now.Sub(since) < upstreamGrace {
+			u.unused[path] = since
 			continue
 		}
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
