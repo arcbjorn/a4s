@@ -86,6 +86,30 @@ submits the file goal on first use and when that goal changes. With
 | `port` | yes | 1 through 65535 |
 | `exposure` | yes | `tailnet` or `public` |
 | `node` | no | The node whose gateway serves the route, for a name in DNS that leads there. See [which gateway serves a route](#gateway-snapshots) |
+| `block` | no | Requests that the gateway answers itself, with 404. See [blocked requests](#blocked-requests) |
+
+### Blocked requests
+
+A route passes everything on, unless `block` names it. The gateway decides that before
+it looks for a copy, so what is blocked never reaches the workload:
+
+```json
+{"block": [
+  {"path": "/_next/image*"},
+  {"header": "X-Debug"},
+  {"header": "Next-Action", "unless": "[0-9a-f]{42}"}
+]}
+```
+
+| Field | Meaning |
+|---|---|
+| `path` | An exact path, or everything that begins like it if it ends in `*`. Capitals, escapes such as `%69`, doubled slashes and `..` make no difference |
+| `header` | A header that the request has, whatever its value |
+| `unless` | A regular expression for that header. A value that matches it as a whole is passed on. If the header is there several times, all of them together count as the value |
+
+A request is blocked if it has everything that one of the rules names. There can be 32
+rules. One that would block the start page for everybody is refused, because a4s asks
+for that page to see whether the route answers. Changing the rules replaces no copy.
 
 ### Workload fields
 
@@ -117,22 +141,56 @@ hard authorization derives from structured fields and policy.
 Each list holds at most 128 entries, and the four together at most 64 KiB.
 Names and paths may not repeat. A file may not sit under `/proc`, `/sys` or
 `/dev`, and may not replace `/etc/hosts` or `/etc/resolv.conf`, which the node
-writes. No two of a workload's files, secrets and volumes may share a path.
+writes. No two of a workload's files, secrets and volumes may share a path, and
+`/.a4s` belongs to a4s.
 
 **None of these may hold a secret.** A goal is kept in plain text in the event
 log for as long as the log exists, and the container runtime keeps the
 environment on disk. Validation refuses variable names that say they hold one
 (`DB_PASSWORD`, `API_TOKEN`), URLs with a password in them, and private keys.
 That catches a mistake. It cannot recognize every secret, so it is not a
-control to lean on. Put the value in a [secret](#mount_secret) and give the
-application the path of its file. An application that reads nothing but the
-environment needs a command that sets it at the last moment:
-
-```json
-{"command": ["/bin/sh", "-c", "export DB_PASSWORD=\"$(cat /run/secrets/db)\"; exec /app"]}
-```
+control to lean on. Put the value in a [secret](#secrets).
 
 Changing any of the four replaces the allocation, like a new image does.
+
+### Secrets
+
+Values are kept in files that [sops](https://getsops.io) encrypted, next to the goals in
+git or wherever a team keeps them. A goal names such a file by its digest and says which
+entries the workload gets, as files or as environment variables:
+
+```json
+{"secrets": [
+  {"name": "db", "version": "sha256:<64 digits>", "key": "DB_PASSWORD", "mount_path": "/run/secrets/db"},
+  {"name": "api", "version": "sha256:<64 digits>", "env": ["API_TOKEN", "SMTP_PASSWORD"]}
+]}
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | What the reference is called in evidence. It need not be the name of the file |
+| `version` | `sha256:` and the digest of the encrypted file, which `sha256sum` prints and `a4s secret` too |
+| `key` and `mount_path` | One entry, as a read-only file at that path. The better way where the application can read a file |
+| `env` | Entries that the process gets as environment variables of the same name |
+
+- **The digest vouches for the file.** Anybody can encrypt a file for a node, because
+  that takes only its public key. A file with another digest is refused, by the server
+  and by the node.
+- **The entries** are the top level of the file, or `stringData` if it is a manifest of a
+  Kubernetes Secret. Their values must be text. A number or a yes is refused rather than
+  passed on changed, as sops would do with `1.50`, and so is what is not text: encode
+  that, for example in base64.
+- **Which nodes can open it** is decided by who it was encrypted for. On another node the
+  mount fails, and the goal says so. The kernel does not know it beforehand.
+- **Environment variables** are set at the last moment, by the node's own program, which
+  then becomes the process. The value is in no goal, no event, and not in what containerd
+  keeps on disk. Every process of the container can read it afterwards. A variable of the
+  image with the same name is replaced, and one that `env` sets as well is refused.
+- A change of the file is another digest, and with it a new goal, which replaces the
+  copies one at a time.
+
+A `version` that is not a digest names a secret that `a4s seal` sealed for the node. It has
+only a `name` and a `mount_path`.
 
 ### Scheduled workloads
 
@@ -508,21 +566,25 @@ Kernel rules:
 
 - Allocation exists and is still in `created` phase. Credentials must be in
   place before the process starts.
-- The reference must be one the goal declared, exactly: name, version, and mount
-  path. An agent cannot mount material the operator did not authorize for this
-  workload, and cannot substitute a different version.
+- The reference must be one the goal declared, exactly: name, version, mount path,
+  key and variables. An agent cannot mount material the operator did not authorize for
+  this workload, cannot take more from the same file, and cannot substitute a different
+  version.
 
 Node behavior:
 
-- Fetch node-scoped sealed material from the broker and decrypt it with the
-  node's identity key.
+- Take the encrypted file that comes along with the action, if its digest is the version
+  that the action names, and keep it for the time after a reboot. The file is not part of
+  the signed action, and not of the event log.
+- Decrypt it with sops and the node's age key, or a sealed one with the node's identity
+  key. sops runs without a network, and with nothing in its environment but that key.
 - Write it to a tmpfs directory and bind it read-only into the container. The
   file is readable by any uid, because an image that does not run as root could
   not read it otherwise. The directory above it is open to root alone, so no
   other user of the host gets to the file.
 - Return the existing mount as an idempotent repeat rather than re-fetching.
-- Return `secret.mounted` evidence carrying name, version, and the path inside
-  the container as `mounted_at`.
+- Return `secret.mounted` evidence carrying name, version, and as `mounted_at` the path
+  inside the container and the key, or the names of the variables.
 
 The action carries a reference, never material, so a proposal remains safe to
 log in full and to show a model. A workload cannot start until every declared
