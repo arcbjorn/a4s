@@ -10,6 +10,7 @@ package source
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -35,6 +36,9 @@ const DefaultPollInterval = 30 * time.Second
 // own without a repository.
 type Submitter interface {
 	Submit(control.Goal) error
+	// Keep is told which goals the repository has, and ends those that came from it and
+	// are gone. It returns the ones that are still being taken away.
+	Keep(present []string) (leaving []string, err error)
 	// AddSecretFile takes a file that sops encrypted and that goals can name.
 	AddSecretFile([]byte) (string, error)
 }
@@ -63,6 +67,8 @@ type Result struct {
 	Message string
 	// Goals names the goals submitted, in a stable order.
 	Goals []string
+	// Leaving names the goals whose file is gone and that are being taken away.
+	Leaving []string
 	// Changed is false when the ref had not moved since the last sync.
 	Changed bool
 	// Rejected maps a file path to why its goal was refused. A bad file does not
@@ -109,7 +115,8 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 
 	result := Result{Commit: commit, Message: message, Changed: true}
 	goals := make(map[string]control.Goal)
-	var pending []string
+	var pending, present []string
+	unreadable := false
 	sort.Strings(files)
 	// The secret files go first: a goal is refused for one that the server lacks.
 	for _, file := range files {
@@ -129,17 +136,18 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 			continue
 		}
 		raw, err := r.Source.ReadFile(ctx, commit, file)
-		if err != nil {
-			result.reject(file, err.Error())
-			continue
+		var goal control.Goal
+		if err == nil {
+			goal, err = decodeGoal(raw)
 		}
-		goal, err := decodeGoal(raw)
 		if err != nil {
 			result.reject(file, err.Error())
+			unreadable = true
 			continue
 		}
 		goals[file] = goal
 		pending = append(pending, file)
+		present = append(present, goal.ID)
 	}
 	// Whether a goal is accepted can depend on another one in the same commit:
 	// one gives a workload up and the other takes it over. File order must not
@@ -163,12 +171,25 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 		pending = slices.DeleteFunc(pending, func(file string) bool { return refused[file] == nil })
 	}
 
+	// Nothing ends while a file cannot be read, because it may be the one of a goal that
+	// seems to be gone. A goal that can be read and is refused is still asked for.
+	if !unreadable {
+		if result.Leaving, err = r.Submitter.Keep(present); err != nil {
+			result.reject(cmp.Or(r.Path, "."), err.Error())
+			return result, err
+		}
+	}
+
 	if len(result.Goals) == 0 && len(result.Rejected) > 0 {
 		// Every goal in this revision failed. Not recording it as applied means the
 		// next sync tries again, which is what an operator fixing a typo expects.
 		return result, fmt.Errorf("no goal in %s could be applied", shortCommit(commit))
 	}
-	r.applied = commit
+	// A goal may have been refused for what one that is going still holds: a workload whose
+	// goal got another id. It is submitted again until that is over.
+	if len(result.Leaving) == 0 || len(result.Rejected) == 0 {
+		r.applied = commit
+	}
 	return result, nil
 }
 
