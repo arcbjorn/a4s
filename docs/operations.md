@@ -341,6 +341,16 @@ route, so give it one that serves nothing else.
 - [Copies on other nodes](node-runtime.md#copies-on-other-nodes) are reached as well, if
   both nodes have `--dns`, and an `address` and a `gateway_port` in the inventory. A
   name in public DNS can then stay on one node, wherever the copies run.
+- If the name in DNS leads to one node, say so with `"node"` in the goal's `route`. Without
+  it a4s takes the first node by name that has a copy, and does not come back to a node
+  that was lost.
+- To move a public route, change `node` in the goal, approve `public-route` again, and
+  then make the name lead to the new node. The old gateway serves the route until the new
+  one answers, which it cannot before it has a certificate, and it gets that only once
+  the name leads to it. Do not wait long with the name: Caddy asks for the certificate
+  less and less often, every few minutes at first and only after hours later on. Whoever
+  comes to the new node before that is refused, and whoever still knows the old address
+  is refused after that, so set a short lifetime for the name in time.
 - Caddy is still reloaded when a route appears, disappears or changes its host, port or
   exposure, when it gets more copies than it ever had, when its last copy goes or its
   first one comes, and at every step of a canary.
