@@ -15,6 +15,7 @@ import (
 
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/eventlog"
+	"github.com/arcbjorn/a4s/internal/secretfile"
 )
 
 // Config describes one server instance.
@@ -53,6 +54,9 @@ type Config struct {
 	ClusterCeiling control.Resources
 	MaxAllocations int
 	ClusterBudget  control.Budget
+	// SecretFiles is the directory for the encrypted files that goals name. The server
+	// passes them on and cannot open them. Empty means it takes none.
+	SecretFiles string
 }
 
 // Server owns durable history and the projection derived from it.
@@ -95,6 +99,8 @@ type Server struct {
 	runs *control.RunHistory
 	// retries keeps an action that fails from being tried at every tick.
 	retries *control.Retries
+	// files holds the encrypted files that goals name. Nil when there is no place for them.
+	files *secretfile.Store
 }
 
 // Open starts a server, rebuilding its world from durable history.
@@ -167,6 +173,9 @@ func Open(config Config, agents ...control.Agent) (*Server, error) {
 		fileGoals: make(map[string][]byte), operatorKeys: keys,
 		anchor: anchor, policy: policy, runs: control.NewRunHistory(),
 		retries: &control.Retries{},
+	}
+	if config.SecretFiles != "" {
+		server.files = &secretfile.Store{Dir: config.SecretFiles}
 	}
 	records, err := log.ReadBatch(0, 0, 0)
 	if err != nil {
