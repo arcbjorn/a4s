@@ -99,14 +99,14 @@ func (e *MemoryExecutor) ObserveReadiness(target ProbeTarget) (bool, map[string]
 }
 
 // observeRoute answers for the simulated gateway, which reaches a workload as
-// long as a copy of it runs on the gateway's node.
+// long as a copy of it runs where the gateway's node can connect to.
 func (e *MemoryExecutor) observeRoute(target ProbeTarget) (bool, map[string]string, error) {
 	route, node := e.world.Routes[target.Host], e.world.Nodes[target.Node]
 	if route == nil || node == nil || !node.Healthy {
 		return false, nil, fmt.Errorf("no gateway to ask for host %q", target.Host)
 	}
 	for _, allocation := range e.world.Allocations {
-		if allocation.Workload == route.Workload && allocation.Node == route.Node &&
+		if allocation.Workload == route.Workload && e.world.carries(route.Node, allocation.Node) &&
 			allocation.Phase == AllocationRunning {
 			return true, map[string]string{"node": route.Node, "fingerprint": route.Fingerprint}, nil
 		}
