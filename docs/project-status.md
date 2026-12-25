@@ -868,6 +868,19 @@ In between the new version had up to 37 percent while an old copy was being repl
 what one of three copies gets. It also had about a quarter for half a minute twice, when an
 old copy had not been measured in time.
 
+On a real server, with two copies, the same steps and a hold of 45 seconds:
+
+| What was done | Result |
+| --- | --- |
+| A new image | 10 percent for 45 seconds, half for 45 seconds, then everything |
+| The next image, called off 15 seconds after it had its first requests | It got none after that |
+| Both, a second copy before and one copy after | 1 of 2408 requests failed, with a 502 |
+
+That one had been taken by Caddy just before a canary began, and the file with its address
+was removed 28 milliseconds later, before it was read. Such files now stay for a while.
+`TestCaddyFollowsCopiesWithoutAReload` goes back and forth between the two kinds of
+configuration, which finds this with a real Caddy.
+
 ### Beside K3s on a real server
 
 A small server that already ran a K3s node, set up with `scripts/install-beside.sh`. One
