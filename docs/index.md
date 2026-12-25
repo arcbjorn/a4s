@@ -46,7 +46,7 @@ When documents disagree, use this order:
 
 This distinction matters because a4s is an early spike. Some architecture
 sections intentionally describe components that do not exist yet, such as
-multi-server consensus, canary rollout, and a Git source adapter.
+multi-server consensus.
 
 ## Maintainer checklist
 
