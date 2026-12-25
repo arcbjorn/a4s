@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
+	"github.com/arcbjorn/a4s/internal/secretfile"
 )
 
 type Runtime interface {
@@ -96,7 +97,10 @@ type Dispatcher struct {
 	// Jobs starts the copies that run once. A node without it refuses them,
 	// because it would restart a job that has finished.
 	Jobs *Jobs
-	mu   sync.Mutex
+	// Files keeps the encrypted files that come along with actions, so that the node can
+	// open them again without the server. Nil means this node takes none.
+	Files *secretfile.Store
+	mu    sync.Mutex
 	// leases records the last accepted lease per target so the node can refuse
 	// an envelope that contradicts a live claim. Guarded by mu.
 	leases map[string]heldLease
@@ -162,6 +166,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, signed SignedAction) (Dispatc
 	if err := d.narrowDesired(envelope.Action); err != nil {
 		return DispatchResult{}, err
 	}
+	if err := d.keepFile(envelope.Action, signed.File); err != nil {
+		return DispatchResult{}, err
+	}
 	evidence, err := d.execute(ctx, envelope.Action)
 	if err != nil {
 		return DispatchResult{}, err
@@ -188,6 +195,22 @@ func (d *Dispatcher) Dispatch(ctx context.Context, signed SignedAction) (Dispatc
 		return DispatchResult{}, err
 	}
 	return result, nil
+}
+
+// keepFile stores the encrypted file that came along with an action, if it is the one the
+// action names.
+func (d *Dispatcher) keepFile(action control.Action, file []byte) error {
+	if len(file) == 0 {
+		return nil
+	}
+	if action.Secret == nil || control.SecretFileVersion(file) != action.Secret.Version {
+		return fmt.Errorf("action %q came with another file than it names", action.ID)
+	}
+	if d.Files == nil {
+		return fmt.Errorf("this node takes no secret files")
+	}
+	_, err := d.Files.Put(file)
+	return err
 }
 
 // execute runs one authorized action. A start goes by the node's record.
