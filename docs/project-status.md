@@ -321,7 +321,12 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   bare repository and submits every goal document it finds through the same
   admission path as the operator API. Nothing is checked out, so a repository
   cannot write a working tree onto the control plane, and one malformed document
-  is reported without stopping the rest of the repository from converging.
+  is reported without stopping the rest of the repository from converging. A goal
+  whose file is deleted ends: its route and copies are taken away, its volumes stay.
+- Goals that follow an image registry, by tag or by release. A node looks up what
+  the registry has and whether it could run it. The server puts a new image on
+  trial, keeps it once the goal was met for the whole of it, and goes back by itself
+  otherwise. Every image that ran is a digest in history.
 
 ### Operator introspection
 
@@ -587,9 +592,14 @@ The following defects remain open after December maintenance. See the
   the shared anchor.
 - The best-effort Go history helpers omit read errors. The operator API uses
   checked reads.
-- The git source accepts a ref that moved backward. Deleting a goal file does
-  not withdraw the goal, which takes `a4s withdraw`, and a goal withdrawn while
-  its file remains comes back with the next commit.
+- The git source accepts a ref that moved backward. A goal withdrawn while its
+  file remains comes back with the next commit.
+- A goal whose `id` changes in the repository is taken away and started anew, so
+  its app is gone for a moment.
+- A trial of a new image sees what readiness sees. An app that answers its check
+  and does the rest wrong passes.
+- One node is asked whether an image has a part for its processor. If the nodes of
+  a workload differ, the others may find out only in the trial.
 
 ### Node
 
