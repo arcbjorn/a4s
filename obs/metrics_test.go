@@ -83,6 +83,35 @@ func TestTextRendersExpositionFormat(t *testing.T) {
 	}
 }
 
+// A gauge with a value for each goal is replaced as a whole. One that was withdrawn
+// would otherwise be reported for ever as it was last seen.
+func TestLabelledGaugesAreReplacedAsAWhole(t *testing.T) {
+	metrics := NewMetrics()
+	values := map[string]int64{"web": 1, "api": 0}
+	metrics.SetGauges("a4s_goal_met", "goal", values)
+	values["web"] = 7
+	want := "# TYPE a4s_goal_met gauge\na4s_goal_met{goal=\"api\"} 0\na4s_goal_met{goal=\"web\"} 1\n"
+	if text := metrics.Text(); !strings.HasSuffix(text, want) {
+		t.Fatalf("want it to end with\n%s\ngot\n%s", want, text)
+	}
+	metrics.SetGauges("a4s_goal_met", "goal", map[string]int64{"api": 1})
+	if text := metrics.Text(); strings.Contains(text, "web") || !strings.Contains(text, `{goal="api"} 1`) {
+		t.Fatalf("after web is gone:\n%s", text)
+	}
+	metrics.SetGauges("a4s_goal_met", "goal", nil)
+	if text := metrics.Text(); strings.Contains(text, "a4s_goal_met") {
+		t.Fatalf("a gauge without values:\n%s", text)
+	}
+}
+
+func TestLabelValuesAreEscaped(t *testing.T) {
+	metrics := NewMetrics()
+	metrics.SetGauges("a4s_test", "goal", map[string]int64{"a\"} 1\nforged\\": 1})
+	if text := metrics.Text(); !strings.HasSuffix(text, `a4s_test{goal="a\"} 1\nforged\\"} 1`+"\n") {
+		t.Fatalf("got\n%s", text)
+	}
+}
+
 func TestUptimeAdvances(t *testing.T) {
 	clock := time.Now()
 	metrics := newMetricsAt(func() time.Time { return clock })
@@ -99,6 +128,8 @@ func TestNilMetricsAreSafe(t *testing.T) {
 	var metrics *Metrics
 	metrics.Count("ignored")
 	metrics.SetGauge("ignored", 1)
+	metrics.SetGauges("ignored", "goal", map[string]int64{"web": 1})
+	_ = metrics.Text()
 	if snapshot := metrics.Snapshot(); len(snapshot.Counters) != 0 {
 		t.Fatal("nil registry produced counters")
 	}
@@ -113,7 +144,8 @@ func TestConcurrentUpdatesAreSafe(t *testing.T) {
 			defer group.Done()
 			metrics.Count("a4s_test_total")
 			metrics.SetGauge("a4s_nodes", 1)
-			_ = metrics.Snapshot()
+			metrics.SetGauges("a4s_goal_met", "goal", map[string]int64{"web": 1})
+			_ = metrics.Text()
 		}()
 	}
 	group.Wait()
