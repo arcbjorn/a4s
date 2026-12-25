@@ -1,6 +1,8 @@
 package obs
 
 import (
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -25,5 +27,20 @@ func (b *textBuilder) metric(name, kind string, value float64) {
 	b.out.WriteString(strconv.FormatFloat(value, 'g', -1, 64))
 	b.out.WriteString("\n")
 }
+
+// family writes a gauge that has one value for each label value, in a stable order.
+func (b *textBuilder) family(name, kind string, family family) {
+	if len(family.values) == 0 {
+		return
+	}
+	b.out.WriteString("# TYPE " + name + " " + kind + "\n")
+	for _, value := range slices.Sorted(maps.Keys(family.values)) {
+		b.out.WriteString(name + "{" + family.label + "=\"" + labelEscaper.Replace(value) + "\"} " +
+			strconv.FormatInt(family.values[value], 10) + "\n")
+	}
+}
+
+// labelEscaper escapes what would end a label value early.
+var labelEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
 
 func (b *textBuilder) String() string { return b.out.String() }
