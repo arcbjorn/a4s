@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
+	"github.com/arcbjorn/a4s/internal/secretfile"
 	a4snode "github.com/arcbjorn/a4s/node"
 	"github.com/arcbjorn/a4s/obs"
 )
@@ -57,6 +58,8 @@ func (c *cli) runNode(args []string) error {
 	backupRoot := flags.String("backup-root", "", "off-host path for snapshot backups (empty disables backup)")
 	secretDir := flags.String("secret-dir", "/var/lib/a4s/secrets", "directory of sealed secrets for this node")
 	secretRoot := flags.String("secret-root", "/run/a4s/secrets", "tmpfs directory for decrypted material")
+	sopsCommand := flags.String("sops", "sops", "sops program, which opens encrypted secret files")
+	ageKey := flags.String("age-key", "/var/lib/a4s/age-key.txt", "age key that secret files are encrypted for; made if it is missing")
 	gatewayAdmin := flags.String("gateway-admin", "", "Caddy admin API address (empty disables the gateway)")
 	routeState := flags.String("route-state", "/var/lib/a4s/routes.json", "published routes kept across a restart")
 	gatewayUpstreams := flags.String("gateway-upstreams", "", "directory for the addresses of copies, readable by Caddy 2.8 or later, so that replacing a copy does not reload it (empty keeps them in its configuration)")
@@ -118,10 +121,22 @@ func (c *cli) runNode(args []string) error {
 		if err != nil {
 			return err
 		}
-		broker, err = a4snode.NewFileBroker(*secretDir, *nodeID, identityKey)
+		files, err := a4snode.NewFileBroker(*secretDir, *nodeID, identityKey)
 		if err != nil {
 			return err
 		}
+		files.Sops = &a4snode.SopsFiles{
+			Files: secretfile.Store{Dir: *secretDir}, Command: *sopsCommand, KeyFile: *ageKey,
+		}
+		made, err := a4snode.EnsureAgeKey(*ageKey)
+		if err != nil {
+			return err
+		}
+		if made {
+			logger.Info("made an age key; its public key is in the file, for encrypting secrets for this node",
+				slog.String("file", *ageKey))
+		}
+		broker = files
 	} else if *registryLogins != "" {
 		return fmt.Errorf("registry-logins needs identity-key, which opens the sealed logins")
 	}
@@ -142,6 +157,9 @@ func (c *cli) runNode(args []string) error {
 	}
 	defer runtime.Close()
 	runtime.FileRoot = *fileRoot
+	if runtime.Starter, err = a4snode.FindStarter(); err != nil {
+		logger.Warn("containers cannot get secrets as environment variables", slog.Any("error", err))
+	}
 	runtime.Nameservers = containerNameservers
 	if len(containerNameservers) == 0 {
 		logger.Warn("containers get no resolver: the host has none they can reach")
@@ -388,6 +406,7 @@ func (c *cli) runNode(args []string) error {
 		Ledger:      ledger,
 		Desired:     desired,
 		Jobs:        jobs,
+		Files:       &secretfile.Store{Dir: *secretDir},
 		Now:         time.Now,
 		IdentityKey: identityKey,
 	}
