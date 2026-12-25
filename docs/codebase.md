@@ -64,6 +64,8 @@ containerd, networking implementations, model SDKs, and transport libraries.
 | `canary.go` | Canary steps, what a hold keeps back, and endpoint traffic weights |
 | `launch.go` | How a process starts: command, arguments, environment, files, and what they may not hold |
 | `standin.go` | Updating a service that has one copy: the stand-in. And which copy gets no more requests, because it is replaced next |
+| `leaving.go` | Taking away what a goal has when it is over: when nothing is left, and what may not go yet |
+| `update.go` | Goals that follow an image registry: which image is next, its trial, and the way back |
 | `spread.go` | Failure domains and per-domain replica ceilings |
 | `disruption.go` | Cluster disruption budget and per-target failure backoff |
 | `clusterbudget.go` | Cluster-wide compute, allocation, and agent spend ceilings |
@@ -113,6 +115,8 @@ serves the authenticated operator API.
 |---|---|
 | `server.go` | Startup, log ownership, projection rebuild, reconciliation, leases |
 | `goals.go` | Durable goal submission, withdrawal, and recovery |
+| `leaving.go` | Ending the goals whose files are gone from the repository |
+| `images.go` | Asking a registry for goals with `update`, and keeping or undoing what it has |
 | `api.go` | Operator HTTP surface and the request-body limit applied before auth |
 | `apiauth.go` | Signed-envelope verification and the single-use nonce ledger |
 | `apibody.go` | Carries the pre-read body to handlers, since the signature covers its digest |
@@ -134,7 +138,7 @@ authorize anything, and a repository cannot carry an approval.
 
 | File | Responsibility |
 |---|---|
-| `git.go` | Ref polling, goal decoding, and submission through admission |
+| `git.go` | Ref polling, goal decoding, submission through admission, and which goals the repository still has |
 
 Git execution comes from `agentic-git/pkg/gitcmd`, which passes arguments as a
 slice with no shell, replaces the environment rather than inheriting it, and
@@ -208,6 +212,7 @@ The node package owns the host mutation trust boundary.
 | `files.go` | Configuration, hosts and resolver files bound into containers |
 | `logs.go` | Allocation log rotation |
 | `registry.go` | Which login belongs to which image registry |
+| `images.go` | What a registry has under a tag or among its releases, and whether this machine could run it |
 | `containerd_linux.go` | Linux containerd implementation and OCI profile |
 | `containerd_other.go` | Explicit unsupported-platform behavior |
 | `cni_linux.go` / `cni_check_linux.go` / `network.go` | Allocation addressing through CNI, called with `libcni` |
