@@ -501,13 +501,13 @@ address as `METRICS`.
 The counts of `a4s status` are there too. The reason why a goal is not met is not: it can name
 things that a reader of metrics should not see. `a4s diagnose --event-log PATH --goal ID` gives it.
 
-These conditions are worth an alert. A goal is not met for a moment in every update, so ask for
-a share of the time and not for a state:
+These conditions are worth an alert. A goal is not met for a moment in every update, and one that
+keeps crashing is met in between. So the third one counts the minutes, out of the last 20:
 
 ```promql
 up{job="a4s"} == 0
 a4s_node_connected == 0
-avg_over_time((a4s_goal_met + a4s_goal_waiting)[15m:1m]) < 0.5
+sum_over_time((1 - a4s_goal_met - a4s_goal_waiting)[20m:1m]) > 10
 time() - a4s_goals_checked_timestamp_seconds > 900
 time() - a4s_git_read_timestamp_seconds > 900
 a4s_git_rejected_files > 0
