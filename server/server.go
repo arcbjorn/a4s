@@ -80,6 +80,16 @@ type Server struct {
 	// workload may still be running, and its names and firewall rules stay as
 	// they were for as long as it does.
 	retired map[string]control.Goal
+	// leaving holds the goals whose route and copies are being taken away. They are
+	// among the goals that are driven until nothing is left.
+	leaving map[string]bool
+	// fromGit holds the goals the repository has asked for, and which end when it does
+	// not any more.
+	fromGit map[string]bool
+	// images is what is remembered about the goals that follow an image registry.
+	images map[string]*followed
+	// clock is what goals and trials are timed by, and only a test sets another one.
+	clock func() time.Time
 	// sessions is the last session seen from each node; see ObserveSessions.
 	sessions map[string]uint64
 	nodeKeys map[string]ed25519.PublicKey
@@ -169,6 +179,8 @@ func Open(config Config, agents ...control.Agent) (*Server, error) {
 		leases: control.NewLeaseManager(), maxRounds: rounds,
 		goals: make(map[string]control.Goal), suspended: make(map[string]suspendedGoal),
 		retired: make(map[string]control.Goal), sessions: make(map[string]uint64),
+		leaving: make(map[string]bool), fromGit: make(map[string]bool), images: make(map[string]*followed),
+		clock:     time.Now,
 		nodeKeys:  maps.Clone(config.NodeKeys),
 		fileGoals: make(map[string][]byte), operatorKeys: keys,
 		anchor: anchor, policy: policy, runs: control.NewRunHistory(),
@@ -234,6 +246,7 @@ func (s *Server) Goals() []control.Goal {
 func (s *Server) Reconcile(goalID string, executor control.Executor, probers ...control.Prober) error {
 	s.mu.Lock()
 	goal, ok := s.goals[goalID]
+	leaving := s.leaving[goalID]
 	s.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("goal %q was never accepted", goalID)
@@ -243,8 +256,15 @@ func (s *Server) Reconcile(goalID string, executor control.Executor, probers ...
 	}
 
 	engine := s.engine(executor, probers)
-	engine.Standing = func() error { return s.stands(goal) }
-	err := engine.Run(goal.Clone(), s.maxRounds)
+	engine.Standing = func() error { return s.stands(goal, leaving) }
+	driven := goal.Clone()
+	if leaving {
+		driven = driven.Leaving()
+	}
+	err := engine.Run(driven, s.maxRounds)
+	if err == nil && leaving {
+		err = s.gone(goal)
+	}
 	// Witness whatever history now exists, including when the run failed: the
 	// events recorded before the failure are still history worth anchoring.
 	if anchorErr := s.witnessHead(); anchorErr != nil && err == nil {
@@ -255,21 +275,29 @@ func (s *Server) Reconcile(goalID string, executor control.Executor, probers ...
 
 // stands reports how a goal changed since it was picked up to be driven. One
 // that was submitted again as it was, has not.
-func (s *Server) stands(goal control.Goal) error {
+func (s *Server) stands(goal control.Goal, leaving bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.unchanged(goal, leaving)
+}
+
+// unchanged is stands for a caller that holds the mutex.
+func (s *Server) unchanged(goal control.Goal, leaving bool) error {
 	current, driven := s.goals[goal.ID]
 	if !driven {
 		return &control.GoalChanged{GoalID: goal.ID, How: "withdrawn"}
 	}
-	if !current.Equal(goal) {
+	if !current.Equal(goal) || s.leaving[goal.ID] && !leaving {
 		return &control.GoalChanged{GoalID: goal.ID, How: "replaced"}
+	}
+	if leaving && !s.leaving[goal.ID] {
+		return &control.GoalChanged{GoalID: goal.ID, How: "brought back"}
 	}
 	return nil
 }
 
 func (s *Server) engine(executor control.Executor, probers []control.Prober) *control.Engine {
-	engine := control.NewEngineWith(executor, s.projector, s.agents...)
+	engine := control.NewEngineWith(executor, s.projector, s.agents...).WithClock(s.clock)
 	engine.Kernel = control.Kernel{Policy: s.policy}
 	engine.Leases = s.leases
 	engine.Runs = s.runs
@@ -815,6 +843,9 @@ func (s *Server) Diagnose(goalID string, diagnoser control.Diagnoser) control.Di
 func (s *Server) Plan(goalID string) (control.Plan, error) {
 	s.mu.Lock()
 	goal, ok := s.goals[goalID]
+	if s.leaving[goalID] {
+		goal = goal.Leaving()
+	}
 	s.mu.Unlock()
 	if !ok {
 		return control.Plan{}, fmt.Errorf("goal %q was never accepted", goalID)
