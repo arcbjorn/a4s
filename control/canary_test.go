@@ -93,9 +93,10 @@ func TestCanaryStepFollowsReadyProportion(t *testing.T) {
 	if got := EvaluateCanary(canaryGoal(steps...), canaryWorld(2, 2)).Step; got != 50 {
 		t.Fatalf("two of four ready authorized %d%%, want 50%%", got)
 	}
-	// Three of four is 75%: still the 50% step, since 100% is not supported.
-	if got := EvaluateCanary(canaryGoal(steps...), canaryWorld(3, 1)).Step; got != 50 {
-		t.Fatalf("three of four ready authorized %d%%, want 50%%", got)
+	// Three of four is between two steps. The last old copy takes the third it would
+	// take with one copy down, not half of everything.
+	if got := EvaluateCanary(canaryGoal(steps...), canaryWorld(3, 1)).Step; got != 67 {
+		t.Fatalf("three of four ready authorized %d%%, want 67%%", got)
 	}
 }
 
@@ -132,17 +133,23 @@ func TestCanaryHoldsEachStepForItsDuration(t *testing.T) {
 	goal := canaryGoal(10, 50, 100)
 	goal.Canary.HoldFor = Duration(2 * time.Minute)
 
-	// Two of four ready supports 50% by proportion, but nothing has been ready
-	// long enough to leave the first step.
-	fresh := readyFor(canaryWorld(2, 2), newImage, 10*time.Second)
-	if got := EvaluateCanary(goal, fresh).Step; got != 10 {
-		t.Fatalf("a canary with no elapsed hold authorized %d%%, want 10%%", got)
+	// Nothing has been ready long enough to leave the first step.
+	fresh := readyFor(canaryWorld(1, 3), newImage, 10*time.Second)
+	state := EvaluateCanary(goal, fresh)
+	if state.Step != 10 || state.Copies != 1 || state.HeldUntil.Sub(fresh.Now()) != 110*time.Second {
+		t.Fatalf("a canary with no elapsed hold is at %+v, want 10%% on one copy", state)
+	}
+	// Two of four support 50% by proportion, and that is no reason to skip the hold
+	// either. The share is what two old copies cannot carry of what three would.
+	fresh = readyFor(canaryWorld(2, 2), newImage, 10*time.Second)
+	if state := EvaluateCanary(goal, fresh); state.Step != 34 || state.Copies != 1 {
+		t.Fatalf("a canary with no elapsed hold is at %+v, want 34%%", state)
 	}
 
 	// One hold elapsed unlocks the next step, and the proportion still allows it.
 	held := readyFor(canaryWorld(2, 2), newImage, 2*time.Minute+time.Second)
-	state := EvaluateCanary(goal, held)
-	if state.Step != 50 {
+	state = EvaluateCanary(goal, held)
+	if state.Step != 50 || state.Copies != 2 {
 		t.Fatalf("an elapsed hold authorized %d%%, want 50%%", state.Step)
 	}
 	if state.HeldFor.Duration() < 2*time.Minute {
@@ -157,22 +164,17 @@ func TestCanaryHoldsEachStepForItsDuration(t *testing.T) {
 	}
 }
 
-// The hold is measured from the least-established replica, so scaling the target
-// side up starts the new step's hold rather than inheriting the previous one's.
+// One more copy starts the hold of its own step. It does not inherit the time of the
+// step before, and it does not take back that step's share either.
 func TestCanaryHoldFollowsTheNewestReplica(t *testing.T) {
 	goal := canaryGoal(10, 50, 100)
 	goal.Canary.HoldFor = Duration(2 * time.Minute)
 
 	world := readyFor(canaryWorld(2, 2), newImage, time.Hour)
-	// One target replica was replaced moments ago.
-	for _, allocation := range world.Allocations {
-		if allocation.Image == newImage {
-			allocation.ReadySince = world.Now().Add(-time.Second)
-			break
-		}
-	}
-	if got := EvaluateCanary(goal, world).Step; got != 10 {
-		t.Fatalf("a freshly added replica did not restart the hold: got %d%%", got)
+	world.Allocations["web-b"].ReadySince = world.Now().Add(-time.Second)
+	state := EvaluateCanary(goal, world)
+	if state.Step != 50 || state.Copies != 2 || state.HeldUntil.Sub(world.Now()) != 2*time.Minute-time.Second {
+		t.Fatalf("the hold of the second step is %+v", state)
 	}
 }
 
@@ -362,17 +364,30 @@ func TestCanaryHoldSurvivesReadinessRenewals(t *testing.T) {
 	if state := EvaluateCanary(goal, engine.observedWorld()); state.Step != 50 {
 		t.Fatalf("hold did not advance: %+v", state)
 	}
-	now = now.Add(DefaultReadinessTTL)
+	// A gap does not count, and what was held before it does.
+	held := EvaluateCanary(goal, engine.observedWorld()).HeldFor
+	now = now.Add(DefaultReadinessTTL + time.Minute)
 	if err := engine.refreshReadiness(goal); err != nil {
 		t.Fatal(err)
 	}
-	if state := EvaluateCanary(goal, engine.observedWorld()); state.Step != 10 || state.HeldFor != 0 {
-		t.Fatalf("gap preserved hold: %+v", state)
+	state := EvaluateCanary(goal, engine.observedWorld())
+	if state.Step != 50 || state.HeldFor < held || state.HeldFor > held+Duration(DefaultReadinessTTL) {
+		t.Fatalf("a gap after %v left %+v", held.Duration(), state)
+	}
+	now = now.Add(DefaultReadinessTTL + NodeFailureGrace)
+	if err := engine.refreshReadiness(goal); err != nil {
+		t.Fatal(err)
+	}
+	if state := EvaluateCanary(goal, engine.observedWorld()); state.Copies != 1 || state.HeldFor != 0 {
+		t.Fatalf("a long gap preserved the hold: %+v", state)
 	}
 }
 
 func TestSmallCanaryShareAcrossManyEndpoints(t *testing.T) {
 	goal, world := canaryGoal(1, 100), canaryWorld(3, 1)
+	goal.Canary.HoldFor = Duration(time.Hour)
+	// There was one copy before, and the count was raised with the new version.
+	world.Allocations["web-d"].Replica = 0
 	endpoints := BuildDirectory(world, map[string]int{"web": 8080})["web"].Endpoints
 	weighted := WeightEndpoints(goal, world, endpoints)
 	total, target := 0, 0
@@ -387,5 +402,103 @@ func TestSmallCanaryShareAcrossManyEndpoints(t *testing.T) {
 	}
 	if len(weighted) != 4 || target*100 != total {
 		t.Fatalf("wanted 1 percent on three new endpoints: %+v", weighted)
+	}
+}
+
+// A step has as many copies as its share needs, and one copy stays on the old
+// version until the last one.
+func TestCopiesOfACanaryStep(t *testing.T) {
+	for _, c := range []struct{ step, replicas, want int }{
+		{1, 2, 1}, {50, 2, 1}, {99, 2, 1}, {100, 2, 2}, {10, 4, 1}, {25, 4, 1}, {26, 4, 2},
+		{50, 3, 2}, {90, 4, 3}, {100, 4, 4}, {10, 10, 1}, {11, 10, 2}, {50, 10, 5},
+	} {
+		if got := copiesFor(c.step, c.replicas); got != c.want {
+			t.Errorf("%d%% of %d copies: got %d, want %d", c.step, c.replicas, got, c.want)
+		}
+	}
+}
+
+// Steps that need the same number of copies are held one after the other.
+func TestCanaryStepsOnTheSameCopyAreHeldInTurn(t *testing.T) {
+	goal := canaryGoal(5, 10, 25, 100)
+	goal.Canary.HoldFor = Duration(time.Minute)
+	for age, want := range map[time.Duration]struct{ step, copies int }{
+		0: {5, 1}, 59 * time.Second: {5, 1}, time.Minute: {10, 1}, 2 * time.Minute: {25, 1},
+		179 * time.Second: {25, 1}, 3 * time.Minute: {25, 4}, time.Hour: {25, 4},
+	} {
+		state := EvaluateCanary(goal, readyFor(canaryWorld(1, 3), newImage, age))
+		if state.Step != want.step || state.Copies != want.copies || state.HeldUntil.IsZero() != (want.copies == 4) {
+			t.Errorf("after %v: %+v, want %+v", age, state, want)
+		}
+	}
+}
+
+// The version that was there first is not a canary, however short a time it has been
+// known to be ready.
+func TestGoingBackIsNoCanary(t *testing.T) {
+	goal := canaryGoal(10, 50, 100)
+	goal.Canary.HoldFor = Duration(time.Hour)
+	for ready, want := range map[int]int{3: 100, 2: 66, 1: 33} {
+		world := readyFor(canaryWorld(ready, 4-ready), newImage, time.Second)
+		if step := EvaluateCanary(goal, world).Step; step == want {
+			t.Fatalf("a new version on %d copies was given %d%%", ready, step)
+		}
+		for _, allocation := range world.Allocations {
+			allocation.CreatedAt = world.Now().Add(-time.Hour)
+		}
+		world.Allocations["web-a"].CreatedAt = world.Now().Add(-2 * time.Hour)
+		state := EvaluateCanary(goal, world)
+		if state.Step != want || state.Copies != 4 {
+			t.Fatalf("the first version on %d copies: %+v, want %d%%", ready, state, want)
+		}
+		if ready == 3 {
+			// It cannot be stopped without an approval, and gets none all the same.
+			world.Allocations["web-d"].Stateful = true
+			snapshot := BuildWeightedRouteSnapshots(world, map[string]int{"web": 8080}, []Goal{goal})[0]
+			if len(snapshot.Endpoints) != 3 || snapshot.Weighted != nil {
+				t.Fatalf("the version nobody wants still gets requests: %+v", snapshot)
+			}
+		}
+	}
+}
+
+// The server renders a goal as it was accepted, the kernel as it is rolled back. A
+// gateway must be given the same for both, and the version that failed as little as
+// possible.
+func TestRouteOfARollbackIsTheSameForAll(t *testing.T) {
+	for failed := 1; failed <= 3; failed++ {
+		goal, world := canaryGoal(10, 50, 100), canaryWorld(failed, 4-failed)
+		goal.Canary.HoldFor = Duration(time.Hour)
+		world.KnownGood = map[string]string{"web": oldImage}
+		approveRollback(&world, goal.ID, newImage, oldImage)
+		effective, _, compensating := CompensatedGoal(goal, world)
+		if !compensating {
+			t.Fatal("the rollback does not apply")
+		}
+		ports := map[string]int{"web": 8080}
+		accepted := BuildWeightedRouteSnapshots(world, ports, []Goal{goal})[0]
+		if rolledBack := BuildWeightedRouteSnapshots(world, ports, []Goal{effective})[0]; accepted.Fingerprint() != rolledBack.Fingerprint() {
+			t.Fatalf("%d failed: %+v, rolled back %+v", failed, accepted, rolledBack)
+		}
+		if failed == 1 && len(accepted.Endpoints) != 3 {
+			t.Fatalf("the version that failed still gets requests: %+v", accepted)
+		}
+	}
+}
+
+// A copy that does not serve waits for the hold like the others, unless too few do.
+func TestHoldDoesNotKeepAServiceShortOfCopies(t *testing.T) {
+	goal, world := canaryGoal(10, 50, 100), canaryWorld(1, 3)
+	goal.Canary.HoldFor = Duration(time.Hour)
+	world.Allocations["web-b"].Ready = false
+	if err := checkHeld(goal, world, world.Allocations["web-b"]); err == nil {
+		t.Fatal("one copy down is what a rollout copes with, and it ended the hold")
+	}
+	world.Allocations["web-c"].Ready = false
+	if err := checkHeld(goal, world, world.Allocations["web-b"]); err != nil {
+		t.Fatalf("two copies are down: %v", err)
+	}
+	if err := checkHeld(goal, world, world.Allocations["web-d"]); err == nil {
+		t.Fatal("a copy that serves went along with the broken ones")
 	}
 }
