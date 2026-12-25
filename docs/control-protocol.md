@@ -667,6 +667,31 @@ also keeps them while it cannot be stopped: a stateful one without an approval, 
 a version that crashed, or when no node could filter its successor. A node that is
 being emptied gives up its copies in the same order.
 
+#### Holding a canary
+
+A goal with a `canary` replaces its copies in steps when its image changes. Other
+changes, such as settings or files, are rolled out without one.
+
+- A step of `s` percent runs on that share of the replicas, rounded up. At least one
+  replica stays on the old version until the last step.
+- A step begins once its copies are ready and the hold of the step before is over. Only
+  after its own `hold_for` is the next old copy replaced. With the steps 10, 50 and 100
+  that makes two holds.
+- The kernel refuses to stop an old copy before that, whoever proposes it. The goal
+  counts as held back until a given time, not as stuck.
+- A new copy that is found not to serve starts its hold again, and nothing else is
+  replaced meanwhile. A time in which nobody measured does not count and takes nothing
+  back, unless it is five minutes or more.
+- Not held are copies on a node an operator cordons, copies beyond the replica count, and
+  copies that do not serve while the service is short of ready ones.
+- Neither is the way back: to the version whose copies were created first, or to the
+  image of an approved rollback. That one gets as many requests as its copies can carry,
+  at once.
+
+The share is that of the step, with one limit. A copy is not given more than it would get
+with one replica missing. So the new version gets more than its step when too few old
+copies are left for the rest, such as between two steps, and less while it has too few.
+
 Node behavior:
 
 - Signal the task, wait up to the kill deadline, then kill it.
@@ -974,7 +999,8 @@ version the renewal is recorded, which keeps `ReadySince` continuous across long
 canary holds and across a restart. Otherwise only the expiry in the live
 projection moves, without a record or a new revision, and a restarted server
 measures every goal's workloads before it acts on any. A gap through expiry
-resets the hold.
+moves `ReadySince` on by its length. One of five minutes or more, or a measurement
+that finds the copy down, starts it again.
 Canary endpoint weights are relative integers. Both version groups scale by
 the same factor when a share is smaller than its endpoint count.
 
