@@ -223,6 +223,34 @@ A host firewall has to let containers reach the service subnet, and the other no
 reach the gateway port. See
 [start the node](operations.md#start-the-node).
 
+## Copies on other nodes
+
+The gateway of a node forwards to copies on other nodes the same way. For each of them
+the node opens a socket, which Caddy connects to as if the copy were there:
+
+```text
+visitor -> Caddy -> /run/a4s-gateway/copy-....sock -> TLS -> other node -> container
+```
+
+- The node with the copy lets the gateway of another node in only if the server told it
+  that this gateway serves a route to the workload, and only to the copy that is named
+  and on the port it serves on. Network policy is not asked, as it is not for the
+  gateway on the copy's own node.
+- If the copy or its node does not answer, the gateway's node asks the next copy of the
+  route, on whatever node. Nothing of the request was read by then, so that holds for
+  every method. A request that was already with a copy that is lost is not repeated,
+  except by Caddy where that is safe, as for a GET.
+- A node that is silent is noticed after about five seconds. For 15 seconds the others
+  are asked first, and then one request tries it again.
+- Requests are shared out equally, so each one that goes to another node takes a round
+  trip longer, and its first one two. Where nodes are far apart, `allowed_nodes` or
+  `required_labels` keep the copies near the gateway.
+- Restarting `a4s node` on either side ends the requests that are being carried. While
+  it is away on the gateway's node, only copies there are reached.
+
+The sockets are in the directory of `--gateway-upstreams`, and in `/run/a4s-gateway`
+without it. Caddy has to see that directory and to be allowed Unix sockets.
+
 ## Network policy
 
 The rules of an allocation are in its own network namespace, in the table
