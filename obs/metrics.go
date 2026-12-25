@@ -2,6 +2,7 @@ package obs
 
 import (
 	"maps"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -17,8 +18,15 @@ type Metrics struct {
 	mu       sync.Mutex
 	counters map[string]uint64
 	gauges   map[string]int64
+	families map[string]family
 	started  time.Time
 	now      func() time.Time
+}
+
+// family is one gauge that has a value for each of several things, such as goals.
+type family struct {
+	label  string
+	values map[string]int64
 }
 
 // NewMetrics builds an empty registry.
@@ -30,6 +38,7 @@ func newMetricsAt(now func() time.Time) *Metrics {
 	return &Metrics{
 		counters: make(map[string]uint64),
 		gauges:   make(map[string]int64),
+		families: make(map[string]family),
 		started:  now(),
 		now:      now,
 	}
@@ -56,6 +65,21 @@ func (m *Metrics) SetGauge(name string, value int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.gauges[name] = value
+}
+
+// SetGauges records the values of a gauge that has one for each of several things, told
+// apart by a label. They replace all it had: a goal that was withdrawn must not go on
+// being reported as it was last seen.
+//
+// The label's values have to come from what the control plane holds, never from a caller
+// or a message, so that the number of series stays bounded and nothing secret gets in.
+func (m *Metrics) SetGauges(name, label string, values map[string]int64) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.families[name] = family{label: label, values: maps.Clone(values)}
 }
 
 // CountRequest records an operator API request outcome. Outcomes are a small
@@ -114,5 +138,13 @@ func (m *Metrics) Text() string {
 		builder.metric(name, "gauge", float64(snapshot.Gauges[name]))
 	}
 	builder.metric("a4s_uptime_seconds", "gauge", snapshot.UptimeSeconds)
+
+	if m != nil {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		for _, name := range slices.Sorted(maps.Keys(m.families)) {
+			builder.family(name, "gauge", m.families[name])
+		}
+	}
 	return builder.String()
 }
