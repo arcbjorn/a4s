@@ -410,18 +410,42 @@ Secret values must never appear in:
   plain text forever, and containerd keeps the environment on disk. Validation
   refuses the obvious cases, which catches mistakes and not intent.
 
-This is implemented. `SecretRef` carries a name, version, and mount path, and
-has no field capable of holding a value: a struct with nowhere to put a secret
-cannot leak one however it is serialized, logged, or handed to a model.
+This is implemented. `SecretRef` carries a name, version, mount path, and the names of
+keys and variables, and has no field capable of holding a value: a struct with nowhere to
+put a secret cannot leak one however it is serialized, logged, or handed to a model.
 
-Material is sealed to a node's X25519 key, derived from the Ed25519 identity it
-already uses for enrollment, so an operator manages one key per node. The
-control plane distributes material it cannot itself read, and a stolen sealed
-file is useless without that node's key. Name, version, and node are bound into
-the ciphertext, so a renamed file cannot impersonate another secret. `a4s seal`
-performs this encryption; it reads the material from a file rather than an
-argument, because a command line is visible in shell history and process
-listings.
+Values are in files that sops encrypted with age, a format and two programs that others
+maintain and review. A4s adds nothing of its own to the encryption:
+
+- Each node makes its own age key at its first start and never sends it anywhere. The key
+  is a post-quantum one, because an encrypted file in git can be copied today and opened
+  in twenty years. Encrypt each file for the nodes that run the workload and for one
+  recovery key that is kept offline.
+- The server stores the encrypted files and passes them on, and has no key for any of
+  them. Whoever takes over the server or a standby gets no value out of them.
+- A goal pins the digest of the file. This matters: sops proves that a file was not
+  changed, not who made it, and anybody who has a node's public key can make one. So the
+  authority over a secret is the authority over the goal.
+- `a4s secret`, the server, and git ingestion refuse a file that sops did not encrypt.
+  The CLI does so before anything is sent. A file in plain text that was already committed
+  is reported and not used, but it is in the history of git then, and has to be treated as
+  lost.
+- sops runs on the node with an empty environment but for the path of the key, and in a
+  network namespace without a network. A file can name a key service at any address, and
+  sops would ask it.
+- An error names the file, the key that is missing, or the exit code. It repeats nothing
+  that sops says or that a file holds.
+
+A secret as an environment variable is a concession to applications that read nothing else.
+The value stays out of the event log and out of containerd's files, because the node's own
+program sets it inside of the container just before it becomes the process. After that it is
+an environment like any other: every process of the container can read it, and an application
+that prints its environment in an error prints the secret. Prefer a file.
+
+The older way still works: material sealed with `a4s seal` to a node's X25519 key, which is
+derived from the Ed25519 identity it enrolls with. Name, version, and node are bound into the
+ciphertext, so a renamed file cannot impersonate another secret. That key is not a
+post-quantum one, so use it for nothing new.
 
 The node decrypts into a tmpfs directory that only root may enter, and binds the
 file read-only, `nosuid`, `nodev`, `noexec` into the container. The file itself
@@ -429,7 +453,7 @@ has mode `0444`: containers run without the capability to override file
 permissions, so an image with its own user could not read a file of root's.
 Every process in the container can read it, and no other user of the host can
 reach it. Deleting an allocation removes
-its material. Evidence reports the name, version, and mount path only.
+its material. Evidence reports the name, version, and where it is mounted only.
 
 `SecretMaterial` refuses to marshal and renders as `[redacted]` under every
 formatting verb, so a debug print or wrapped error cannot expose it. Decryption
@@ -440,13 +464,16 @@ every serialized artifact — goal, world, events, plan, explanation, diagnosis 
 for the value. That catches a future field that carries material, not just
 today's paths.
 
-The login for a private image registry is a sealed secret of the node, named in
+The login for a private image registry is a secret of the node, named in
 its `--registry-logins` file and never in a goal. A goal could otherwise ask for
 an image with a login that belongs to another workload. A login that cannot be
 read fails the pull. It never falls back to an anonymous one.
 
 Remaining gaps: material is not zeroed from process memory after writing, and
-rotation replaces the allocation rather than remounting in place.
+rotation replaces the allocation rather than remounting in place. Files that no goal names
+any more stay on the server and the nodes, encrypted. A node that was ever a recipient of a
+file can open every copy of it for good, so taking a node out means to change the values,
+not only to encrypt them again.
 
 ## Model-backed agent policy
 
