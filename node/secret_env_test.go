@@ -23,6 +23,8 @@ func TestSecretsBecomeTheEnvironment(t *testing.T) {
 	}
 	write("db", `{"DB_PASSWORD":"hunter2\nsecond line","MODE":"secret"}`)
 	write("api", `{"API_TOKEN":"a=b"}`)
+	// Put there from inside of the container. The node did not name it.
+	write("more", `{"LD_PRELOAD":"/tmp/x.so"}`)
 	t.Setenv("MODE", "from the image")
 	t.Setenv("KEPT", "yes")
 
@@ -32,7 +34,7 @@ func TestSecretsBecomeTheEnvironment(t *testing.T) {
 		program, arguments, environment = path, args, env
 		return nil
 	}
-	if err := startProcess(dir, []string{"sh", "-c", "exit 0"}, become); err != nil {
+	if err := startProcess(dir, []string{"db,api", "sh", "-c", "exit 0"}, become); err != nil {
 		t.Fatal(err)
 	}
 	if filepath.Base(program) != "sh" || !filepath.IsAbs(program) || !slices.Equal(arguments, []string{"sh", "-c", "exit 0"}) {
@@ -48,22 +50,26 @@ func TestSecretsBecomeTheEnvironment(t *testing.T) {
 		t.Errorf("MODE is set %d times", n)
 	}
 
+	if slices.ContainsFunc(environment, func(v string) bool { return strings.HasPrefix(v, "LD_PRELOAD=") }) {
+		t.Error("a file that the node did not name is read")
+	}
+
 	never := func(string, []string, []string) error { t.Error("started"); return nil }
-	if err := startProcess(dir, nil, never); err == nil {
+	if startProcess(dir, nil, never) == nil || startProcess(dir, []string{"db"}, never) == nil {
 		t.Error("no program is no error")
 	}
-	if err := startProcess(dir, []string{"no-such-program"}, never); err == nil {
+	if err := startProcess(dir, []string{"db", "no-such-program"}, never); err == nil {
 		t.Error("a missing program is no error")
 	}
-	if err := startProcess(filepath.Join(dir, "nowhere"), []string{"sh"}, never); err == nil {
+	if err := startProcess(dir, []string{"db,nowhere", "sh"}, never); err == nil {
 		t.Error("missing secrets are no error")
 	}
 	refused := func(string, []string, []string) error { return errors.New("exec format error") }
-	if err := startProcess(dir, []string{"sh"}, refused); err == nil || !strings.Contains(err.Error(), "exec format error") {
+	if err := startProcess(dir, []string{"db", "sh"}, refused); err == nil || !strings.Contains(err.Error(), "exec format error") {
 		t.Error(err)
 	}
 	write("broken", `{"A":"hunter2`)
-	if err := startProcess(dir, []string{"sh"}, never); err == nil || strings.Contains(err.Error(), "hunter2") {
+	if err := startProcess(dir, []string{"broken", "sh"}, never); err == nil || strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("got %v", err)
 	}
 }
