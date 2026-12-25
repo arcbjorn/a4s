@@ -133,7 +133,11 @@ func snapshotRoute(world World, ports map[string]int, goal *Goal, route Route) R
 	}
 	serving := world
 	if goal != nil {
-		serving = withoutSuperseded(world, *goal)
+		// A goal is rendered as it was accepted and as it is rolled back, and the
+		// gateway must be given the same either way.
+		effective, _, _ := CompensatedGoal(*goal, world)
+		goal = &effective
+		serving = withoutSuperseded(world, effective)
 	}
 	for _, endpoint := range BuildDirectory(serving, ports)[route.Workload].Endpoints {
 		if route.Node == "" || endpoint.Node == route.Node {
@@ -144,7 +148,15 @@ func snapshotRoute(world World, ports map[string]int, goal *Goal, route Route) R
 	// unchanged route must produce an identical snapshot, or the gateway would
 	// see a new config on every reconciliation.
 	if goal != nil && goal.Canary != nil {
-		if weighted := WeightEndpoints(*goal, world, snapshot.Endpoints); splitsTraffic(weighted) {
+		weighted := WeightEndpoints(*goal, serving, snapshot.Endpoints)
+		// One without a share gets no requests, also where the others share alike.
+		if len(weighted) < len(snapshot.Endpoints) {
+			snapshot.Endpoints = nil
+			for _, endpoint := range weighted {
+				snapshot.Endpoints = append(snapshot.Endpoints, endpoint.Endpoint)
+			}
+		}
+		if splitsTraffic(weighted) {
 			snapshot.Weighted = weighted
 		}
 	}
