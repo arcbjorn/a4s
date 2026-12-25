@@ -85,10 +85,14 @@ func TestPrivateRegistryLogin(t *testing.T) {
 // The program of the node starts the process, and nothing of the secrets is in the spec.
 func TestStarterComesFirst(t *testing.T) {
 	spec := &oci.Spec{Process: &specs.Process{Args: []string{"/app", "--serve"}}}
-	if err := startWithSecrets(t.Context(), nil, nil, spec); err != nil {
+	container := ContainerSpec{Starter: "/opt/a4s", SecretMounts: []SecretMountSpec{
+		{Source: "/s/db", Destination: "/run/db"},
+		{Source: "/s/web", Destination: secretEnvDir + "/web"}, {Source: "/s/api", Destination: secretEnvDir + "/api"},
+	}}
+	if err := startWithSecrets(container)(t.Context(), nil, nil, spec); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"/.a4s/start", "start-with-secrets", "/app", "--serve"}; !slices.Equal(spec.Process.Args, want) {
+	if want := []string{"/.a4s/start", "start-with-secrets", "web,api", "/app", "--serve"}; !slices.Equal(spec.Process.Args, want) {
 		t.Fatalf("starts %q", spec.Process.Args)
 	}
 	mounts := bindMounts(ContainerSpec{Starter: "/opt/a4s",
