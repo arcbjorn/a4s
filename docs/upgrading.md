@@ -201,6 +201,18 @@ the failed image. Updating the goal to the known-good image ends the rollback.
   withdrawn since. Rolling back then means to restore that backup. A log without such a
   goal can be read by both.
 
+## Secret files and blocked requests
+
+- Update every node first, then a standby, then the server. Install sops 3.12 or later on the
+  nodes that open secret files. Everything that ran before goes on without it.
+- A node makes an age key at its first start on this build, in `/var/lib/a4s/age-key.txt`
+  unless `--age-key` says otherwise. The path has to survive a reboot.
+- An older build refuses a goal with `key`, `env` or a digest in a secret, or with `block` in
+  its route. Take a [backup](#before-upgrading) right before the first such goal: once the log
+  holds one, an older build refuses the whole log with `invalid hash`, as described above.
+- Secrets sealed with `a4s seal` keep working, and nothing has to be moved.
+- `/.a4s` inside of containers belongs to a4s. A goal that mounts something there is suspended.
+
 ## Rolling back a4s itself
 
 If a new a4s build misbehaves:
