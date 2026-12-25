@@ -197,6 +197,7 @@ func TestDeadCopyIsReplacedWhileTheRouteMoves(t *testing.T) {
 	v.goal = v.goal.Clone()
 	v.goal.Route.Node = "c"
 	v.settle(t, "with both")
+	delete(v.fleet.running, CopyKey("b", "web-1"))
 	v.observe(t, Evidence{Kind: EvidenceAllocationStopped, Target: "web-1", ExpiresAt: v.clock.Add(time.Minute),
 		Observed: map[string]string{"node": v.world().Allocations["web-1"].Node, "exit_code": "1"}})
 	err := v.pass(t, 40*time.Second)
