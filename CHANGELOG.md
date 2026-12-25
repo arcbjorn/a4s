@@ -218,6 +218,29 @@ stable version and no compatibility guarantee, so everything below is under
   connected, when the goals were last driven, and whether the repository was read and what it
   had refused. [Monitoring](docs/operations.md#monitoring) has the conditions for alerts.
 
+### Images that update themselves, and deleted goals
+
+- A goal with `update` follows its image in the registry, by a tag or by the highest release.
+  The server puts a newer one on trial and keeps it once the goal was met for the whole trial.
+  Otherwise it goes back to the image from before, and tries the failed one once more after a
+  day. `a4s server --update-interval` says how often it asks.
+- The node looks the image up, with the logins it pulls with. An image of which the registry
+  has lost a part, or that has none for the node's processor, is never tried.
+- **Changed:** deleting a goal's file from the git repository stops the app. Its route goes
+  first and then its copies, and its volumes stay. It used to do nothing. Nothing ends while a
+  file in the commit cannot be read, or if the repository has no goal left at all. Read
+  [the upgrade notes](docs/upgrading.md#updates-from-a-registry-and-deleted-goal-files) before
+  the update.
+- An app with one copy keeps serving with the old image until the new one has served beside it
+  for a minute. If no node has room for both, a new image is not tried.
+- New metrics tell when a registry last answered for a goal, and whether the image it has was
+  undone.
+- New events: `goal.leaving`, and the kinds `image.updated`, `image.kept` and `image.undone` of
+  `goal.submitted`.
+- Fixed: a goal that changed while the server restarted in the middle of starting a copy was
+  blocked for good. The copy ran, the server did not know, and the node refuses to delete one
+  that runs.
+
 ### December maintenance
 
 - Build with Go 1.26.12 or later. CI and releases use Go 1.27.5. Updated the
