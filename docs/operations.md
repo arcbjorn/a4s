@@ -274,6 +274,27 @@ stays as it was last published, so remove the route from the goal first if the
 host should no longer be served. No further run of a job is started. Withdrawal does not tear down resources. Submitting
 the goal again resumes it, and another goal may take the workload over.
 
+### Goals from a git repository
+
+With `--git-remote` the server reads every goal document below `--git-path` and applies the
+ones of each new commit. The repository describes what should run, so it also decides what
+should not. **Deleting a goal's file stops the app:** its route goes first, then its copies,
+and nothing else is touched. The volumes stay, and their data with them. A copy of a workload with a
+volume is stopped only with a `destroy-stateful` approval, as in an update.
+
+- The goal is driven until nothing is left of it. If a node with a copy is away, that is once
+  it is back. `a4s diagnose` says what it waits for.
+- To let an app run on without a4s, withdraw its goal first and delete the file then.
+- Bringing the file back brings the app back, also while it is being taken away.
+- Only goals that came from the repository end like this. One that an operator submitted as
+  well, or changed since, is the repository's too.
+- Nothing ends while a goal file in the commit cannot be read, since it could be the one that
+  is missing. Nor does anything if the repository has no goal at all: that is taken for a wrong
+  path or branch. Both show as `a4s_git_rejected_files`. To stop the last app, withdraw it.
+- Another `id` is another goal. The old one is taken away first and the new one starts when
+  that is done, so the app is gone for a moment.
+- Deleting the file of a job ends the run that is going on.
+
 ### Giving a service its secrets
 
 Install [sops](https://github.com/getsops/sops/releases) 3.12 or later on every node, in the
@@ -323,6 +344,53 @@ is stopped first and the service is away for a few seconds. So is one with
 `node_loss: "wait"`, which is the setting for work that must never run twice at
 once, such as a bot that polls for its messages.
 
+### Updates from an image registry
+
+A goal with [`update`](control-protocol.md#update-fields) follows its image by itself. The
+server asks for a newer one every `--update-interval`, ten minutes unless set, through a node
+that runs the app. So it uses the logins and certificates that the node pulls with, and the
+server needs neither.
+
+```json
+"update": {"versions": "1"}
+```
+
+1. A new image is **on trial**. It is rolled out like any change, with a stand-in or a canary.
+   A stand-in takes over only after it has served for a minute, or for half the trial if that
+   is shorter. So an app with one copy that starts and soon ends is undone unnoticed.
+2. It passes once the goal has been met for the whole `trial` without interruption, ten
+   minutes unless set.
+3. It fails if the rollout gets no further for that long, if copies keep coming and going, or
+   if no copy at all has served for a minute after one had. Then the server **goes back** to
+   the image from before by itself. One interruption is forgiven, and makes the trial longer.
+4. A failed image is tried once more after 24 hours, in case the cause was the day and not the
+   image. After that only another image is. To have it tried at once, change anything else in
+   the goal's document.
+
+An image is not tried at all if
+
+- the registry has lost a part of it, or has none for the processor of the node that was asked;
+- the app has one copy that serves and no node has room for a second one. By hand such an app
+  is stopped first and is gone for a moment. By itself, a bad image would leave it gone for
+  the whole trial.
+
+The server logs that, and goes on asking. An app with one copy and `node_loss` set to `wait`
+may never run twice, so it is always stopped first, also for an image that then fails.
+
+Each step is in history with its reason:
+
+```bash
+a4s events $API --limit 200 | grep updater
+```
+
+The document in git keeps naming the image it was written with, and a commit does not take an
+update back. Change the image in it, or the tag or versions it follows, and the document wins.
+Taking `update` out of it returns to the image it names, so write the one that runs into it.
+
+A trial shows only what readiness shows. An image that answers its check and does the rest
+wrong passes. One that ends after it took over costs the requests of up to a minute, and of
+the time that the image from before takes to start.
+
 ### Updating a service that has a volume
 
 Its copy has to be stopped, let go of the volume, and be deleted before the new
@@ -342,7 +410,8 @@ while it does. Add `--revoke` to end it when the update is done.
 A goal given to `a4s server --file` is applied when the file's goal changes, not
 at every start, so it does not undo a later submission or withdrawal. Goals from
 a git source are applied on every new commit and at every start, and win over
-other changes. Remove a goal's file before withdrawing it.
+other changes. So a goal that was withdrawn comes back with the next commit unless its
+[file is gone](#goals-from-a-git-repository) by then.
 
 Each event log has a single writer. A server, standby or offline command
 opening an owned log for writing fails immediately. Keep its adjacent
@@ -492,17 +561,20 @@ address as `METRICS`.
 | Metric | Says |
 | --- | --- |
 | `a4s_goal_met{goal}` | 1 if the goal was met when it was last driven. 0 for one that is suspended |
-| `a4s_goal_waiting{goal}` | 1 while a goal that is not met waits because you wanted it to, every copy serves and the route answers: a canary holds, or a route has just moved |
+| `a4s_goal_waiting{goal}` | 1 while a goal that is not met waits because you wanted it to, every copy serves and the route answers: a canary holds, a route has just moved, or a new image is on trial |
 | `a4s_node_connected{node}` | For each node of the inventory, whether it is connected |
 | `a4s_goals_checked_timestamp_seconds` | When all goals were last driven. The values above are as old as this |
 | `a4s_git_read_timestamp_seconds` | When the repository was last read. Only with `--git-remote` |
 | `a4s_git_rejected_files` | Goal and secret files that were refused in the commit that applies |
+| `a4s_image_checked_timestamp_seconds{goal}` | When a registry last said which image it has, and nothing stood in the way of it. Only for goals with `update` |
+| `a4s_image_update_undone{goal}` | 1 if the image the registry has failed here, and the one from before runs |
 
 The counts of `a4s status` are there too. The reason why a goal is not met is not: it can name
 things that a reader of metrics should not see. `a4s diagnose --event-log PATH --goal ID` gives it.
 
 These conditions are worth an alert. A goal is not met for a moment in every update, and one that
-keeps crashing is met in between. So the third one counts the minutes, out of the last 20:
+keeps crashing is met in between. So the third one counts the minutes, out of the last 20. The last
+two concern apps that keep running, so they can wait for the morning:
 
 ```promql
 up{job="a4s"} == 0
@@ -511,6 +583,8 @@ sum_over_time((1 - a4s_goal_met - a4s_goal_waiting)[20m:1m]) > 10
 time() - a4s_goals_checked_timestamp_seconds > 900
 time() - a4s_git_read_timestamp_seconds > 900
 a4s_git_rejected_files > 0
+a4s_image_update_undone == 1
+time() - a4s_image_checked_timestamp_seconds > 86400
 ```
 
 The server cannot report that its own host is gone, nor that a site cannot be reached from
