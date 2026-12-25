@@ -14,8 +14,8 @@ import (
 //
 // Everything here is part of the goal, so it is written in plain text to a
 // durable, hash-chained log that cannot be edited afterwards. A credential
-// never belongs in it. Secrets are mounted as files, and validateLaunch refuses
-// the usual ways a value slips in here instead.
+// never belongs in it. A SecretRef names it instead, and validateLaunch refuses
+// the usual ways a value slips in here.
 type LaunchSpec struct {
 	// Command replaces the image's entrypoint. Naming one also drops the
 	// image's default arguments, which were written for the entrypoint it
@@ -142,7 +142,7 @@ func validateLaunch(l LaunchSpec) error {
 		names[variable.Name] = true
 		if namesCredential(variable.Name) && variable.Value != "" {
 			return fmt.Errorf("env %q looks like a credential, and goals are kept in plain text; "+
-				"mount it as a secret and pass the path, for example in %s_FILE",
+				"name it in the env of a secret, or mount that and pass the path, for example in %s_FILE",
 				variable.Name, variable.Name)
 		}
 		if err := plainText(variable.Value); err != nil {
@@ -241,6 +241,9 @@ func validateMountPaths(w WorkloadSpec) error {
 	owner := make(map[string]string)
 	claim := func(name, what string) error {
 		name = path.Clean(name)
+		if reservedForNode(name) {
+			return fmt.Errorf("%s is mounted at %q, which belongs to a4s", what, name)
+		}
 		if other, taken := owner[name]; taken {
 			return fmt.Errorf("%s and %s share mount path %q", other, what, name)
 		}
@@ -253,6 +256,9 @@ func validateMountPaths(w WorkloadSpec) error {
 		}
 	}
 	for _, ref := range w.Secrets {
+		if len(ref.Env) > 0 {
+			continue
+		}
 		if err := claim(ref.MountPath, fmt.Sprintf("secret %q", ref.Name)); err != nil {
 			return err
 		}
