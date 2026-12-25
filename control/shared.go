@@ -160,6 +160,7 @@ func (w World) ServiceZone(node string) ServiceZone { return zoneFor(w, w.goals,
 // A node that had rules and has connected again since is not one of them: it is
 // sent the rules at once, and a name must not vanish with every reconnect.
 func zoneFor(world World, goals []Goal, node string) ServiceZone {
+	gateways := gatewaysTo(world, node)
 	world = withoutSuperseded(world, goals...)
 	policed := make(map[string]bool)
 	for _, goal := range goals {
@@ -176,7 +177,9 @@ func zoneFor(world World, goals []Goal, node string) ServiceZone {
 		named[id] = allocation
 	}
 	world.Allocations = named
-	return BuildServiceZone(world, WorkloadPorts(goals), node)
+	zone := BuildServiceZone(world, WorkloadPorts(goals), node)
+	zone.Gateways = gateways
+	return zone
 }
 
 // lapsing reports whether a running copy of a workload was last measured
