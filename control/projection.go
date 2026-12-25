@@ -183,7 +183,7 @@ func projectInto(world *World, evidence Evidence) error {
 			Replica: observedInt(evidence, "replica"), Node: node.ID,
 			Image: evidence.Observed["image"], Resources: resources,
 			Port: observedInt(evidence, "port"), Launch: evidence.Observed["launch"],
-			Phase: AllocationCreated, Budget: budget,
+			Phase: AllocationCreated, Budget: budget, CreatedAt: evidence.ObservedAt,
 		}
 		world.Allocations[evidence.Target] = allocation
 		if !terms.Slot.IsZero() {
@@ -958,23 +958,30 @@ func observedBudget(evidence Evidence) Budget {
 // the node measures, not in what readiness means to the world, and keeping one
 // implementation is what stops the two from drifting apart.
 //
-// ReadySince is restarted whenever readiness lapses rather than accumulated, so
-// a consumer asking how long an allocation has been healthy gets the length of
-// the current run and not the sum of several interrupted ones.
+// ReadySince is restarted when a copy is found not to serve, so a consumer asking
+// how long an allocation has been healthy gets the length of the current run and
+// not the sum of several interrupted ones.
+//
+// A time in which nobody looked is no part of it either, but it does not take back
+// what was measured before: any slow action keeps the next look waiting, for
+// another service too, and a canary on a busy cluster would start over for ever.
+// So ReadySince moves on by the length of the gap. One as long as it takes to give a
+// node up says nothing about the run any more.
 func applyReadiness(world *World, allocation *Allocation, evidence Evidence) {
 	ready := evidence.Observed["ready"] == "true"
-	// Readiness lapsed if it was never held, or if the previous observation had
-	// already expired by the time this one was made. An expiry that has run out
-	// is a gap in measurement, which is exactly what must not be counted as
-	// continuous health.
-	lapsed := !allocation.Ready ||
-		(!allocation.ReadyExpiresAt.IsZero() &&
-			!evidence.ObservedAt.Before(allocation.ReadyExpiresAt))
+	// An observation that had already expired by the time this one was made leaves a
+	// gap, which is exactly what must not be counted as health.
+	var gap time.Duration
+	if !allocation.ReadyExpiresAt.IsZero() {
+		gap = max(0, evidence.ObservedAt.Sub(allocation.ReadyExpiresAt))
+	}
 	switch {
 	case !ready:
 		allocation.ReadySince = time.Time{}
-	case lapsed || allocation.ReadySince.IsZero():
+	case !allocation.Ready || allocation.ReadySince.IsZero() || gap >= NodeFailureGrace:
 		allocation.ReadySince = evidence.ObservedAt
+	default:
+		allocation.ReadySince = allocation.ReadySince.Add(gap)
 	}
 
 	allocation.Ready = ready
