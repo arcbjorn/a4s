@@ -98,7 +98,9 @@ func (u *upstreamFiles) dials(snapshot control.RouteSnapshot) ([]string, error) 
 
 // wanted is the content of every file. Slots beyond the number of copies repeat
 // them, so each leads somewhere.
-func (u *upstreamFiles) wanted(snapshots []control.RouteSnapshot) (map[string]string, error) {
+func (u *upstreamFiles) wanted(snapshots []control.RouteSnapshot,
+	dial func(control.RouteSnapshot, control.Endpoint) string) (map[string]string, error) {
+
 	files := map[string]string{}
 	if u == nil {
 		return files, nil
@@ -112,7 +114,7 @@ func (u *upstreamFiles) wanted(snapshots []control.RouteSnapshot) (map[string]st
 			return nil, err
 		}
 		for slot := range count {
-			files[u.path(snapshot, slot)] = snapshot.Endpoints[slot%len(snapshot.Endpoints)].HostPort()
+			files[u.path(snapshot, slot)] = dial(snapshot, snapshot.Endpoints[slot%len(snapshot.Endpoints)])
 		}
 	}
 	return files, nil
