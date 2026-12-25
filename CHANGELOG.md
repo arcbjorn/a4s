@@ -209,6 +209,15 @@ stable version and no compatibility guarantee, so everything below is under
 - Read [the upgrade notes](docs/upgrading.md#secret-files-and-blocked-requests) before the first
   goal that uses any of this.
 
+### Alerts
+
+- `a4s server --metrics ADDRESS` serves the metrics to a scraper without a signature, on a
+  loopback, private or tailnet address. A host that does not have the address yet starts
+  without it. `scripts/install-beside.sh` takes it as `METRICS`.
+- New metrics tell which goal is not met, which one waits on purpose, which node is not
+  connected, when the goals were last driven, and whether the repository was read and what it
+  had refused. [Monitoring](docs/operations.md#monitoring) has the conditions for alerts.
+
 ### December maintenance
 
 - Build with Go 1.26.12 or later. CI and releases use Go 1.27.5. Updated the
