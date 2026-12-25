@@ -1148,6 +1148,9 @@ func validateStopAllocation(goal Goal, world World, action Action) error {
 		}
 	}
 
+	if err := checkHeld(goal, world, allocation); err != nil {
+		return err
+	}
 	if err := checkCovered(goal, world, allocation); err != nil {
 		return err
 	}
