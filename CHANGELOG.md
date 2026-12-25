@@ -164,6 +164,9 @@ stable version and no compatibility guarantee, so everything below is under
 - A gap in the measurements shorter than five minutes no longer starts a hold again.
 - Replacing a copy no longer reloads Caddy, if the node is given a directory with
   `--gateway-upstreams`. Every reload could close a connection that had just arrived.
+- The address files of that directory stay for 30 seconds after the last route has let go
+  of them. They were removed at once, and a request that Caddy had already taken was
+  answered with 502 when a canary began.
   The node keeps the addresses of the copies in files, and Caddy reads them for each
   request. An operator who upgrades adds the option to the node's unit, or runs
   `scripts/install-beside.sh` again.
