@@ -349,8 +349,10 @@ route, so give it one that serves nothing else.
   one answers, which it cannot before it has a certificate, and it gets that only once
   the name leads to it. Do not wait long with the name: Caddy asks for the certificate
   less and less often, every few minutes at first and only after hours later on. Whoever
-  comes to the new node before that is refused, and whoever still knows the old address
-  is refused after that, so set a short lifetime for the name in time.
+  comes to the new node before that is refused. The old gateway goes on for ten more
+  minutes after the new one answers, for those who still know the old address. Give the
+  name a lifetime of five minutes or less in time.
+- An update of the workload waits until such a move is over.
 - Caddy is still reloaded when a route appears, disappears or changes its host, port or
   exposure, when it gets more copies than it ever had, when its last copy goes or its
   first one comes, and at every step of a canary.
