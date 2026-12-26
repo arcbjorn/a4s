@@ -33,7 +33,8 @@ import (
 // the same sort. They change what the control plane counts on and nothing else.
 func (k ActionKind) ControlPlaneLocal() bool {
 	switch k {
-	case ActionCordonNode, ActionUncordonNode, ActionAbandonAllocation, ActionReclaimAllocation:
+	case ActionCordonNode, ActionUncordonNode, ActionAbandonAllocation, ActionReclaimAllocation,
+		ActionBeginInit:
 		return true
 	}
 	return false
@@ -50,6 +51,8 @@ func LocalEvidence(action Action) (Evidence, error) {
 	}
 	node, kind := action.Target, ""
 	switch action.Kind {
+	case ActionBeginInit:
+		return initEvidence(action)
 	case ActionCordonNode:
 		kind = EvidenceNodeCordoned
 	case ActionUncordonNode:
