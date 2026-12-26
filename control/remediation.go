@@ -48,7 +48,7 @@ func (RemediationAgent) Descriptor() AgentDescriptor {
 		Role: "follow failed nodes out of service and back, and retire allocations that cannot recover",
 		Capabilities: []ActionKind{
 			ActionCordonNode, ActionUncordonNode, ActionAbandonAllocation, ActionReclaimAllocation,
-			ActionStopAllocation, ActionDeleteAllocation,
+			ActionStopAllocation, ActionDeleteAllocation, ActionRestartAllocation,
 		},
 		Upkeep: true,
 	}
@@ -132,6 +132,14 @@ func (RemediationAgent) Propose(goal Goal, world World) (Proposal, error) {
 		return proposal, nil
 	}
 
+	// Then a copy that runs and does not serve. Nothing that works is disturbed by
+	// restarting it, or by replacing it when that did not help.
+	actions, why, unhelped := repairCopy(goal, world)
+	if len(actions) > 0 {
+		proposal.Reasoning, proposal.Actions = why, actions
+		return proposal, nil
+	}
+
 	// Last, evacuate a live allocation from a node an operator cordoned. This is
 	// the only rung that removes something that is working, which is why it is
 	// last and why it moves one allocation at a time.
@@ -174,6 +182,9 @@ func (RemediationAgent) Propose(goal Goal, world World) (Proposal, error) {
 	// is never submitted.
 	if waiting != nil {
 		return proposal, waiting
+	}
+	if unhelped != nil {
+		return proposal, unhelped
 	}
 	return proposal, staying
 }
