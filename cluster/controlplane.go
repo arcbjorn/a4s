@@ -67,6 +67,9 @@ func TakeAway(plane ControlPlane, out io.Writer) error {
 		if goal.Kubernetes == nil || !goal.Kubernetes.Live {
 			continue
 		}
+		if state, err := plane.State(goal.ID); err != nil || state.Leaving {
+			continue
+		}
 		if err := plane.Remove(goal.ID, "the Kubernetes API that it came from is taken away"); err != nil {
 			return err
 		}
