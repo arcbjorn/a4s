@@ -389,7 +389,8 @@ can explain or improve ranking but cannot place onto an infeasible node.
 ## Compatibility stance
 
 Do not implement the Kubernetes API in the server. That path ends with recreating
-Kubernetes.
+Kubernetes. The [original one can stand in front](kubernetes-api.md), with a client of a4s
+between the two, see [ADR 0008](decisions/0008-original-kubernetes-api-in-front.md).
 
 [`a4s convert`](kubernetes.md) translates a fixed set of Kubernetes objects into goals
 and goals into objects, outside of the control plane. See
@@ -397,7 +398,7 @@ and goals into objects, outside of the control plane. See
 
 ## What not to build yet
 
-- A Kubernetes-compatible API or CRD system.
+- An imitation of the Kubernetes API, or a system of custom resources.
 - A generic shell capability for control agents.
 - Multi-server consensus.
 - Transparent cross-node allocation IPs.
