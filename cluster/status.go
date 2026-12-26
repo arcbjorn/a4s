@@ -49,6 +49,9 @@ func (c *Controller) stands(a *app, world control.World) standing {
 	case a.Stopped:
 		now.met, now.reason = len(now.copies) == 0, "ScaledToNothing"
 		return now
+	case a.problem != "" && a.waits:
+		now.reason, now.message = "Waiting", a.problem
+		return now
 	case a.problem != "":
 		now.failed, now.reason, now.message = true, "NotAccepted", a.problem
 		return now
