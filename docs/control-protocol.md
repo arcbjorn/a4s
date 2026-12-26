@@ -229,6 +229,9 @@ A volume is a directory on one node that outlives the containers using it.
 - **Where it runs.** On the node that has the volume. A workload whose volumes are on two
   nodes cannot run, and says so.
 - **A shared volume has to exist.** It is never made for the goal that only reads it.
+- **A socket in it is more than a file.** A read-only mount does not keep a job from connecting
+  to one. Sharing the directory of a database's socket is how a backup can ask for a dump, and
+  it lets the job do what the database allows its user.
 - Nothing in a4s deletes a volume.
 
 ### Secrets
