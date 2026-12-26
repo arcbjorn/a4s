@@ -166,7 +166,7 @@ This example and the supplied unit omit `--gateway-admin` and `--dns`. Gateway a
 DNS are disabled by default. Verify those capabilities separately on disposable
 hosts. Install `nftables`: a workload with a network policy is not placed on a node
 without `nft`, nor on one that runs `--nft-dry-run`. It filters containers only and
-never the host.
+never the host. The host's own rules are left alone too, unless you say otherwise below.
 
 ```bash
 /usr/local/bin/a4s node \
@@ -188,14 +188,16 @@ Two options are worth adding on most nodes. `--dns 10.42.0.1:53`, the bridge's
 address, makes service names work inside containers, and lets services on
 [other nodes](node-runtime.md#services-on-other-nodes) be reached. For that, give each
 node its tailnet `address` and a free `gateway_port` in the server's inventory. Where
-the host has a firewall that denies by default, open the names and the services to
-the bridge, and the gateway port to the tailnet only:
+the host has a firewall that denies by default, open that port to the tailnet only:
 
 ```bash
-ufw allow in on a4s0 to 10.42.0.1 port 53
-ufw allow in on a4s0 to 10.43.0.0/24
 ufw allow in on tailscale0 to any port 7443 proto tcp
 ```
+
+`--open-host-firewall` is the other one, for the same hosts. ufw refuses what passes the
+host, and Docker drops it, so containers have no way out and, beside Docker or
+Kubernetes, none to each other. With this option the node lets them through, and nobody
+else. See [the host's firewall](node-runtime.md#the-hosts-firewall).
 
 `--registry-logins` names
 the login for each private registry; see
@@ -234,11 +236,9 @@ sudo ./scripts/remove-beside.sh --yes      # takes all of it away, with its data
   refuses to start on a host that already uses those networks, paths or ports.
 - a4s itself may use `MEMORY_MAX`, 400 MB by default, and is the first to be stopped when
   the host runs out. Workloads have the limits of their goals.
-- It opens nothing in the firewall. The bridge plugin adds one outbound NAT rule per
-  container, and removal takes them away. Where the host forwards nothing by default, as
-  with ufw, a container can be reached by the node and the gateway. It has no way out, and
-  where bridged traffic goes through iptables, as next to K3s, none to its neighbours either.
-  Asking for names needs a rule too, see [start the node](#start-the-node).
+- It opens the host's firewall for its containers and for nothing else, with
+  [`--open-host-firewall`](node-runtime.md#the-hosts-firewall). The bridge plugin adds one
+  outbound NAT rule per container. Removal takes all of them away.
 - Ports 80 and 443 have to be free on the host. A K3s load balancer takes its own IPv4
   address before the host sees it, so a gateway of a4s can have IPv6 on the same machine.
 
