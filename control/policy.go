@@ -1307,6 +1307,7 @@ func cloneWorld(world World) World {
 	for host, route := range world.Routes {
 		copyRoute := *route
 		copyRoute.Leftover = slices.Clone(route.Leftover)
+		copyRoute.Aliases = slices.Clone(route.Aliases)
 		clone.Routes[host] = &copyRoute
 	}
 	for name, volume := range world.Volumes {
