@@ -364,7 +364,9 @@ func TestPlanOfAGoalThatLeaves(t *testing.T) {
 
 func TestOperatorRemovesAGoal(t *testing.T) {
 	r := newGitRig(t)
-	for _, goal := range []control.Goal{testGoal(), api()} {
+	web := testGoal()
+	web.Route = &control.RouteSpec{Host: "web.example.com", Port: 443, Exposure: "tailnet"}
+	for _, goal := range []control.Goal{web, api()} {
 		if err := r.SubmitAs("operator:arc", goal); err != nil {
 			t.Fatal(err)
 		}
@@ -381,6 +383,9 @@ func TestOperatorRemovesAGoal(t *testing.T) {
 		}
 	}
 	r.want("before", "api, web-public", "api-0, web-0")
+	if len(r.World().Routes) != 1 {
+		t.Fatalf("routes %+v", r.World().Routes)
+	}
 	if returns, err := r.Remove("web-public", "the trial is over", "arc"); err != nil || returns {
 		t.Fatalf("%t, %v", returns, err)
 	}
@@ -392,7 +397,7 @@ func TestOperatorRemovesAGoal(t *testing.T) {
 	r.want("decided", "api, web-public (leaving)", "api-0, web-0")
 	r.pass()
 	r.want("removed", "api", "api-0")
-	if len(r.World().Routes) != 1 {
+	if len(r.World().Routes) != 0 {
 		t.Errorf("routes %+v", r.World().Routes)
 	}
 	var said []string
