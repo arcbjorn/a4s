@@ -300,7 +300,7 @@ func (r random) grouped(w *control.WorkloadSpec, job bool) {
 		w.Secrets = []control.SecretRef{{Name: "login", Version: sealed, Format: control.SecretMap}}
 		each(func(c *control.WorkloadContainer) {
 			c.Env = append(c.Env, control.ContainerEnv{Name: "PASS_PHRASE", Secret: &control.SecretKey{Name: "login", Key: "phrase"}})
-			mount(c, control.ContainerMount{Secret: "login", Key: "tls.key", Path: "/run/key"})
+			mount(c, control.ContainerMount{Secret: "login", Key: "tls.key", Path: "/run/key", Executable: r.chance(20)})
 		})
 	}
 	if r.chance(40) {
