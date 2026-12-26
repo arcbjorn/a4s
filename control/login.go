@@ -15,6 +15,9 @@ type RouteLogin struct {
 	Secret  string `json:"secret"`
 	Version string `json:"version"`
 	Key     string `json:"key,omitempty"`
+	// Except lists paths that everybody may ask for, such as one that a program calls
+	// with a token of its own. A * at the end stands for whatever follows.
+	Except []string `json:"except,omitempty"`
 }
 
 // loginUserPattern leaves out the colon, which ends the name in a request, and what a
@@ -36,7 +39,10 @@ func LoginFingerprint(login *RouteLogin) string {
 	return digestOf(string(raw))
 }
 
-func (l RouteLogin) validate(port int) error {
+func (l RouteLogin) validate(port int, below string) error {
+	if err := l.validateExcept(below); err != nil {
+		return err
+	}
 	if !loginUserPattern.MatchString(l.User) {
 		return fmt.Errorf("route login user %q must be letters, digits, and any of . _ @ -", l.User)
 	}
