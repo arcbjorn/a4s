@@ -6,6 +6,41 @@ stable version and no compatibility guarantee, so everything below is under
 
 ## Unreleased
 
+### Recovery, isolation and admission
+
+None of this has been tested yet. See [upgrading](docs/upgrading.md) before using it: the
+server goes first, and it does not start without `--environment`.
+
+- `a4s recovery` packs the event log, its anchor, keys, inventory, encrypted secrets and what
+  the node remembers into one encrypted and signed archive, sends it to other machines over an
+  SSH key that can only add, and restores it. See [recovery](docs/recovery.md).
+- A restored or promoted controller starts a new epoch. A node that has served it refuses the
+  one before, which then stops acting. `a4s takeover` does that for a standby's log, and a
+  server no longer starts on one without it.
+- The server proves its key to a node before the node says anything, and sessions are always
+  encrypted. It used to be enough to know the name of the key.
+- A standby stores no history that the primary has not signed.
+- Goals are driven side by side. An image that does not arrive no longer holds up repairs,
+  scheduled jobs and measurements, and is given up after `--goal-deadline`.
+- A copy that runs and does not serve is restarted, then replaced, and then reported. It used
+  to stay like that until somebody noticed.
+- Jobs can follow each other with `after`, and all jobs of a chain have one
+  `A4S_JOB_GENERATION`. `protects` names the workloads whose data a job proves to be
+  restorable, and a metric says how old that proof is.
+- A route can have paths without the password (`login.except`), and answers it has to give
+  (`expect`), which a new image has to pass as well.
+- A route with a login and `aliases` counts as answered. Its aliases were asked for with their
+  own name as the realm, which the gateway never sends.
+- A server has to be told its `--environment`. `production` refuses goals that leave their network
+  policy, user or place open, and images nobody signed. `test` admits what was admitted before.
+- The room for a copy is kept while its image is pulled, so another goal cannot take it.
+- Goals from git: a repository that does not go on from the last applied commit is refused, and
+  in production a goal whose file is gone goes on until its end is approved.
+- `a4s check` judges a directory of goals without a server, and says what a change takes away.
+- `a4s releases` and `--release-manifest` say which image of each goal was accepted.
+- Metrics about the queue of goals, backups, routes, versions and the memory of each container.
+- The event log is at schema 6. An older build does not open it.
+
 ### Containers, init steps, and goal identity
 
 - A workload can have several `containers`, with `init` steps, `configs`, `scratch` memory and
@@ -26,7 +61,6 @@ stable version and no compatibility guarantee, so everything below is under
 - **An approval is for one version of its goal.** It no longer holds once the goal has changed, and
   approvals from before this do not hold at all. Submit first, then approve.
 - Every copy has a uid. A node refuses an action that is about a copy it no longer has.
-- The event log is at schema 5. An older build does not open it.
 - `a4s seal` refuses to replace a sealed version.
 - A service that waits for its next restart is no longer reported by the supervisor as having used
   up its restarts.
@@ -752,7 +786,8 @@ failed before its fix. Confirmed defects not yet fixed are listed in
 - Kubernetes manifest importer, deprioritized by decision record 0003.
 - Distributed tracing. Structured logs and metrics exist; spans do not.
 - Secret rotation without a workload restart, and a Vault-backed broker.
-- Non-root containers by default. The mechanism exists; the default remains the
-  image's own user, since changing it breaks images not written for it.
+- Non-root containers by default outside of production. The mechanism exists; the
+  default remains the image's own user, since changing it breaks images not written
+  for it.
 - Direct node-to-node transfer streaming; volumes move through a shared store.
 - IPv6 allocation addressing.
