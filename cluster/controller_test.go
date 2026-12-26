@@ -1,0 +1,404 @@
+package cluster
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/tools/clientcmd"
+
+	"github.com/arcbjorn/a4s/control"
+	"github.com/arcbjorn/a4s/kube"
+	"github.com/arcbjorn/a4s/server"
+)
+
+const zeros = "0000000000000000000000000000000000000000000000000000000000000000"
+
+// inMemory is a real control plane whose node only pretends.
+type inMemory struct {
+	*server.Server
+	t        testing.TB
+	executor *control.MemoryExecutor
+	secrets  int
+}
+
+type pretended struct{ inner *control.MemoryExecutor }
+
+func (n pretended) Execute(action control.Action) (control.Evidence, error) {
+	evidence, err := n.inner.Execute(action)
+	if err == nil {
+		err = n.inner.Project(evidence)
+	}
+	return evidence, err
+}
+
+func newControlPlane(t testing.TB) *inMemory {
+	t.Helper()
+	world := control.World{Nodes: map[string]*control.Node{"one": {ID: "one", Healthy: true, Capacity: control.Resources{CPUMillis: 4000, MemoryMB: 8192}}}}
+	made, err := server.Open(server.Config{
+		EventLog: filepath.Join(t.TempDir(), "events.log"), SecretFiles: filepath.Join(t.TempDir(), "secret-files"), Base: world, Environment: control.Production,
+		Workloads: &control.WorkloadPolicy{Grants: []control.WorkloadGrant{{Goal: "shop-*", Workload: "shop-*", Root: true,
+			Capabilities: []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_BIND_SERVICE", "SETGID", "SETUID"}}}},
+	}, control.RolloutAgent{}, control.PlacementAgent{}, control.NetworkAgent{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { made.Close() })
+	return &inMemory{Server: made, t: t, executor: control.NewMemoryExecutor(world)}
+}
+
+// drive does what the daemon does all the time.
+func (m *inMemory) drive() {
+	for _, goal := range m.Server.Goals() {
+		if err := m.Reconcile(goal.ID, pretended{m.executor}, control.NewMeasuredProber(m.executor, nil)); err != nil {
+			m.t.Logf("goal %s: %v", goal.ID, err)
+		}
+	}
+}
+
+func (m *inMemory) Goals() ([]control.Goal, error) { return m.Server.Goals(), nil }
+func (m *inMemory) World() (control.World, error) {
+	m.drive()
+	world := m.Server.World()
+	world.ObservedAt = time.Now()
+	return world, nil
+}
+func (m *inMemory) State(goal string) (server.GoalState, error) {
+	state, known := m.GoalState(goal)
+	if !known {
+		return state, errors.New("no such goal")
+	}
+	return state, nil
+}
+func (m *inMemory) Submit(goal control.Goal) error { return m.SubmitAs("operator:kube", goal) }
+func (m *inMemory) Remove(goal, reason string) error {
+	_, err := m.Server.Remove(goal, reason, "kube")
+	return err
+}
+func (m *inMemory) AddSecret(file []byte) (string, error) {
+	m.secrets++
+	return m.AddSecretFile(file)
+}
+
+func facts(image string) (kube.ImageFacts, error) {
+	if strings.Contains(image, "gone") {
+		return kube.ImageFacts{}, errors.New("the registry does not have " + image)
+	}
+	return kube.ImageFacts{Digest: "sha256:" + zeros}, nil
+}
+
+func newController(t testing.TB, client kubernetes.Interface, plane ControlPlane) *Controller {
+	// It has to look like a file of sops, and nobody opens it here.
+	sops := filepath.Join(t.TempDir(), "sops")
+	if err := os.WriteFile(sops, []byte("#!/bin/sh\ncat >/dev/null\necho '{\"sops\": {\"mac\": \"ENC[AES256_GCM,x]\"}}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return &Controller{
+		Kube: client, Server: plane, Node: "one", NodeAddress: "127.0.0.1", KubeletPort: 10250,
+		Options: kube.Cluster{Network: "172.30.42.0/24", Nodes: []string{"one"}, Image: facts,
+			Requests: control.Resources{CPUMillis: 50, MemoryMB: 128}, Limits: control.Resources{MemoryMB: 512}},
+		Seal: &Sealer{Command: sops, Recipients: []string{"age1test"}, Path: filepath.Join(t.TempDir(), "sealed.json")},
+		Log:  slog.New(slog.NewTextHandler(testLog{t}, nil)),
+	}
+}
+
+type testLog struct{ t testing.TB }
+
+func (l testLog) Write(line []byte) (int, error) {
+	l.t.Log(strings.TrimSpace(string(line)))
+	return len(line), nil
+}
+
+func shop() []metav1.Object {
+	two := int32(2)
+	labels := map[string]string{"app": "web"}
+	name := metav1.ObjectMeta{Name: "web", Namespace: "shop", UID: "1", Generation: 1}
+	return []metav1.Object{
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop"}},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "login", Namespace: "shop"}, Data: map[string][]byte{"phrase": []byte("hunter2")}},
+		&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "data", Namespace: "shop"}, Spec: corev1.PersistentVolumeClaimSpec{
+			AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+			Resources:   corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("1Gi")}},
+		}},
+		&corev1.Service{ObjectMeta: name, Spec: corev1.ServiceSpec{Selector: labels, Ports: []corev1.ServicePort{{Port: 80, TargetPort: intstr.FromInt32(3000)}}}},
+		&appsv1.Deployment{ObjectMeta: name, Spec: appsv1.DeploymentSpec{
+			Replicas: &two, Selector: &metav1.LabelSelector{MatchLabels: labels},
+			Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels}, Spec: corev1.PodSpec{Containers: []corev1.Container{{
+				Name: "web", Image: "example.com/web:1",
+				Env: []corev1.EnvVar{{Name: "PHRASE", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+					LocalObjectReference: corev1.LocalObjectReference{Name: "login"}, Key: "phrase"}}}},
+			}}}},
+		}},
+		&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "migrate", Namespace: "shop", UID: "2", Generation: 1}, Spec: batchv1.JobSpec{
+			Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"job": "migrate"}}, Spec: corev1.PodSpec{
+				RestartPolicy: corev1.RestartPolicyNever, Containers: []corev1.Container{{Name: "a", Image: "example.com/web:1"}}}},
+		}},
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "lost", Namespace: "shop", UID: "3", Generation: 1}, Spec: appsv1.DeploymentSpec{
+			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "lost"}},
+			Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "lost"}}, Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "a", Image: "example.com/gone:1"}}}},
+		}},
+	}
+}
+
+// eventually waits for something that a controller does by itself.
+func eventually(t *testing.T, what string, is func() bool) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if is() {
+			return
+		}
+	}
+	t.Fatalf("never: %s", what)
+}
+
+func TestObjectsBecomeGoalsAndComeBackAsStatus(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	client := fake.NewClientset()
+	apps, core, batch := client.AppsV1(), client.CoreV1(), client.BatchV1()
+	for _, object := range shop() {
+		var err error
+		options := metav1.CreateOptions{}
+		switch typed := object.(type) {
+		case *corev1.Namespace:
+			_, err = core.Namespaces().Create(ctx, typed, options)
+		case *corev1.Secret:
+			_, err = core.Secrets("shop").Create(ctx, typed, options)
+		case *corev1.PersistentVolumeClaim:
+			_, err = core.PersistentVolumeClaims("shop").Create(ctx, typed, options)
+		case *corev1.Service:
+			_, err = core.Services("shop").Create(ctx, typed, options)
+		case *appsv1.Deployment:
+			_, err = apps.Deployments("shop").Create(ctx, typed, options)
+		case *batchv1.Job:
+			_, err = batch.Jobs("shop").Create(ctx, typed, options)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	plane := newControlPlane(t)
+	other := control.Goal{APIVersion: control.APIVersion, ID: "from-git", Objective: "Stay.", Constraints: control.Constraints{AllowedNodes: []string{"one"}},
+		Workload: control.WorkloadSpec{Name: "from-git", Image: "example.com/a@sha256:" + zeros, Replicas: 1, Port: 8080, Resources: control.Resources{CPUMillis: 1, MemoryMB: 1},
+			Policy: &control.NetworkPolicy{}, LaunchSpec: control.LaunchSpec{User: "1000"}}}
+	if err := plane.SubmitAs(server.SourceGit, other); err != nil {
+		t.Fatal(err)
+	}
+	controller := newController(t, client, plane)
+	watcher, err := NewWatcher(ctx, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- controller.Run(ctx, watcher) }()
+	defer func() {
+		cancel()
+		if err := <-ended; err != nil {
+			t.Error(err)
+		}
+	}()
+	deployment := func(name string) *appsv1.Deployment {
+		held, err := apps.Deployments("shop").Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return held
+	}
+	progressing := func(name string) appsv1.DeploymentCondition {
+		for _, condition := range deployment(name).Status.Conditions {
+			if condition.Type == appsv1.DeploymentProgressing {
+				return condition
+			}
+		}
+		return appsv1.DeploymentCondition{}
+	}
+
+	eventually(t, "the web serves", func() bool {
+		return deployment("web").Status.ReadyReplicas == 2 && progressing("web").Reason == "NewReplicaSetAvailable"
+	})
+	pods, err := core.Pods("shop").List(ctx, metav1.ListOptions{LabelSelector: "app=web"})
+	if err != nil || len(pods.Items) != 2 || pods.Items[0].Status.Phase != corev1.PodRunning || pods.Items[0].Name != "shop-web-0" || pods.Items[0].Spec.NodeName != "one" {
+		t.Errorf("pods %+v, %v", pods, err)
+	}
+	eventually(t, "its log is found", func() bool {
+		name, known := controller.pods.log("shop", "shop-web-0", "web")
+		return known && name == "shop-web-0.web.log"
+	})
+	if condition := progressing("lost"); condition.Reason != "ProgressDeadlineExceeded" || !strings.Contains(condition.Message, "the registry does not have") {
+		t.Errorf("one without an image: %+v", condition)
+	}
+	eventually(t, "the job has ended", func() bool {
+		job, err := batch.Jobs("shop").Get(ctx, "migrate", metav1.GetOptions{})
+		return err == nil && finished(job) && job.Status.Succeeded == 1 && job.Status.CompletionTime != nil
+	})
+	if node, err := core.Nodes().Get(ctx, "one", metav1.GetOptions{}); err != nil || node.Status.Conditions[0].Status != corev1.ConditionTrue {
+		t.Errorf("node %+v, %v", node, err)
+	}
+	events, err := core.Events("shop").List(ctx, metav1.ListOptions{})
+	if err != nil || !slices.ContainsFunc(events.Items, func(event corev1.Event) bool {
+		return event.InvolvedObject.Name == "lost" && event.Type == corev1.EventTypeWarning
+	}) {
+		t.Errorf("nobody is told about the image: %v", err)
+	}
+	if plane.secrets != 1 {
+		t.Errorf("%d secrets were sealed", plane.secrets)
+	}
+
+	// Nothing new is nothing to do, also with the same Secret written again.
+	before := plane.Server.Goals()
+	secret, _ := core.Secrets("shop").Get(ctx, "login", metav1.GetOptions{})
+	secret.ResourceVersion = "9"
+	if _, err := core.Secrets("shop").Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second)
+	if state, _ := plane.State("shop-web"); state.Generation != 1 {
+		t.Errorf("the same goal was submitted %d times", state.Generation)
+	}
+	if after := plane.Server.Goals(); len(after) != len(before) || !after[1].Equal(before[1]) || plane.secrets != 1 {
+		t.Errorf("goals changed by themselves, %d secrets", plane.secrets)
+	}
+
+	gone := func(id string) func() bool {
+		return func() bool {
+			return !slices.ContainsFunc(plane.Server.Goals(), func(goal control.Goal) bool { return goal.ID == id })
+		}
+	}
+	eventually(t, "scaled to nothing", func() bool {
+		// The pretended API takes the whole object with a status, and with it an old wish.
+		if web := deployment("web"); *web.Spec.Replicas != 0 {
+			none := int32(0)
+			web.Spec.Replicas, web.Generation = &none, web.Generation+1
+			if _, err := apps.Deployments("shop").Update(ctx, web, metav1.UpdateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return gone("shop-web")()
+	})
+	if err := batch.Jobs("shop").Delete(ctx, "migrate", metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the job is gone", gone("shop-migrate"))
+	if gone("from-git")() {
+		t.Error("a goal of somebody else was taken away")
+	}
+}
+
+func TestLogsAreOnlyOfWhatIsShown(t *testing.T) {
+	directory := t.TempDir()
+	for name, content := range map[string]string{"web-0.web.log": "one\ntwo\nthree\n", "other.log": "secret\n"} {
+		if err := os.WriteFile(filepath.Join(directory, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	controller := &Controller{}
+	controller.pods.replace(map[string]string{"shop/web-0/web": "web-0.web.log", "shop/web-0/new": "web-0.new.log"})
+	place := httptest.NewServer((&Logs{Dir: directory, Controller: controller, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}).handler())
+	defer place.Close()
+	for path, want := range map[string]struct {
+		code int
+		body string
+	}{
+		"/containerLogs/shop/web-0/web":               {200, "one\ntwo\nthree\n"},
+		"/containerLogs/shop/web-0/web?tailLines=2":   {200, "two\nthree\n"},
+		"/containerLogs/shop/web-0/web?tailLines=9":   {200, "one\ntwo\nthree\n"},
+		"/containerLogs/shop/web-0/web?tailLines=0":   {200, ""},
+		"/containerLogs/shop/web-0/web?limitBytes=4":  {200, "one\n"},
+		"/containerLogs/shop/web-0/new":               {200, ""},
+		"/containerLogs/shop/web-0/web?previous=true": {400, "a4s has one log for each container, with what it wrote before it was started again\n"},
+		"/containerLogs/shop/web-0/..%2Fother":        {404, "a4s has no such container\n"},
+		"/containerLogs/default/web-0/web":            {404, "a4s has no such container\n"},
+		"/exec/shop/web-0/web?command=sh":             {403, "a4s lets nobody run commands in a running container\n"},
+	} {
+		answer, err := http.Get(place.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(answer.Body)
+		answer.Body.Close()
+		if answer.StatusCode != want.code || string(body) != want.body {
+			t.Errorf("%s: %d %q", path, answer.StatusCode, body)
+		}
+	}
+}
+
+func TestTheSameSecretHasOneVersion(t *testing.T) {
+	controller := newController(t, nil, nil)
+	stored := 0
+	store := func([]byte) (string, error) { stored++; return "sha256:" + strings.Repeat("a", 64), nil }
+	seal := func(sealer *Sealer, values map[string]string) {
+		t.Helper()
+		if _, err := sealer.Version("shop/login", values, store); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seal(controller.Seal, map[string]string{"a": "1", "b": "2"})
+	seal(controller.Seal, map[string]string{"b": "2", "a": "1"})
+	// Another start of the program is no reason to replace every copy.
+	seal(&Sealer{Command: controller.Seal.Command, Recipients: controller.Seal.Recipients, Path: controller.Seal.Path}, map[string]string{"a": "1", "b": "2"})
+	if stored != 1 {
+		t.Errorf("stored %d times", stored)
+	}
+	seal(controller.Seal, map[string]string{"a": "1"})
+	if stored != 2 {
+		t.Errorf("a change was stored %d times", stored-1)
+	}
+	if raw, err := os.ReadFile(controller.Seal.Path); err != nil || strings.Contains(string(raw), "\"1\"") {
+		t.Errorf("%s, %v", raw, err)
+	}
+	if _, err := controller.Seal.Version("x", map[string]string{"key": "\xff"}, store); err == nil {
+		t.Error("bytes were taken for text")
+	}
+}
+
+// With A4S_LAB set to a kubeconfig, the original Kubernetes API has a simulated a4s behind it
+// for as long as the command in A4S_LAB_RUN takes.
+func TestLab(t *testing.T) {
+	path, command := os.Getenv("A4S_LAB"), os.Getenv("A4S_LAB_RUN")
+	if path == "" || command == "" {
+		t.Skip("A4S_LAB and A4S_LAB_RUN are not set")
+	}
+	config, err := clientcmd.BuildConfigFromFlags("", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.QPS, config.Burst = 50, 100
+	client, err := kubernetes.NewForConfig(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	watcher, err := NewWatcher(ctx, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	controller := newController(t, client, newControlPlane(t))
+	ended := make(chan error, 1)
+	go func() { ended <- controller.Run(ctx, watcher) }()
+	run := exec.CommandContext(ctx, "bash", "-c", command)
+	run.Stdout, run.Stderr = os.Stdout, os.Stdout
+	if err := run.Run(); err != nil {
+		t.Error(err)
+	}
+	cancel()
+	if err := <-ended; err != nil {
+		t.Error(err)
+	}
+}
