@@ -170,7 +170,8 @@ for that page to see whether the route answers. Changing the rules replaces no c
 | `port` | 1 through 65535 |
 | `resources.cpu_millis` | Positive integer |
 | `resources.memory_mb` | Positive integer |
-| `command`, `args`, `env`, `files` | Optional. See [starting the process](#starting-the-process) |
+| `command`, `args`, `env`, `files`, `user` | Optional. See [starting the process](#starting-the-process) |
+| `volumes` | Optional. See [volumes](#volumes) |
 | `privileged` | Must be false in v1alpha1 |
 | `stateful` | Requires a declared volume and exactly one replica |
 | `node_loss` | `replace` or `wait`. Empty means `replace` for a workload without durable data. A workload with durable data always waits and refuses `replace`. `wait` also means that two copies never run at once during an update |
@@ -186,8 +187,9 @@ hard authorization derives from structured fields and policy.
 | `args` | Replaces the image's default arguments and follows the entrypoint |
 | `env` | List of `{"name", "value"}` added to the image's environment |
 | `files` | List of `{"path", "content"}` bound read-only at an absolute path |
+| `user` | Who the process runs as, in place of the image's user: `"999"`, or `"999:999"` with a group. Numbers only. A node with `--run-as-user` uses that for everything |
 
-Each list holds at most 128 entries, and the four together at most 64 KiB.
+Each list holds at most 128 entries, and all of them together at most 64 KiB.
 Names and paths may not repeat. A file may not sit under `/proc`, `/sys` or
 `/dev`, and may not replace `/etc/hosts` or `/etc/resolv.conf`, which the node
 writes. No two of a workload's files, secrets and volumes may share a path, and
@@ -200,7 +202,34 @@ environment on disk. Validation refuses variable names that say they hold one
 That catches a mistake. It cannot recognize every secret, so it is not a
 control to lean on. Put the value in a [secret](#secrets).
 
-Changing any of the four replaces the allocation, like a new image does.
+Changing any of them replaces the allocation, like a new image does.
+
+### Volumes
+
+A volume is a directory on one node that outlives the containers using it.
+
+```json
+{"volumes": [
+  {"name": "shop-copies", "mount_path": "/copies"},
+  {"name": "shop-data", "mount_path": "/data", "read_only": true, "shared": true}
+]}
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | What it is called in the whole cluster. It belongs to one goal |
+| `mount_path` | Where the process finds it |
+| `read_only` | The process cannot write to it |
+| `shared` | It is the volume of another goal, which this one only reads, also while its owner writes. For a workload with a `schedule`, and only together with `read_only` |
+
+- **Who can use the files.** Before a container starts, its own volumes are given to the
+  user its process runs as, with everything in them that belonged to the user before. A
+  shared one is left alone. It can be read by its owner's user, so a job that reads it has
+  to set the same `user`.
+- **Where it runs.** On the node that has the volume. A workload whose volumes are on two
+  nodes cannot run, and says so.
+- **A shared volume has to exist.** It is never made for the goal that only reads it.
+- Nothing in a4s deletes a volume.
 
 ### Secrets
 
@@ -276,8 +305,12 @@ cannot start a job early, twice, or with more retries.
 The process of a copy is started at most once, whatever is lost on the way. A run
 can still do its work twice, because a retry follows a copy that failed late, or
 one on a lost node that is running there still. A job that must not be repeated
-sets `retries` to 0. A scheduled workload cannot have a route, a volume, a
-database engine or an agent runtime.
+sets `retries` to 0. A scheduled workload cannot have a route, a database engine or
+an agent runtime.
+
+A job may have [volumes](#volumes), which also keeps it to one copy. When a copy has
+ended it lets go of them and is removed, without the approval that a service with a
+volume needs: the next run finds the data where it was.
 
 If the day of month or day of week begins with `*`, both must match, including
 any step. Otherwise either day field can match. For example, `0 0 */2 * 1` runs
@@ -487,15 +520,19 @@ Kernel rules:
 - A volume may be attached to one allocation at a time. Two processes writing
   one local filesystem is corruption, not scaling, so a workload declaring
   volumes is limited to a single replica.
+- A job may read a volume that another goal declares, with `shared`. That is a mount
+  and not an attachment: owner and generation stay as they are, the node mounts it
+  read-only whatever the reference says, and it says in its evidence that it did so.
+  No other action on that volume is authorized for the goal, not even to create it.
 - A volume is attached only on the node holding its data. Local storage stays
   local.
 - A volume is released only from a stopped allocation, and only by its current
-  owner. Detaching a running writer would pull storage out from under a live
+  owner, also when the goal has changed and no longer names the volume. Detaching a running writer would pull storage out from under a live
   process.
 - An allocation holding volumes cannot be deleted until it releases them, which
   would otherwise orphan the storage.
-- Destroying a stateful allocation requires a granted `destroy-stateful`
-  approval. Losing durable data is the one outcome reconciliation cannot undo.
+- Destroying a stateful allocation, other than an ended copy of a job, requires a
+  granted `destroy-stateful` approval. Losing durable data is the one outcome reconciliation cannot undo.
 
 ### Ownership fencing
 
