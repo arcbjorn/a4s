@@ -206,7 +206,7 @@ func challenged(answer *http.Response, host string) bool {
 // Caddy would compare the password of a user it does not know with a hash of its own, so
 // that nobody can tell. That takes a second of a processor for each guess, and whether
 // somebody guesses is not in our hands. The name of the user is no secret here.
-func (g *CaddyGateway) guarded(match map[string]any, snapshot control.RouteSnapshot, forward map[string]any) []map[string]any {
+func (g *CaddyGateway) guarded(match map[string]any, snapshot control.RouteSnapshot, forward []map[string]any) []map[string]any {
 	g.logins.mu.Lock()
 	login, served := g.logins.served[control.LoginFingerprint(snapshot.Login)]
 	g.logins.mu.Unlock()
@@ -235,7 +235,7 @@ func (g *CaddyGateway) guarded(match map[string]any, snapshot control.RouteSnaps
 		}},
 	}, {
 		"match": []map[string]any{match},
-		"handle": []map[string]any{{
+		"handle": append([]map[string]any{{
 			"handler": "authentication",
 			"providers": map[string]any{"http_basic": map[string]any{
 				"realm": snapshot.Host,
@@ -248,7 +248,7 @@ func (g *CaddyGateway) guarded(match map[string]any, snapshot control.RouteSnaps
 			// The password is for the gateway. A workload that has logins of its own would
 			// take it for one of them.
 			"handler": "headers", "request": map[string]any{"delete": []string{"Authorization"}},
-		}, forward},
+		}}, forward...),
 	}}
 }
 
