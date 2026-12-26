@@ -533,7 +533,9 @@ Kernel rules:
 
 Node behavior:
 
-- Pull and unpack through containerd.
+- An image that is on the node already, in full and unpacked, is used as it is. Its registry
+  is not asked, because the digest in the name leaves nothing to ask for.
+- Pull and unpack any other through containerd.
 - Compare the pulled target digest with the requested digest.
 - Return `image.present` evidence.
 
