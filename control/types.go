@@ -364,9 +364,11 @@ type RouteRule struct {
 }
 
 type RouteSpec struct {
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
-	Exposure string `json:"exposure"`
+	Host string `json:"host"`
+	// Aliases are more names for the same route, each with its own certificate.
+	Aliases  []string `json:"aliases,omitempty"`
+	Port     int      `json:"port"`
+	Exposure string   `json:"exposure"`
 	// Node is the one whose gateway serves the route, for a name in public DNS that
 	// leads there. No other takes over from it. Empty leaves the choice to a4s.
 	Node string `json:"node,omitempty"`
@@ -910,6 +912,8 @@ type Route struct {
 	// Node is where the gateway serving this route runs. Empty means that was
 	// never recorded.
 	Node string `json:"node,omitempty"`
+	// Aliases are the names it is served under besides the host.
+	Aliases []string `json:"aliases,omitempty"`
 	// Fingerprint identifies the snapshot the gateway was given. Empty means
 	// that is not known, so it has to be given the current one.
 	Fingerprint string `json:"fingerprint,omitempty"`
