@@ -77,6 +77,19 @@ submits the file goal on first use and when that goal changes. With
 | `route` | no | One `tailnet` or `public` route |
 | `constraints` | yes in Go shape | May contain labels or allowed-node IDs |
 | `update` | no | Which newer image of the same repository replaces this one |
+| `kubernetes` | no | Where the goal stands in Kubernetes, and the objects it was made from |
+
+### Kubernetes fields
+
+| Field | Meaning |
+|---|---|
+| `namespace` | The namespace that its objects are in, or go to |
+| `objects` | The objects that [`a4s convert`](kubernetes.md) made the goal from. At most 64, with 256 KiB together |
+
+Nothing is decided by them: no agent, no check of the kernel and no node reads them, and
+changing them replaces no copy. It is a new version of the goal all the same, so approvals have
+to be given again. A Secret in `objects` has no values, and what looks like a credential
+is refused there as in the rest of a goal.
 
 ### Update fields
 
