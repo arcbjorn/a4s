@@ -423,10 +423,17 @@ func (c *CompositeRuntime) prepare(ctx context.Context, entry DesiredAllocation)
 		}
 	}
 	// Last, when the network is there and nothing runs in it yet.
-	if c.Firewall != nil {
-		return c.Firewall.Protect(ctx, entry)
+	leads := entry.Group.Redirects()
+	if c.Firewall == nil {
+		if len(leads) > 0 {
+			return errors.New("it has a service on a port of another one, and this node has no firewall to lead it there")
+		}
+		return nil
 	}
-	return nil
+	if err := c.Firewall.Lead(ctx, entry.ID, leads); err != nil {
+		return err
+	}
+	return c.Firewall.Protect(ctx, entry)
 }
 
 // SyncFirewall puts the network policy in force on everything that runs here.
