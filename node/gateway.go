@@ -45,6 +45,8 @@ type CaddyConfig struct {
 	NodeID, SocketDir string
 	// ACMEEmail is the contact address for certificate issuance.
 	ACMEEmail string
+	// Secrets opens the passwords of routes with a login. Those need UpstreamDir too.
+	Secrets SecretBroker
 	// TLSInternal issues certificates of the gateway's own authority for public
 	// routes too, for a test environment with no public DNS. Tailnet routes
 	// always get those.
@@ -75,6 +77,7 @@ type CaddyGateway struct {
 	issuer map[string]any
 	// upstreams holds the addresses outside of the configuration. Nil keeps them in.
 	upstreams *upstreamFiles
+	logins    logins
 	mu        sync.Mutex
 }
 
@@ -103,7 +106,10 @@ func NewCaddyGateway(config CaddyConfig) (*CaddyGateway, error) {
 			return nil, fmt.Errorf("create gateway config directory: %w", err)
 		}
 	}
-	gateway := &CaddyGateway{config: config, admin: admin.Host}
+	gateway := &CaddyGateway{
+		config: config, admin: admin.Host,
+		logins: logins{broker: config.Secrets, dir: config.UpstreamDir},
+	}
 	if config.UpstreamDir != "" {
 		if gateway.upstreams, err = openUpstreamFiles(config.UpstreamDir); err != nil {
 			return nil, err
@@ -117,17 +123,22 @@ func (g *CaddyGateway) Apply(ctx context.Context, snapshots []control.RouteSnaps
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
+	accounts := g.logins.open(ctx, snapshots)
 	document, err := g.render(snapshots)
 	if err != nil {
 		return err
 	}
-	// The addresses go first, so there is never a configuration that names a file
-	// which does not exist.
+	// The addresses and the logins go first, so there is never a configuration that
+	// names a file which does not exist.
 	addresses, err := g.upstreams.wanted(snapshots, g.dial)
 	if err != nil {
 		return err
 	}
 	if err := g.upstreams.write(addresses); err != nil {
+		return err
+	}
+	changed, err := g.logins.write(accounts)
+	if err != nil {
 		return err
 	}
 	// Persist before pushing. If the push fails the operator can still see what
@@ -137,10 +148,10 @@ func (g *CaddyGateway) Apply(ctx context.Context, snapshots []control.RouteSnaps
 			return err
 		}
 	}
-	if err := g.push(ctx, document, false); err != nil {
+	if err := g.push(ctx, document, changed); err != nil {
 		return err
 	}
-	return g.upstreams.prune(addresses)
+	return errors.Join(g.upstreams.prune(addresses), g.logins.prune(accounts))
 }
 
 // tailnetSources are the addresses a tailnet route answers. The gateway listens
@@ -179,10 +190,14 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 			})
 		}
 		routes[snapshot.Port] = append(routes[snapshot.Port], blocked(match, snapshot.Block)...)
-		routes[snapshot.Port] = append(routes[snapshot.Port], map[string]any{
-			"match":  []map[string]any{match},
-			"handle": []map[string]any{g.forward(snapshot, dials)},
-		})
+		if forward := g.forward(snapshot, dials); snapshot.Login != nil {
+			routes[snapshot.Port] = append(routes[snapshot.Port], g.guarded(match, snapshot, forward)...)
+		} else {
+			routes[snapshot.Port] = append(routes[snapshot.Port], map[string]any{
+				"match":  []map[string]any{match},
+				"handle": []map[string]any{forward},
+			})
+		}
 		if snapshot.Exposure == "tailnet" {
 			// Anybody else gets no answer. Without this Caddy would send an
 			// empty page, which looks like a site.
@@ -350,9 +365,13 @@ func (g *CaddyGateway) InSync(ctx context.Context, snapshots []control.RouteSnap
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
+	accounts := g.logins.open(ctx, snapshots)
 	document, err := g.render(snapshots)
 	if err != nil {
 		return false, err
+	}
+	if !written(accounts) {
+		return false, nil
 	}
 	addresses, err := g.upstreams.wanted(snapshots, g.dial)
 	if err != nil {
@@ -393,8 +412,17 @@ func (g *CaddyGateway) InSync(ctx context.Context, snapshots []control.RouteSnap
 //
 // Any answer of the workload will do, an error page included: whether the
 // workload is well is what its readiness says. The three statuses with which
-// the gateway reports that it got no answer will not.
+// the gateway reports that it got no answer will not. Neither will a gateway that lets
+// somebody in without the password of the route.
 func (g *CaddyGateway) Check(ctx context.Context, route control.RouteSnapshot) string {
+	var login *account
+	if route.Login != nil {
+		opened, err := g.logins.account(ctx, *route.Login)
+		if err != nil {
+			return err.Error()
+		}
+		login = &opened
+	}
 	host := probeHost(route)
 	scheme := "https"
 	if route.Port == plainPort {
@@ -422,7 +450,7 @@ func (g *CaddyGateway) Check(ctx context.Context, route control.RouteSnapshot) s
 	// Right after a reload the certificate may not be there yet, so a request
 	// that gets no answer at all is made again for a moment.
 	for giveUp := time.Now().Add(routeCheckLimit / 2); ; time.Sleep(checkInterval) {
-		status, err := head(ctx, client, scheme+"://"+net.JoinHostPort(host, strconv.Itoa(route.Port))+"/")
+		status, err := probe(ctx, client, scheme+"://"+net.JoinHostPort(host, strconv.Itoa(route.Port))+"/", route.Host, login)
 		switch {
 		case err != nil:
 			var wrong *tls.CertificateVerificationError
@@ -467,18 +495,20 @@ func failure(err error) string {
 // checkInterval separates the attempts of one measurement.
 const checkInterval = time.Second
 
-func head(ctx context.Context, client *http.Client, url string) (int, error) {
+func head(ctx context.Context, client *http.Client, url string, login *account) (*http.Response, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	request.Header.Set("User-Agent", "a4s-route-probe")
+	if login != nil {
+		request.SetBasicAuth(login.user, string(login.password.Bytes()))
+	}
 	response, err := client.Do(request)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	_ = response.Body.Close()
-	return response.StatusCode, nil
+	return response, response.Body.Close()
 }
 
 // push replaces the running configuration through Caddy's admin API. Caddy
