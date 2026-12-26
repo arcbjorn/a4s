@@ -1,8 +1,10 @@
+# Publishes what scripts/release.sh signed. This workflow has no key: it takes the signature
+# out of the tag, builds the same commit again, and stops if one byte is different.
 name: release
 
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"]
 
 permissions:
   contents: read
@@ -16,13 +18,36 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The history says that the tag is on master.
+          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version-file: .go-version
+          # Nothing that another workflow left behind gets into a release.
+          cache: false
+      - name: the tag is on master and has a signature
+        run: |
+          # checkout leaves a tag that points at the commit, without its message.
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git merge-base --is-ancestor HEAD origin/master
+          git for-each-ref --format='%(contents)' "refs/tags/$GITHUB_REF_NAME" > "$RUNNER_TEMP/tag"
+          grep -q 'BEGIN A4S RELEASE SIGNATURE' "$RUNNER_TEMP/tag"
       - name: test
         run: go test ./...
       - name: build
-        run: ./scripts/build-release.sh "${GITHUB_REF_NAME#v}"
+        run: |
+          FROM=$(sed -n 's/^From: \(v[0-9.]*\)$/\1/p' "$RUNNER_TEMP/tag")
+          SECURITY=$(sed -n 's/^Security: \(yes\)$/\1/p' "$RUNNER_TEMP/tag")
+          export FROM SECURITY
+          ./scripts/build-release.sh "${GITHUB_REF_NAME#v}"
+      - name: this is what was signed
+        run: go run ./scripts/release seal --signatures "$RUNNER_TEMP/tag" dist/release.json > dist/release.dsse
+      - name: list what is inside
+        run: |
+          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 \
+            app -json -licenses -main cmd/a4s -output dist/a4s.cdx.json
+          cp scripts/install-beside.sh scripts/remove-beside.sh dist/
       # Says which commit and which workflow made each file. Checked with
       # `gh attestation verify <file> --repo arcbjorn/a4s`.
       - uses: actions/attest-build-provenance@v4
@@ -31,4 +56,9 @@ jobs:
       - name: publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --prerelease
+        run: |
+          go run ./scripts/release notes --version "$GITHUB_REF_NAME" CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          kind=--latest
+          case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "a4s $GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" "$kind"
