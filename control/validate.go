@@ -110,6 +110,11 @@ func (s *Scenario) NormalizeAndValidate() error {
 		if err := validateRouteRules(s.Goal.Route.Block); err != nil {
 			return err
 		}
+		if hsts := s.Goal.Route.HSTS; hsts != nil {
+			if err := hsts.validate(s.Goal.Route.Port); err != nil {
+				return err
+			}
+		}
 	}
 	return s.World.validate()
 }
