@@ -42,18 +42,35 @@ func newOperatorClient(address, keyID, issuedBy string, key ed25519.PrivateKey) 
 // do signs one request and returns its body. Each call gets a fresh nonce, so a
 // captured request cannot be reused even against the same endpoint.
 func (c *operatorClient) do(method, path string, body any) ([]byte, error) {
+	answer, err := c.ask(method, path, body)
+	return answer.body, err
+}
+
+// answered is what came back, and the nonce of the request it came back for.
+type answered struct {
+	body   []byte
+	header http.Header
+	nonce  string
+}
+
+func (c *operatorClient) ask(method, path string, body any) (answered, error) {
+	nonce, err := randomNonce()
+	if err != nil {
+		return answered{}, err
+	}
+	got := answered{nonce: nonce}
+	got.body, got.header, err = c.send(method, path, nonce, body)
+	return got, err
+}
+
+func (c *operatorClient) send(method, path, nonce string, body any) ([]byte, http.Header, error) {
 	var payload []byte
 	if body != nil {
 		encoded, err := json.Marshal(body)
 		if err != nil {
-			return nil, fmt.Errorf("encode request: %w", err)
+			return nil, nil, fmt.Errorf("encode request: %w", err)
 		}
 		payload = encoded
-	}
-
-	nonce, err := randomNonce()
-	if err != nil {
-		return nil, err
 	}
 	now := time.Now().UTC()
 	// The signed path excludes the query string, matching what the server
@@ -68,16 +85,16 @@ func (c *operatorClient) do(method, path string, body any) ([]byte, error) {
 		IssuedAt: now, ExpiresAt: now.Add(2 * time.Minute),
 	}, c.keyID, c.key)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	header, err := json.Marshal(signed)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	request, err := http.NewRequest(method, c.address+path, bytes.NewReader(payload))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	request.Header.Set(server.SignatureHeader, string(header))
 	if payload != nil {
@@ -86,7 +103,7 @@ func (c *operatorClient) do(method, path string, body any) ([]byte, error) {
 
 	response, err := c.http.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("contact server: %w", err)
+		return nil, nil, fmt.Errorf("contact server: %w", err)
 	}
 	defer response.Body.Close()
 
@@ -97,16 +114,16 @@ func (c *operatorClient) do(method, path string, body any) ([]byte, error) {
 	// nobody can see.
 	answer, err := io.ReadAll(io.LimitReader(response.Body, server.MaxRequestBody+1))
 	if err != nil {
-		return nil, fmt.Errorf("read response: %w", err)
+		return nil, nil, fmt.Errorf("read response: %w", err)
 	}
 	if len(answer) > server.MaxRequestBody {
-		return nil, fmt.Errorf("server response to %s %s exceeds %d bytes", method, path, server.MaxRequestBody)
+		return nil, nil, fmt.Errorf("server response to %s %s exceeds %d bytes", method, path, server.MaxRequestBody)
 	}
 	if response.StatusCode >= 400 {
-		return nil, fmt.Errorf("server refused %s %s: %s: %s",
+		return nil, nil, fmt.Errorf("server refused %s %s: %s: %s",
 			method, path, response.Status, strings.TrimSpace(string(answer)))
 	}
-	return answer, nil
+	return answer, response.Header, nil
 }
 
 func randomNonce() (string, error) {
