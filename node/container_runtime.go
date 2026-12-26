@@ -155,6 +155,8 @@ type SecretMountSpec struct {
 	Source string
 	// Destination is where the workload expects to read it.
 	Destination string
+	// Executable lets the container start the file as a program.
+	Executable bool `json:",omitempty"`
 }
 
 // FileMountSpec binds one file the node wrote into a container.
