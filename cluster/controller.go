@@ -254,8 +254,8 @@ func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
 	}
 	for _, id := range slices.Sorted(maps.Keys(goals)) {
 		if goal := goals[id]; !c.Keep && !wanted[id] && goal.Kubernetes != nil && goal.Kubernetes.Live {
-			if state, err := c.Server.State(id); err == nil && state.Leaving {
-				continue
+			if state, err := c.Server.State(id); err != nil || state.Leaving {
+				continue // it has ended in the meantime, or is about to
 			}
 			if err := c.Server.Remove(id, "its object in Kubernetes is gone, or scaled to nothing"); err != nil {
 				failures = append(failures, fmt.Errorf("remove goal %q: %w", id, err))
