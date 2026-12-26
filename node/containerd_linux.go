@@ -5,6 +5,7 @@ package node
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -174,6 +175,7 @@ func (b *containerdBackend) Create(ctx context.Context, spec ContainerSpec) (boo
 	}
 	opts = append(opts, oci.WithCapabilities(spec.Capabilities))
 	opts = append(opts, sandboxOpts(spec)...)
+	opts = append(opts, giveVolumes(spec))
 
 	_, err = b.client.NewContainer(
 		ctx,
@@ -192,6 +194,62 @@ func (b *containerdBackend) Create(ctx context.Context, spec ContainerSpec) (boo
 		return false, err
 	}
 	return true, nil
+}
+
+// giveVolumes hands the volumes of a container to the user its process runs as, which is
+// only known once the image has been read. The process has no capabilities, so without this
+// nobody but root could write to a volume, and root not to one that somebody else had.
+func giveVolumes(container ContainerSpec) oci.SpecOpts {
+	return func(_ context.Context, _ oci.Client, _ *containers.Container, spec *oci.Spec) error {
+		uid, gid := spec.Process.User.UID, spec.Process.User.GID
+		if container.UserNamespace && container.UIDMapSize > 0 {
+			uid, gid = uid+container.HostUIDBase, gid+container.HostUIDBase
+		}
+		for _, mount := range container.VolumeMounts {
+			if mount.Shared {
+				continue
+			}
+			if err := giveTree(mount.Source, uid, gid); err != nil {
+				return fmt.Errorf("hand volume at %q to user %d: %w", mount.Destination, uid, err)
+			}
+		}
+		return nil
+	}
+}
+
+// giveTree makes a directory belong to a user, along with everything in it that belonged
+// to the one before. A directory that is the user's already is left as it is: what a
+// process did to its own files is its business. The directory itself comes last, so that an
+// interrupted change is taken up again.
+func giveTree(root string, uid, gid uint32) error {
+	owner := func(info fs.FileInfo) (uint32, uint32) {
+		stat := info.Sys().(*syscall.Stat_t)
+		return stat.Uid, stat.Gid
+	}
+	info, err := os.Lstat(root)
+	if err != nil {
+		return err
+	}
+	before, group := owner(info)
+	if before == uid && group == gid {
+		return nil
+	}
+	if err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || path == root {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if of, _ := owner(info); of != before {
+			return nil
+		}
+		return os.Lchown(path, int(uid), int(gid))
+	}); err != nil {
+		return err
+	}
+	return os.Lchown(root, int(uid), int(gid))
 }
 
 // startWithSecrets lets the node's program start the process of a container.
