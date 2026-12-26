@@ -57,8 +57,9 @@ func TestIdleServerStopsWritingHistory(t *testing.T) {
 	tick(server)
 	tick(server)
 	events := server.Events()[settled:]
-	if len(events) != 3 || events[0].Type != control.EventGoalSubmitted ||
-		events[2].Type != control.EventGoalAchieved {
+	// The last one says that it is this version of the goal that is met now.
+	if len(events) != 4 || events[0].Type != control.EventGoalSubmitted || events[0].Generation != 2 ||
+		events[2].Type != control.EventGoalAchieved || events[3].Kind != control.EvidenceGoalStatus {
 		t.Fatalf("a changed goal recorded %+v", events)
 	}
 	settled = server.Status().Events
