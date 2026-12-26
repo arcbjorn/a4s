@@ -58,5 +58,9 @@ func (e *Engine) stillAuthorized(accepted, goal Goal, proposal Proposal, action 
 	if err := validateAction(goal, world, action); err != nil {
 		return &PlanStopped{Action: action, Reason: err}
 	}
+	// Other goals may have placed something since the plan was authorized.
+	if err := e.Kernel.checkClusterBudget(world, Proposal{Actions: []Action{action}}); err != nil {
+		return &PlanStopped{Action: action, Reason: err}
+	}
 	return nil
 }
