@@ -145,15 +145,8 @@ func (b *containerdBackend) Create(ctx context.Context, spec ContainerSpec) (boo
 	if err != nil {
 		return false, err
 	}
-	opts := []oci.SpecOpts{
-		// Args replace the image's default arguments and follow its entrypoint.
-		oci.WithImageConfigArgs(image, spec.Args),
-		oci.WithHostname(spec.ID),
-		oci.WithNamespacedCgroup(),
-		oci.WithMemoryLimit(uint64(spec.Resources.MemoryMB) * 1024 * 1024),
-		oci.WithCPUCFS(int64(spec.Resources.CPUMillis)*100, 100000),
-		oci.WithPidsLimit(256),
-	}
+	// Args replace the image's default arguments and follow its entrypoint.
+	opts := append(plainOpts(spec), oci.WithImageConfigArgs(image, spec.Args))
 	if len(spec.Command) > 0 {
 		// A command replaces the entrypoint, and with it the image's default
 		// arguments, which were written for that entrypoint.
@@ -194,6 +187,21 @@ func (b *containerdBackend) Create(ctx context.Context, spec ContainerSpec) (boo
 		return false, err
 	}
 	return true, nil
+}
+
+// plainOpts is what every container gets, whatever its image says.
+func plainOpts(spec ContainerSpec) []oci.SpecOpts {
+	return []oci.SpecOpts{
+		// containerd puts an empty /run over the one of the image, which only root can
+		// write to. PostgreSQL has a directory of its own in there and does not start
+		// without it. Docker and Kubernetes leave /run as it is, and images count on it.
+		oci.WithoutRunMount,
+		oci.WithHostname(spec.ID),
+		oci.WithNamespacedCgroup(),
+		oci.WithMemoryLimit(uint64(spec.Resources.MemoryMB) * 1024 * 1024),
+		oci.WithCPUCFS(int64(spec.Resources.CPUMillis)*100, 100000),
+		oci.WithPidsLimit(256),
+	}
 }
 
 // giveVolumes hands the volumes of a container to the user its process runs as, which is
