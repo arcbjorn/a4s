@@ -248,6 +248,8 @@ for that page to see whether the route answers. Changing the rules replaces no c
 | `privileged` | Must be false in v1alpha1 |
 | `stateful` | Requires a declared volume and exactly one replica |
 | `node_loss` | `replace` or `wait`. Empty means `replace` for a workload without durable data. A workload with durable data always waits and refuses `replace`. `wait` also means that two copies never run at once during an update |
+| `replace` | `stop_first` for a workload that must never run twice at once, not even for an update. Empty or `start_first`: a single copy without volumes is replaced by one that starts beside it, where there is room |
+| `containers` and what goes with them | Optional. The long form, see [several containers](#several-containers) |
 
 `objective` is preserved in the accepted-goal event and can guide an agent, but
 hard authorization derives from structured fields and policy.
@@ -277,6 +279,101 @@ control to lean on. Put the value in a [secret](#secrets).
 
 Changing any of them replaces the allocation, like a new image does.
 
+### Several containers
+
+A workload is written in one of two forms. The short one is a single container, as above. The
+long one has `containers`, and can say more about each. A replica is one allocation in either
+form: one address, one set of volumes, one place in every rollout. `image`, `port`,
+`resources`, the launch settings and the attestations are then in the containers and must be
+empty beside them. [containers.json](../examples/containers.json) and
+[postgres.json](../examples/postgres.json) are complete goals.
+
+| Field of the workload | Rule | Left out |
+|---|---|---|
+| `containers` | 1 to 8. The first port of the first one is the port of the service | the short form |
+| `init` | Up to 8 [steps](#init-steps) that are over before the containers start | none |
+| `volumes` | As below, without `mount_path`. `owner` (`uid`, `gid`, `mode`) counts when the volume is made and never again. `readers` lists up to 8 workloads that may read it | the first container that writes to it owns it |
+| `secrets` | `name` and `version`, and `format`: `raw` for one value, `map` for a JSON object of them. An encrypted file is always a `map` | `raw` |
+| `configs` | Up to 32 text files, 64 KiB each and 128 KiB together | none |
+| `scratch` | Directories in memory, 1 to 1024 MB. Each belongs to one container, is empty whenever that starts, and counts toward its memory limit | none |
+| `host_paths` | Directories of the node. Each needs a [grant](#grants-for-single-workloads) | none |
+| `termination_seconds` | 1 to 110, for all containers together | 30 |
+
+| Field of a container | Rule | Left out |
+|---|---|---|
+| `name` | Lowercase letters, digits and single dashes. Unique among containers and steps | required |
+| `image`, `attestation`, `rollback_attestation` | As for the short form, for each container | image required |
+| `command`, `args`, `workdir` | At most 64 entries of 4 KiB; an absolute path | the image's |
+| `env` | `name` with either a `value` or a `secret` (`name`, and `key` for a map) | none |
+| `ports` | TCP, unique in the workload | none |
+| `requests`, `limits` | A node is charged the requests. The cgroup gets the limits | limits are the requests |
+| `user` | `uid`, `gid` and up to 16 `groups`, in numbers. Uid 0 needs a grant | required |
+| `add_capabilities` | From a closed list, each with a grant. The process has them as any user | none |
+| `writable_root` | Lets it write to the files of its image | read-only |
+| `mounts` | Up to 32. Each names one `volume`, `config`, `secret`, `scratch` or `host_path`, and a `path` | none |
+| `shm_mb`, `stop_signal` | 1 to 4096; `TERM`, `INT` or `QUIT` | 64, `TERM` |
+| `ready` | For the first container: `kind` `http`, `tcp` or `process`, `port` by name, `path`, `timeout_seconds`, `failures`, `successes` | a connection to the port, or a running process |
+
+What a node is charged for an allocation is the larger of all containers together and the
+largest step, because the steps are over by then.
+
+`ready` is asked where the copy runs, and the node counts. A copy that was ready stays so until
+`failures` probes in a row have failed (3), so one missed probe on a busy machine takes nothing
+out of service. A process that is gone is not ready at once.
+
+A container sees only the entries of a secret that it takes. Its variables are set by the
+node's own program at the last moment, as in the short form, and are in nothing that containerd
+stores.
+
+**Refused by name, because nothing carries them out yet:** `startup`, `live`,
+`pre_stop_seconds`, `ready.period_seconds`, `dns`, `schedule` and `runtime` together with
+`containers`, and a step for every change in a workload with several replicas. A probe that
+runs a command is refused for good. The table is in `control/support.go`.
+
+Everything in the group, the versions of its secrets and the way its volumes are mounted make
+up its digest (`v1:` and a SHA-256). A copy whose digest is not that of the goal is replaced.
+An attestation, `readers`, `owner` and `replace` are not part of it. Copies in the short form
+are compared part by part as before, so none is replaced because of an upgrade.
+
+A rollback approval replaces the image of every container and is possible if they all run the
+same one. With several images nobody knows which one failed: submit the old goal again.
+
+### Init steps
+
+A step is a container that has to end with exit code 0 before the workload starts. The steps
+run in their order, with the volumes, secrets, address and network policy of the copy.
+
+| Field | Rule | Left out |
+|---|---|---|
+| `run` | `per_allocation`: every copy does it. `per_change`: it is done once for a version of the steps, like a migration | `per_allocation` |
+| `rerun` | `allowed`: it does no harm to run it again. `ask`: a person has to look first | `ask` |
+| `max_attempts` | 1 to 10, for `allowed` | 1 |
+| `timeout_seconds` | 1 to 86400. The node ends a step that takes longer | 600 |
+
+The version of the steps is a digest of all of them in their order, without the versions of
+secrets. A changed migration therefore runs the backup before it again, and a new password
+repeats neither.
+
+**No attempt is made twice.** The server writes `init.intended` to history before the node hears
+of an attempt, and the node writes the attempt to a journal on disk before it makes a process.
+While the end of an attempt is not known, the kernel allows no other one, for no copy of the
+workload, and refuses to stop or delete the copy it belongs to.
+
+| What happened | What a4s does |
+|---|---|
+| The answer to the start was lost | The node says that it was started, and does not repeat it |
+| The node never heard of the attempt | It says so, and the same attempt is made |
+| The step failed, `allowed`, attempts left | The next attempt |
+| The step failed otherwise | The goal is blocked and names the attempt |
+| The copy was replaced since, by any change of the goal | For a step done once per change, the question stays and no other copy runs it. New steps are a new version and have none |
+| The goal goes back to steps that were done before | Nothing runs. The last 32 versions of the steps are remembered |
+| The server was restored from an older backup and takes a running copy over | The node answers that the steps are over, because the containers had been started |
+| The machine was restarted during the step | The node says that nobody knows. With `ask` the goal is blocked |
+| The node with the step is lost | No other copy runs the step until somebody has decided. Of several replicas, each does a step `per_allocation` of its own and waits for none |
+
+A blocked attempt is decided by an operator, for good, with an
+[approval](operations.md#an-init-step-that-did-not-end-well).
+
 ### Volumes
 
 A volume is a directory on one node that outlives the containers using it.
@@ -293,7 +390,8 @@ A volume is a directory on one node that outlives the containers using it.
 | `name` | What it is called in the whole cluster. It belongs to one goal |
 | `mount_path` | Where the process finds it |
 | `read_only` | The process cannot write to it |
-| `shared` | It is the volume of another goal, which this one only reads, also while its owner writes. For a workload with a `schedule`, and only together with `read_only` |
+| `shared` | It is the volume of another goal, which this one only reads, also while its owner writes. For a workload with a `schedule` or with `containers`, and only together with `read_only` |
+| `readers` | The workloads that may read this volume. A workload with containers has to be among them. A job may read a volume that names no readers, and none that names only others |
 
 - **Who can use the files.** Before a container starts, its own volumes are given to the
   user its process runs as, with everything in them that belonged to the user before. A
@@ -481,8 +579,17 @@ events and expiring observations.
 
 An approval contains `id`, `goal_id`, `scope`, `issued_by`, and `granted`.
 Public exposure currently requires a granted approval with scope
-`public-route` for the exact goal ID. The grant does not bind the hostname
-or a particular generation of that goal.
+`public-route` for the exact goal ID.
+
+**It is for one version of the goal.** The server counts the versions of each goal, from 1. Any
+change of the document is a new generation, one of its `objective` too; submitting the same
+document again is none, nor is what the server does to a goal that follows a registry, and a
+withdrawn goal goes on from where it was. The signed grant names the generation it is for. The
+server refuses one for another generation, and a grant stops counting once the goal is changed.
+Grants from before this name none and count for nothing. An approval in the inventory file
+belongs to no version and counts for all of them.
+
+`GET /v1/goals/{goal}` and `a4s status --goal` show the current generation.
 
 The fact that simulation JSON contains both the goal and approval does not mean
 a caller may self-approve in production. Against a running control plane an
@@ -502,6 +609,66 @@ verifier's clock and its own signed issue time.
 
 Approvals are validated for shape at admission. One that belongs to another goal
 is inert rather than an error, because authorization matches on goal id.
+
+### Grants for single workloads
+
+A file on the server, `--workload-policy`, says which workloads may have what others are
+refused. [workload-policy.json](../examples/workload-policy.json) is an example. It grants
+nothing to anybody else, it is checked when a goal is submitted and again for every copy, and a
+goal cannot refer to it.
+
+| Field | Allows |
+|---|---|
+| `goal`, `workload` | Who it is for |
+| `root` | Uid 0 |
+| `capabilities` | Those that `add_capabilities` may name |
+| `host_paths` | A `path` and everything below it, to read, or also to `write` to. None that has something of the kernel, of containerd or of a4s in it |
+| `replace_stateful` | Replacing a copy with volumes without a `destroy-stateful` approval each time. Ending the workload still needs one |
+
+Each node has a ceiling of its own on top, `--container-ceiling`, with `root`, `capabilities` and
+`host_paths`. Without the file it allows none of them. It never gives away a directory with its own
+keys, secrets or records in it, wherever they are configured to be.
+
+`a4s plan` and `a4s simulate` take the server's file with `--workload-policy` too. Without it they
+judge a goal as if nothing were granted.
+
+### How a goal is
+
+At the end of every run the server works out how the goal is and writes that to history when it
+has changed, as `goal.status`. `generation` says which version of the goal it is about.
+
+| Condition | True when | Reasons |
+|---|---|---|
+| `accepted` | The goal is driven | `Driven`, `Leaving` |
+| `current` | Every copy is what this version asks for | `UpToDate`, `Updating`, `Incomplete` |
+| `available` | Enough copies serve, of whichever version | `EnoughCopies`, `TooFewCopies`, `RunSucceeded`, `RunFailed` |
+| `routed` | A request through the gateway is answered. Only for a goal with a route | `Answers`, `DoesNotAnswer` |
+| `blocked` | Nothing more happens until somebody does something | `Met`, `Working`, `Paced`, `RollbackNeeded`, `InitStepUnresolved`, `PolicyUnenforced`, `RunFailed`, `NotMet` |
+
+`last_transition` moves only when the condition changes. The message is from when the reason
+became this one. Nothing is authorized by a condition, and it does not advance the revision.
+
+### Copies
+
+The id of an allocation is that of its slot, and passes to the copy that replaces it. Every
+copy has a `uid` as well: `al-` and 26 characters of a hash of the history's epoch, the goal, the
+slot and the revision of the plan. Once a plan is authorized, the control plane puts the uid into
+every action that is about a copy. A node refuses an action for another copy than the one it
+has, and names the copy in its answers. An answer about another one is refused. To stop, to
+detach or to delete a copy that is not there any more is done already, and leaves the one in
+its place alone.
+
+**After the server's history was restored from an older backup** the two can disagree about which
+copy is in a slot. When a node answers a probe for another copy than the server remembers, the
+remembered one is certainly gone and is dropped (`allocation.superseded`). Then the server asks
+for a copy as if there were none, and the node looks at what runs there:
+
+| In the slot | What the node does |
+|---|---|
+| A copy that is what the action asks for | It is taken over as it runs, with its new uid |
+| Another copy, without volumes | It is removed first, so the goal that was restored counts |
+| Another copy, with volumes | The node refuses. Submit the goal it was made from, and it is taken over |
+| The copy of a job | It is never taken over. It makes room once it has ended |
 
 ## Agent and proposal
 
@@ -578,6 +745,8 @@ Node behavior:
 
 - Record the allocation durably: image, resources, port, and launch settings.
   The actions that follow add its volumes, secrets, and address to that record.
+  For a workload with containers that is the whole `group`, and the evidence repeats
+  its `digest`. The kernel compares both with the goal.
 - Build no container. A container's mounts and namespace are fixed when it is
   built, and none of them exist yet.
 - Return `allocation.created` evidence with the port and a fingerprint of the
@@ -1066,11 +1235,22 @@ serves a route which has moved to another one. The kernel refuses it for a route
 the goal still asks for and for a host of another workload. Withdrawing a goal
 does not remove its route, and removing one does.
 
+### `begin_init_step` and `start_init_step`
+
+One attempt at an [init step](#init-steps). `init` names the `step` and the `attempt`, and says
+whether it may run again (`again`) and which version of the steps it is for (`steps`). The kernel
+works all of that out again.
+
+`begin_init_step` is settled by the control plane and writes the attempt down. `start_init_step`
+goes to the node. Both need the copy to have everything that a start needs. The node records the
+attempt before it starts the process and answers `init.started`, also when it is asked again. How
+the attempt goes is asked with a readiness probe of the kind `init`.
+
 ## Current capability grants
 
 | Agent ID | Granted actions |
 |---|---|
-| `placement-agent` | `pull_image`, `create_allocation`, `create_volume`, `attach_volume`, `mount_secret`, `attach_network`, `grant_tools`, `start_allocation` |
+| `placement-agent` | `pull_image`, `create_allocation`, `create_volume`, `attach_volume`, `mount_secret`, `attach_network`, `grant_tools`, `begin_init_step`, `start_init_step`, `start_allocation` |
 | `network-agent` | `publish_route`, `remove_route`, `apply_policy`, `publish_zone` |
 | `rollout-agent` | `stop_allocation`, `delete_allocation`, `detach_volume`, `drain_allocation` |
 | `remediation-agent` | `cordon_node`, `uncordon_node`, `abandon_allocation`, `reclaim_allocation`, `stop_allocation`, `delete_allocation` |
@@ -1167,7 +1347,8 @@ Before anything is projected, the engine admits it against a default-deny
 table. Executor evidence must be a kind the dispatched action produces, about
 the target that action named; probe evidence must be the measurement its check
 asked for, about the checked target and from the node that holds it now, so an
-abandoned copy cannot vouch for its replacement. `approval.*`, `diagnosis.recorded`, and
+abandoned copy cannot vouch for its replacement. Evidence that names a copy by its uid
+must name the one that was meant. `approval.*`, `diagnosis.recorded`, `goal.status`, and
 `node.reachable`/`node.unreachable` appear in neither table, so they enter the
 log only through the server's own verified paths. Refused evidence blocks the
 goal and is recorded.
@@ -1229,6 +1410,11 @@ Implemented evidence kinds:
 | `allocation.drained` | Agents | The instance released its task and is safe to stop |
 | `queue.observed` | Queue | Records measured depth and in-flight count with an observation time |
 | `provider.reachable` | Provider monitor | Records measured egress to a model provider, with an expiry and failure detail |
+| `init.intended` | Control plane | Records that an attempt at an init step is about to be made |
+| `init.started` | Executor | The node has started the attempt, or had before |
+| `init.observed` | Prober | Records how an attempt ended: `succeeded`, `failed`, `unknown`, or `waiting` if the node never started it |
+| `allocation.superseded` | Server, from a prober's answer | Drops a copy that is gone because its node has another one in the slot; charges no disruption |
+| `goal.status` | Server | Records the conditions of a goal; authorizes nothing and does not advance the revision |
 | `diagnosis.recorded` | Diagnoser | Attributes an explanation to the model and template that produced it; changes no state and does not advance the revision |
 | `approval.granted` | Operator | Records a signature-verified operator decision, with scope, issuer, and expiry |
 | `approval.revoked` | Operator | Withdraws a grant before expiry; the record is kept so review can distinguish withdrawn from never-issued |
@@ -1291,7 +1477,7 @@ Implemented event types:
 
 | Event | Meaning |
 |---|---|
-| `goal.submitted` | A goal was accepted; carries the document and its source. From `updater`, with the kind `image.updated`, `image.kept` or `image.undone`, it is the server's own step for a goal with `update` |
+| `goal.submitted` | A goal was accepted; carries the document, its `generation` and its source. From `updater`, with the kind `image.updated`, `image.kept` or `image.undone`, it is the server's own step for a goal with `update` |
 | `goal.leaving` | A goal's file is gone from the repository, or an operator removed the goal. Its route and copies are being taken away |
 | `goal.withdrawn` | An operator stopped a goal being driven. With the kind `removed`, nothing is left of one that was leaving |
 | `goal.accepted` | Evaluation began for an accepted goal |
