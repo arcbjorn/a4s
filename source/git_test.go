@@ -2,6 +2,7 @@ package source
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -518,4 +519,80 @@ func (b *busy) Submit(goal control.Goal) error {
 		return errRefused{}
 	}
 	return b.recordingSubmitter.Submit(goal)
+}
+
+// remembering is a submitter that keeps the commit, as the server does.
+type remembering struct {
+	recordingSubmitter
+	commit, accepted string
+}
+
+func (r *remembering) AppliedCommit() string            { return r.commit }
+func (r *remembering) AcceptsCommit(commit string) bool { return commit == r.accepted }
+func (r *remembering) RecordCommit(commit string) error { r.commit = commit; return nil }
+
+// holding is a submitter that holds a goal whose file is gone until it is told to let go.
+type holding struct {
+	remembering
+	held []string
+	kept int
+}
+
+func (h *holding) Held() []string { return h.held }
+func (h *holding) Keep(present []string) ([]string, error) {
+	h.kept++
+	return nil, nil
+}
+
+// While a goal waits for somebody, the rest of the commit is not submitted over and over:
+// that would take back whatever an operator changes in the meantime.
+func TestHeldGoalDoesNotRepeatTheCommit(t *testing.T) {
+	git, dir := upstream(t, map[string]string{"goals/web.json": goalJSON("web", 1)})
+	submitter := &holding{held: []string{"api"}}
+	repository := newRepository(t, git, dir, submitter)
+	for sync := range 3 {
+		if _, err := repository.Sync(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if len(submitter.goals) != 1 || submitter.kept != sync+1 {
+			t.Fatalf("after %d looks: %d goals submitted, asked %d times", sync+1, len(submitter.goals), submitter.kept)
+		}
+	}
+	submitter.held = nil
+	for range 3 {
+		if _, err := repository.Sync(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if submitter.kept != 4 {
+		t.Fatalf("a commit with nothing left to decide is looked at again: %d", submitter.kept)
+	}
+}
+
+// A branch that was pushed over brings old goals back, and every one of them is valid.
+func TestRepositoryOnlyMovesForward(t *testing.T) {
+	git, dir := upstream(t, map[string]string{"goals/web.json": goalJSON("web", 1)})
+	submitter := &remembering{}
+	repository := newRepository(t, git, dir, submitter)
+	if _, err := repository.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	commitFiles(t, git, dir, map[string]string{"goals/web.json": goalJSON("web", 2)}, "two")
+	if _, err := repository.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	latest, submitted := submitter.commit, len(submitter.goals)
+	if _, err := git.Run(context.Background(), dir, "reset", "--quiet", "--hard", "HEAD~1"); err != nil {
+		t.Fatal(err)
+	}
+	// Another process, which has nothing but what was remembered.
+	again := newRepository(t, git, dir, submitter)
+	result, err := again.Sync(context.Background())
+	if !errors.Is(err, ErrMovedBack) || submitter.commit != latest || len(submitter.goals) != submitted {
+		t.Fatalf("the repository went back from %s: %v", latest, err)
+	}
+	submitter.accepted = result.Commit
+	if _, err := again.Sync(context.Background()); err != nil || submitter.commit != result.Commit {
+		t.Fatalf("an agreed commit is refused: %v", err)
+	}
 }
