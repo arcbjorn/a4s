@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"maps"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
@@ -54,8 +56,13 @@ type Config struct {
 	ClusterCeiling control.Resources
 	MaxAllocations int
 	ClusterBudget  control.Budget
-	// Workloads says which workloads may have what others are refused. Nil grants nothing.
+	// Workloads says which workloads may have what others are refused, and which may start
+	// as root in production. Nil grants nothing.
 	Workloads *control.WorkloadPolicy
+	// Environment is what this control plane is for. Production admits only goals that
+	// leave nothing open, see control.CheckProduction, and takes nothing away because a
+	// file is gone from the repository. Empty is the same as control.Test.
+	Environment control.Environment
 	// SecretFiles is the directory for the encrypted files that goals name. The server
 	// passes them on and cannot open them. Empty means it takes none.
 	SecretFiles string
@@ -85,14 +92,23 @@ type Server struct {
 	// last is the last version of every goal there ever was, withdrawn ones included. The
 	// generation of the next one goes on from it.
 	last map[string]control.Goal
+	// held are the goals that the repository has no more and that go on until an
+	// operator approves their end.
+	held map[string]bool
+	// commit is the last one of the repository whose goals were applied, and accepted
+	// are those that an operator agreed to although they do not follow it.
+	commit   string
+	accepted map[string]bool
 	// leaving holds the goals whose route and copies are being taken away. They are
 	// among the goals that are driven until nothing is left.
 	leaving map[string]bool
 	// fromGit holds the goals the repository has asked for, and which end when it does
 	// not any more.
 	fromGit map[string]bool
-	// images is what is remembered about the goals that follow an image registry.
-	images map[string]*followed
+	// images is what is remembered about the goals that follow an image registry, and
+	// following guards what it says. It is taken before mu.
+	following sync.Mutex
+	images    map[string]*followed
 	// clock is what goals and trials are timed by, and only a test sets another one.
 	clock func() time.Time
 	// sessions is the last session seen from each node; see ObserveSessions.
@@ -116,6 +132,54 @@ type Server struct {
 	retries *control.Retries
 	// files holds the encrypted files that goals name. Nil when there is no place for them.
 	files *secretfile.Store
+	// turn is held by the goal that decides and acts, see control/turn.go.
+	turn control.PlanTurn
+	// epoch says which controller of this history the server is, see control.NextEpoch.
+	epoch string
+	// superseded is set once a node has said that it serves a later one.
+	superseded atomic.Pointer[SupersededError]
+}
+
+// SupersededError says that another controller took over from this one.
+type SupersededError struct{ Reason error }
+
+func (e *SupersededError) Error() string {
+	return fmt.Sprintf("this controller acts no more: %v", e.Reason)
+}
+
+func (e *SupersededError) Unwrap() error { return e.Reason }
+
+// Epoch returns which controller of its history this server is.
+func (s *Server) Epoch() string { return s.epoch }
+
+// StandDown makes the server refuse to act and to record anything from now on. It is
+// told when a node has served a later controller. One node is enough: the others may
+// not have met that one yet, and what this server asks of them would be asked by both.
+func (s *Server) StandDown(reason error) {
+	s.superseded.CompareAndSwap(nil, &SupersededError{Reason: reason})
+}
+
+// takeOver starts a new epoch in this server's own history.
+func (s *Server) takeOver(actor, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	epoch, err := s.log.TakeOver(actor, reason, time.Now())
+	if err != nil {
+		return err
+	}
+	s.epoch = epoch
+	return s.witness()
+}
+
+// Deciding returns for how long one goal has kept the others from deciding anything.
+func (s *Server) Deciding() time.Duration { return s.turn.Held(time.Now()) }
+
+// Superseded returns why the server stood down, or nil.
+func (s *Server) Superseded() error {
+	if superseded := s.superseded.Load(); superseded != nil {
+		return superseded
+	}
+	return nil
 }
 
 // Open starts a server, rebuilding its world from durable history.
@@ -180,6 +244,7 @@ func Open(config Config, agents ...control.Agent) (*Server, error) {
 		return nil, fmt.Errorf("workload policy: %w", err)
 	}
 	policy.Workloads = config.Workloads
+	policy.Environment = config.Environment
 	policy.ImageSigners = make(map[string]ed25519.PublicKey, len(config.ImageSigners))
 	for id, key := range config.ImageSigners {
 		policy.ImageSigners[id] = key
@@ -190,6 +255,7 @@ func Open(config Config, agents ...control.Agent) (*Server, error) {
 		goals: make(map[string]control.Goal), suspended: make(map[string]suspendedGoal),
 		retired: make(map[string]control.Goal), last: make(map[string]control.Goal), sessions: make(map[string]uint64),
 		leaving: make(map[string]bool), fromGit: make(map[string]bool), images: make(map[string]*followed),
+		held: make(map[string]bool), accepted: make(map[string]bool),
 		clock:     time.Now,
 		nodeKeys:  maps.Clone(config.NodeKeys),
 		fileGoals: make(map[string][]byte), operatorKeys: keys,
@@ -208,6 +274,7 @@ func Open(config Config, agents ...control.Agent) (*Server, error) {
 	for _, record := range records {
 		events = append(events, record.Event)
 	}
+	server.epoch = control.CurrentEpoch(events)
 	server.recoverGoals(events)
 	return server, nil
 }
@@ -232,7 +299,9 @@ func (s *Server) World() control.World { return s.projector.World() }
 // recorded. An answer to "what is serving" read from it directly would go on
 // naming an instance for as long as nothing else happened.
 func (s *Server) View() control.World {
-	return s.projector.World().At(time.Now()).WithGoals(s.sharing()).WithPolicy(s.policy)
+	world := s.projector.World().At(time.Now()).WithGoals(s.sharing()).WithPolicy(s.policy).WithRetries(s.retries)
+	world.Epoch = s.epoch
+	return world
 }
 
 // Goals returns the accepted goals, ordered by id. They are copies, so what a
@@ -254,6 +323,13 @@ func (s *Server) Goals() []control.Goal {
 // The lease manager is shared across reconciliations, so two goals that touch
 // the same allocation cannot interleave even when driven concurrently.
 func (s *Server) Reconcile(goalID string, executor control.Executor, probers ...control.Prober) error {
+	return s.ReconcileContext(context.Background(), goalID, executor, probers...)
+}
+
+// ReconcileContext is Reconcile for a goal that may be driven only until the context
+// ends. It may be called for several goals at the same time, each with an executor of
+// its own, and not twice for one.
+func (s *Server) ReconcileContext(ctx context.Context, goalID string, executor control.Executor, probers ...control.Prober) error {
 	s.mu.Lock()
 	goal, ok := s.goals[goalID]
 	leaving := s.leaving[goalID]
@@ -266,7 +342,13 @@ func (s *Server) Reconcile(goalID string, executor control.Executor, probers ...
 	}
 
 	engine := s.engine(executor, probers)
-	engine.Standing = func() error { return s.stands(goal, leaving) }
+	engine.Context = ctx
+	engine.Standing = func() error {
+		if err := s.Superseded(); err != nil {
+			return err
+		}
+		return s.stands(goal, leaving)
+	}
 	driven := goal.Clone()
 	if leaving {
 		driven = driven.Leaving()
@@ -312,8 +394,9 @@ func (s *Server) engine(executor control.Executor, probers []control.Prober) *co
 	engine.Leases = s.leases
 	engine.Runs = s.runs
 	engine.Retries = s.retries
+	engine.Turn = &s.turn
 	engine.Goals = s.sharing
-	engine.RecordStatus = true
+	engine.RecordStatus, engine.Epoch = true, s.epoch
 	engine.WithEventSink(s.log)
 	if len(probers) > 0 {
 		engine.WithProbers(probers...)
@@ -341,13 +424,17 @@ func (s *Server) Measure(probers func() control.Prober) error {
 	return errors.Join(failures...)
 }
 
-// sole reports an error if another server is witnessing the same anchor.
+// sole reports an error if another server is in charge: a node said so, or somebody
+// else is witnessing the same anchor.
 //
 // Checked before acting rather than only when recording. Two servers that both
 // believe they are in charge will issue different instructions to the same
 // nodes, and finding that out after the instructions have been carried out is
 // too late.
 func (s *Server) sole() error {
+	if err := s.Superseded(); err != nil {
+		return err
+	}
 	if s.anchor == nil {
 		return nil
 	}
@@ -357,16 +444,22 @@ func (s *Server) sole() error {
 // witnessHead records the current chain head in the external anchor.
 func (s *Server) witnessHead() error {
 	s.mu.Lock()
-	anchor, log := s.anchor, s.log
-	s.mu.Unlock()
-	if anchor == nil || log == nil {
+	defer s.mu.Unlock()
+	return s.witness()
+}
+
+// witness is witnessHead for a caller that holds the mutex. Goals are driven side by
+// side, and an anchor does not go backwards: reading the head and witnessing it is one
+// step, or a slower goal would come with the head from before a faster one's.
+func (s *Server) witness() error {
+	if s.anchor == nil || s.log == nil {
 		return nil
 	}
-	head := log.Head()
+	head := s.log.Head()
 	if head.Hash == "" {
 		return nil
 	}
-	return anchor.Witness(head.Sequence, head.Hash)
+	return s.anchor.Witness(head.Sequence, head.Hash)
 }
 
 // Rebuild recomputes the world from durable history. It proves the projection
@@ -452,6 +545,10 @@ func (s *Server) Approve(signed control.SignedApproval) (control.ApprovalGrant, 
 	// The goal must already exist. Approving something not yet submitted would
 	// let an operator pre-authorize a goal whose contents they have not seen.
 	goal, known := s.goals[grant.GoalID]
+	if held, suspended := s.suspended[grant.GoalID]; suspended && !known && grant.Scope == control.ScopeRemoveGoal {
+		// One that cannot be driven can still be ended.
+		goal, known = held.goal, true
+	}
 	if !known {
 		return control.ApprovalGrant{}, fmt.Errorf(
 			"goal %q has not been submitted; approve it after submitting", grant.GoalID)
@@ -531,12 +628,8 @@ func (s *Server) appendObservation(actor, goalID, target, message string,
 		// Witnessed inline rather than through witnessHead, because callers already
 		// hold the mutex. An operator decision is exactly the kind of history worth
 		// anchoring: it is what authorizes public exposure and destroying data.
-		if s.anchor != nil {
-			if head := s.log.Head(); head.Hash != "" {
-				if err := s.anchor.Witness(head.Sequence, head.Hash); err != nil {
-					return fmt.Errorf("witness operator decision: %w", err)
-				}
-			}
+		if err := s.witness(); err != nil {
+			return fmt.Errorf("witness operator decision: %w", err)
 		}
 		return nil
 	})
