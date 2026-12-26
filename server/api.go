@@ -42,6 +42,9 @@ type APIConfig struct {
 	Now func() time.Time
 	// Metrics records request outcomes. Optional.
 	Metrics *obs.Metrics
+	// Signer signs the history that a standby is sent. Without it a standby that wants
+	// to know whose history it gets takes none.
+	Signer *Signer
 }
 
 // API serves the operator surface over HTTP.
@@ -94,6 +97,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/goals", a.authenticated(a.submitGoal))
 	mux.HandleFunc("POST /v1/goals/{goal}/withdraw", a.authenticated(a.withdrawGoal))
 	mux.HandleFunc("POST /v1/goals/{goal}/remove", a.authenticated(a.removeGoal))
+	mux.HandleFunc("POST /v1/commits/{commit}/accept", a.authenticated(a.acceptCommit))
 	mux.HandleFunc("POST /v1/secrets", a.authenticated(a.addSecretFile))
 	mux.HandleFunc("POST /v1/approvals", a.authenticated(a.approve))
 	mux.HandleFunc("POST /v1/approvals/revoke", a.authenticated(a.revoke))
@@ -459,6 +463,23 @@ func (a *API) removeGoal(writer http.ResponseWriter, request *http.Request, enve
 	writeJSON(writer, http.StatusOK, RemovedGoal{Goal: goal, InRepository: returns})
 }
 
+// acceptCommit lets the repository move to a commit that does not follow the last one.
+func (a *API) acceptCommit(writer http.ResponseWriter, request *http.Request, envelope RequestEnvelope) {
+	commit := request.PathValue("commit")
+	reason, err := decodeReason(request)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := a.server.AcceptCommit(commit, reason, envelope.IssuedBy); err != nil {
+		http.Error(writer, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	a.config.Logger.Info("commit accepted", slog.String("commit", commit),
+		slog.String("operator", envelope.IssuedBy), slog.String("reason", reason))
+	writeJSON(writer, http.StatusOK, map[string]string{"commit": commit, "status": "accepted"})
+}
+
 // RemovedGoal is the answer to an operator who removes a goal.
 type RemovedGoal struct {
 	Goal string `json:"goal"`
@@ -541,7 +562,7 @@ func (a *API) uncordon(writer http.ResponseWriter, request *http.Request, envelo
 // It is authenticated like every other read, and for a stronger reason than
 // most: this is the whole of the cluster's history, which is the most complete
 // description of the deployment that exists anywhere.
-func (a *API) records(writer http.ResponseWriter, request *http.Request, _ RequestEnvelope) {
+func (a *API) records(writer http.ResponseWriter, request *http.Request, envelope RequestEnvelope) {
 	var after uint64
 	if raw := request.URL.Query().Get("after"); raw != "" {
 		parsed, err := strconv.ParseUint(raw, 10, 64)
@@ -564,6 +585,14 @@ func (a *API) records(writer http.ResponseWriter, request *http.Request, _ Reque
 	if err != nil {
 		http.Error(writer, "cannot read replication batch", http.StatusInternalServerError)
 		return
+	}
+	if a.config.Signer != nil {
+		head, err := a.server.signHead(*a.config.Signer, after, records, envelope.Nonce)
+		if err != nil {
+			http.Error(writer, "cannot sign replication batch", http.StatusInternalServerError)
+			return
+		}
+		writer.Header().Set(HeadHeader, head)
 	}
 	writeJSON(writer, http.StatusOK, records)
 }
