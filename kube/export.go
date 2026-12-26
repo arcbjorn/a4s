@@ -112,6 +112,12 @@ func (e *exporter) objects(document control.Goal, kind string) *made {
 	if !e.options.Plain {
 		template.Annotations = pod.annotations()
 	}
+	if w.Revision != "" {
+		if template.Annotations == nil {
+			template.Annotations = make(map[string]string)
+		}
+		template.Annotations[revisionAnnotation] = w.Revision
+	}
 	meta := e.meta(goal, w.Name)
 	meta.Annotations = map[string]string{descriptionAnnotation: goal.Objective}
 	if !e.options.Plain {
@@ -127,6 +133,8 @@ func (e *exporter) objects(document control.Goal, kind string) *made {
 
 	if kind == "" {
 		switch {
+		case w.Schedule != nil && w.Schedule.Once:
+			kind = "Job"
 		case w.Schedule != nil:
 			kind = "CronJob"
 		case ownsData(w):
@@ -140,6 +148,9 @@ func (e *exporter) objects(document control.Goal, kind string) *made {
 	selector := &metav1.LabelSelector{MatchLabels: chosenBy(goal)}
 	replicas := int32(max(w.Replicas, 1))
 	switch kind {
+	case "Job":
+		job := e.cronJob(on, goal, meta, template).Spec.JobTemplate.Spec
+		result.workload = &batchv1.Job{TypeMeta: typeMeta("batch/v1", kind), ObjectMeta: meta, Spec: job}
 	case "CronJob":
 		result.workload = e.cronJob(on, goal, meta, template)
 		if len(meta.Name) > 52 {
@@ -187,6 +198,9 @@ func (e *exporter) unsaid(on subject, goal control.Goal) {
 	w := goal.Workload
 	if w.Runtime != nil {
 		on.refuse("workload.runtime", "nobody in Kubernetes counts what an agent spends or keeps it to its tools")
+	}
+	if len(w.Services) > 0 {
+		on.change("workload.services", "its further names belong to Services, which are not made from them")
 	}
 	if goal.Update != nil {
 		on.change("update", "nobody follows the registry there; the image stays the one that is named")
@@ -479,6 +493,9 @@ func (p *podMaker) spec() corev1.PodSpec {
 		AutomountServiceAccountToken: &no, EnableServiceLinks: &no,
 		SecurityContext: &corev1.PodSecurityContext{SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}},
 	}
+	if w.DNS != nil && len(w.DNS.Search) > 0 {
+		spec.DNSConfig = &corev1.PodDNSConfig{Searches: slices.Clone(w.DNS.Search)}
+	}
 	if w.TerminationSeconds > 0 {
 		grace := int64(w.TerminationSeconds)
 		spec.TerminationGracePeriodSeconds = &grace
@@ -539,14 +556,28 @@ func (p *podMaker) prepare(w control.WorkloadSpec) {
 	}
 	if len(w.Configs) > 0 {
 		p.config = &corev1.ConfigMap{TypeMeta: typeMeta("v1", "ConfigMap"), ObjectMeta: p.exporter.meta(p.goal, w.Name+"-config"), Data: make(map[string]string)}
+		source := &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: p.config.Name}}
 		for _, config := range w.Configs {
 			p.config.Data[config.Name] = config.Content
 		}
-		p.volume("config", "config", corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{
-			LocalObjectReference: corev1.LocalObjectReference{Name: p.config.Name},
-		}})
+		if slices.ContainsFunc(w.Configs, func(config control.Config) bool { return config.Executable }) {
+			// Naming one of them leaves out the others, so all are named.
+			for _, config := range w.Configs {
+				item := corev1.KeyToPath{Key: config.Name, Path: config.Name}
+				if config.Executable {
+					mode := int32(0o555)
+					item.Mode = &mode
+				}
+				source.Items = append(source.Items, item)
+			}
+		}
+		p.volume("config", "config", corev1.VolumeSource{ConfigMap: source})
 	}
 	for _, scratch := range w.Scratch {
+		if scratch.OnDisk {
+			p.volume("scratch", scratch.Name, corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}})
+			continue
+		}
 		size := mebibytes(scratch.SizeMB)
 		p.volume("scratch", scratch.Name, corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory, SizeLimit: &size}})
 	}
@@ -644,6 +675,9 @@ func (p *podMaker) container(c control.WorkloadContainer) corev1.Container {
 			}
 			entry.ValueFrom = &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: ref.Name}, Key: key}}
 		}
+		if field := fieldOf[variable.From]; field != "" {
+			entry.ValueFrom = &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: field}}
+		}
 		made.Env = append(made.Env, entry)
 	}
 	for _, mount := range c.Mounts {
@@ -657,16 +691,21 @@ func (p *podMaker) container(c control.WorkloadContainer) corev1.Container {
 	return made
 }
 
+// fieldOf is where a pod says what a container can be told about its copy.
+var fieldOf = map[string]string{
+	control.EnvFromCopy: "metadata.name", control.EnvFromAddress: "status.podIP", control.EnvFromNode: "spec.nodeName",
+}
+
 func (p *podMaker) mount(mount control.ContainerMount) corev1.VolumeMount {
 	made := corev1.VolumeMount{MountPath: mount.Path, ReadOnly: mount.ReadOnly}
 	switch {
 	case mount.Volume != "":
-		made.Name = p.volumes["volume "+mount.Volume]
+		made.Name, made.SubPath = p.volumes["volume "+mount.Volume], mount.SubPath
 	case mount.Config != "":
 		// One file and not a directory, which would hide what the image has there.
 		made.Name, made.SubPath, made.ReadOnly = p.volumes["config config"], mount.Config, true
 	case mount.Scratch != "":
-		made.Name = p.volumes["scratch "+mount.Scratch]
+		made.Name, made.SubPath = p.volumes["scratch "+mount.Scratch], mount.SubPath
 	case mount.HostPath != "":
 		made.Name = p.volumes["host "+mount.HostPath]
 	case mount.Secret != "":
@@ -713,6 +752,11 @@ func (p *podMaker) probe(container *corev1.Container, w control.WorkloadSpec) {
 			path = "/"
 		}
 		handler.HTTPGet = &corev1.HTTPGetAction{Path: path, Port: name}
+		for _, header := range ready.Headers {
+			handler.HTTPGet.HTTPHeaders = append(handler.HTTPGet.HTTPHeaders, corev1.HTTPHeader{Name: header.Name, Value: header.Value})
+		}
+	case ready.Kind == control.ProbeExec:
+		handler.Exec = &corev1.ExecAction{Command: slices.Clone(ready.Command)}
 	case ready.Kind == control.ProbeTCP:
 		handler.TCPSocket = &corev1.TCPSocketAction{Port: name}
 	default:
