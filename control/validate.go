@@ -91,6 +91,9 @@ func (s *Scenario) NormalizeAndValidate() error {
 	if err := validateSecrets(w); err != nil {
 		return err
 	}
+	if err := w.Health.validate(); err != nil {
+		return err
+	}
 	if err := validateLaunch(w.LaunchSpec); err != nil {
 		return err
 	}
@@ -116,6 +119,9 @@ func (s *Scenario) NormalizeAndValidate() error {
 		if err := s.Goal.Route.validateAliases(); err != nil {
 			return err
 		}
+		if err := s.Goal.Route.validateExpect(); err != nil {
+			return err
+		}
 		if s.Goal.Route.MaxBodyKB < 0 || s.Goal.Route.MaxBodyKB > maxBodyKB {
 			return fmt.Errorf("route max_body_kb must be between 1 and %d", maxBodyKB)
 		}
@@ -139,7 +145,7 @@ func (s *Scenario) NormalizeAndValidate() error {
 			}
 		}
 		if login := s.Goal.Route.Login; login != nil {
-			if err := login.validate(s.Goal.Route.Port); err != nil {
+			if err := login.validate(s.Goal.Route.Port, s.Goal.Route.Path); err != nil {
 				return err
 			}
 		}
@@ -552,6 +558,14 @@ func validateQueues(goal Goal, world *World) error {
 func validateSchedule(w WorkloadSpec) error {
 	if w.Schedule == nil {
 		return nil
+	}
+	if w.Schedule.After == w.Name {
+		return fmt.Errorf("job %q cannot follow itself", w.Name)
+	}
+	for _, variable := range w.Env {
+		if variable.Name == GenerationVariable {
+			return fmt.Errorf("env %q is set by a4s for every run", GenerationVariable)
+		}
 	}
 	if err := w.Schedule.Validate(); err != nil {
 		return err
