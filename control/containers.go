@@ -26,13 +26,17 @@ type ContainerGroup struct {
 	Init []InitStep `json:"init,omitempty"`
 	// Configs are text files that containers can mount.
 	Configs []Config `json:"configs,omitempty"`
-	// Scratch is memory that a container can use as a directory. It is empty whenever
-	// the container starts.
+	// Scratch are directories for what nobody misses later: in memory for one container, or
+	// on the disk for all containers of a copy.
 	Scratch []ScratchVolume `json:"scratch,omitempty"`
 	// HostPaths are directories of the node. Each needs a grant, see WorkloadPolicy.
 	HostPaths []HostPath `json:"host_paths,omitempty"`
-	// DNS overrides how names are looked up. Not supported yet.
+	// DNS adds to how names are looked up. The name server is always that of the node.
 	DNS *DNSConfig `json:"dns,omitempty"`
+	// Services are further names of the workload, and ports that lead to one of its own.
+	Services []ServiceAlias `json:"services,omitempty"`
+	// Revision is any text. Another one replaces the copies, even if nothing else changed.
+	Revision string `json:"revision,omitempty"`
 	// TerminationSeconds is how long the containers may take to end once they were asked.
 	TerminationSeconds int `json:"termination_seconds,omitempty"`
 }
@@ -88,11 +92,31 @@ type InitStep struct {
 	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
 }
 
-// ContainerEnv is a variable with a value, or with one from a secret.
+// ServiceAlias is another name under which the copies of a workload are found, next to the
+// one that every workload has. Only names below ClusterDomain can be given, so that no goal
+// can take a name that somebody else has in the world.
+type ServiceAlias struct {
+	Name  string        `json:"name"`
+	Ports []ServicePort `json:"ports,omitempty"`
+}
+
+// ServicePort is a port that a copy answers on although no container listens there. The
+// connection goes to the one it names.
+type ServicePort struct {
+	Port int `json:"port"`
+	To   int `json:"to"`
+}
+
+// ContainerEnv is a variable with a value, with one from a secret, or with something that
+// is only known once the copy exists.
 type ContainerEnv struct {
 	Name   string     `json:"name"`
 	Value  string     `json:"value,omitempty"`
 	Secret *SecretKey `json:"secret,omitempty"`
+	// From is "copy" for the name of the copy, "address" for its address, or "node" for the
+	// node it is on. "nothing" sets the variable to an empty text, which some programs tell
+	// from one that is not set.
+	From string `json:"from,omitempty"`
 }
 
 // SecretKey is one entry of a secret that the workload names under secrets.
@@ -126,6 +150,9 @@ type ContainerMount struct {
 	// Key is the entry of a secret in the format "map".
 	Key  string `json:"key,omitempty"`
 	Path string `json:"path"`
+	// SubPath is a directory or file inside of a volume, or of scratch on the disk, that is
+	// mounted in place of all of it. One that is not there is made as a directory.
+	SubPath string `json:"sub_path,omitempty"`
 	// ReadOnly is for a volume or a host path. A config or a secret is never writable.
 	ReadOnly bool `json:"read_only,omitempty"`
 }
@@ -136,12 +163,19 @@ type Config struct {
 	Content string `json:"content"`
 	// From names a file beside the goal instead, see Goal.Inlined.
 	From string `json:"from,omitempty"`
+	// Executable is for a script that is started by its name.
+	Executable bool `json:"executable,omitempty"`
 }
 
-// ScratchVolume is a directory in memory.
+// ScratchVolume is a directory that a copy begins with empty.
+//
+// In memory it belongs to one container, counts toward the limit of that one, and is empty
+// again whenever it starts. On the disk it belongs to the copy: every container and init
+// step of it sees the same files, and they stay until the copy is replaced.
 type ScratchVolume struct {
 	Name   string `json:"name"`
-	SizeMB int    `json:"size_mb"`
+	SizeMB int    `json:"size_mb,omitempty"`
+	OnDisk bool   `json:"on_disk,omitempty"`
 }
 
 // HostPath is a directory or file of the node.
@@ -151,7 +185,8 @@ type HostPath struct {
 	Write bool   `json:"write,omitempty"`
 }
 
-// DNSConfig is how a container looks up names.
+// DNSConfig is how a container looks up names. Search is tried behind a name with few dots
+// in it. Servers is not supported.
 type DNSConfig struct {
 	Servers []string `json:"servers,omitempty"`
 	Search  []string `json:"search,omitempty"`
@@ -167,11 +202,17 @@ type VolumeOwner struct {
 
 // ProbeSpec says how to find out how a container is.
 type ProbeSpec struct {
-	// Kind is "http", "tcp", or "process".
+	// Kind is "http", "tcp", "process", or "exec".
 	Kind string `json:"kind"`
 	// Port is the name of one of the container's ports, or empty for its first.
 	Port string `json:"port,omitempty"`
 	Path string `json:"path,omitempty"`
+	// Headers go along with an http probe.
+	Headers []ProbeHeader `json:"headers,omitempty"`
+	// Command is what an exec probe runs in the container, as its user and with its limits.
+	// The copy is ready while it ends with 0. It belongs to what a copy is made of: the node
+	// takes it from there, and nobody can send it another one.
+	Command []string `json:"command,omitempty"`
 	// PeriodSeconds is not supported yet: how often is up to the server.
 	PeriodSeconds  int `json:"period_seconds,omitempty"`
 	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
@@ -181,8 +222,19 @@ type ProbeSpec struct {
 	Successes int `json:"successes,omitempty"`
 }
 
+// ProbeHeader is one header of an http probe.
+type ProbeHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 // The values that the fields above can have, and what they mean when left out.
 const (
+	EnvFromCopy    = "copy"
+	EnvFromAddress = "address"
+	EnvFromNode    = "node"
+	EnvFromNothing = "nothing"
+
 	RunPerAllocation = "per_allocation"
 	RunPerChange     = "per_change"
 	RerunAsk         = "ask"
@@ -501,8 +553,8 @@ func (w WorkloadSpec) declaredProbe(target ProbeTarget) ProbeTarget {
 		return target
 	}
 	ready := w.Containers[0].Ready
-	target.Kind, target.Path = ready.Kind, ready.Path
-	if ready.Kind != ProbeProcess {
+	target.Kind, target.Path, target.Headers = ready.Kind, ready.Path, slices.Clone(ready.Headers)
+	if ready.Kind != ProbeProcess && ready.Kind != ProbeExec {
 		target.Port, _ = w.Containers[0].PortOf(ready.Port)
 	}
 	target.TimeoutSeconds, target.Successes = ready.TimeoutSeconds, max(1, ready.Successes)
