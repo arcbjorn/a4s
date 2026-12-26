@@ -331,6 +331,14 @@ the failed image. Updating the goal to the known-good image ends the rollback.
   replaced. On a node with `--read-only-root` nothing can be written there: give such an app a
   volume at the path it needs.
 
+## Goals that come from Kubernetes
+
+- Take a [backup](#before-upgrading) right before the first goal with `kubernetes` in it, which is
+  every goal that [`a4s convert`](kubernetes.md) has made from objects. An older build refuses such a goal,
+  and refuses the whole log with `invalid hash` once it holds one. With `--plain` the goal is one
+  that older builds know.
+- Nodes do not see the field, so nothing has to be upgraded in a certain order.
+
 ## Generations, copies and containers
 
 - **Take a [backup](#before-upgrading) before the server is upgraded.** The event log goes to another
