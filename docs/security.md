@@ -624,7 +624,16 @@ mechanisms exercised in isolation from the remaining production checks.
   policy lets in a workload it claims to run. The sockets for Caddy are open to every
   process on the host, as the copies on the host itself are. A tailnet route answers only the tailnet's
   address ranges and the node itself.
-- A route counts as served only after a request through the gateway was answered.
+- A route counts as served only after a request through the gateway was answered. One with a
+  `login` has to turn away a request without the password as well.
+- The password of a route's `login` is a secret like any other: the goal names an encrypted
+  file, and only the node with the gateway opens it. Caddy reads a bcrypt hash from a file
+  beside the upstream addresses. Its configuration names that file and holds no hash. The hash
+  is a cheap one, so that guesses do not use up the processor, and every user of the host can
+  read it. They can reach Caddy's admin API too, which lets them do more. A user name that is not
+  the right one is turned away before anything is computed. A missing hash makes Caddy
+  refuse its configuration, and a password that cannot be opened closes the route.
+- Taking the `login` away from a public route needs a `public-route` approval.
 - The kernel works out which run of a job is due, and under what terms.
 - A dry run, a missing firewall and a missing resolver are reported as what they
   are and never as installed. A declared policy that is not enforced blocks its
