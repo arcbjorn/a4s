@@ -32,6 +32,8 @@ func (r random) text() string {
 		"mail.a4s.internal, web.a4s.internal:80.", "db.shop.svc", "web:8080", "//db")
 }
 
+func (r random) header() string { return pick(r, "text/html", "*/*;q=0.8", "a, b", `"x"`) }
+
 func (r random) resources() control.Resources {
 	return control.Resources{CPUMillis: 1 + r.IntN(4000), MemoryMB: 1 + r.IntN(8000)}
 }
@@ -78,6 +80,9 @@ func (r random) goal(name string, others []string) control.Goal {
 	job := r.chance(25)
 	if job {
 		w.Schedule = &control.Schedule{Cron: pick(r, "0 3 * * *", "*/5 * * * 1-5", "15,45 0 1 */2 *"), Retries: r.IntN(4)}
+		if r.chance(30) {
+			w.Schedule.Cron, w.Schedule.Once = "", true
+		}
 		if r.chance(50) {
 			w.Schedule.Deadline = control.Duration(time.Duration(1+r.IntN(9000)) * time.Second)
 		}
@@ -203,6 +208,9 @@ func (r random) grouped(w *control.WorkloadSpec, job bool) {
 		for _, variable := range r.environment() {
 			made.Env = append(made.Env, control.ContainerEnv{Name: variable.Name, Value: variable.Value})
 		}
+		if r.chance(20) {
+			made.Env = append(made.Env, control.ContainerEnv{Name: "SELF", From: pick(r, control.EnvFromCopy, control.EnvFromAddress, control.EnvFromNode, control.EnvFromNothing)})
+		}
 		return made
 	}
 	count := 1
@@ -233,6 +241,11 @@ func (r random) grouped(w *control.WorkloadSpec, job bool) {
 		first.Ready = &control.ProbeSpec{Kind: control.ProbeHTTP, Port: first.Ports[0].Name, Path: pick(r, "", "/ready"), TimeoutSeconds: r.IntN(5), Failures: r.IntN(5), Successes: r.IntN(3)}
 		if r.chance(30) {
 			first.Ready.Kind, first.Ready.Path = control.ProbeTCP, ""
+		} else if r.chance(30) {
+			first.Ready.Headers = []control.ProbeHeader{{Name: "Host", Value: "shop.example.com"}, {Name: "Accept", Value: r.header()}}
+		} else if r.chance(30) {
+			first.Ready.Kind, first.Ready.Path, first.Ready.Port = control.ProbeExec, "", ""
+			first.Ready.Command = []string{"/bin/check", r.text()}
 		}
 	}
 	each := func(use func(*control.WorkloadContainer)) {
@@ -246,7 +259,7 @@ func (r random) grouped(w *control.WorkloadSpec, job bool) {
 	mount := func(c *control.WorkloadContainer, m control.ContainerMount) { c.Mounts = append(c.Mounts, m) }
 	for i := range w.Volumes {
 		each(func(c *control.WorkloadContainer) {
-			mount(c, control.ContainerMount{Volume: w.Volumes[i].Name, Path: fmt.Sprintf("/data/%d", i)})
+			mount(c, control.ContainerMount{Volume: w.Volumes[i].Name, Path: fmt.Sprintf("/data/%d", i), SubPath: pick(r, "", "", "part", "deep/er")})
 		})
 		if i == 0 && r.chance(50) {
 			w.Volumes[i].Owner = &control.VolumeOwner{UID: 500, GID: 2500, Mode: pick(r, "", "0750")}
@@ -254,13 +267,24 @@ func (r random) grouped(w *control.WorkloadSpec, job bool) {
 	}
 	for i := range r.IntN(3) {
 		name := fmt.Sprintf("config-%d", i)
-		w.Configs = append(w.Configs, control.Config{Name: name, Content: r.text()})
+		w.Configs = append(w.Configs, control.Config{Name: name, Content: r.text(), Executable: r.chance(20)})
 		each(func(c *control.WorkloadContainer) {
 			mount(c, control.ContainerMount{Config: name, Path: "/etc/" + name, ReadOnly: r.chance(50)})
 		})
 	}
 	for i := range r.IntN(3) {
 		name := fmt.Sprintf("scratch-%d", i)
+		if r.chance(40) {
+			w.Scratch = append(w.Scratch, control.ScratchVolume{Name: name, OnDisk: true})
+			for range 2 {
+				each(func(c *control.WorkloadContainer) {
+					if !slices.ContainsFunc(c.Mounts, func(m control.ContainerMount) bool { return m.Scratch == name }) {
+						mount(c, control.ContainerMount{Scratch: name, Path: "/shared/" + name, SubPath: pick(r, "", "part"), ReadOnly: r.chance(20)})
+					}
+				})
+			}
+			continue
+		}
 		w.Scratch = append(w.Scratch, control.ScratchVolume{Name: name, SizeMB: 1 + r.IntN(1024)})
 		each(func(c *control.WorkloadContainer) {
 			mount(c, control.ContainerMount{Scratch: name, Path: "/tmp/" + name})
@@ -281,6 +305,12 @@ func (r random) grouped(w *control.WorkloadSpec, job bool) {
 	}
 	if r.chance(40) {
 		w.TerminationSeconds = 1 + r.IntN(110)
+	}
+	if r.chance(20) {
+		w.DNS = &control.DNSConfig{Search: []string{"shop.svc.cluster.local", "cluster.local"}}
+	}
+	if r.chance(20) {
+		w.Revision = r.text()
 	}
 }
 
