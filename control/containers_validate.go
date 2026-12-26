@@ -439,6 +439,9 @@ func validateContainerMounts(c WorkloadContainer, has sources) error {
 		if mount.Key != "" && mount.Secret == "" {
 			return fmt.Errorf("the mount at %q has a key, which is for a secret", mount.Path)
 		}
+		if mount.Executable && mount.Secret == "" {
+			return fmt.Errorf("the mount at %q is executable, which is for a secret; a config says that for itself", mount.Path)
+		}
 		if err := validateSubPath(mount, has); err != nil {
 			return fmt.Errorf("the mount at %q: %w", mount.Path, err)
 		}
