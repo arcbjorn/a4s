@@ -298,6 +298,12 @@ func validateVolumes(w WorkloadSpec) error {
 		if seenPaths[ref.MountPath] {
 			return fmt.Errorf("two volumes share mount path %q", ref.MountPath)
 		}
+		if ref.Shared && !ref.ReadOnly {
+			return fmt.Errorf("volume %q is shared, so it has to be read_only: only its owner writes it", ref.Name)
+		}
+		if ref.Shared && w.Schedule == nil {
+			return fmt.Errorf("volume %q is shared, which is only for a workload with a schedule", ref.Name)
+		}
 		seenNames[ref.Name] = true
 		seenPaths[ref.MountPath] = true
 	}
@@ -484,12 +490,6 @@ func validateSchedule(w WorkloadSpec) error {
 	// exhaustion, which is a different lifecycle from running to completion.
 	if w.Runtime != nil {
 		return fmt.Errorf("an agent workload cannot be a scheduled workload")
-	}
-	// A stateful scheduled job would need its volume handed between runs, and
-	// nothing coordinates that yet. Refusing is better than a job that silently
-	// races itself for a volume.
-	if w.Stateful || len(w.Volumes) > 0 {
-		return fmt.Errorf("a scheduled workload cannot be stateful")
 	}
 	// Each copy exits once per run, so more completions than replicas could never
 	// be reached. Fewer would leave open which copies have to succeed.
