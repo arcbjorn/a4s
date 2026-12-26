@@ -10,12 +10,14 @@
 |-- LICENSE                   Apache-2.0
 |-- README.md                 project entry point
 |-- cmd/a4s/                  CLI composition root
+|-- cmd/a4s-convert/          goals and Kubernetes objects, a program of its own
 |-- control/                  trusted control vocabulary and kernel
 |-- server/                   long-running control plane and operator API
 |-- eventlog/                 durable controller event records
 |-- node/                     signed dispatch and runtime adapters
 |-- reason/                   model-backed control agents
 |-- source/                   goals from a versioned repository
+|-- kube/                     conversion between goals and Kubernetes objects
 |-- obs/                      structured logging and metrics
 |-- internal/fsutil/          crash-safe file writes shared by every package
 |-- docs/                     handbook and decision records
@@ -310,6 +312,7 @@ Commands:
 | `backup` / `restore` | Verified copies of the event log |
 | `recovery` / `takeover` | Encrypted archives of a whole controller, and a new epoch for a history that goes on elsewhere |
 | `check` | Goals of a directory judged without a server |
+| `convert` | Starts `a4s-convert`, see [below](#kube-and-cmda4s-convert) |
 | `releases` / `accept-commit` | Which image each goal runs, and agreeing to a commit that does not follow the last one |
 | `submit` / `secret` / `status` / `events` / `cordon` | Signed operator requests against a running server |
 | `start-with-secrets` | Not for people: the first program of a container that gets secrets as variables |
@@ -322,6 +325,28 @@ stdin, stdout, and stderr. Commands never touch `os.Stdout` directly, so tests
 drive the real command code with buffers; `server` and `node` both check their
 required flags before opening anything, and a daemon component that stops
 cancels the daemon with its cause.
+
+### `kube` and `cmd/a4s-convert`
+
+Conversion between goals and Kubernetes objects, in both directions. `a4s` must not import
+`kube`: the types of Kubernetes come with about a hundred packages, and `a4s` runs as root on every node.
+CI checks that. `a4s convert` starts the other program, like a plugin of `kubectl`.
+
+| File | Responsibility |
+|---|---|
+| `read.go` | Strict reading of YAML and JSON, which kinds there are, and dropping the values of Secrets |
+| `leftover.go` | Refusing every field that nobody has read |
+| `apps.go`, `pod.go`, `env.go`, `volumes.go`, `network.go` | Objects to goals: workloads, containers and probes, variables, storage and files, connections |
+| `witness.go` | Which image and which user a running pod has |
+| `export.go` | Goals to objects |
+| `hosts.go` | The names of services, both ways |
+| `forms.go` | The short form of a workload and the long one |
+| `files.go` | Naming the files beside a goal again |
+| `convert.go`, `merge.go` | Keeping the original, putting changes back into it, and checking the result |
+
+`take` reads a field and empties it. A field that a handler does not take is refused by
+`leftovers`, so forgetting one is an error and no silence. `TestEveryFieldIsReadOrRefused` sets every
+field of every kind once and expects to hear of it. The ones that may pass quietly are listed there.
 
 ## Main control call path
 
