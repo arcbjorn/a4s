@@ -38,6 +38,19 @@ type BuildInfo struct {
 	Modified bool `json:"modified,omitempty"`
 }
 
+// buildVersion names this build in one word, the commit included.
+func buildVersion() string {
+	info := buildInfo()
+	name := info.Version
+	if len(info.Commit) >= 12 {
+		name += "+" + info.Commit[:12]
+	}
+	if info.Modified {
+		name += "-modified"
+	}
+	return name
+}
+
 // buildInfo assembles what this binary knows about itself.
 //
 // Values injected at link time win. Otherwise the Go toolchain's own VCS stamps
