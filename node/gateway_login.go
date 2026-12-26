@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -219,6 +220,10 @@ func (g *CaddyGateway) guarded(match map[string]any, snapshot control.RouteSnaps
 			}},
 		}}
 	}
+	var open []map[string]any
+	if len(snapshot.Login.Except) > 0 {
+		open = g.unguarded(match, snapshot.Login.Except, login.user, forward)
+	}
 	strangers := make(map[string]any, len(match)+1)
 	for name, value := range match {
 		strangers[name] = value
@@ -227,7 +232,7 @@ func (g *CaddyGateway) guarded(match map[string]any, snapshot control.RouteSnaps
 	strangers["not"] = []map[string]any{{"vars_regexp": map[string]any{
 		"{http.request.header.Authorization}": map[string]any{"pattern": credentialsOf(login.user)},
 	}}}
-	return []map[string]any{{
+	return append(open, []map[string]any{{
 		"match": []map[string]any{strangers},
 		"handle": []map[string]any{{
 			"handler": "static_response", "status_code": http.StatusUnauthorized,
@@ -249,6 +254,38 @@ func (g *CaddyGateway) guarded(match map[string]any, snapshot control.RouteSnaps
 			// take it for one of them.
 			"handler": "headers", "request": map[string]any{"delete": []string{"Authorization"}},
 		}}, forward...),
+	}}...)
+}
+
+// evasive matches a path that a workload may read as another one than the gateway does.
+//
+// The gateway cleans a path before it compares it, and passes it on as it came. So
+// "/admin/../open/x" is below "/open/" here, and a workload that goes by how a path begins
+// serves it as one below "/admin". Such a request is not open, whatever it is for: with the
+// password it goes through as it always did. The rest are the ways in which one program or
+// another writes the same: a parameter after the dots, a backslash, or a second encoding.
+const evasive = `//|\\|(^|/)\.\.?(/|;|$)|(?i:%(2e|2f|5c))`
+
+// unguarded renders the paths of a route that its login leaves open. A browser sends the
+// password along to those too once it knows it, and there it is taken out as well. What
+// else the header has is for the workload, such as the token of the program that asks.
+func (g *CaddyGateway) unguarded(match map[string]any, paths []string, user string, forward []map[string]any) []map[string]any {
+	open := maps.Clone(match)
+	open["path"] = paths
+	open["not"] = []map[string]any{{"vars_regexp": map[string]any{
+		"{http.request.uri.path}": map[string]any{"pattern": evasive},
+	}}}
+	known := maps.Clone(open)
+	known["vars_regexp"] = map[string]any{
+		"{http.request.header.Authorization}": map[string]any{"pattern": credentialsOf(user)},
+	}
+	return []map[string]any{{
+		"match": []map[string]any{known},
+		"handle": append([]map[string]any{{
+			"handler": "headers", "request": map[string]any{"delete": []string{"Authorization"}},
+		}}, forward...),
+	}, {
+		"match": []map[string]any{open}, "handle": forward,
 	}}
 }
 
