@@ -40,6 +40,21 @@ func (b *textBuilder) family(name, kind string, family family) {
 	}
 }
 
+// series writes a gauge with several labels, in the order it was given.
+func (b *textBuilder) series(name, kind string, series []Series) {
+	if len(series) == 0 {
+		return
+	}
+	b.out.WriteString("# TYPE " + name + " " + kind + "\n")
+	for _, each := range series {
+		labels := make([]string, len(each.Labels))
+		for i, label := range each.Labels {
+			labels[i] = label.Name + "=\"" + labelEscaper.Replace(label.Value) + "\""
+		}
+		b.out.WriteString(name + "{" + strings.Join(labels, ",") + "} " + strconv.FormatInt(each.Value, 10) + "\n")
+	}
+}
+
 // labelEscaper escapes what would end a label value early.
 var labelEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
 
