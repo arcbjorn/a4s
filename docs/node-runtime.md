@@ -163,27 +163,40 @@ list runs, so `portmap` or `tuning` can be chained.
 ## Names
 
 The node writes `/etc/hosts` and `/etc/resolv.conf` for each container, since
-images normally have neither. The resolvers are those of `--nameservers`, or the
-host's own when it is empty. A loopback address in the host's file is skipped:
-in a container it would mean the container. On a host with systemd-resolved the
-real upstream servers are read instead.
+images normally have neither.
 
 When `--dns` is an address that containers can reach on port 53, such as the
-bridge's `10.42.0.1:53`, it is listed first and service names work. It answers
-only for `a4s.internal` and refuses everything else, on which a client asks the
-next server in the list. musl, the libc of Alpine images, asks all servers at
-once, so those containers also send service names to the other resolvers. One of them
-says that there is no such name, and if it is faster than the node, the lookup fails. On an
-idle server that was 2 of 1500 in one test and 7 of 300 in another. Let such an app try
-again.
+bridge's `10.42.0.1:53`, it is the only name server they are given. The node answers for
+`a4s.internal` itself, and says that there is no such name if it knows none. Such names never
+leave the node. All others it passes on to the name servers of `--nameservers`, or the host's
+own when it is empty:
 
-The bridge address exists only once the first allocation is attached. Until then
-the resolver cannot listen, says so once, and tries again every five seconds.
+- They are asked in turn, beginning with the one that answered last. When one refuses, or
+  says nothing for a second, the next one is asked too. After four seconds the client hears
+  that the lookup failed, and the log says so at most once a minute.
+- Only containers of this node and the host itself are served that way. Anybody else gets a
+  refusal.
+- UDP and TCP both work, for answers of any length. Nothing is cached here.
+- One container can have 128 lookups under way, and all together 512. More are dropped, and
+  the client asks again by itself.
+
+There is no second server beside it on purpose. musl, the libc of Alpine images, asks all
+servers at once and takes the first answer, and the others say that a service name does not
+exist. The price is that containers look up names only while the node runs. A restart takes
+about a second. Connections go on without it.
+
+Without `--dns`, or with an address that containers cannot use, they are given the servers of
+`--nameservers` or of the host directly, and service names do not work. A loopback address in the
+host's file is skipped: in a container it would mean the container. On a host with
+systemd-resolved the real upstream servers are read instead. With `--dns` the node does the
+asking, so `--nameservers 127.0.0.53` is fine too.
+
+The node listens before the bridge has its address, which comes with the first allocation, so
+that one finds a name server already.
 
 The names are kept in the file named by `--dns-state`. After a restart the node
 serves them again at once, without the server, just as it brings its workloads
-back. The server sends the current ones when it is connected. While the node restarts, a
-new lookup of a service name fails, and open connections go on.
+back. The server sends the current ones when it is connected.
 
 ## Services on other nodes
 
@@ -295,7 +308,7 @@ With `--open-host-firewall` the node adds what is missing, through `iptables`:
 | From a container to | |
 | --- | --- |
 | Another container of this node | Open |
-| Its name servers: the node's own and those of `--nameservers` or the host, port 53 | Open, also on a private network |
+| The node's own name server, and those of `--nameservers` or the host, port 53 | Open, also on a private network |
 | The services in `--service-subnet` | Open |
 | The internet | Open |
 | Private networks, `100.64.0.0/10` of a tailnet, link-local addresses with a cloud's metadata service | Left to the host's own rules |
