@@ -31,10 +31,10 @@ func SecretFileVersion(content []byte) string {
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
-// SecretFiles lists the encrypted files a workload needs, each one once.
-func (w WorkloadSpec) SecretFiles() []string {
+// secretFiles lists the encrypted files among references, each one once.
+func secretFiles(refs []SecretRef) []string {
 	var versions []string
-	for _, ref := range w.Secrets {
+	for _, ref := range refs {
 		if IsSecretFile(ref.Version) && !slices.Contains(versions, ref.Version) {
 			versions = append(versions, ref.Version)
 		}
