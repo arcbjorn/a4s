@@ -80,6 +80,110 @@
     }
   },
   {
+    "name": "kine",
+    "version": "v0.18.0",
+    "os": "linux",
+    "arch": "amd64",
+    "url": "https://github.com/k3s-io/kine/releases/download/v0.18.0/kine-amd64",
+    "sha256": "00c837f75f279a60e28a25647977bf507d7210ab14459f3d06517e14b0c2a7a2",
+    "size": 49970168,
+    "files": {
+      ".": "bin/kine"
+    },
+    "add_on": "kube"
+  },
+  {
+    "name": "kine",
+    "version": "v0.18.0",
+    "os": "linux",
+    "arch": "arm64",
+    "url": "https://github.com/k3s-io/kine/releases/download/v0.18.0/kine-arm64",
+    "sha256": "1c6f2a8fd03611590a6d27df0b094802ad903a44cd628ff3d9b209800ff8eb3a",
+    "size": 46518224,
+    "files": {
+      ".": "bin/kine"
+    },
+    "add_on": "kube"
+  },
+  {
+    "name": "kube-apiserver",
+    "version": "v1.38.0",
+    "os": "linux",
+    "arch": "amd64",
+    "url": "https://dl.k8s.io/release/v1.38.0/bin/linux/amd64/kube-apiserver",
+    "sha256": "de50ec2634148f2682dd83842f5c601a37cca5a4ba76553b830019d6a9a8ef68",
+    "size": 98672800,
+    "files": {
+      ".": "bin/kube-apiserver"
+    },
+    "add_on": "kube"
+  },
+  {
+    "name": "kube-apiserver",
+    "version": "v1.38.0",
+    "os": "linux",
+    "arch": "arm64",
+    "url": "https://dl.k8s.io/release/v1.38.0/bin/linux/arm64/kube-apiserver",
+    "sha256": "cb8d1eaeaa1dafebe9693769cd0825381d5c15e756d40c998f1723eeb80d3a61",
+    "size": 90767520,
+    "files": {
+      ".": "bin/kube-apiserver"
+    },
+    "add_on": "kube"
+  },
+  {
+    "name": "kube-controller-manager",
+    "version": "v1.38.0",
+    "os": "linux",
+    "arch": "amd64",
+    "url": "https://dl.k8s.io/release/v1.38.0/bin/linux/amd64/kube-controller-manager",
+    "sha256": "f829b76c0b51be3cf9844ffc1842fc0bf7fc8be75baf661d269ea60dd9e9be9a",
+    "size": 81514656,
+    "files": {
+      ".": "bin/kube-controller-manager"
+    },
+    "add_on": "kube"
+  },
+  {
+    "name": "kube-controller-manager",
+    "version": "v1.38.0",
+    "os": "linux",
+    "arch": "arm64",
+    "url": "https://dl.k8s.io/release/v1.38.0/bin/linux/arm64/kube-controller-manager",
+    "sha256": "e0ac3c2c28b8e46dac95a5f8154c576a1bd17b70cccc4ae31961b3acbeb75c4c",
+    "size": 74973344,
+    "files": {
+      ".": "bin/kube-controller-manager"
+    },
+    "add_on": "kube"
+  },
+  {
+    "name": "kubectl",
+    "version": "v1.38.0",
+    "os": "linux",
+    "arch": "amd64",
+    "url": "https://dl.k8s.io/release/v1.38.0/bin/linux/amd64/kubectl",
+    "sha256": "1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd",
+    "size": 60825760,
+    "files": {
+      ".": "bin/kubectl"
+    },
+    "add_on": "kube"
+  },
+  {
+    "name": "kubectl",
+    "version": "v1.38.0",
+    "os": "linux",
+    "arch": "arm64",
+    "url": "https://dl.k8s.io/release/v1.38.0/bin/linux/arm64/kubectl",
+    "sha256": "221b7e17e75568a6b65f8c73e8c2db5392784c0083328b83e9c80e603817eee0",
+    "size": 56557728,
+    "files": {
+      ".": "bin/kubectl"
+    },
+    "add_on": "kube"
+  },
+  {
     "name": "runc",
     "version": "v1.6.1",
     "os": "linux",
