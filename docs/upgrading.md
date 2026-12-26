@@ -231,6 +231,15 @@ the failed image. Updating the goal to the known-good image ends the rollback.
   right before the first goal with `hsts`. An older node refuses the route, and an older build
   refuses the whole log with `invalid hash` once it holds such a goal.
 
+## Routes with a `login`
+
+- Update every node first, then a standby, then the server, and take a [backup](#before-upgrading)
+  right before the first goal with a `login`. An older node refuses the route, and an older
+  build refuses the whole log with `invalid hash` once it holds such a goal.
+- A node that is put back to an older build never serves such a route without its password. It
+  cannot read the file with its routes, says so in its log, and leaves Caddy as it is. When Caddy
+  is restarted then, that node serves none of its routes until the server sends them.
+
 ## Jobs with volumes, and `user`
 
 - Update every node first, then a standby, then the server, and take a [backup](#before-upgrading)
