@@ -11,6 +11,9 @@ These instructions apply to the entire a4s repository.
 - Keep one granular goal per commit.
 - Never commit secrets, private keys, real credentials, or sensitive host
   inventory.
+- This repository is public. Real hostnames, addresses, account and project
+  names, and reports about systems that somebody runs stay out of files and
+  commit messages. Use `example.com`, `203.0.113.0/24` and made-up names.
 
 ## Architecture invariants
 
