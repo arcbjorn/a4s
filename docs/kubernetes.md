@@ -4,7 +4,8 @@
 with files: it asks no server, needs no key and changes nothing that runs. What comes out is
 read by a person and submitted like any other goal, or applied like any other manifest.
 
-It converts a fixed set of kinds, and it is no Kubernetes API. See
+It converts a fixed set of kinds. To use `kubectl` and Helm with a4s, there is a
+[Kubernetes API](kubernetes-api.md) that can be put in front. See
 [ADR 0007](decisions/0007-convert-goals-and-kubernetes-objects.md).
 
 ## From Kubernetes
@@ -101,17 +102,20 @@ is still only a goal: grants, approvals and the ceiling of the node count as alw
 
 | Kubernetes | a4s |
 |---|---|
-| Deployment, StatefulSet, CronJob | A goal. Its id is the namespace and the name, `shop-web`, without repeating itself. `--id shop/web=NAME` gives another one |
+| Deployment, StatefulSet, CronJob, Job | A goal. Its id is the namespace and the name, `shop-web`, without repeating itself. `--id shop/web=NAME` gives another one |
 | StatefulSet | What a goal with volumes becomes: never two copies, and it waits for its node |
 | `containers`, `initContainers` | `containers`, `init` with `per_allocation` |
 | `env`, `envFrom`, `$(VAR)` | `env`, put together the way kubelet does it |
 | `requests`, `limits` | The same, memory rounded up to whole MiB. Without a CPU limit it is 1000 millicores |
-| `readinessProbe` | `ready`, for the first container |
+| `readinessProbe` | `ready`, for the first container, with its headers or its command |
 | `startupProbe`, `livenessProbe` | `health`: how long a copy may take to start, and go without an answer. Without a liveness probe Kubernetes never restarts a container that runs, so `restart` is `never` |
 | ConfigMap, mounted | `configs`, one for each file |
 | Secret | `secrets`, by name and entry |
 | PersistentVolumeClaim | A volume of the goal that writes to it. Others read it with `shared` |
-| `emptyDir` | `scratch`, or `shm_mb` at `/dev/shm`. It is in memory and needs a size: `--scratch-size 64Mi` for all that name none |
+| `emptyDir` | `scratch` with `on_disk`. With `medium: Memory` it is in memory, belongs to one container and needs a size: `--scratch-size 64Mi` for all that name none. At `/dev/shm` it is `shm_mb` |
+| `subPath` | `sub_path` |
+| `fieldRef` | `from`, or the value where it is known |
+| Job | A `schedule` with `once` |
 | `hostPath`, `capabilities.add`, user 0 | The same, and each needs a [grant](control-protocol.md#grants-for-single-workloads) |
 | Service | The first port of the first container, and the name `shop-web.a4s.internal` |
 | NetworkPolicy | `policy`: what all of them together allow for the app |
@@ -155,9 +159,9 @@ Common ones on the way to a4s:
 
 | Refused | Instead |
 |---|---|
-| A probe with `exec` or `grpc` | `httpGet` or `tcpSocket`. For PostgreSQL a goal has `"engine": "postgres"` |
+| A probe with `grpc` or `https` | `httpGet`, `tcpSocket` or `exec` |
 | Two apps, or an app and its backup job, that write to one claim | `readOnly: true` for the one that only reads |
-| An `emptyDir` that two containers share | A claim |
+| An `emptyDir` in memory that two containers share | Without `medium: Memory` |
 | A NetworkPolicy for incoming connections alone | One for outgoing connections as well: a policy of a4s closes both |
 | `preStop` with a command | The stop signal. A `sleep` is not needed and is left out with a warning |
 | Service of type `LoadBalancer` or `NodePort` | An Ingress |
