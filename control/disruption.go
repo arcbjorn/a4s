@@ -116,6 +116,8 @@ var disruptiveKinds = map[ActionKind]bool{
 	ActionStopAllocation:   true,
 	ActionDeleteAllocation: true,
 	ActionDrainAllocation:  true,
+
+	ActionRestartAllocation: true,
 }
 
 // recordDisruption appends a disruption to the world and prunes the ledger.
