@@ -242,6 +242,21 @@ stable version and no compatibility guarantee, so everything below is under
   blocked for good. The copy ran, the server did not know, and the node refuses to delete one
   that runs.
 
+### Backups and other jobs that keep files
+
+- A job can have volumes. An ended copy lets go of them and is removed without an approval,
+  because the data stays.
+- A job can read the volume of another goal while that runs, with `shared`. The volume is
+  mounted read-only and stays its owner's, and the job runs on the node that has it.
+- `user` says who a process runs as. A container's own volumes are given to that user, or to
+  the image's. Before, only an image that runs as root could write to a volume.
+- `a4s_job_success_timestamp_seconds` tells when a run of a job last succeeded.
+- [Operations](docs/operations.md#backing-up-the-data-of-an-app) describes a backup with restic
+  and how to restore it.
+- Fixed: a copy could not be removed any more if its goal had dropped one of its volumes.
+- Read [the upgrade notes](docs/upgrading.md#jobs-with-volumes-and-user) before the first goal
+  that uses any of this.
+
 ### December maintenance
 
 - Build with Go 1.26.12 or later. CI and releases use Go 1.27.5. Updated the
