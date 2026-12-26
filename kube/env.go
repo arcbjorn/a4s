@@ -267,6 +267,7 @@ func (i *importer) configMap(a *app, path, name string, optional *bool) (map[str
 	object := i.find("ConfigMap", a.namespace(), name)
 	if object == nil {
 		if optional == nil || !*optional {
+			a.waiting = true
 			a.on.refuse(path, "ConfigMap %s is not among the objects", name)
 		} else {
 			a.on.change(path, "ConfigMap %s is not among the objects, so it is left out", name)
