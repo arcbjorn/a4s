@@ -133,7 +133,7 @@ func BuildModelContext(goal Goal, world World, events []Event) ModelContext {
 		Workload: ModelWorkload{
 			Name:        goal.Workload.Name,
 			Replicas:    goal.Workload.Replicas,
-			ImagePinned: strings.Contains(goal.Workload.Image, "@sha256:"),
+			ImagePinned: strings.Contains(goal.Effective().Workload.Image, "@sha256:"),
 			Stateful:    goal.Workload.Stateful,
 			Engine:      goal.Workload.Engine,
 		},
