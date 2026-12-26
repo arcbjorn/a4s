@@ -19,6 +19,7 @@ ExecStart=/usr/local/bin/a4s server \
     --image-signers /etc/a4s/image-signers \
     --release-manifest /var/lib/a4s/releases.json \
     --recovery-status /var/lib/a4s-recovery/status.json \
+    --update-status /var/lib/a4s-update/status.json \
     --require-encryption \
     --require-attestation \
     --log-format json
