@@ -2,6 +2,7 @@ package node
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -11,10 +12,13 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,6 +47,10 @@ type CaddyConfig struct {
 	// NodeID is this node, and SocketDir is where the gateway finds copies on others.
 	// See Forwarder.
 	NodeID, SocketDir string
+	// TrustedProxies are the addresses of a proxy in front of this gateway. What one of
+	// them says in ClientHeader is taken for the address of the visitor.
+	TrustedProxies []netip.Prefix
+	ClientHeader   string
 	// ACMEEmail is the contact address for certificate issuance.
 	ACMEEmail string
 	// Secrets opens the passwords of routes with a login. Those need UpstreamDir too.
@@ -92,6 +100,17 @@ func NewCaddyGateway(config CaddyConfig) (*CaddyGateway, error) {
 	if err != nil || admin.Scheme != "http" || admin.Port() == "" || admin.Host+admin.Path != admin.Host {
 		return nil, fmt.Errorf("the gateway's admin API is given as host:port, not %q", config.AdminAddress)
 	}
+	for _, proxy := range config.TrustedProxies {
+		if !proxy.IsValid() || proxy.Bits() == 0 {
+			return nil, fmt.Errorf("the gateway's trusted proxies cannot be everybody, %s", proxy)
+		}
+	}
+	if config.ClientHeader == "" {
+		config.ClientHeader = "X-Forwarded-For"
+	}
+	if !headerName.MatchString(config.ClientHeader) {
+		return nil, fmt.Errorf("%q is not the name of a header", config.ClientHeader)
+	}
 	if config.Timeout <= 0 {
 		config.Timeout = DefaultGatewayTimeout
 	}
@@ -117,6 +136,8 @@ func NewCaddyGateway(config CaddyConfig) (*CaddyGateway, error) {
 	}
 	return gateway, nil
 }
+
+var headerName = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
 
 // Apply replaces the gateway's configuration with one built from the snapshot.
 func (g *CaddyGateway) Apply(ctx context.Context, snapshots []control.RouteSnapshot) error {
@@ -165,6 +186,9 @@ var tailnetSources = []string{"100.64.0.0/10", "fd7a:115c:a1e0::/48", "127.0.0.0
 func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error) {
 	routes := map[int][]map[string]any{}
 	var publicHosts, internalHosts []string
+	// The first match serves a request, so what is further down in a host comes first.
+	snapshots = slices.Clone(snapshots)
+	slices.SortStableFunc(snapshots, func(a, b control.RouteSnapshot) int { return len(b.Path) - len(a.Path) })
 
 	for _, snapshot := range snapshots {
 		if snapshot.Host == "" {
@@ -174,7 +198,11 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 		if err != nil {
 			return nil, err
 		}
-		match := map[string]any{"host": []string{snapshot.Host}}
+		everybody := map[string]any{"host": []string{snapshot.Host}}
+		if snapshot.Path != "" {
+			everybody["path"] = []string{snapshot.Path, snapshot.Path + "/*"}
+		}
+		match := maps.Clone(everybody)
 		if snapshot.Exposure == "tailnet" {
 			match["remote_ip"] = map[string]any{"ranges": tailnetSources}
 		}
@@ -190,38 +218,64 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 			})
 		}
 		routes[snapshot.Port] = append(routes[snapshot.Port], blocked(match, snapshot.Block)...)
-		if forward := g.forward(snapshot, dials); snapshot.Login != nil {
+		forward := []map[string]any{g.forward(snapshot, dials)}
+		if snapshot.MaxBodyKB > 0 {
+			forward = append([]map[string]any{{"handler": "request_body", "max_size": snapshot.MaxBodyKB * 1024}}, forward...)
+		}
+		if snapshot.Login != nil {
 			routes[snapshot.Port] = append(routes[snapshot.Port], g.guarded(match, snapshot, forward)...)
 		} else {
 			routes[snapshot.Port] = append(routes[snapshot.Port], map[string]any{
 				"match":  []map[string]any{match},
-				"handle": []map[string]any{forward},
+				"handle": forward,
 			})
 		}
 		if snapshot.Exposure == "tailnet" {
 			// Anybody else gets no answer. Without this Caddy would send an
 			// empty page, which looks like a site.
 			routes[snapshot.Port] = append(routes[snapshot.Port], map[string]any{
-				"match":  []map[string]any{{"host": []string{snapshot.Host}}},
+				"match":  []map[string]any{everybody},
 				"handle": []map[string]any{{"handler": "static_response", "abort": true}},
 			})
 		}
 		if snapshot.Port == plainPort {
 			continue
 		}
+		hosts := &publicHosts
 		if g.internalCertificate(snapshot) {
-			internalHosts = append(internalHosts, snapshot.Host)
-		} else {
-			publicHosts = append(publicHosts, snapshot.Host)
+			hosts = &internalHosts
 		}
+		if !slices.Contains(*hosts, snapshot.Host) {
+			*hosts = append(*hosts, snapshot.Host)
+		}
+	}
+	for _, snapshot := range snapshots {
+		if whole := func(other control.RouteSnapshot) bool {
+			return other.Host == snapshot.Host && other.Port == snapshot.Port && other.Path == ""
+		}; slices.ContainsFunc(snapshots, whole) {
+			continue
+		}
+		// Nobody has the rest of this host. Caddy would answer with an empty page.
+		rest := map[string]any{"handler": "static_response", "status_code": http.StatusNotFound}
+		if snapshot.Exposure == "tailnet" {
+			rest = map[string]any{"handler": "static_response", "abort": true}
+		}
+		routes[snapshot.Port] = append(routes[snapshot.Port], map[string]any{
+			"match": []map[string]any{{"host": []string{snapshot.Host}}}, "handle": []map[string]any{rest},
+		})
 	}
 
 	servers := map[string]any{}
 	for port, served := range routes {
-		servers[fmt.Sprintf("a4s-%d", port)] = map[string]any{
+		server := map[string]any{
 			"listen": []string{fmt.Sprintf(":%d", port)},
 			"routes": served,
 		}
+		if len(g.config.TrustedProxies) > 0 {
+			server["trusted_proxies"] = map[string]any{"source": "static", "ranges": g.config.TrustedProxies}
+			server["client_ip_headers"] = []string{g.config.ClientHeader}
+		}
+		servers[fmt.Sprintf("a4s-%d", port)] = server
 	}
 	apps := map[string]any{"http": map[string]any{"servers": servers}}
 	// Every host is named in a policy. Caddy asks a public authority for the
@@ -352,6 +406,10 @@ func (g *CaddyGateway) forward(snapshot control.RouteSnapshot, dials []string) m
 		"upstreams":      upstreams,
 		"load_balancing": balancing,
 		"transport":      map[string]any{"protocol": "http", "dial_timeout": "2s"},
+		// In place of whatever the visitor says about it.
+		"headers": map[string]any{"request": map[string]any{"set": map[string]any{
+			"X-Real-Ip": []string{"{http.vars.client_ip}"},
+		}}},
 	}
 	if len(upstreams) > 1 {
 		handler["health_checks"] = map[string]any{"passive": map[string]any{"fail_duration": failDuration}}
@@ -450,7 +508,7 @@ func (g *CaddyGateway) Check(ctx context.Context, route control.RouteSnapshot) s
 	// Right after a reload the certificate may not be there yet, so a request
 	// that gets no answer at all is made again for a moment.
 	for giveUp := time.Now().Add(routeCheckLimit / 2); ; time.Sleep(checkInterval) {
-		status, err := probe(ctx, client, scheme+"://"+net.JoinHostPort(host, strconv.Itoa(route.Port))+"/", route.Host, login)
+		status, err := probe(ctx, client, scheme+"://"+net.JoinHostPort(host, strconv.Itoa(route.Port))+cmp.Or(route.Path, "/"), route.Host, login)
 		switch {
 		case err != nil:
 			var wrong *tls.CertificateVerificationError
