@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -29,6 +30,11 @@ const (
 	maxProbeTimeout   = 30
 	maxProbeFailures  = 120
 	maxProbeSuccesses = 10
+	maxProbeHeaders   = 8
+	maxServices       = 16
+	maxServicePorts   = 32
+	maxSearchDomains  = 6
+	maxRevision       = 256
 	// maxContainerID is the longest name that containerd takes.
 	maxContainerID = 76
 )
@@ -36,6 +42,8 @@ const (
 var (
 	containerNamePattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 	volumeModePattern    = regexp.MustCompile(`^0?[0-7]{3,4}$`)
+	domainPattern        = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+	headerPattern        = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$")
 )
 
 // validateReplace checks how a workload wants to be updated, in either form.
@@ -56,8 +64,9 @@ func validateReplace(w WorkloadSpec) error {
 func validateForms(w WorkloadSpec) error {
 	if !w.Grouped() {
 		switch {
-		case len(w.Init) > 0, len(w.Configs) > 0, len(w.Scratch) > 0, len(w.HostPaths) > 0, w.DNS != nil, w.TerminationSeconds != 0:
-			return fmt.Errorf("init, configs, scratch, host_paths, dns, and termination_seconds are for a workload with containers")
+		case len(w.Init) > 0, len(w.Configs) > 0, len(w.Scratch) > 0, len(w.HostPaths) > 0, w.DNS != nil, w.TerminationSeconds != 0,
+			len(w.Services) > 0, w.Revision != "":
+			return fmt.Errorf("init, configs, scratch, host_paths, dns, services, revision, and termination_seconds are for a workload with containers")
 		}
 		for _, ref := range w.Volumes {
 			if ref.Owner != nil {
@@ -97,6 +106,22 @@ func validateGroup(w WorkloadSpec) error {
 	has, err := declaredSources(w)
 	if err != nil {
 		return err
+	}
+	if err := validateServices(w); err != nil {
+		return err
+	}
+	if w.DNS != nil {
+		if len(w.DNS.Search) > maxSearchDomains {
+			return fmt.Errorf("dns has more than %d search domains", maxSearchDomains)
+		}
+		for _, domain := range w.DNS.Search {
+			if len(domain) > 253 || !domainPattern.MatchString(domain) {
+				return fmt.Errorf("dns search %q is not a domain", domain)
+			}
+		}
+	}
+	if err := plainText(w.Revision); err != nil || len(w.Revision) > maxRevision {
+		return fmt.Errorf("revision must be plain text of at most %d bytes", maxRevision)
 	}
 	names, ports := make(map[string]bool), make(map[int]string)
 	longest := AllocationID(w.Name, max(w.Replicas, 1))
@@ -143,7 +168,7 @@ type sources struct {
 	volumes   map[string]VolumeRef
 	configs   map[string]bool
 	secrets   map[string]SecretRef
-	scratch   map[string]bool
+	scratch   map[string]ScratchVolume
 	hostPaths map[string]HostPath
 	used      map[string]string
 }
@@ -151,7 +176,7 @@ type sources struct {
 func declaredSources(w WorkloadSpec) (sources, error) {
 	has := sources{
 		volumes: make(map[string]VolumeRef), configs: make(map[string]bool), secrets: make(map[string]SecretRef),
-		scratch: make(map[string]bool), hostPaths: make(map[string]HostPath), used: make(map[string]string),
+		scratch: make(map[string]ScratchVolume), hostPaths: make(map[string]HostPath), used: make(map[string]string),
 	}
 	for _, ref := range w.Volumes {
 		if ref.MountPath != "" {
@@ -208,13 +233,17 @@ func declaredSources(w WorkloadSpec) (sources, error) {
 		has.configs[config.Name] = true
 	}
 	for _, scratch := range w.Scratch {
-		if !namePattern.MatchString(scratch.Name) || has.scratch[scratch.Name] {
+		if _, twice := has.scratch[scratch.Name]; twice || !namePattern.MatchString(scratch.Name) {
 			return has, fmt.Errorf("scratch name %q must be lowercase DNS-style text and used once", scratch.Name)
 		}
-		if scratch.SizeMB < 1 || scratch.SizeMB > maxScratchMB {
+		switch {
+		case scratch.OnDisk && scratch.SizeMB != 0:
+			// Saying a size would read as if somebody kept to it.
+			return has, fmt.Errorf("scratch %q is on the disk, where nothing holds it to a size_mb", scratch.Name)
+		case !scratch.OnDisk && (scratch.SizeMB < 1 || scratch.SizeMB > maxScratchMB):
 			return has, fmt.Errorf("scratch %q must have a size_mb between 1 and %d", scratch.Name, maxScratchMB)
 		}
-		has.scratch[scratch.Name] = true
+		has.scratch[scratch.Name] = scratch
 	}
 	for _, host := range w.HostPaths {
 		if _, twice := has.hostPaths[host.Name]; twice || !namePattern.MatchString(host.Name) {
@@ -329,8 +358,22 @@ func validateContainerEnv(env []ContainerEnv, has sources) error {
 			return fmt.Errorf("env %q is set twice", variable.Name)
 		}
 		names[variable.Name] = true
-		if (variable.Value == "") == (variable.Secret == nil) {
-			return fmt.Errorf("env %q needs either a value or a secret", variable.Name)
+		given := 0
+		for _, set := range []bool{variable.Value != "", variable.Secret != nil, variable.From != ""} {
+			if set {
+				given++
+			}
+		}
+		if given != 1 {
+			return fmt.Errorf("env %q needs either a value, or a secret, or a from", variable.Name)
+		}
+		switch variable.From {
+		case "":
+		case EnvFromCopy, EnvFromAddress, EnvFromNode, EnvFromNothing:
+			continue
+		default:
+			return fmt.Errorf("env %q: from must be %q, %q, %q or %q, not %q",
+				variable.Name, EnvFromCopy, EnvFromAddress, EnvFromNode, EnvFromNothing, variable.From)
 		}
 		if variable.Secret != nil {
 			if err := has.takeSecret(variable.Secret.Name, variable.Secret.Key); err != nil {
@@ -396,6 +439,9 @@ func validateContainerMounts(c WorkloadContainer, has sources) error {
 		if mount.Key != "" && mount.Secret == "" {
 			return fmt.Errorf("the mount at %q has a key, which is for a secret", mount.Path)
 		}
+		if err := validateSubPath(mount, has); err != nil {
+			return fmt.Errorf("the mount at %q: %w", mount.Path, err)
+		}
 		switch {
 		case mount.Volume != "":
 			ref, declared := has.volumes[mount.Volume]
@@ -416,13 +462,18 @@ func validateContainerMounts(c WorkloadContainer, has sources) error {
 				return err
 			}
 		case mount.Scratch != "":
-			if !has.scratch[mount.Scratch] {
+			scratch, declared := has.scratch[mount.Scratch]
+			if !declared {
 				return fmt.Errorf("scratch %q is not among the scratch volumes of the workload", mount.Scratch)
+			}
+			if scratch.OnDisk {
+				has.used["scratch "+mount.Scratch] = c.Name
+				break
 			}
 			// It is made anew with the container that has it, so two would not see the
 			// same files, and what a step wrote would be gone before anybody read it.
 			if other := has.used["scratch "+mount.Scratch]; other != "" {
-				return fmt.Errorf("scratch %q belongs to %q already; use a volume for what containers share", mount.Scratch, other)
+				return fmt.Errorf("scratch %q belongs to %q already; use one with on_disk for what containers share", mount.Scratch, other)
 			}
 			has.used["scratch "+mount.Scratch] = c.Name
 		case mount.HostPath != "":
@@ -437,6 +488,86 @@ func validateContainerMounts(c WorkloadContainer, has sources) error {
 		}
 	}
 	return nil
+}
+
+// validateSubPath keeps a mount inside of what it names. The node looks again when it
+// mounts, because what is in there can have changed.
+func validateSubPath(mount ContainerMount, has sources) error {
+	if mount.SubPath == "" {
+		return nil
+	}
+	if mount.Volume == "" && !has.scratch[mount.Scratch].OnDisk {
+		return fmt.Errorf("sub_path is for a volume, or for scratch on the disk")
+	}
+	clean := path.Clean(mount.SubPath)
+	if clean != mount.SubPath || clean == "." || clean == ".." || strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, "../") ||
+		len(clean) > 1024 || strings.ContainsRune(clean, 0) {
+		return fmt.Errorf("sub_path %q must be clean, relative, and inside", mount.SubPath)
+	}
+	return nil
+}
+
+// validateServices checks the further names of a workload.
+func validateServices(w WorkloadSpec) error {
+	if len(w.Services) == 0 {
+		return nil
+	}
+	if len(w.Services) > maxServices {
+		return fmt.Errorf("a workload has at most %d services", maxServices)
+	}
+	own := make(map[int]bool)
+	for _, container := range w.Containers {
+		for _, port := range container.Ports {
+			own[port.Port] = true
+		}
+	}
+	names, leads := make(map[string]bool), make(map[int]int)
+	for _, service := range w.Services {
+		if len(service.Name) > 253 || !domainPattern.MatchString(service.Name) || !strings.HasSuffix(service.Name, "."+ClusterDomain) {
+			return fmt.Errorf("service name %q must be a name below %s", service.Name, ClusterDomain)
+		}
+		if names[service.Name] {
+			return fmt.Errorf("two services are called %q", service.Name)
+		}
+		names[service.Name] = true
+		if len(service.Ports) > maxServicePorts {
+			return fmt.Errorf("service %q has more than %d ports", service.Name, maxServicePorts)
+		}
+		for _, port := range service.Ports {
+			if port.Port < 1 || port.Port > 65535 || port.To < 1 || port.To > 65535 {
+				return fmt.Errorf("service %q has a port outside of 1 to 65535", service.Name)
+			}
+			if port.Port == port.To {
+				continue
+			}
+			// All names of a copy have one address, so a port can mean only one thing.
+			if own[port.Port] {
+				return fmt.Errorf("service %q leads port %d to %d, and a container listens on %d itself", service.Name, port.Port, port.To, port.Port)
+			}
+			if to, taken := leads[port.Port]; taken && to != port.To {
+				return fmt.Errorf("port %d leads to %d and to %d", port.Port, to, port.To)
+			}
+			leads[port.Port] = port.To
+		}
+	}
+	return nil
+}
+
+// Redirects lists the ports that lead to another one, each once and in order.
+func (g *ContainerGroup) Redirects() []ServicePort {
+	if g == nil {
+		return nil
+	}
+	var leads []ServicePort
+	for _, service := range g.Services {
+		for _, port := range service.Ports {
+			if port.Port != port.To && !slices.Contains(leads, port) {
+				leads = append(leads, port)
+			}
+		}
+	}
+	slices.SortFunc(leads, func(a, b ServicePort) int { return a.Port - b.Port })
+	return leads
 }
 
 func validateInitStep(step InitStep) error {
@@ -471,10 +602,34 @@ func validateProbe(probe ProbeSpec, c WorkloadContainer) error {
 		if probe.Port != "" {
 			return fmt.Errorf("a process probe has no port")
 		}
-	case "exec":
-		return fmt.Errorf("a4s runs no commands in a container; use http, tcp, or process")
+	case ProbeExec:
+		if probe.Port != "" {
+			return fmt.Errorf("an exec probe has no port")
+		}
+		if len(probe.Command) == 0 || probe.Command[0] == "" || len(probe.Command) > maxArguments {
+			return fmt.Errorf("an exec probe has a command of 1 to %d entries", maxArguments)
+		}
+		for i, entry := range probe.Command {
+			if err := plainText(entry); err != nil || len(entry) > maxArgumentBytes {
+				return fmt.Errorf("command entry %d must be plain text of at most %d bytes", i, maxArgumentBytes)
+			}
+		}
 	default:
-		return fmt.Errorf("kind must be http, tcp, or process, not %q", probe.Kind)
+		return fmt.Errorf("kind must be http, tcp, process, or exec, not %q", probe.Kind)
+	}
+	if len(probe.Command) > 0 && probe.Kind != ProbeExec {
+		return fmt.Errorf("a command is for a probe of the kind exec")
+	}
+	if len(probe.Headers) > 0 && probe.Kind != ProbeHTTP || len(probe.Headers) > maxProbeHeaders {
+		return fmt.Errorf("headers are for http, and there are at most %d", maxProbeHeaders)
+	}
+	for _, header := range probe.Headers {
+		if !headerPattern.MatchString(header.Name) || len(header.Value) > 1024 || strings.ContainsAny(header.Value, "\r\n\x00") {
+			return fmt.Errorf("header %q is not one that http knows", header.Name)
+		}
+		if namesCredential(header.Name) {
+			return fmt.Errorf("header %q looks like a credential, and goals are kept in plain text", header.Name)
+		}
 	}
 	if probe.Path != "" && (probe.Kind != ProbeHTTP || !strings.HasPrefix(probe.Path, "/")) {
 		return fmt.Errorf("path %q must be absolute and is for http", probe.Path)
