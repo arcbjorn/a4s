@@ -1,0 +1,21 @@
+{
+  "grants": [
+    {
+      "goal": "edge",
+      "workload": "caddy",
+      "capabilities": ["NET_BIND_SERVICE"]
+    },
+    {
+      "goal": "host-backup",
+      "workload": "host-backup",
+      "root": true,
+      "capabilities": ["DAC_READ_SEARCH"],
+      "host_paths": [{ "path": "/srv/to-back-up" }]
+    },
+    {
+      "goal": "postgres",
+      "workload": "postgres",
+      "replace_stateful": true
+    }
+  ]
+}
