@@ -231,6 +231,25 @@ func (r *ContainerRuntime) valueOf(entry DesiredAllocation, variable control.Con
 
 func (r *ContainerRuntime) addMount(spec *ContainerSpec, entry DesiredAllocation, mount control.ContainerMount, configs map[string]string) error {
 	switch {
+	case len(mount.Files) > 0 && holdsSecret(mount):
+		// It is put together where the secrets are, see addSecrets.
+	case len(mount.Files) > 0:
+		files, err := contentsOf(entry, mount, nil)
+		if err != nil {
+			return err
+		}
+		if r.FileRoot == "" {
+			return errors.New("it has configs, and this node has nowhere to write them")
+		}
+		directory, err := r.fileDirectory(entry.ID)
+		if err != nil {
+			return err
+		}
+		directory = filepath.Join(directory, fmt.Sprintf("directory-%s-%d", filepath.Base(spec.ID), len(spec.FileMounts)))
+		if err := writeDirectory(directory, files); err != nil {
+			return fmt.Errorf("put together what is mounted at %s: %w", mount.Path, err)
+		}
+		spec.FileMounts = append(spec.FileMounts, FileMountSpec{Source: directory, Destination: mount.Path, Executable: holdsProgram(files)})
 	case mount.Volume != "":
 		index := slices.IndexFunc(entry.Volumes, func(ref control.VolumeRef) bool { return ref.Name == mount.Volume })
 		if index < 0 || r.VolumePath == nil {
@@ -332,7 +351,7 @@ func secretUses(container control.WorkloadContainer) SecretUses {
 		}
 	}
 	for _, mount := range container.Mounts {
-		if mount.Secret != "" {
+		if mount.Secret != "" || holdsSecret(mount) {
 			uses.files = append(uses.files, mount)
 		}
 	}
@@ -391,6 +410,18 @@ func (s *Secrets) Deal(entry DesiredAllocation, container string, uses SecretUse
 		}
 	}
 	for index, mount := range uses.files {
+		if len(mount.Files) > 0 {
+			files, err := contentsOf(entry, mount, func(name, key string) ([]byte, error) { return s.entry(entry, name, key) })
+			if err != nil {
+				return nil, err
+			}
+			place := filepath.Join(directory, fmt.Sprintf("directory-%d", index))
+			if err := writeDirectory(place, files); err != nil {
+				return nil, fmt.Errorf("put together what is mounted at %s: %w", mount.Path, err)
+			}
+			mounts = append(mounts, SecretMountSpec{Source: place, Destination: mount.Path, Executable: holdsProgram(files)})
+			continue
+		}
 		value, err := s.entry(entry, mount.Secret, mount.Key)
 		if err != nil {
 			return nil, err
