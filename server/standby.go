@@ -65,6 +65,11 @@ func OpenStandby(config Config) (*Standby, error) {
 	if err != nil {
 		return nil, err
 	}
+	// From here on no server starts on this copy by accident.
+	if err := eventlog.MarkReplica(config.EventLog); err != nil {
+		log.Close()
+		return nil, err
+	}
 	anchor, err := eventlog.OpenAnchor(config.Anchor)
 	if err != nil {
 		log.Close()
@@ -187,6 +192,12 @@ func (s *Standby) Promote(agents ...control.Agent) (*Server, error) {
 		if log, reopenErr := eventlog.Open(s.config.EventLog); reopenErr == nil {
 			s.log = log
 		}
+		return nil, fmt.Errorf("promote standby: %w", err)
+	}
+	// The primary may only be cut off, and come back. A new epoch is what its nodes
+	// tell the two apart by.
+	if err := server.takeOver("standby", "a standby was promoted"); err != nil {
+		server.Close()
 		return nil, fmt.Errorf("promote standby: %w", err)
 	}
 	return server, nil
