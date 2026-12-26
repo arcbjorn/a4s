@@ -53,6 +53,9 @@ type CaddyConfig struct {
 	ClientHeader   string
 	// AccessLog has the gateway write a line for every request, beside what else it says.
 	AccessLog bool
+	// AccessLogFile is where those lines go instead, for a collector that reads files. The
+	// gateway writes it and has to be allowed to.
+	AccessLogFile string
 	// ACMEEmail is the contact address for certificate issuance.
 	ACMEEmail string
 	// Secrets opens the passwords of routes with a login. Those need UpstreamDir too.
@@ -112,6 +115,9 @@ func NewCaddyGateway(config CaddyConfig) (*CaddyGateway, error) {
 	}
 	if !headerName.MatchString(config.ClientHeader) {
 		return nil, fmt.Errorf("%q is not the name of a header", config.ClientHeader)
+	}
+	if config.AccessLogFile != "" && !filepath.IsAbs(config.AccessLogFile) {
+		return nil, fmt.Errorf("the gateway's access log file must be an absolute path")
 	}
 	if config.Timeout <= 0 {
 		config.Timeout = DefaultGatewayTimeout
@@ -200,7 +206,7 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 		if err != nil {
 			return nil, err
 		}
-		everybody := map[string]any{"host": []string{snapshot.Host}}
+		everybody := map[string]any{"host": snapshot.Names()}
 		if snapshot.Path != "" {
 			everybody["path"] = []string{snapshot.Path, snapshot.Path + "/*"}
 		}
@@ -247,14 +253,20 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 		if g.internalCertificate(snapshot) {
 			hosts = &internalHosts
 		}
-		if !slices.Contains(*hosts, snapshot.Host) {
-			*hosts = append(*hosts, snapshot.Host)
+		for _, name := range snapshot.Names() {
+			if !slices.Contains(*hosts, name) {
+				*hosts = append(*hosts, name)
+			}
 		}
 	}
 	for _, snapshot := range snapshots {
-		if whole := func(other control.RouteSnapshot) bool {
-			return other.Host == snapshot.Host && other.Port == snapshot.Port && other.Path == ""
-		}; slices.ContainsFunc(snapshots, whole) {
+		// Another goal may have the rest of one of the names and not of all.
+		left := slices.DeleteFunc(snapshot.Names(), func(name string) bool {
+			return slices.ContainsFunc(snapshots, func(other control.RouteSnapshot) bool {
+				return slices.Contains(other.Names(), name) && other.Port == snapshot.Port && other.Path == ""
+			})
+		})
+		if len(left) == 0 {
 			continue
 		}
 		// Nobody has the rest of this host. Caddy would answer with an empty page.
@@ -263,7 +275,7 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 			rest = map[string]any{"handler": "static_response", "abort": true}
 		}
 		routes[snapshot.Port] = append(routes[snapshot.Port], map[string]any{
-			"match": []map[string]any{{"host": []string{snapshot.Host}}}, "handle": []map[string]any{rest},
+			"match": []map[string]any{{"host": left}}, "handle": []map[string]any{rest},
 		})
 	}
 
@@ -309,10 +321,26 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 	// The admin API is named as well, because this replaces everything Caddy
 	// runs. Left out, Caddy goes back to its default address, and one that was
 	// started on another could never be given a second configuration.
-	return json.MarshalIndent(map[string]any{
-		"admin": map[string]any{"listen": g.admin}, "apps": apps,
-	}, "", "  ")
+	document := map[string]any{"admin": map[string]any{"listen": g.admin}, "apps": apps}
+	if g.config.AccessLog && g.config.AccessLogFile != "" {
+		document["logging"] = map[string]any{"logs": map[string]any{
+			"default": map[string]any{"exclude": []string{accessLogger}},
+			"a4s-access": map[string]any{
+				"include": []string{accessLogger},
+				"encoder": map[string]any{"format": "json"},
+				// At most 120 MB: the one that is written and five old ones.
+				"writer": map[string]any{
+					"output": "file", "filename": g.config.AccessLogFile,
+					"roll_size_mb": 20, "roll_keep": 5, "roll_gzip": false,
+				},
+			},
+		}}
+	}
+	return json.MarshalIndent(document, "", "  ")
 }
+
+// accessLogger is what Caddy calls the origin of the lines about requests.
+const accessLogger = "http.log.access"
 
 // unlogged keeps the requests out of the access log that this node makes itself, several
 // times a minute for every route. Nobody else can send one like it: the address has to be
@@ -489,6 +517,9 @@ func (g *CaddyGateway) InSync(ctx context.Context, snapshots []control.RouteSnap
 // Check requests a route from the gateway on this node, by the name and the
 // port a client uses, and verifies its certificate as one would.
 //
+// Every name of the route has to be answered: each has a certificate of its own, and each
+// can lead somewhere else in DNS.
+//
 // Any answer of the workload will do, an error page included: whether the
 // workload is well is what its readiness says. The three statuses with which
 // the gateway reports that it got no answer will not. Neither will a gateway that lets
@@ -502,7 +533,19 @@ func (g *CaddyGateway) Check(ctx context.Context, route control.RouteSnapshot) s
 		}
 		login = &opened
 	}
-	host := probeHost(route)
+	for _, name := range route.Names() {
+		if problem := g.checkName(ctx, route, name, login); problem != "" {
+			if name != route.Host {
+				problem = name + ": " + problem
+			}
+			return problem
+		}
+	}
+	return ""
+}
+
+func (g *CaddyGateway) checkName(ctx context.Context, route control.RouteSnapshot, name string, login *account) string {
+	host := probeHost(name)
 	scheme := "https"
 	if route.Port == plainPort {
 		scheme = "http"
@@ -529,7 +572,7 @@ func (g *CaddyGateway) Check(ctx context.Context, route control.RouteSnapshot) s
 	// Right after a reload the certificate may not be there yet, so a request
 	// that gets no answer at all is made again for a moment.
 	for giveUp := time.Now().Add(routeCheckLimit / 2); ; time.Sleep(checkInterval) {
-		status, err := probe(ctx, client, scheme+"://"+net.JoinHostPort(host, strconv.Itoa(route.Port))+cmp.Or(route.Path, "/"), route.Host, login)
+		status, err := probe(ctx, client, scheme+"://"+net.JoinHostPort(host, strconv.Itoa(route.Port))+cmp.Or(route.Path, "/"), name, login)
 		switch {
 		case err != nil:
 			var wrong *tls.CertificateVerificationError
@@ -549,8 +592,8 @@ func (g *CaddyGateway) Check(ctx context.Context, route control.RouteSnapshot) s
 
 // probeHost is the name to ask for. A request for a wildcard route has to name
 // something.
-func probeHost(route control.RouteSnapshot) string {
-	return strings.Replace(route.Host, "*", "a4s-probe", 1)
+func probeHost(name string) string {
+	return strings.Replace(name, "*", "a4s-probe", 1)
 }
 
 // failure names what went wrong with a request without the parts that differ
