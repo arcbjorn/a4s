@@ -38,7 +38,7 @@ func TestSecretFileReachesServerAndStandby(t *testing.T) {
 	mustRun(t, fixture.args("submit", "--file", written(t, "goal.json", string(document)))...)
 
 	replica := t.TempDir()
-	follow := fixture.args("standby", "--once", "--event-log", filepath.Join(replica, "events.db"),
+	follow := fixture.args("standby", "--once", "--public-key", fixture.controller, "--event-log", filepath.Join(replica, "events.db"),
 		"--anchor", filepath.Join(replica, "anchor"), "--file", example("web-service.json"), "--log-level", "error")
 	mustRun(t, follow...)
 	copied := secretfile.Store{Dir: filepath.Join(replica, "secret-files")}
