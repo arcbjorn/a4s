@@ -136,7 +136,7 @@ func (r *ContainerRuntime) launchGroup(ctx context.Context, entry DesiredAllocat
 	running := true
 	var first BackendTask
 	for index, spec := range specs {
-		task, err := r.backend.Start(ctx, spec.ID, spec.LogPath)
+		task, err := r.startBound(ctx, spec)
 		if err != nil {
 			return control.Evidence{}, fmt.Errorf("start allocation %q: container %q: %w", entry.ID, spec.ID, err)
 		}
@@ -181,9 +181,14 @@ func (r *ContainerRuntime) groupSpec(entry DesiredAllocation, container control.
 		return ContainerSpec{}, err
 	}
 	for _, variable := range container.Env {
-		if variable.Secret == nil {
-			spec.Env = append(spec.Env, variable.Name+"="+variable.Value)
+		if variable.Secret != nil {
+			continue
 		}
+		value, err := r.valueOf(entry, variable)
+		if err != nil {
+			return ContainerSpec{}, err
+		}
+		spec.Env = append(spec.Env, variable.Name+"="+value)
 	}
 	if entry.Generation != "" {
 		spec.Env = append(spec.Env, control.GenerationVariable+"="+entry.Generation)
@@ -203,6 +208,27 @@ func (r *ContainerRuntime) groupSpec(entry DesiredAllocation, container control.
 	return spec, r.addSecrets(&spec, entry, container)
 }
 
+// valueOf is what a variable is set to, for those that are not a secret.
+func (r *ContainerRuntime) valueOf(entry DesiredAllocation, variable control.ContainerEnv) (string, error) {
+	switch variable.From {
+	case "":
+		return variable.Value, nil
+	case control.EnvFromNothing:
+		return "", nil
+	case control.EnvFromCopy:
+		return entry.ID, nil
+	case control.EnvFromNode:
+		if r.NodeID != "" {
+			return r.NodeID, nil
+		}
+	case control.EnvFromAddress:
+		if entry.Address != "" {
+			return entry.Address, nil
+		}
+	}
+	return "", fmt.Errorf("env %q: there is no %s to tell the container", variable.Name, variable.From)
+}
+
 func (r *ContainerRuntime) addMount(spec *ContainerSpec, entry DesiredAllocation, mount control.ContainerMount, configs map[string]string) error {
 	switch {
 	case mount.Volume != "":
@@ -215,6 +241,13 @@ func (r *ContainerRuntime) addMount(spec *ContainerSpec, entry DesiredAllocation
 		if !held {
 			return fmt.Errorf("volume %q is not attached to it", mount.Volume)
 		}
+		if mount.SubPath != "" {
+			bound, err := r.part(spec, source, mount.SubPath)
+			if err != nil {
+				return err
+			}
+			source = bound
+		}
 		spec.VolumeMounts = append(spec.VolumeMounts, VolumeMountSpec{
 			Source: source, Destination: mount.Path,
 			ReadOnly: mount.ReadOnly || ref.ReadOnly || ref.Shared, Shared: ref.Shared,
@@ -224,11 +257,25 @@ func (r *ContainerRuntime) addMount(spec *ContainerSpec, entry DesiredAllocation
 		if !written {
 			return fmt.Errorf("config %q is not declared", mount.Config)
 		}
-		spec.FileMounts = append(spec.FileMounts, FileMountSpec{Source: source, Destination: mount.Path})
+		at := slices.IndexFunc(entry.Group.Configs, func(config control.Config) bool { return config.Name == mount.Config })
+		spec.FileMounts = append(spec.FileMounts, FileMountSpec{
+			Source: source, Destination: mount.Path, Executable: at >= 0 && entry.Group.Configs[at].Executable,
+		})
 	case mount.Scratch != "":
 		index := slices.IndexFunc(entry.Group.Scratch, func(scratch control.ScratchVolume) bool { return scratch.Name == mount.Scratch })
 		if index < 0 {
 			return fmt.Errorf("scratch %q is not declared", mount.Scratch)
+		}
+		if entry.Group.Scratch[index].OnDisk {
+			source, err := r.scratchDirectory(entry.ID, mount.Scratch)
+			if err == nil && mount.SubPath != "" {
+				source, err = r.part(spec, source, mount.SubPath)
+			}
+			if err != nil {
+				return err
+			}
+			spec.VolumeMounts = append(spec.VolumeMounts, VolumeMountSpec{Source: source, Destination: mount.Path, ReadOnly: mount.ReadOnly})
+			break
 		}
 		spec.Scratch = append(spec.Scratch, ScratchSpec{Destination: mount.Path, SizeMB: entry.Group.Scratch[index].SizeMB})
 	case mount.HostPath != "":
