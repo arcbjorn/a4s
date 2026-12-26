@@ -40,6 +40,10 @@ build() {
   echo "building $name"
   GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 \
     go build -trimpath -ldflags "$ldflags" -o "$out/$name" ./cmd/a4s
+  # The converter is a program of its own, so that the types of Kubernetes stay out of
+  # the one that runs on the nodes.
+  GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 \
+    go build -trimpath -ldflags "$ldflags" -o "$out/a4s-convert-$version-$goos-$goarch" ./cmd/a4s-convert
 }
 
 build linux amd64
