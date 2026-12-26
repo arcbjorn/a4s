@@ -19,6 +19,8 @@ import (
 type environment struct {
 	order  []string
 	values map[string]control.ContainerEnv
+	// services is what Kubernetes tells every pod about the Services around it.
+	services map[string]string
 }
 
 func (e *environment) set(variable control.ContainerEnv) {
@@ -47,9 +49,13 @@ func (e *environment) expand(a *app, path, text string) string {
 			a.on.refuse(path, "$(%s) is a secret or not known before the copy exists, and would have to be written into the goal; let the program read the variable, or run it with a shell", name)
 			return "$(" + name + ")", true
 		}
+		if value, told := e.services[name]; told && !known {
+			return value, true
+		}
 		return variable.Value, known
 	})
-	if serviceVariable.MatchString(expanded) {
+	// Kubernetes leaves a name that nobody knows as it is, and so does this for a cluster.
+	if e.services == nil && serviceVariable.MatchString(expanded) {
 		a.on.refuse(path, "a4s sets no variables for services; use the name of the app")
 	}
 	return expanded
@@ -65,6 +71,9 @@ func (e *environment) expandAll(a *app, path string, texts []string) []string {
 
 func (i *importer) environment(a *app, path string, from []corev1.EnvFromSource, single []corev1.EnvVar, resources corev1.ResourceRequirements) *environment {
 	env := &environment{values: make(map[string]control.ContainerEnv)}
+	if i.options.Cluster != nil {
+		env.services = i.serviceVariables(a.namespace()) // never nil
+	}
 	for index, source := range from {
 		where := fmt.Sprintf("%s.envFrom[%d]", path, index)
 		if (source.ConfigMapRef == nil) == (source.SecretRef == nil) {
@@ -147,6 +156,29 @@ func (i *importer) environment(a *app, path string, from []corev1.EnvFromSource,
 		}
 	}
 	return env
+}
+
+// serviceVariables are the ones for the Services of a namespace, with names in the place of
+// addresses. Only a manifest that refers to one gets it.
+func (i *importer) serviceVariables(namespace string) map[string]string {
+	told := make(map[string]string)
+	for _, object := range i.all("Service") {
+		if object.Namespace != namespace {
+			continue
+		}
+		name := strings.ToUpper(strings.ReplaceAll(object.Name, "-", "_"))
+		told[name+"_SERVICE_HOST"] = clusterName(object.Name, namespace)
+		for index, port := range object.typed.(*corev1.Service).Spec.Ports {
+			number := strconv.Itoa(int(port.Port))
+			if index == 0 {
+				told[name+"_SERVICE_PORT"] = number
+			}
+			if port.Name != "" {
+				told[name+"_SERVICE_PORT_"+strings.ToUpper(strings.ReplaceAll(port.Name, "-", "_"))] = number
+			}
+		}
+	}
+	return told
 }
 
 // itself is what a container can be told about its own pod.
