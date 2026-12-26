@@ -49,7 +49,10 @@ containerd, networking implementations, model SDKs, and transport libraries.
 | `durable.go` | Projection rebuilt from recorded history |
 | `approval.go` | Operator grant issuance, expiry, and revocation |
 | `keyset.go` | Controller keyset states and rotation rules |
-| `lease.go` | Target leases with expiry, so proposals cannot interleave |
+| `lease.go` | Target leases with expiry, so proposals cannot interleave, and the room that authorized plans are about to take |
+| `turn.go` | Several goals side by side: who decides, and when the others may go on |
+| `epoch.go` | Which controller a history belongs to, and which of two is the later one |
+| `production.go` | What a goal has to say in production |
 | `rollout.go` | Drift retirement, availability floor, and rollback resolution |
 | `probe.go` | Readiness declarations and observation freshness |
 | `directory.go` / `resolve.go` | Service discovery and cluster-wide name zones |
@@ -61,6 +64,7 @@ containerd, networking implementations, model SDKs, and transport libraries.
 | `job.go` | Runs of scheduled workloads: when one is due, what it needs, how it ended |
 | `route.go` | What a gateway is given for a route, and whether the route is served |
 | `route_names.go` | The names of a route: which ones are allowed, who has them, and when a new one needs an approval |
+| `route_expect.go` | What a route has to answer, and the paths its login leaves open |
 | `route_path.go` | Routes that begin at a path, and what goals on one host have to agree on |
 | `standing.go` | Checking the rest of a plan again before each step |
 | `canary.go` | Canary steps, what a hold keeps back, and endpoint traffic weights |
@@ -82,7 +86,8 @@ containerd, networking implementations, model SDKs, and transport libraries.
 | `node_lifecycle.go` | Cordon, evacuation planning, and schedulability |
 | `node_loss.go` | Replacing the work of a lost node and cleaning up when it returns |
 | `retry.go` | Pacing actions that keep failing |
-| `remediation.go` | The repair ladder: cordon, abandon, reclaim, uncordon, retire, evacuate |
+| `remediation.go` | The repair ladder: cordon, abandon, reclaim, uncordon, retire, repair, evacuate |
+| `repair.go` | Copies that run and do not serve: when one is restarted or replaced, and when nothing more is tried |
 | `provenance.go` | Image build attestations and trusted signers |
 | `storage_agent.go` | Volume backup, restore verification, and handoff proposals |
 | `plan.go` / `explain.go` / `diagnose.go` | Dry run, causal history, and deterministic diagnosis |
@@ -126,16 +131,35 @@ serves the authenticated operator API.
 | `goals.go` | Durable goal submission, withdrawal, and recovery |
 | `leaving.go` | Ending the goals whose files are gone from the repository |
 | `images.go` | Asking a registry for goals with `update`, and keeping or undoing what it has |
+| `state.go` | One goal with its generation and its conditions, for whoever asks |
 | `api.go` | Operator HTTP surface and the request-body limit applied before auth |
 | `apiauth.go` | Signed-envelope verification and the single-use nonce ledger |
 | `apibody.go` | Carries the pre-read body to handlers, since the signature covers its digest |
 | `standby.go` | Follower log ingestion and the anchored promotion gate |
+| `head.go` | Signing the end of a batch of replicated records, and checking it |
 | `cordon_test.go` | Operator cordon durability, attribution, and safeguard counts |
 | `node_loss_test.go` | Lost and retired nodes across restarts, and upkeep of met goals |
 | `approval_test.go` | Durable approval admission and restart survival |
 
 ```text
 server -> control, eventlog, obs, internal/secretfile
+```
+
+### `recovery`
+
+One encrypted and signed archive of everything a controller and its node cannot be rebuilt
+without, the append-only transfer of it to another machine, and the way back. It knows files
+and the event log, and nothing about goals.
+
+| File | Responsibility |
+|---|---|
+| `config.go` | What goes in, for whom it is encrypted, and where it goes |
+| `archive.go` | Collecting, signing and encrypting, and which archives stay here |
+| `transfer.go` | The receiver behind an SSH forced command, and the sender |
+| `restore.go` | Checking an archive in full, and putting it back in a new epoch |
+
+```text
+recovery -> control, eventlog, internal/fsutil, age
 ```
 
 ### `source`
@@ -147,7 +171,7 @@ authorize anything, and a repository cannot carry an approval.
 
 | File | Responsibility |
 |---|---|
-| `git.go` | Ref polling, goal decoding, submission through admission, and which goals the repository still has |
+| `git.go` | Ref polling, goal decoding, submission through admission, which goals the repository still has, and that it only moves forward |
 
 Git execution comes from `agentic-git/pkg/gitcmd`, which passes arguments as a
 slice with no shell, replaces the environment rather than inheriting it, and
@@ -214,7 +238,9 @@ The node package owns the host mutation trust boundary.
 | `file_ledger.go` | Persistent successful-dispatch results |
 | `enroll.go` / `channel.go` / `x25519.go` | Authenticated enrollment and the encrypted channel |
 | `listen.go` / `remote.go` | Node enrollment, the session registry, and short-lived capability issuance |
-| `session.go` / `session_linux.go` | Session limits, dead-peer detection, and the node's reconnect loop |
+| `session.go` / `session_linux.go` | Session limits, several actions at a time, dead-peer detection, and the node's reconnect loop |
+| `epoch.go` | The latest controller epoch this node has served |
+| `usage.go` | Memory, kills and restarts of each copy, from the kernel's control groups |
 | `desired.go` / `supervisor.go` | Durable authorized intent and local reconciliation |
 | `job.go` | Starting a copy of a job at most once, and how it ended |
 | `container_runtime.go` | Runtime-neutral action-to-container contract, and the launch from the durable record |
@@ -238,6 +264,7 @@ The node package owns the host mutation trust boundary.
 | `firewall.go` | nftables rules in each container's network namespace, before its process starts |
 | `hostfirewall.go` | iptables rules that let containers through a host firewall which denies by default |
 | `volume.go` / `snapshot.go` / `backup.go` / `handoff.go` | Fenced volumes, checksummed snapshots, off-host backup, ownership moves |
+| `gateway_expect.go` | Asking a route for what its goal expects |
 | `gateway_login.go` | The password in front of a route: opening it, its hash for Caddy, and the check that it is asked for |
 | `secret.go` | Secret material, tmpfs mounts, and the older sealed format |
 | `sops.go` / `sops_linux.go` | Opening files that sops encrypted, without a network, and the node's age key |
@@ -280,7 +307,10 @@ Commands:
 | `attest` | Signed build-provenance statement for a digest-pinned image |
 | `plan` / `explain` / `diagnose` | Read-only introspection over the kernel and history |
 | `approve` / `history` | Signed operator grants and recorded-history queries |
-| `backup` / `restore` | Verified controller-state archives |
+| `backup` / `restore` | Verified copies of the event log |
+| `recovery` / `takeover` | Encrypted archives of a whole controller, and a new epoch for a history that goes on elsewhere |
+| `check` | Goals of a directory judged without a server |
+| `releases` / `accept-commit` | Which image each goal runs, and agreeing to a commit that does not follow the last one |
 | `submit` / `secret` / `status` / `events` / `cordon` | Signed operator requests against a running server |
 | `start-with-secrets` | Not for people: the first program of a container that gets secrets as variables |
 | `standby` | Follower replicating a primary's history over the operator API |
