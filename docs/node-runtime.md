@@ -135,7 +135,7 @@ One attempt at a step is started at most once. It is in the journal (`--init-jou
 
 The adapter requires immutable `sha256` image references and verifies the
 resolved manifest digest after pull. Create applies the goal's CPU and memory
-limits, a PID limit of 256, `noNewPrivileges`, an empty Linux capability set,
+limits, a PID limit of 256, 1024 open files that a process may raise to 524288, `noNewPrivileges`, an empty Linux capability set,
 a namespaced cgroup, and the runtime's default seccomp profile. Allocation logs
 are written under the configured log directory. A container that already exists
 is accepted only when its managed, workload, and image labels match the
