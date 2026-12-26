@@ -176,6 +176,8 @@ func validateUpdate(goal Goal) error {
 		return fmt.Errorf("a scheduled workload cannot update itself: nothing shows whether a new image works until its next run")
 	case w.Runtime != nil:
 		return fmt.Errorf("an agent workload cannot update itself: it would be taken from its task")
+	case w.Grouped():
+		return fmt.Errorf("a workload with containers cannot update itself: it names an image for each of them")
 	case w.Attestation != nil:
 		return fmt.Errorf("an attested image cannot update itself: the attestation names one digest")
 	}
