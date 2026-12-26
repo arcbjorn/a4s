@@ -76,8 +76,8 @@ func meta(object any) metav1.Object {
 // sameWish compares what somebody wants of an object. The API counts the versions of that for
 // the kinds that have a status.
 func sameWish(before, after metav1.Object) bool {
-	if before.GetResourceVersion() == after.GetResourceVersion() {
-		return true
+	if version := before.GetResourceVersion(); version != "" && version == after.GetResourceVersion() {
+		return true // the same thing was only listed again
 	}
 	if after.GetGeneration() == 0 {
 		return false
