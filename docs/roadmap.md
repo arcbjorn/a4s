@@ -17,7 +17,7 @@ the data plane: containerd, runc, CNI plugins, nftables, Caddy and the file syst
 | Recovery | A lost controller is rebuilt on a blank machine from its archive alone, as a rehearsed test |
 | Data | A volume moves to another node through a verified backup, and its former writer stays fenced after it reconnects |
 | Failures | Behavior under sustained load, slow disks and a network that comes and goes is measured on several nodes |
-| Supply chain | Releases are signed and reproducible, and images can be required to be signed without extra work |
+| Supply chain | Images can be required to be signed without extra work. Releases are signed and reproducible already |
 | Compatibility | Goals and the event log of one version are read by the next, with a tested way back |
 
 ## After that
