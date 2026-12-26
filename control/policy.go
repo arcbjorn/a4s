@@ -408,8 +408,7 @@ func checkActionScope(goal Goal, world World, action Action) error {
 			}
 		}
 	}
-	if volumeScoped[action.Kind] && action.Volume != nil &&
-		!workloadDeclaresVolume(goal, action.Volume.Name) {
+	if volumeScoped[action.Kind] && action.Volume != nil && !mayTouchVolume(goal, world, action) {
 		return fmt.Errorf("volume %q is not declared by goal %q", action.Volume.Name, goal.ID)
 	}
 	if action.Kind == ActionCreateAllocation {
@@ -422,6 +421,26 @@ func checkActionScope(goal Goal, world World, action Action) error {
 		}
 	}
 	return nil
+}
+
+// mayTouchVolume reports whether a volume is the goal's business. Besides its own that is
+// one it reads, to mount it, and one that a copy of it still holds although the goal has
+// changed since, to let go of it: the copy could not be removed otherwise.
+func mayTouchVolume(goal Goal, world World, action Action) bool {
+	name := action.Volume.Name
+	switch action.Kind {
+	case ActionAttachVolume:
+		if readsVolume(goal, name) {
+			return true
+		}
+	case ActionDetachVolume:
+		if held := world.Allocations[action.Target]; held != nil && held.Workload == goal.Workload.Name {
+			if _, holds := held.Volumes[name]; holds {
+				return true
+			}
+		}
+	}
+	return workloadDeclaresVolume(goal, name)
 }
 
 func validatePullImage(goal Goal, world World, action Action) error {
@@ -534,12 +553,15 @@ func validateAttachVolume(goal Goal, world World, action Action) error {
 	if !ok {
 		return fmt.Errorf("volume %q does not exist", action.Volume.Name)
 	}
-	if !workloadDeclaresVolume(goal, action.Volume.Name) {
-		return fmt.Errorf("volume %q is not declared by the goal", action.Volume.Name)
+	// Whether it is read or held is the goal's to say. A plan that takes for itself what
+	// the goal only reads would lock the owner out.
+	if reads := readsVolume(goal, action.Volume.Name); reads != action.Volume.Shared ||
+		!reads && !workloadDeclaresVolume(goal, action.Volume.Name) {
+		return fmt.Errorf("volume %q is not declared by the goal as the action attaches it", action.Volume.Name)
 	}
 	// The single-writer rule. Attaching a volume that another allocation
 	// still owns is how two processes end up writing one filesystem.
-	if volume.Owner != "" && volume.Owner != action.Target {
+	if !action.Volume.Shared && volume.Owner != "" && volume.Owner != action.Target {
 		return fmt.Errorf("volume %q is owned by allocation %q", action.Volume.Name, volume.Owner)
 	}
 	// A volume mid-move must not be attached. The data is in flight, and a
@@ -1058,6 +1080,12 @@ func validateStartAllocation(goal Goal, world World, action Action) error {
 		if !ok {
 			return fmt.Errorf("allocation %q needs volume %q, which does not exist", action.Target, ref.Name)
 		}
+		if ref.Shared {
+			if !allocation.hasVolume(ref) {
+				return fmt.Errorf("allocation %q is missing volume %q, which it reads", action.Target, ref.Name)
+			}
+			continue
+		}
 		attached, held := allocation.Volumes[ref.Name]
 		if !held {
 			return fmt.Errorf("allocation %q is missing volume %q", action.Target, ref.Name)
@@ -1461,12 +1489,17 @@ func validateAgentPlacement(goal Goal, node Node, action Action, now time.Time) 
 	return nil
 }
 
-// workloadDeclaresVolume reports whether the goal authorized this volume.
+// workloadDeclaresVolume reports whether the goal authorized this volume as its own. One
+// that it only reads belongs to another goal, and nothing may be done to it.
 func workloadDeclaresVolume(goal Goal, name string) bool {
-	for _, ref := range goal.Workload.Volumes {
-		if ref.Name == name {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(goal.Workload.Volumes, func(ref VolumeRef) bool {
+		return ref.Name == name && !ref.Shared
+	})
+}
+
+// readsVolume reports whether the goal reads this volume of another one.
+func readsVolume(goal Goal, name string) bool {
+	return slices.ContainsFunc(goal.Workload.Volumes, func(ref VolumeRef) bool {
+		return ref.Name == name && ref.Shared
+	})
 }
