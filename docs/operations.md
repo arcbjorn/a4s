@@ -256,6 +256,8 @@ From then on it [updates itself](upgrading.md#a4s-updates-itself).
   for a4s as well: the apps lose the internet and their addresses are given out twice. Stop its
   service and containers, and remove only its own rules (`KUBE-`, `FLANNEL-`) and networks (`cbr0`).
 
+To use `kubectl` and Helm with it, put a [Kubernetes API in front](kubernetes-api.md).
+
 ## Submit a goal
 
 Submit additional goals through the operator API. The workload and node
