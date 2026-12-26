@@ -137,7 +137,7 @@ func (s *Server) admitGoal(goal *control.Goal) ([]byte, error) {
 			return nil, fmt.Errorf("reject goal %q: route node %q is not in the inventory", goal.ID, route.Node)
 		}
 	}
-	for _, version := range goal.Workload.SecretFiles() {
+	for _, version := range goal.SecretFiles() {
 		_, err := s.SecretFile(version)
 		if errors.Is(err, secretfile.ErrMissing) {
 			return nil, fmt.Errorf("reject goal %q: the server does not have secret file %s; send it with a4s secret", goal.ID, version)
