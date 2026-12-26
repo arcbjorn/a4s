@@ -95,6 +95,8 @@ type RouteSnapshot struct {
 	Path string `json:"path,omitempty"`
 	// MaxBodyKB is the most a request may send. Zero is no limit.
 	MaxBodyKB int `json:"max_body_kb,omitempty"`
+	// Aliases are more names that all of this counts for.
+	Aliases []string `json:"aliases,omitempty"`
 }
 
 // BuildRouteSnapshots resolves every route to the endpoints that serve it now and
@@ -144,7 +146,7 @@ func snapshotRoute(world World, ports map[string]int, goal *Goal, route Route) R
 	}
 	serving := world
 	if goal != nil && goal.Route != nil && goal.Route.Key() == route.Key() {
-		snapshot.MaxBodyKB = goal.Route.MaxBodyKB
+		snapshot.Aliases, snapshot.MaxBodyKB = goal.Route.Aliases, goal.Route.MaxBodyKB
 		snapshot.Block, snapshot.HSTS, snapshot.Login = goal.Route.Block, goal.Route.HSTS, goal.Route.Login
 	}
 	if goal != nil {
