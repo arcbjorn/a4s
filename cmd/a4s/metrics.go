@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,10 +10,15 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/obs"
+	"github.com/arcbjorn/a4s/recovery"
 	"github.com/arcbjorn/a4s/server"
 	"github.com/arcbjorn/a4s/source"
 )
@@ -117,6 +123,11 @@ func nodeStates(inventory control.World, connected []string) map[string]int64 {
 // recordGitSync notes how reading the goals from the repository went. The time is that of
 // the last read that worked, so that one which hangs shows as well as one that fails.
 func recordGitSync(metrics *obs.Metrics, now time.Time, result source.Result, err error) {
+	refused := int64(0)
+	if errors.Is(err, source.ErrMovedBack) {
+		refused = 1
+	}
+	metrics.SetGauge("a4s_git_history_refused", refused)
 	// What was refused stands until another commit is read: a repository that has not
 	// changed since is skipped, and says nothing about it.
 	if result.Changed {
@@ -171,4 +182,171 @@ func serveMetrics(ctx context.Context, logger *slog.Logger, handler http.Handler
 		case <-time.After(retry):
 		}
 	}
+}
+
+// recordBackups notes how old the data is that a job has proved to be restorable, for
+// every workload that one protects. It is the time the data was copied, not the time it
+// was looked at: a check that goes on succeeding with last week's copy grows old here.
+//
+// A workload whose job never succeeded counts from when the job was accepted.
+func recordBackups(metrics *obs.Metrics, goals []control.Goal, world control.World) {
+	generations, verified := map[string]int64{}, map[string]int64{}
+	for _, goal := range goals {
+		schedule := goal.Workload.Schedule
+		if schedule == nil {
+			continue
+		}
+		since := goal.AcceptedAt
+		if run := world.Jobs[goal.Workload.Name]; run != nil && !run.CompletedSlot.IsZero() {
+			since = run.CompletedSlot
+		}
+		generations[goal.ID] = since.Unix()
+		for _, workload := range schedule.Protects {
+			if at := since.Unix(); at > verified[workload] {
+				verified[workload] = at
+			}
+		}
+	}
+	metrics.SetGauges("a4s_job_generation_timestamp_seconds", "goal", generations)
+	metrics.SetGauges("a4s_backup_verified_timestamp_seconds", "workload", verified)
+}
+
+// recordWorld notes for every goal whether what runs is what it asks for, and whether it
+// is beyond what is repaired automatically, and for every route whether it answers.
+func recordWorld(metrics *obs.Metrics, goals []control.Goal, world control.World) {
+	current, escalated, routes := map[string]int64{}, map[string]int64{}, map[string]int64{}
+	restarts := map[string]int64{}
+	now := world.Now()
+	for _, goal := range goals {
+		goal = goal.Effective()
+		escalated[goal.ID] = 0
+		if len(control.Escalated(goal, world)) > 0 {
+			escalated[goal.ID] = 1
+		}
+		if goal.Workload.Schedule == nil {
+			current[goal.ID] = 1
+		}
+		if goal.Route != nil {
+			routes[goal.Route.Key()] = 0
+			if world.Routes[goal.Route.Key()].ReachableAt(now) {
+				routes[goal.Route.Key()] = 1
+			}
+		}
+		copies := 0
+		for id, allocation := range world.Allocations {
+			if allocation.Workload != goal.Workload.Name || goal.Workload.Schedule != nil {
+				continue
+			}
+			restarts[id] = int64(allocation.Restarts)
+			copies++
+			if allocation.Image != goal.Workload.Image || allocation.Digest != goal.Workload.Digest() {
+				current[goal.ID] = 0
+			}
+		}
+		if copies == 0 && goal.Workload.Schedule == nil {
+			current[goal.ID] = 0
+		}
+	}
+	metrics.SetGauges("a4s_goal_image_current", "goal", current)
+	metrics.SetGauges("a4s_goal_escalated", "goal", escalated)
+	metrics.SetGauges("a4s_route_verified", "route", routes)
+	metrics.SetGauges("a4s_allocation_repair_restarts", "allocation", restarts)
+}
+
+// marks gives every goal a 1 if it is among the named ones, and a 0 if not.
+func marks(goals []control.Goal, named []string) map[string]int64 {
+	values := make(map[string]int64, len(goals))
+	for _, goal := range goals {
+		values[goal.ID] = 0
+	}
+	for _, id := range named {
+		values[id] = 1
+	}
+	return values
+}
+
+// recordNodeBuilds notes which version of a4s each connected node runs.
+func recordNodeBuilds(metrics *obs.Metrics, builds map[string]string) {
+	series := make([]obs.Series, 0, len(builds))
+	for _, node := range slices.Sorted(maps.Keys(builds)) {
+		series = append(series, obs.Series{
+			Labels: []obs.Label{{Name: "node", Value: node}, {Name: "version", Value: cmp.Or(builds[node], "unknown")}}, Value: 1,
+		})
+	}
+	metrics.SetSeries("a4s_node_info", series)
+}
+
+// recordController notes what does not change while this process runs.
+func recordController(metrics *obs.Metrics, environment control.Environment, epoch string) {
+	metrics.SetGauges("a4s_build_info", "version", map[string]int64{buildVersion(): 1})
+	metrics.SetGauges("a4s_environment", "environment", map[string]int64{string(environment): 1})
+	metrics.SetGauge("a4s_controller_epoch", int64(control.EpochNumber(epoch)))
+	metrics.SetGauge("a4s_controller_superseded", 0)
+	metrics.SetGauge("a4s_git_history_refused", 0)
+}
+
+// watchController keeps up what changes without anybody driving a goal: how much memory
+// this process takes, and when each destination last got a backup of it. The backups are
+// made by another process, which leaves a note.
+func watchController(ctx context.Context, logger *slog.Logger, metrics *obs.Metrics, instance *server.Server, status string) {
+	ticker := time.NewTicker(controllerInterval)
+	defer ticker.Stop()
+	var reported string
+	for {
+		if bytes, err := residentMemory("/proc/self/statm"); err == nil {
+			metrics.SetGauge("a4s_controller_memory_bytes", bytes)
+		}
+		if instance.Superseded() != nil {
+			metrics.SetGauge("a4s_controller_superseded", 1)
+		}
+		if status != "" {
+			noted, err := recovery.ReadStatus(status)
+			if err != nil {
+				if message := err.Error(); message != reported {
+					logger.Warn("cannot tell how old the backups of this controller are", slog.Any("error", err))
+					reported = message
+				}
+			} else {
+				recordRecovery(metrics, noted)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+const controllerInterval = 15 * time.Second
+
+// recordRecovery notes the age of the latest archive, here and at every destination. One
+// that never got any has the age of the epoch, which nobody takes for a recent backup.
+func recordRecovery(metrics *obs.Metrics, status recovery.Status) {
+	ages := map[string]int64{"local": unixOrZero(status.Created.TakenAt)}
+	for name, receipt := range status.Sent {
+		ages[name] = unixOrZero(receipt.TakenAt)
+	}
+	metrics.SetGauges("a4s_controller_backup_timestamp_seconds", "destination", ages)
+}
+
+func unixOrZero(at time.Time) int64 {
+	if at.IsZero() {
+		return 0
+	}
+	return at.Unix()
+}
+
+// residentMemory reads the second field of statm, in pages.
+func residentMemory(path string) (int64, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	fields := strings.Fields(string(raw))
+	if len(fields) < 2 {
+		return 0, fmt.Errorf("%s has %d fields", path, len(fields))
+	}
+	pages, err := strconv.ParseInt(fields[1], 10, 64)
+	return pages * int64(os.Getpagesize()), err
 }
