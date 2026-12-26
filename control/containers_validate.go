@@ -15,7 +15,7 @@ const (
 	maxMounts         = 32
 	maxConfigs        = 32
 	maxConfigBytes    = 64 << 10
-	maxConfigTotal    = 128 << 10
+	maxConfigTotal    = 192 << 10
 	maxArguments      = 64
 	maxArgumentBytes  = 4 << 10
 	maxScratchMB      = 1024
