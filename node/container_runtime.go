@@ -1,6 +1,7 @@
 package node
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -64,8 +65,9 @@ type ContainerSpec struct {
 	// AppArmor unset, because naming a profile the host has not loaded makes the
 	// container fail to start rather than run unconfined.
 	AppArmor string
-	// User runs the container as a specific uid:gid instead of the image default.
-	// Empty keeps the image's own user, which is commonly root.
+	// User runs the container as a specific uid:gid instead of the image default. It is
+	// the host's, or else what the goal says. Empty keeps the image's own user, which is
+	// commonly root.
 	User string
 	// ReadOnlyRoot mounts the root filesystem read-only. A workload that needs
 	// scratch space should declare a volume rather than write into its image
@@ -121,6 +123,9 @@ type VolumeMountSpec struct {
 	Source      string
 	Destination string
 	ReadOnly    bool
+	// Shared marks a volume that another allocation holds. This one reads it, and has no
+	// say in whose files they are.
+	Shared bool `json:",omitempty"`
 }
 
 // SecretMountSpec binds one secret file into a container.
@@ -471,6 +476,8 @@ func (r *ContainerRuntime) containerSpec(entry DesiredAllocation) (ContainerSpec
 		for _, variable := range launch.Env {
 			spec.Env = append(spec.Env, variable.Name+"="+variable.Value)
 		}
+		// A user the host sets for every container has the last word.
+		spec.User = cmp.Or(spec.User, launch.User)
 	}
 	files, err := r.writeFiles(entry)
 	if err != nil {
