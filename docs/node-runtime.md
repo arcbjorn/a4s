@@ -120,6 +120,8 @@ One attempt at a step is started at most once. It is in the journal (`--init-jou
 | An entry, and no process and no exit code, as after a restart of the machine | `unknown` |
 
 - When a start fails and there is certainly no process, the entry is taken back.
+- A copy that takes the slot of one the server does not know, after its history was restored, gets
+  the attempts that one made at the same steps. None of them is made again.
 - What an earlier attempt left is deleted before the next one is made, so that its exit code is
   not taken for the new one's.
 - A step runs beside the other actions of the node. Starting one, and looking at one, wait for
