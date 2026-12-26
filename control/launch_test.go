@@ -43,7 +43,7 @@ func TestLaunchFieldsSitOnTheWorkload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"command", "args", "env", "files", "launch"} {
+	for _, field := range []string{"command", "args", "env", "files", "user", "launch"} {
 		if strings.Contains(string(raw), `"`+field+`"`) {
 			t.Errorf("a workload without launch settings still writes %q: %s", field, raw)
 		}
@@ -75,7 +75,14 @@ func TestValidateLaunch(t *testing.T) {
 		{"a url without a password", env("API_URL", "https://user@api.example:8443/a:b@c"), ""},
 		{"a url with a port", env("API_URL", "http://api.example:80/x"), ""},
 
+		{"a user", LaunchSpec{User: "999"}, ""},
+		{"a user and a group", LaunchSpec{User: "10001:0"}, ""},
+
 		{"an empty command", LaunchSpec{Command: []string{""}}, "name a program"},
+		{"a user by name", LaunchSpec{User: "postgres"}, "user id"},
+		{"a group by name", LaunchSpec{User: "999:postgres"}, "user id"},
+		{"a user with a leading zero", LaunchSpec{User: "010"}, "user id"},
+		{"a user that is no user", LaunchSpec{User: "4294967295"}, "user id"},
 		{"a NUL in an argument", LaunchSpec{Args: []string{"a\x00b"}}, "NUL"},
 		{"an env name with a dash", env("LOG-LEVEL", "x"), "letters, digits"},
 		{"an env name with an equals sign", env("A=B", "x"), "letters, digits"},
@@ -263,6 +270,10 @@ func TestLaunchCloneAndFingerprint(t *testing.T) {
 	}
 	if (LaunchSpec{Env: []EnvVar{}}).Fingerprint() != "" {
 		t.Fatal("an empty list counts as a setting")
+	}
+	who := LaunchSpec{User: "999"}
+	if who.IsZero() || who.Equal(LaunchSpec{}) || who.Clone().User != "999" || who.Fingerprint() == "" || who.action() == nil {
+		t.Fatal("another user is not a setting")
 	}
 	// The same words in another place start another process.
 	if (LaunchSpec{Command: []string{"a"}}).Fingerprint() == (LaunchSpec{Args: []string{"a"}}).Fingerprint() {
