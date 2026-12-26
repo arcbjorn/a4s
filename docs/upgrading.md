@@ -231,6 +231,12 @@ the failed image. Updating the goal to the known-good image ends the rollback.
   right before the first goal with `hsts`. An older node refuses the route, and an older build
   refuses the whole log with `invalid hash` once it holds such a goal.
 
+## Routes with `aliases`
+
+- Update every node first, then a standby, then the server, and take a [backup](#before-upgrading)
+  right before the first such goal. An older node serves the `host` alone, so the goal is never
+  met, and an older build refuses the whole log with `invalid hash` once it holds such a goal.
+
 ## Images that are on the node
 
 - A new copy starts from an image that is on the node, without asking its registry. Taking a
