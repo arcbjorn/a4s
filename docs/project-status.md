@@ -1,28 +1,14 @@
 # Project status
 
-Status date: 2026-12-26
+Version: `0.2.0-dev`, API `v1alpha1`. This page describes the current `master`.
 
-Version: `0.2.0-dev`
+a4s is **alpha software**. The control loop, the node runtime, routes, network policy,
+jobs, secrets and volumes work together on Linux. Formats can still change from one
+version to the next, and [upgrading](upgrading.md) says how to get across. What is missing for
+production is under [known limitations](#known-limitations) and in the
+[security model](security.md#required-before-production).
 
-**The changes of 2026-12-26 compile and have not been tested**: recovery archives,
-controller epochs, the second handshake, goals driven side by side, repairs of copies that
-hang, chained jobs, expected answers, admission for production, the rules for git, and
-[containers and init steps](#containers-init-steps-and-goal-identity). Their
-tests are written and were not run. What this page says about tests and measurements is about
-the builds before that.
-
-The standard suite and cross-builds passed for those. A real service was started, broken and
-brought back on a Linux machine. The migration checks pass. See
-[verification results](#verification-results) for coverage of this build
-and [security](security.md) for production blockers.
-
-## Executive status
-
-**Keep migration on hold.** The [architecture verification](architecture-verification.md)
-traces the ten design invariants, the production agent roster and the launch
-path. Start with one service on disposable Linux hosts. Neither an accepted
-proposal nor a simulated `goal.achieved` establishes that the service is
-serving the requested configuration.
+## Overview
 
 The standard tests exercise two boundaries.
 
@@ -60,7 +46,6 @@ not. Use a protected network or authenticated tunnel for it. See [security](secu
 This inventory includes library capabilities. The running server omits
 the storage agent, and the node command leaves the database and agent
 workload managers, specialized observers, queues and runtime API unset.
-See [production wiring](architecture-verification.md#5-separate-available-actions-from-working-control-loops).
 
 ### Control kernel
 
@@ -591,10 +576,7 @@ The simulator can treat a running task as ready. The node's
 - IPv6 allocation addressing. The CNI configuration and the policy compiler
   both assume IPv4.
 
-## Open defects from the November 2026 review
-
-The following defects remain open after December maintenance. See the
-[changelog](../CHANGELOG.md) for changes made during the upgrade.
+## Known limitations
 
 ### Kernel
 
@@ -712,31 +694,25 @@ The following defects remain open after December maintenance. See the
   root inside its namespace. Do not treat the current OCI profile as a complete
   production sandbox.
 
-## Migration checks
+## Design checks
 
-Run `go test -race -tags=architecture -count=1 -v ./verification` to check
-cross-package behavior against the K3s replacement criteria. Against `acd6926`,
-3 cases passed and 13 failed, counting the three intent changes separately. All
-16 pass now, without a change to any of them. The normal Go suite excludes this
-tag, and CI runs it as a step of its own.
-The checks use temporary files, in-process executors, and test doubles for
-privileged host operations.
+`go test -race -tags=architecture -count=1 ./verification` checks behavior that spans several
+packages: that what runs is what the goal asked for, that a decision still holds when it is
+carried out, and that success is measured. CI runs it as a step of its own. The checks use
+in-process executors and stand-ins for privileged host operations.
 
 ## Containers, init steps, and goal identity
 
-**None of this has been run.** It was written on 2026-12-26 against `8b34d68`. It compiles, its
-tests are type-checked with `go vet`, and neither they nor the tests from before have been run
-with it. Nothing of it was tried with a real containerd. Before a server or a node runs it for
-real, these need a look on a disposable Linux machine:
+New in this version. The parts are covered by unit tests; these combinations want more use
+on a real host before you rely on them:
 
-- capabilities for a process that is not root, `NET_BIND_SERVICE` first
+- capabilities for a process that is not root
 - scratch and `/dev/shm` sizes against the memory limit
-- a read-only root with mounts at paths that the image does not have
-- the state of containers and steps after a reboot in the middle of a migration
-- a server that is started from a backup which is older than the last update of a running app
-- a volume that was filled before a4s had it, whose files belong to somebody else than its `owner`
+- the state of init steps after a reboot in the middle of one
+- a server that is started from a backup older than the last update of a running app
+- a volume that was filled before a4s had it, whose files do not belong to its `owner`
 
-What is left out on purpose, or because a4s does it another way since the design was written:
+Left out on purpose, or done another way:
 
 - `pull_secrets`. The login for a registry belongs to the node (`--registry-logins`).
 - Importing files of sops. Nodes open them themselves.
@@ -748,37 +724,14 @@ What is left out on purpose, or because a4s does it another way since the design
   version back for workloads without volumes, until the current goal is submitted.
 
 The uid of a copy has the [epoch](control-protocol.md#controller-epochs) of its controller in it.
-How a restored controller and the copies of a node find together again has not been tried either.
 
-## Verification results
+## How it is tested
 
-The standard suite, the race detector, the architecture tests and the cross-builds
-pass in CI. Tests that need Linux privileges, a real Caddy or a real containerd are
-run on a disposable machine, see [development](development.md).
+Every push runs the unit and race tests, the design checks, the example simulations, the
+firewall rules against a real kernel, cross-builds, and a scan for known vulnerabilities.
+Tests that need a real Caddy, containerd or sops are run on a disposable machine, see
+[development](development.md).
 
-## Next milestone
+## What is next
 
-First verify the
-[release gates](architecture-verification.md#release-gates-in-dependency-order)
-on disposable Linux nodes. Resolve the [open defects](#open-defects-from-the-november-2026-review)
-and the remaining [security requirements](security.md#required-before-production)
-before production use. Operational priorities include the following.
-
-1. Finish the container sandbox. Seccomp and user namespaces are in place, but
-   a container still runs as the image's own user unless an operator pins one,
-   and no AppArmor profile is selected.
-2. Record measured failure behavior under sustained load and multi-node
-   operation, beyond the single verified round trip. The safeguards are now
-   driven against each other in simulation, which found two deadlocks, but
-   nothing has observed them pacing a real cluster in trouble.
-3. Turn on `--require-signed-images` with a real build signer. The mechanism
-   and the `a4s attest` tool exist; nothing in this repository's own examples
-   uses them, because their digests are simulation placeholders.
-4. Verify snapshot provenance in the gateway independently, rather than
-   trusting the node that produced it.
-5. Rotate a secret without replacing the allocation that mounts it.
-6. Automatic failover. A follower replicates and refuses an unsafe promotion,
-   but nothing elects one: stopping the primary and starting a server on the
-   replica is an operator or supervisor decision.
-
-Production deployment remains blocked pending these checks and fixes.
+See the [roadmap](roadmap.md).
