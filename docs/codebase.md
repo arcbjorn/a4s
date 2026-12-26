@@ -17,6 +17,8 @@
 |-- node/                     signed dispatch and runtime adapters
 |-- reason/                   model-backed control agents
 |-- source/                   goals from a versioned repository
+|-- release/                  what a signed release is, and the keys it is checked with
+|-- update/                   replaces the a4s of a host with a release, and goes back
 |-- kube/                     conversion between goals and Kubernetes objects
 |-- obs/                      structured logging and metrics
 |-- internal/fsutil/          crash-safe file writes shared by every package
@@ -183,6 +185,18 @@ working tree onto the control plane.
 ```text
 source -> control, agentic-git/pkg/gitcmd
 ```
+
+### `release`
+
+What a release is: the signed manifest, its parts and the public keys that every build
+carries. Standard library only. It has no network and no file access, so that everything a host
+trusts can be read in one sitting. `scripts/release` makes these files.
+
+### `update`
+
+Brings the host it runs on to a release. `System` is all it asks of that host, and the tests have
+another one, whose power goes at every step. Whatever it changes is saved before, with a record
+that the next start finds. The server never calls it: it writes down which release is wanted.
 
 ### `obs`
 
