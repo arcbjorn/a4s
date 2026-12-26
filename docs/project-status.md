@@ -1111,16 +1111,23 @@ container reached another one. With `--open-host-firewall` and `--dns`:
 | The provider's metadata service, the Kubernetes API, the tailnet, the API of a4s | Closed |
 | PostgreSQL from the official image, without a volume at `/run/postgresql` | Started |
 | 300 lookups of the name from a Debian image | None failed |
-| 1500 and 300 lookups from an Alpine image | 2 and 7 failed, see below |
+| 1500 and 300 lookups from an Alpine image | 2 and 7 failed, which is mended, see below |
 
 On an emulated machine with ufw, the rules were back 10 to 17 seconds after somebody had emptied
 the `FORWARD` chain, were there after a reboot before the first workload, and were gone after
 a start without the option.
 
-**Open: names in Alpine images.** musl asks all name servers at once and takes the first
-answer. The node's resolver answered after 0.13 ms and the provider's, which says that there
-is no such name, after 0.44 ms. Whenever the node is slower, the lookup fails. On the
-emulated machine under load that was most of the time.
+Those lookups failed because containers were given the provider's name servers beside the
+node's, and musl takes the first answer. Now the node is the only one and passes all other
+names on:
+
+| What was done | Result |
+| --- | --- |
+| a4s replaced by the build with that change | All 133 requests were answered, both containers and Caddy stayed |
+| Lookups of a service name | From an Alpine image none of 2000 failed, from a Debian image none of 500 |
+| Lookups of two names on the internet | None of 300 failed from either |
+| Both kinds of names over TCP | Answered |
+| The node restarted while both looked names up without a pause for 45 seconds | One lookup failed, within a tenth of a second of the restart |
 
 Not tried there: removal, which was tried on an emulated machine only.
 
