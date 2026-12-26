@@ -43,9 +43,11 @@ LogsDirectory=a4s/allocations
 # allocation's network namespace to a file under /run/a4s/netns. That bind is a
 # mount, so containerd has to share the node's view of the host's mounts. With a
 # separate view every container that has a network fails to start.
+#
+# RestrictSUIDSGID is missing for another reason: the owner of a volume may ask for
+# a directory whose files keep its group (mode 2770), and that is a set-id bit.
 NoNewPrivileges=true
 RestrictRealtime=true
-RestrictSUIDSGID=true
 LockPersonality=true
 ProtectClock=true
 ProtectHostname=true
