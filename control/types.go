@@ -374,6 +374,8 @@ type RouteSpec struct {
 	Block []RouteRule `json:"block,omitempty"`
 	// HSTS is sent with every answer, in place of what the workload says about it.
 	HSTS *HSTS `json:"hsts,omitempty"`
+	// Login is asked for before a request reaches the workload.
+	Login *RouteLogin `json:"login,omitempty"`
 }
 
 type Constraints struct {
@@ -907,6 +909,8 @@ type Route struct {
 	Fingerprint string `json:"fingerprint,omitempty"`
 	// Rules identifies what the gateway was told to block, see RulesFingerprint.
 	Rules string `json:"rules,omitempty"`
+	// Login identifies who the gateway was told to let in, see LoginFingerprint.
+	Login string `json:"login,omitempty"`
 	// Reachable is what the last request through the gateway found, and
 	// ReachableExpiresAt is how long that holds.
 	Reachable          bool      `json:"reachable,omitempty"`
