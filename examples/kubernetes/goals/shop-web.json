@@ -1,0 +1,465 @@
+{
+  "api_version": "a4s.io/v1alpha1",
+  "id": "shop-web",
+  "objective": "Sell things to people.",
+  "workload": {
+    "name": "shop-web",
+    "replicas": 2,
+    "secrets": [
+      {
+        "name": "shop-login",
+        "version": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "format": "map"
+      }
+    ],
+    "policy": {
+      "egress": [
+        {
+          "to_workload": "shop-store",
+          "port": 5432
+        }
+      ]
+    },
+    "containers": [
+      {
+        "name": "web",
+        "image": "registry.example.com/shop/web:1.4.0@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "args": [
+          "--listen=:8080",
+          "--database=shop-store.a4s.internal:5432"
+        ],
+        "env": [
+          {
+            "name": "CURRENCY",
+            "value": "EUR"
+          },
+          {
+            "name": "LANGUAGE",
+            "value": "en"
+          },
+          {
+            "name": "SESSION_KEY",
+            "secret": {
+              "name": "shop-login",
+              "key": "SESSION_KEY"
+            }
+          },
+          {
+            "name": "STORE_PASSWORD",
+            "secret": {
+              "name": "shop-login",
+              "key": "STORE_PASSWORD"
+            }
+          },
+          {
+            "name": "DB_HOST",
+            "value": "shop-store.a4s.internal:5432"
+          }
+        ],
+        "ports": [
+          {
+            "name": "http",
+            "port": 8080
+          }
+        ],
+        "user": {
+          "uid": 1000,
+          "gid": 1000
+        },
+        "mounts": [
+          {
+            "config": "web-theme-theme-css",
+            "path": "/etc/web/theme.css"
+          },
+          {
+            "scratch": "tmp",
+            "path": "/tmp"
+          }
+        ],
+        "requests": {
+          "cpu_millis": 100,
+          "memory_mb": 128
+        },
+        "limits": {
+          "cpu_millis": 1000,
+          "memory_mb": 256
+        },
+        "ready": {
+          "kind": "http",
+          "port": "http",
+          "path": "/ready",
+          "timeout_seconds": 2,
+          "failures": 3
+        }
+      }
+    ],
+    "configs": [
+      {
+        "name": "web-theme-theme-css",
+        "content": "body { color: #222; }\n"
+      }
+    ],
+    "scratch": [
+      {
+        "name": "tmp",
+        "size_mb": 32
+      }
+    ],
+    "health": {
+      "startup": "2m0s",
+      "unhealthy": "1m0s"
+    }
+  },
+  "route": {
+    "host": "shop.example.com",
+    "aliases": [
+      "www.shop.example.com"
+    ],
+    "port": 443,
+    "exposure": "public",
+    "node": "main"
+  },
+  "constraints": {},
+  "kubernetes": {
+    "namespace": "shop",
+    "objects": [
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "annotations": {
+            "kubernetes.io/description": "Sell things to people."
+          },
+          "labels": {
+            "app.kubernetes.io/name": "web",
+            "team": "checkout"
+          },
+          "name": "web",
+          "namespace": "shop"
+        },
+        "spec": {
+          "replicas": 2,
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "web"
+            }
+          },
+          "template": {
+            "metadata": {
+              "labels": {
+                "app.kubernetes.io/name": "web"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "args": [
+                    "--listen=:8080",
+                    "--database=$(DB_HOST)"
+                  ],
+                  "env": [
+                    {
+                      "name": "DB_HOST",
+                      "value": "store:5432"
+                    }
+                  ],
+                  "envFrom": [
+                    {
+                      "configMapRef": {
+                        "name": "web"
+                      }
+                    },
+                    {
+                      "secretRef": {
+                        "name": "shop-login"
+                      }
+                    }
+                  ],
+                  "image": "registry.example.com/shop/web:1.4.0@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "livenessProbe": {
+                    "httpGet": {
+                      "path": "/ready",
+                      "port": "http"
+                    },
+                    "periodSeconds": 20
+                  },
+                  "name": "web",
+                  "ports": [
+                    {
+                      "containerPort": 8080,
+                      "name": "http"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "httpGet": {
+                      "path": "/ready",
+                      "port": "http"
+                    },
+                    "timeoutSeconds": 2
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "1",
+                      "memory": "256Mi"
+                    },
+                    "requests": {
+                      "cpu": "100m",
+                      "memory": "128Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "readOnlyRootFilesystem": true
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 24,
+                    "httpGet": {
+                      "path": "/ready",
+                      "port": "http"
+                    },
+                    "periodSeconds": 5
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/etc/web/theme.css",
+                      "name": "theme",
+                      "subPath": "theme.css"
+                    },
+                    {
+                      "mountPath": "/tmp",
+                      "name": "tmp"
+                    }
+                  ]
+                }
+              ],
+              "securityContext": {
+                "runAsGroup": 1000,
+                "runAsNonRoot": true,
+                "runAsUser": 1000
+              },
+              "volumes": [
+                {
+                  "configMap": {
+                    "name": "web-theme"
+                  },
+                  "name": "theme"
+                },
+                {
+                  "emptyDir": {
+                    "medium": "Memory",
+                    "sizeLimit": "32Mi"
+                  },
+                  "name": "tmp"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Namespace",
+        "metadata": {
+          "name": "shop"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+          "name": "web",
+          "namespace": "shop"
+        },
+        "spec": {
+          "ports": [
+            {
+              "name": "http",
+              "port": 80,
+              "targetPort": "http"
+            }
+          ],
+          "selector": {
+            "app.kubernetes.io/name": "web"
+          }
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "data": {
+          "CURRENCY": "EUR",
+          "LANGUAGE": "en"
+        },
+        "kind": "ConfigMap",
+        "metadata": {
+          "name": "web",
+          "namespace": "shop"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {
+          "annotations": {
+            "a4s.io/secret-keys": "SESSION_KEY,STORE_PASSWORD"
+          },
+          "name": "shop-login",
+          "namespace": "shop"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "data": {
+          "theme.css": "body { color: #222; }\n"
+        },
+        "kind": "ConfigMap",
+        "metadata": {
+          "name": "web-theme",
+          "namespace": "shop"
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {
+          "name": "deny-all",
+          "namespace": "shop"
+        },
+        "spec": {
+          "podSelector": {},
+          "policyTypes": [
+            "Ingress",
+            "Egress"
+          ]
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {
+          "name": "to-the-store",
+          "namespace": "shop"
+        },
+        "spec": {
+          "egress": [
+            {
+              "ports": [
+                {
+                  "port": "store"
+                }
+              ],
+              "to": [
+                {
+                  "podSelector": {
+                    "matchLabels": {
+                      "app.kubernetes.io/name": "store"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "ports": [
+                {
+                  "port": 53,
+                  "protocol": "UDP"
+                },
+                {
+                  "port": 53,
+                  "protocol": "TCP"
+                }
+              ],
+              "to": [
+                {
+                  "namespaceSelector": {
+                    "matchLabels": {
+                      "kubernetes.io/metadata.name": "kube-system"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "podSelector": {
+            "matchExpressions": [
+              {
+                "key": "app.kubernetes.io/name",
+                "operator": "In",
+                "values": [
+                  "web",
+                  "receipts"
+                ]
+              }
+            ]
+          },
+          "policyTypes": [
+            "Egress"
+          ]
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "Ingress",
+        "metadata": {
+          "name": "web",
+          "namespace": "shop"
+        },
+        "spec": {
+          "rules": [
+            {
+              "host": "shop.example.com",
+              "http": {
+                "paths": [
+                  {
+                    "backend": {
+                      "service": {
+                        "name": "web",
+                        "port": {
+                          "name": "http"
+                        }
+                      }
+                    },
+                    "path": "/",
+                    "pathType": "Prefix"
+                  }
+                ]
+              }
+            },
+            {
+              "host": "www.shop.example.com",
+              "http": {
+                "paths": [
+                  {
+                    "backend": {
+                      "service": {
+                        "name": "web",
+                        "port": {
+                          "name": "http"
+                        }
+                      }
+                    },
+                    "path": "/",
+                    "pathType": "Prefix"
+                  }
+                ]
+              }
+            }
+          ],
+          "tls": [
+            {
+              "hosts": [
+                "shop.example.com",
+                "www.shop.example.com"
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
