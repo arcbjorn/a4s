@@ -136,9 +136,13 @@ func (r *Resolver) Zone() control.ServiceZone {
 // and there is nothing between them and the caller. Otherwise it is the one
 // address behind which this node passes connections on.
 func (r *Resolver) Lookup(name string) []string {
-	workload, ok := control.ParseServiceName(name)
+	r.mu.RLock()
+	workload, ok := r.zone.Aliases[strings.TrimSuffix(strings.ToLower(name), ".")]
+	r.mu.RUnlock()
 	if !ok {
-		return nil
+		if workload, ok = control.ParseServiceName(name); !ok {
+			return nil
+		}
 	}
 	r.mu.RLock()
 	endpoints := r.zone.Records[control.ServiceName(workload)]
@@ -332,7 +336,12 @@ func inServiceZone(name string) bool {
 		return true
 	}
 	name = strings.TrimSuffix(strings.ToLower(name), ".")
-	return name == control.ServiceDomain || strings.HasSuffix(name, "."+control.ServiceDomain)
+	for _, domain := range []string{control.ServiceDomain, control.ClusterDomain} {
+		if name == domain || strings.HasSuffix(name, "."+domain) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseQuery extracts the header, raw question, name, and type from a query.
