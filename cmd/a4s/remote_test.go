@@ -241,3 +241,20 @@ func TestWithdrawStopsDrivingAGoal(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoveEndsAGoal(t *testing.T) {
+	fixture := newRemoteFixture(t)
+	mustRun(t, fixture.args("submit", "--file", example("web-service.json"))...)
+	stdout := mustRun(t, fixture.args("remove", "--goal", "homepage-public", "--reason", "retired")...)
+	if !strings.Contains(stdout, "goal homepage-public is being removed") || strings.Contains(stdout, "repository") {
+		t.Fatalf("unexpected output %q", stdout)
+	}
+	if !fixture.instance.Leaving("homepage-public") {
+		t.Fatal("it stays")
+	}
+	for _, args := range [][]string{fixture.args("remove", "--goal", "nope"), fixture.args("remove")} {
+		if _, _, err := runCLI(t, args...); err == nil {
+			t.Errorf("%v succeeded", args)
+		}
+	}
+}
