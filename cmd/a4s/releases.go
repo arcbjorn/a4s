@@ -15,12 +15,12 @@ import (
 	"github.com/arcbjorn/a4s/internal/fsutil"
 )
 
-// release is the image one goal runs, as it was accepted last.
+// imageRelease is the image one goal runs, as it was accepted last.
 //
 // A goal in git that follows a registry names the image it began with. Which one passed
 // its trial since is in the event log, and this says it in a form that a person can read
 // and that a rebuilt controller can be compared with.
-type release struct {
+type imageRelease struct {
 	Goal     string `json:"goal"`
 	Workload string `json:"workload"`
 	Image    string `json:"image"`
@@ -31,17 +31,17 @@ type release struct {
 	Undone bool `json:"undone,omitempty"`
 }
 
-func releasesOf(goals []control.Goal) []release {
-	releases := make([]release, 0, len(goals))
+func releasesOf(goals []control.Goal) []imageRelease {
+	releases := make([]imageRelease, 0, len(goals))
 	for _, goal := range goals {
 		goal = goal.Effective()
-		each := release{Goal: goal.ID, Workload: goal.Workload.Name, Image: goal.Workload.Image, Trial: goal.OnTrial()}
+		each := imageRelease{Goal: goal.ID, Workload: goal.Workload.Name, Image: goal.Workload.Image, Trial: goal.OnTrial()}
 		if goal.Updated != nil {
 			each.Version, each.Undone = goal.Updated.Version, goal.Updated.Undone
 		}
 		releases = append(releases, each)
 	}
-	slices.SortFunc(releases, func(a, b release) int { return strings.Compare(a.Goal, b.Goal) })
+	slices.SortFunc(releases, func(a, b imageRelease) int { return strings.Compare(a.Goal, b.Goal) })
 	return releases
 }
 
@@ -73,12 +73,12 @@ func (m *releaseManifest) keep(goals []control.Goal) {
 	if m.path == "" {
 		return
 	}
-	settled := slices.DeleteFunc(releasesOf(goals), func(each release) bool { return each.Trial })
+	settled := slices.DeleteFunc(releasesOf(goals), func(each imageRelease) bool { return each.Trial })
 	trying := make(map[string]bool)
 	for _, goal := range goals {
 		trying[goal.ID] = goal.OnTrial()
 	}
-	var before []release
+	var before []imageRelease
 	if err := json.Unmarshal([]byte(m.written), &before); err == nil {
 		for _, each := range before {
 			if trying[each.Goal] {
@@ -86,7 +86,7 @@ func (m *releaseManifest) keep(goals []control.Goal) {
 			}
 		}
 	}
-	slices.SortFunc(settled, func(a, b release) int { return strings.Compare(a.Goal, b.Goal) })
+	slices.SortFunc(settled, func(a, b imageRelease) int { return strings.Compare(a.Goal, b.Goal) })
 	raw, err := json.MarshalIndent(settled, "", "  ")
 	if err != nil || string(raw) == m.written {
 		return
