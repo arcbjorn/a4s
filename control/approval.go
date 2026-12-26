@@ -25,6 +25,8 @@ var ApprovalScopes = map[string]string{
 	// kernel checks the image it authorizes against the recorded known-good
 	// version, so approving a rollback cannot become approval to run anything.
 	"rollback": "run the last known-good version instead of the version the goal names",
+	// Only a person can find out what a step did whose end nobody saw.
+	ScopeInitStep: "say how an init step ended that was cut short, or let it run again",
 }
 
 // MaxApprovalLifetime bounds how long a grant may stand.
@@ -71,6 +73,11 @@ type ApprovalGrant struct {
 	// standing permission to run whatever the world later considers good.
 	Subject  string `json:"subject,omitempty"`
 	Rollback string `json:"rollback,omitempty"`
+	// Generation is the version of the goal that is approved. The server refuses a grant
+	// for any other than the one it drives.
+	Generation uint64 `json:"generation,omitempty"`
+	// Decision is what was decided about an init step whose end is not known.
+	Decision string `json:"decision,omitempty"`
 }
 
 // SignedApproval is a grant with its operator signature.
@@ -169,6 +176,7 @@ func (g ApprovalGrant) Approval() *Approval {
 		Granted: true, IssuedAt: g.IssuedAt, ExpiresAt: g.ExpiresAt,
 		Revision: g.Revision, Reason: g.Reason,
 		Subject: g.Subject, Rollback: g.Rollback,
+		Generation: g.Generation, unbound: g.Generation == 0, Decision: g.Decision,
 	}
 }
 
@@ -199,6 +207,12 @@ func (g ApprovalGrant) Evidence() Evidence {
 	}
 	if g.Rollback != "" {
 		observed["rollback"] = g.Rollback
+	}
+	if g.Generation > 0 {
+		observed["generation"] = fmt.Sprint(g.Generation)
+	}
+	if g.Decision != "" {
+		observed["decision"] = g.Decision
 	}
 	return Evidence{
 		Kind: EvidenceApprovalGranted, Target: g.ID, Source: "operator:" + g.IssuedBy,
@@ -232,6 +246,9 @@ func validateGrant(grant ApprovalGrant) error {
 	// A grant that outlives the maximum would become standing authority.
 	if grant.ExpiresAt.Sub(grant.IssuedAt) > MaxApprovalLifetime {
 		return fmt.Errorf("approval lifetime exceeds the %s maximum", MaxApprovalLifetime)
+	}
+	if err := validateDecision(grant); err != nil {
+		return err
 	}
 	if len(grant.Reason) > maxApprovalReason {
 		return fmt.Errorf("approval reason is longer than %d characters", maxApprovalReason)
