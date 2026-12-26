@@ -3,6 +3,7 @@
 package node
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io/fs"
@@ -46,6 +47,8 @@ const (
 	labelWorkload = "a4s.io/workload"
 	labelImage    = "a4s.io/image"
 	labelSpec     = "a4s.io/spec"
+	// labelAllocation is on the containers of an allocation that has several.
+	labelAllocation = "a4s.io/allocation"
 )
 
 func OpenContainerd(ctx context.Context, config ContainerdConfig) (*ContainerRuntime, error) {
@@ -190,21 +193,38 @@ func (b *containerdBackend) Create(ctx context.Context, spec ContainerSpec) (boo
 		opts = append(opts, oci.WithNoNewPrivileges)
 	}
 	opts = append(opts, oci.WithCapabilities(spec.Capabilities))
+	if spec.Allocation != "" {
+		// Before the sandbox: the seccomp profile allows what the capabilities need.
+		opts = append(opts, groupOpts(spec)...)
+	}
 	opts = append(opts, sandboxOpts(spec)...)
-	opts = append(opts, giveVolumes(spec))
+	if spec.Allocation != "" {
+		// After it, because naming a user there takes the groups from the image.
+		opts = append(opts, furtherGroups(spec.Groups))
+	}
+	if !spec.KeepOwners {
+		opts = append(opts, giveVolumes(spec))
+	}
 
+	labels := map[string]string{
+		labelManaged:  "true",
+		labelWorkload: spec.Workload,
+		labelImage:    spec.Image,
+		labelSpec:     spec.Fingerprint(),
+	}
+	if spec.Allocation != "" {
+		labels[labelAllocation] = spec.Allocation
+	}
+	if spec.StopSignal != "" {
+		labels[containerd.StopSignalLabel] = spec.StopSignal
+	}
 	_, err = b.client.NewContainer(
 		ctx,
 		spec.ID,
 		containerd.WithImage(image),
 		containerd.WithNewSnapshot(spec.SnapshotKey, image),
 		containerd.WithNewSpec(opts...),
-		containerd.WithContainerLabels(map[string]string{
-			labelManaged:  "true",
-			labelWorkload: spec.Workload,
-			labelImage:    spec.Image,
-			labelSpec:     spec.Fingerprint(),
-		}),
+		containerd.WithContainerLabels(labels),
 	)
 	if err != nil {
 		return false, err
@@ -219,11 +239,62 @@ func plainOpts(spec ContainerSpec) []oci.SpecOpts {
 		// write to. PostgreSQL has a directory of its own in there and does not start
 		// without it. Docker and Kubernetes leave /run as it is, and images count on it.
 		oci.WithoutRunMount,
-		oci.WithHostname(spec.ID),
+		oci.WithHostname(cmp.Or(spec.Hostname, spec.ID)),
 		oci.WithNamespacedCgroup(),
 		oci.WithMemoryLimit(uint64(spec.Resources.MemoryMB) * 1024 * 1024),
 		oci.WithCPUCFS(int64(spec.Resources.CPUMillis)*100, 100000),
 		oci.WithPidsLimit(256),
+	}
+}
+
+// groupOpts is what a container of an allocation with several says about itself.
+func groupOpts(spec ContainerSpec) []oci.SpecOpts {
+	opts := []oci.SpecOpts{
+		addedCapabilities(spec.Capabilities),
+		oci.WithDevShmSize(int64(spec.ShmMB) * 1024),
+	}
+	if spec.CPURequest > 0 {
+		// The kernel counts in 1024ths of a processor, and takes no less than two.
+		opts = append(opts, oci.WithCPUShares(uint64(max(2, spec.CPURequest*1024/1000))))
+	}
+	if spec.WorkDir != "" {
+		opts = append(opts, oci.WithProcessCwd(spec.WorkDir))
+	}
+	return opts
+}
+
+// addedCapabilities gives a process capabilities that it can use as any user.
+//
+// Being allowed to have one is not enough for that. A process that is not root loses them
+// when its program is started, but for those that are also inheritable and ambient.
+func addedCapabilities(names []string) oci.SpecOpts {
+	return func(_ context.Context, _ oci.Client, _ *containers.Container, spec *oci.Spec) error {
+		if len(names) == 0 {
+			return nil
+		}
+		held := make([]string, 0, len(names))
+		for _, name := range names {
+			held = append(held, "CAP_"+name)
+		}
+		spec.Process.Capabilities = &specs.LinuxCapabilities{
+			Bounding: held, Effective: slices.Clone(held), Permitted: slices.Clone(held),
+			Inheritable: slices.Clone(held), Ambient: slices.Clone(held),
+		}
+		return nil
+	}
+}
+
+// furtherGroups sets the groups of a process to those the goal names and no others.
+func furtherGroups(groups []int) oci.SpecOpts {
+	return func(_ context.Context, _ oci.Client, _ *containers.Container, spec *oci.Spec) error {
+		further := []uint32{spec.Process.User.GID}
+		for _, group := range groups {
+			if !slices.Contains(further, uint32(group)) {
+				further = append(further, uint32(group))
+			}
+		}
+		spec.Process.User.AdditionalGids = further
+		return nil
 	}
 }
 
@@ -317,6 +388,20 @@ func bindMounts(spec ContainerSpec) []specs.Mount {
 	for _, mount := range spec.FileMounts {
 		bind(mount.Source, mount.Destination, "ro", "noexec")
 	}
+	for _, mount := range spec.HostMounts {
+		access := "rw"
+		if mount.ReadOnly {
+			access = "ro"
+		}
+		bind(mount.Source, mount.Destination, access)
+	}
+	for _, scratch := range spec.Scratch {
+		// Memory of the container itself, so it counts toward its limit.
+		mounts = append(mounts, specs.Mount{
+			Source: "tmpfs", Destination: scratch.Destination, Type: "tmpfs",
+			Options: []string{"nosuid", "nodev", "mode=1777", fmt.Sprintf("size=%dm", scratch.SizeMB)},
+		})
+	}
 	if spec.Starter != "" {
 		bind(spec.Starter, starterPath, "ro")
 	}
@@ -384,7 +469,12 @@ func (b *containerdBackend) Stop(ctx context.Context, id string, deadline time.D
 	if err != nil {
 		return BackendStop{}, err
 	}
-	if err := task.Kill(ctx, syscall.SIGTERM); err != nil && !errdefs.IsNotFound(err) {
+	// A container without one of its own is asked with SIGTERM.
+	signal, err := containerd.GetStopSignal(ctx, container, syscall.SIGTERM)
+	if err != nil {
+		return BackendStop{}, err
+	}
+	if err := task.Kill(ctx, signal); err != nil && !errdefs.IsNotFound(err) {
 		return BackendStop{}, err
 	}
 
@@ -496,9 +586,22 @@ func (b *containerdBackend) Inspect(ctx context.Context, id string) (BackendStat
 	}, nil
 }
 
-// ListManaged returns the IDs of every a4s-managed container on this node. It
-// is the basis for orphan discovery: anything present here but absent from
-// desired state was left behind by a crash.
+// ContainersOf returns the containers of an allocation that has several.
+func (b *containerdBackend) ContainersOf(ctx context.Context, allocation string) ([]string, error) {
+	containers, err := b.client.Containers(ctx, fmt.Sprintf("labels.%q==%q", labelAllocation, allocation))
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(containers))
+	for _, container := range containers {
+		ids = append(ids, container.ID())
+	}
+	return ids, nil
+}
+
+// ListManaged returns the IDs of every a4s-managed allocation on this node, each
+// one once however many containers it has. It is the basis for orphan discovery:
+// anything present here but absent from desired state was left behind by a crash.
 func (b *containerdBackend) ListManaged(ctx context.Context) ([]string, error) {
 	containers, err := b.client.Containers(ctx, "labels.\"a4s.io/managed\"==true")
 	if err != nil {
@@ -506,7 +609,21 @@ func (b *containerdBackend) ListManaged(ctx context.Context) ([]string, error) {
 	}
 	ids := make([]string, 0, len(containers))
 	for _, container := range containers {
-		ids = append(ids, container.ID())
+		id := container.ID()
+		labels, err := container.Labels(ctx)
+		if errdefs.IsNotFound(err) {
+			// Gone since the list was made.
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if allocation := labels[labelAllocation]; allocation != "" {
+			id = allocation
+		}
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
 	}
 	return ids, nil
 }
