@@ -35,6 +35,9 @@ type Goal struct {
 	// in from its history, and it is no part of the document: without it nothing
 	// says which scheduled times were missed and which came before the goal.
 	AcceptedAt time.Time `json:"-"`
+	// Generation counts the versions of this goal, from 1. The server fills it in from its
+	// history, and it is no part of the document either. See Succeeds.
+	Generation uint64 `json:"-"`
 }
 
 type WorkloadSpec struct {
@@ -97,6 +100,13 @@ type WorkloadSpec struct {
 	Attestation *SignedAttestation `json:"attestation,omitempty"`
 	// RollbackAttestation covers the approved recovery image independently.
 	RollbackAttestation *SignedAttestation `json:"rollback_attestation,omitempty"`
+	// ContainerGroup is the long form of a workload, with several containers. A workload
+	// that has any leaves Image, Port, Resources, and the launch settings empty, because
+	// each container has its own. See Effective.
+	ContainerGroup
+	// Replace is "stop_first" for a workload that must never run twice at once, not even
+	// for an update. Otherwise the new version starts beside the old one where it can.
+	Replace string `json:"replace,omitempty"`
 }
 
 // Scheduled reports whether this workload runs on a schedule rather than being
@@ -271,6 +281,11 @@ type VolumeRef struct {
 	// controller supplies it from the world; the node refuses a mismatch rather
 	// than writing unverified content over live data.
 	Checksum string `json:"checksum,omitempty"`
+	// Owner is who the volume belongs to when it is made. It changes nothing about one
+	// that is there already.
+	Owner *VolumeOwner `json:"owner,omitempty"`
+	// Readers are the workloads that may read this volume while this one holds it.
+	Readers []string `json:"readers,omitempty"`
 }
 
 // Volume is durable storage with an owner and a home.
@@ -349,6 +364,9 @@ type SecretRef struct {
 	// Env names entries of an encrypted file that the process gets as environment
 	// variables, instead of a file at MountPath.
 	Env []string `json:"env,omitempty"`
+	// Format says what is in the secret, for a workload with containers. Those pick
+	// what they need from it, so such a reference has no path, key, or variables itself.
+	Format string `json:"format,omitempty"`
 }
 
 // RouteRule describes requests that a gateway answers with 404 and does not pass on:
@@ -454,6 +472,15 @@ type World struct {
 	// Backoff records consecutive failures per target, so a goal that cannot
 	// converge stops re-proposing the same placement every round.
 	Backoff map[string]*Backoff `json:"backoff,omitempty"`
+	// Goals is how each goal was found at the end of its last run. It is there to be
+	// read by people and programs, and nothing is authorized by it.
+	Goals map[string]*GoalStatus `json:"goals,omitempty"`
+	// InitDone says which init steps were done once for the version of them that is
+	// current, by workload. It outlives the copies that ran them.
+	InitDone map[string][]*InitProgress `json:"init_done,omitempty"`
+	// Epoch names the history this world was built from. A restored or taken over history
+	// is another one, although its revisions go on from the same number.
+	Epoch string `json:"epoch,omitempty"`
 }
 
 // Now returns the snapshot's evaluation time, falling back to the wall clock
@@ -505,6 +532,12 @@ type Approval struct {
 	// what lets a re-grant under the same id be told apart from a replay of an
 	// older signed grant; see CheckRegrant.
 	RevokedAt time.Time `json:"revoked_at,omitempty"`
+	// Generation is the version of the goal this was decided for. See covers.
+	Generation uint64 `json:"generation,omitempty"`
+	// unbound marks a grant in history that names no generation.
+	unbound bool
+	// Decision is what was decided where a scope leaves a choice, see DecideInitStep.
+	Decision string `json:"decision,omitempty"`
 }
 
 // Valid reports whether an approval authorizes anything at the given time.
@@ -699,6 +732,15 @@ type Allocation struct {
 	// Envelope is the fingerprint of that grant, empty if the node did not
 	// report one.
 	Envelope string `json:"envelope,omitempty"`
+	// UID names this copy and no other. The ID is that of its slot and passes to the
+	// copy that replaces it. It is empty for a copy from before copies had one.
+	UID string `json:"uid,omitempty"`
+	// Digest identifies what a workload with containers was when this copy was made, and
+	// Images lists what they run besides Image.
+	Digest string   `json:"digest,omitempty"`
+	Images []string `json:"images,omitempty"`
+	// Init is how far the init steps of this copy have come, by name.
+	Init map[string]*InitRun `json:"init,omitempty"`
 }
 
 // runs reports whether this allocation is what the workload asks for now.
@@ -706,9 +748,13 @@ type Allocation struct {
 // goes through here, so a new part of a workload cannot be forgotten in one of
 // them. TestEveryWorkloadChangeIsNoticed goes through the fields one by one.
 func (a *Allocation) runs(w WorkloadSpec) bool {
-	return a.Workload == w.Name && a.Slot.IsZero() == (w.Schedule == nil) && a.Image == w.Image && a.Resources == w.Resources &&
+	if a.Workload != w.Name {
+		return false
+	}
+	w = w.effective()
+	return a.Slot.IsZero() == (w.Schedule == nil) && a.Image == w.Image && a.Resources == w.Resources &&
 		a.Launch == w.LaunchSpec.Fingerprint() && (a.Port == 0 || a.Port == w.Port) &&
-		a.holds(w) && a.bounded(w.Runtime)
+		a.holds(w) && a.bounded(w.Runtime) && a.Digest == w.Digest()
 }
 
 // holds reports whether the allocation has the secrets and volumes the workload
@@ -1127,6 +1173,11 @@ const (
 	// ActionLookupImage asks a node what a registry has under the rule a goal follows it
 	// by. Like a probe it changes nothing, and no agent is granted it.
 	ActionLookupImage ActionKind = "lookup_image"
+	// ActionBeginInit writes down that an init step is about to run, before anybody is
+	// told to run it. It reaches no node.
+	ActionBeginInit ActionKind = "begin_init_step"
+	// ActionStartInit runs that step on the node.
+	ActionStartInit ActionKind = "start_init_step"
 )
 
 type Action struct {
@@ -1190,6 +1241,15 @@ type Action struct {
 	// Update is the rule a lookup_image action follows the registry by.
 	Update    *ImageUpdate `json:"update,omitempty"`
 	DependsOn []string     `json:"depends_on,omitempty"`
+	// UID names the copy that is meant. The control plane fills it in once a plan is
+	// authorized, see Identify. The node refuses to touch another one.
+	UID string `json:"uid,omitempty"`
+	// Group and Digest are what a create_allocation action makes a copy from for a
+	// workload with containers.
+	Group  *ContainerGroup `json:"group,omitempty"`
+	Digest string          `json:"digest,omitempty"`
+	// Init names the attempt at an init step that an action is about.
+	Init *InitAttempt `json:"init,omitempty"`
 }
 
 // Check declares evidence a proposal must produce before it is considered
@@ -1208,6 +1268,9 @@ const (
 	// CheckAllocationDrained is proof an agent instance finished its task and
 	// holds no work, which is what makes stopping it safe.
 	CheckAllocationDrained = "allocation_drained"
+	// CheckInitStep is what a started init step is held to: that there is an answer about
+	// it. It may be running, and it may be over already.
+	CheckInitStep = "init_step"
 )
 
 type Check struct {
@@ -1291,6 +1354,9 @@ type Event struct {
 	Evidence      *Evidence `json:"evidence,omitempty"`
 	// Goal is the document a goal.submitted event records.
 	Goal *Goal `json:"goal,omitempty"`
+	// Generation is the version of the goal that event made the current one. Events from
+	// before it was recorded have none, and it is counted again from the documents.
+	Generation uint64 `json:"generation,omitempty"`
 }
 
 type Scenario struct {
