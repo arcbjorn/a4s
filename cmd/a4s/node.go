@@ -82,6 +82,8 @@ func (c *cli) runNode(args []string) error {
 	policyState := flags.String("policy-state", "/var/lib/a4s/network-policy.json", "network policy kept across a restart")
 	serviceSubnet := flags.String("service-subnet", "10.43.0.0/24", "where services on other nodes get an address on this one (empty disables them)")
 	serviceState := flags.String("service-state", "/var/lib/a4s/service-addresses.json", "those addresses, kept across a restart")
+	initJournal := flags.String("init-journal", "/var/lib/a4s/init-journal.jsonl", "attempts at init steps, kept so that none is made twice")
+	containerCeiling := flags.String("container-ceiling", "", "file that says what this node lets containers have at most: root, capabilities, host paths (empty allows nothing)")
 	logLevel := flags.String("log-level", "info", "log verbosity: debug, info, warn, or error")
 	logFormat := flags.String("log-format", "text", "log format: text or json")
 	if err := flags.Parse(args); err != nil {
@@ -183,6 +185,14 @@ func (c *cli) runNode(args []string) error {
 		UIDMapSize:    uint32(*uidMapSize),
 	}
 
+	if runtime.Ceiling, err = loadCeiling(*containerCeiling); err != nil {
+		return err
+	}
+	// Whoever could read these would be this node, and whoever could write them would be root.
+	runtime.Ceiling = runtime.Ceiling.Protecting(*identityKeyPath, *ageKey, *registryLogins, *secretDir, *secretRoot,
+		*containerdAddress, *containerCeiling, *keysetPath, *publicKeyPath, *desiredPath, *ledgerPath, *initJournal,
+		*volumeRoot, *volumeState, *policyState, *fileRoot, *netnsDir)
+
 	// Each allocation gets its own namespace and address, so replicas of one
 	// workload can share this node without contending for a host port.
 	network, err := a4snode.OpenCNI(a4snode.CNIConfig{
@@ -214,6 +224,12 @@ func (c *cli) runNode(args []string) error {
 	if err != nil {
 		return err
 	}
+	runtime.Record = desired.Get
+	journal, err := a4snode.OpenStepJournal(*initJournal)
+	if err != nil {
+		return err
+	}
+	steps := &a4snode.InitSteps{Runtime: runtime, Desired: desired, Journal: journal, Now: time.Now}
 	// Volume ownership is durable, so a restarted node still knows which
 	// allocation holds each volume and refuses a second writer.
 	volumes, err := a4snode.OpenVolumes(*volumeRoot, *volumeState)
@@ -233,6 +249,10 @@ func (c *cli) runNode(args []string) error {
 	runtime.VolumeMountsFor = func(allocation string) []a4snode.VolumeMountSpec {
 		return volumes.Mounts(allocation, volumeRefsFor(allocation, desired))
 	}
+	runtime.VolumePath = volumes.Path
+	if *userNamespace {
+		volumes.OwnerBase = int(*hostUIDBase)
+	}
 
 	var secrets *a4snode.Secrets
 	if broker != nil {
@@ -244,6 +264,7 @@ func (c *cli) runNode(args []string) error {
 		runtime.SecretMountsFor = func(allocation string) []a4snode.SecretMountSpec {
 			return secretMountSpecs(secrets.Mounts(allocation))
 		}
+		runtime.DealSecrets = secrets.Deal
 	}
 
 	// The gateway is optional: only a node that fronts public traffic needs one.
@@ -409,6 +430,7 @@ func (c *cli) runNode(args []string) error {
 		Resolver:   resolver,
 		Services:   services,
 		Firewall:   firewall,
+		Init:       steps,
 	}
 	// A workload listens on its own address, so a probe has to ask the network
 	// where that is. Without it no service with a port ever becomes ready.
@@ -429,7 +451,7 @@ func (c *cli) runNode(args []string) error {
 		// The observer routes each probe kind to the capability that owns it,
 		// so a database is asked whether it accepts connections rather than
 		// whether its port is open.
-		Observer:    &a4snode.CompositeObserver{Runtime: observer, Routes: router, Jobs: jobs},
+		Observer:    &a4snode.CompositeObserver{Runtime: observer, Routes: router, Jobs: jobs, Init: steps},
 		Images:      &a4snode.RegistryImages{Logins: &a4snode.RegistryLogins{Path: *registryLogins, Broker: broker}},
 		Ledger:      ledger,
 		Desired:     desired,
@@ -445,6 +467,7 @@ func (c *cli) runNode(args []string) error {
 	supervisor.NodeID = *nodeID
 	supervisor.IdentityKey = identityKey
 	supervisor.Jobs = jobs
+	supervisor.Init = steps
 	// A restart goes the way of a first start, so after a reboot the network and
 	// the secrets come back before the process that needs them.
 	supervisor.Resume = func(ctx context.Context, allocation string) (control.Evidence, error) {
