@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -62,6 +63,39 @@ type AnchorRecord struct {
 
 func (r AnchorRecord) sameHead(other AnchorRecord) bool {
 	return r.Sequence == other.Sequence && r.Hash == other.Hash
+}
+
+// ReplaceAnchor moves an anchor aside that has seen history which is given up, and starts
+// another one at the head that goes on. It returns where the old one is. The new one
+// belongs to whoever the old one did, because the server may run as somebody else.
+func ReplaceAnchor(path string, sequence uint64, hash string) (string, error) {
+	before, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("look at the anchor: %w", err)
+	}
+	aside, err := supersededPath(path)
+	if err != nil {
+		return "", err
+	}
+	if err := os.Rename(path, aside); err != nil {
+		return "", fmt.Errorf("move the anchor aside: %w", err)
+	}
+	anchor, err := OpenAnchor(path)
+	if err != nil {
+		return aside, err
+	}
+	if err := anchor.Witness(sequence, hash); err != nil {
+		return aside, err
+	}
+	if err := os.Chmod(path, before.Mode().Perm()); err != nil {
+		return aside, fmt.Errorf("give the new anchor its mode: %w", err)
+	}
+	if owner, ok := before.Sys().(*syscall.Stat_t); ok && os.Geteuid() == 0 {
+		if err := os.Lchown(path, int(owner.Uid), int(owner.Gid)); err != nil {
+			return aside, fmt.Errorf("give the new anchor to its owner: %w", err)
+		}
+	}
+	return aside, nil
 }
 
 // OpenAnchor opens or creates an anchor file.
