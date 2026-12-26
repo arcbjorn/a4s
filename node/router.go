@@ -303,6 +303,9 @@ type CompositeRuntime struct {
 	// Queues are the work queues served on this node. Deleting an allocation
 	// returns whatever it held, so work outlives the worker.
 	Queues []*Queue
+	// Init runs the steps that come before a workload with containers. Without it the node
+	// refuses them.
+	Init *InitSteps
 	// RuntimeAPI is the workload-facing surface agents call. It holds the
 	// per-allocation credential, so it participates in allocation lifecycle.
 	RuntimeAPI *RuntimeAPI
@@ -337,6 +340,7 @@ var lifecycleActions = map[control.ActionKind]bool{
 	control.ActionStopAllocation:   true,
 	control.ActionDeleteAllocation: true,
 	control.ActionRemoveAbandoned:  true,
+	control.ActionStartInit:        true,
 	// Rules are put into the namespaces that the others make and take away.
 	control.ActionApplyPolicy: true,
 }
@@ -353,26 +357,46 @@ func (c *CompositeRuntime) Launch(ctx context.Context, entry DesiredAllocation) 
 }
 
 func (c *CompositeRuntime) launch(ctx context.Context, entry DesiredAllocation) (control.Evidence, error) {
+	if err := c.prepare(ctx, entry); err != nil {
+		return control.Evidence{}, err
+	}
+	return c.Containers.Launch(ctx, entry)
+}
+
+// LaunchInit makes one attempt at an init step of an allocation, which gets everything that
+// the allocation itself has.
+func (c *CompositeRuntime) LaunchInit(ctx context.Context, entry DesiredAllocation, attempt control.InitAttempt) (control.Evidence, error) {
+	c.lifecycle.Lock()
+	defer c.lifecycle.Unlock()
+	if c.Init == nil {
+		return control.Evidence{}, fmt.Errorf("this node cannot run init steps")
+	}
+	if err := c.prepare(ctx, entry); err != nil {
+		return control.Evidence{}, err
+	}
+	return c.Init.Start(ctx, entry, attempt)
+}
+
+// prepare puts in place what the record of an allocation names, short of its containers.
+func (c *CompositeRuntime) prepare(ctx context.Context, entry DesiredAllocation) error {
 	if c.Containers == nil {
-		return control.Evidence{}, fmt.Errorf("node has no container capability")
+		return fmt.Errorf("node has no container capability")
 	}
 	for _, ref := range entry.Secrets {
 		if _, err := c.Secrets.Mount(ctx, entry.ID, ref); err != nil {
-			return control.Evidence{}, err
+			return err
 		}
 	}
 	if entry.Probe.Port > 0 || entry.Address != "" {
 		if err := c.Networks.Ensure(ctx, entry); err != nil {
-			return control.Evidence{}, err
+			return err
 		}
 	}
 	// Last, when the network is there and nothing runs in it yet.
 	if c.Firewall != nil {
-		if err := c.Firewall.Protect(ctx, entry); err != nil {
-			return control.Evidence{}, err
-		}
+		return c.Firewall.Protect(ctx, entry)
 	}
-	return c.Containers.Launch(ctx, entry)
+	return nil
 }
 
 // SyncFirewall puts the network policy in force on everything that runs here.
@@ -534,6 +558,12 @@ func (c *CompositeRuntime) execute(ctx context.Context, action control.Action) (
 		if c.Secrets != nil {
 			if releaseErr := c.Secrets.Release(action.Target); releaseErr != nil {
 				return control.Evidence{}, releaseErr
+			}
+		}
+		// Its init steps have ended, or the server would not have it deleted.
+		if c.Init != nil && c.Init.Journal != nil {
+			if err := c.Init.Journal.Forget(action.Target); err != nil {
+				return control.Evidence{}, err
 			}
 		}
 		// A deleted agent must not strand the work it held. Waiting for the
