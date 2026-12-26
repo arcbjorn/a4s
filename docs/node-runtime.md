@@ -182,8 +182,8 @@ own when it is empty:
 
 There is no second server beside it on purpose. musl, the libc of Alpine images, asks all
 servers at once and takes the first answer, and the others say that a service name does not
-exist. The price is that containers look up names only while the node runs. A restart takes
-about a second. Connections go on without it.
+exist. The price is that containers look up names only while the node runs. When it was restarted on
+a small server, one lookup failed. Connections go on without it.
 
 Without `--dns`, or with an address that containers cannot use, they are given the servers of
 `--nameservers` or of the host directly, and service names do not work. A loopback address in the
