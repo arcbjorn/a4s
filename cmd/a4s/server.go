@@ -69,6 +69,8 @@ func (c *cli) runServer(args []string) error {
 		"how often to ask the registry for each goal with an update (0 looks for none)")
 	secretFiles := flags.String("secret-files", "",
 		"directory for the encrypted secret files that goals name (default: secret-files next to the event log)")
+	workloadPolicy := flags.String("workload-policy", "",
+		"file that says which workloads may run as root, add capabilities, or mount directories of the node (empty grants nothing)")
 	apiListen := flags.String("api", "", "address to serve the operator API on (empty disables it)")
 	metricsListen := flags.String("metrics", "",
 		"loopback, private or tailnet address to serve /metrics on without a signature, for a scraper (empty disables it)")
@@ -159,6 +161,11 @@ func (c *cli) runServer(args []string) error {
 		nodeKeys = loaded
 	}
 
+	workloads, err := loadWorkloadPolicy(*workloadPolicy)
+	if err != nil {
+		return err
+	}
+
 	instance, openErr := server.Open(server.Config{
 		EventLog: *eventLog, Base: base, OperatorKeys: operatorKeys, NodeKeys: nodeKeys,
 		Anchor: *anchorPath, ImageSigners: imageSigners,
@@ -167,7 +174,7 @@ func (c *cli) runServer(args []string) error {
 		ClusterCeiling: control.Resources{
 			CPUMillis: *maxCPU, MemoryMB: *maxMemory,
 		},
-		MaxAllocations: *maxAllocations,
+		MaxAllocations: *maxAllocations, Workloads: workloads,
 		ClusterBudget: control.Budget{
 			Tokens: *maxTokens, CostMillis: *maxCost,
 		},
@@ -562,6 +569,12 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 						outcomes.report(goal.ID, slog.LevelInfo, "goal paced by a safeguard",
 							slog.String("reason", pacing.Reason),
 							slog.Time("until", pacing.Until))
+						continue
+					}
+					var step *control.InitStepRunning
+					if errors.As(err, &step) {
+						metrics.Count("a4s_reconciliations_paced_total")
+						outcomes.report(goal.ID, slog.LevelInfo, step.Error())
 						continue
 					}
 					// Nor is one that an operator changed in the meantime.
