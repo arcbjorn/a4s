@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
@@ -118,7 +119,11 @@ func goalStatus(goal Goal, world World, outcome error) GoalStatus {
 			set(ConditionRouted, routeServed(goal, world), "Answers", "DoesNotAnswer")
 		}
 	}
-	status.Conditions[ConditionBlocked] = blockedCondition(outcome)
+	blocked := blockedCondition(outcome)
+	if reasons := Escalated(goal, world); blocked.Reason == "NotMet" && len(reasons) > 0 {
+		blocked.Reason, blocked.Message = "RepairsExhausted", shorten(strings.Join(reasons, "; "), maxConditionMessage)
+	}
+	status.Conditions[ConditionBlocked] = blocked
 	return status
 }
 
@@ -145,12 +150,16 @@ func blockedCondition(outcome error) Condition {
 		unresolved *InitStepUnresolved
 		unenforced *PolicyUnenforced
 		failed     *JobFailed
+		cut        *Interrupted
 	)
 	switch {
 	case errors.As(outcome, &pacing):
 		condition.Status, condition.Reason = false, "Paced"
 	case errors.As(outcome, &progress):
 		condition.Status, condition.Reason = false, "Working"
+	case errors.As(outcome, &cut):
+		// It took longer than it may, and goes on with the next run.
+		condition.Status, condition.Reason = false, "TookTooLong"
 	case errors.As(outcome, &rollback):
 		condition.Reason = "RollbackNeeded"
 	case errors.As(outcome, &unresolved):
@@ -228,10 +237,10 @@ func projectGoalStatus(world *World, evidence Evidence) error {
 // noteStatus records how a goal is after a run, if that has changed.
 //
 // A run that ended because the goal was withdrawn or replaced says nothing about the
-// goal there is now, so it is left out.
+// goal there is now, so it is left out. Nor does one that ended because the server did.
 func (e *Engine) noteStatus(goal Goal, outcome error) error {
 	var changed *GoalChanged
-	if !e.RecordStatus || errors.As(outcome, &changed) {
+	if !e.RecordStatus || errors.As(outcome, &changed) || errors.Is(outcome, context.Canceled) {
 		return nil
 	}
 	world := e.observedWorld()
