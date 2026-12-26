@@ -1,10 +1,9 @@
 #!/bin/bash
-# Replaces the a4s of this host with another build, and goes back by itself if that does
-# not come through.
+# Replaces the a4s of this host with a build that is not a release, and goes back by itself
+# if that does not come through. For releases there is `a4s update`, see docs/upgrading.md.
 #
 #   upgrade.sh <a4s binary> [sha256]       replace it
 #   upgrade.sh --check <a4s binary>        only try whether the new build reads the history
-#   upgrade.sh --release v0.3.0            download a release, compare its checksum, replace it
 #
 # For a host that was set up with install-beside.sh: server and node are systemd units and
 # share one binary. Containers and the gateway go on running meanwhile.
@@ -23,7 +22,6 @@ NODE=${NODE_UNIT:-a4s-node}
 # How long the new build has to get everything back to how it was.
 PATIENCE=${PATIENCE:-90}
 KEEP=${KEEP:-5}
-REPOSITORY=${REPOSITORY:-https://github.com/arcbjorn/a4s}
 
 die() { echo "upgrade: $*" >&2; exit 1; }
 say() { echo "upgrade: $*"; }
@@ -34,16 +32,6 @@ trap 'rm -rf "$work"' EXIT
 check=no
 case "${1:-}" in
 --check) check=yes; shift ;;
---release)
-	version=${2:-}; [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "a release is called like v0.3.0"
-	case $(uname -m) in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; *) die "there is no release for $(uname -m)" ;; esac
-	name=a4s-${version#v}-linux-$arch
-	for file in "$name" SHA256SUMS; do
-		curl -fsSL --proto '=https' -o "$work/$file" "$REPOSITORY/releases/download/$version/$file" || die "cannot download $file of $version"
-	done
-	(cd "$work" && grep " $name\$" SHA256SUMS | sha256sum -c --quiet) || die "the checksum of $name is wrong"
-	set -- "$work/$name"
-	;;
 esac
 [ -s "${1:-}" ] || die "name the binary, see the top of this script"
 if [ -n "${2:-}" ]; then echo "$2  $1" | sha256sum -c --quiet || die "the checksum is wrong"; fi
