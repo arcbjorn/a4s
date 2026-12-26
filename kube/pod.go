@@ -1,6 +1,7 @@
 package kube
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"regexp"
@@ -210,7 +211,7 @@ func (i *importer) container(a *app, path string, c *corev1.Container, defaults 
 	made := control.WorkloadContainer{Name: take(&c.Name)}
 	image := take(&c.Image)
 	running := i.ask(a, made.Name, image)
-	facts := i.asked(a, at("image"), image, running)
+	facts := i.asked(a, at("image"), image, running, saysAll(image, c.SecurityContext, defaults))
 	made.Image = a.image(at("image"), image, running, facts)
 	take(&c.ImagePullPolicy)
 	take(&c.TerminationMessagePath)
@@ -323,13 +324,27 @@ func (a *app) image(path, image string, running *seen, facts ImageFacts) string 
 	return named.String()
 }
 
+// saysAll reports whether a manifest leaves nothing about its image open: which one it is, and
+// who it runs as. A registry is not asked then, which can also be one that needs a login.
+func saysAll(image string, own *corev1.SecurityContext, defaults podSecurity) bool {
+	user, group := defaults.user, defaults.group
+	if own != nil && own.RunAsUser != nil {
+		user = own.RunAsUser
+	}
+	if own != nil && own.RunAsGroup != nil {
+		group = own.RunAsGroup
+	}
+	return strings.Contains(image, "@sha256:") && user != nil && group != nil
+}
+
 // asked finds out about an image what the manifest does not say, where somebody can be asked.
-func (i *importer) asked(a *app, path, image string, running *seen) ImageFacts {
-	if i.options.Cluster == nil || i.options.Cluster.Image == nil || running != nil {
+func (i *importer) asked(a *app, path, image string, running *seen, complete bool) ImageFacts {
+	if i.options.Cluster == nil || i.options.Cluster.Image == nil || running != nil || complete {
 		return ImageFacts{}
 	}
 	facts, err := i.facts(image)
 	if err != nil {
+		a.waiting = a.waiting || errors.Is(err, ErrWaiting)
 		a.on.refuse(path, "%v", err)
 		return ImageFacts{}
 	}
