@@ -108,7 +108,8 @@ When an image is not tried, what to do with one that failed, and what the trial 
 
 | Field | Required | Rule |
 |---|---:|---|
-| `host` | yes | The name that is asked for. One goal per host |
+| `host` | yes | The name that is asked for |
+| `aliases` | no | More names for the same route. See [several names](#several-names) |
 | `port` | yes | 1 through 65535 |
 | `exposure` | yes | `tailnet` or `public` |
 | `node` | no | The node whose gateway serves the route, for a name in DNS that leads there. See [which gateway serves a route](#gateway-snapshots) |
@@ -117,6 +118,25 @@ When an image is not tried, what to do with one that failed, and what the trial 
 | `path` | no | Where below the host the route begins. See [several goals on one host](#several-goals-on-one-host) |
 | `max_body_kb` | no | The most a request may send, in KiB. A larger one is answered with 413. Without it there is no limit |
 | `login` | no | A user and a password that every visitor is asked for. See [a login in front](#a-login-in-front) |
+
+### Several names
+
+```json
+{"host": "example.com", "aliases": ["www.example.com", "example.org"], "port": 443, "exposure": "public"}
+```
+
+- Everything the route has counts for all of its names. The workload sees in `Host` which one
+  was asked for. a4s does not lead visitors from one name to another.
+- Every name has a certificate of its own, so it has to lead to the gateway's node in DNS. The
+  goal is met once all of them answer. The others are served meanwhile, and an update of the
+  app waits: add a name after it is in DNS.
+- A name belongs to one goal, whether it is the `host` there or an alias. With a `path`,
+  goals can share it, and only the shared name has to have the same `node`, `port` and
+  `exposure`.
+- **Another name for a public route needs the `public-route` approval again.** Taking one away
+  does not.
+- At most 16, in small letters. `*.example.com` is everything right below that name.
+- Messages, actions and evidence go on naming the route by its `host`.
 
 ### HTTPS only
 
