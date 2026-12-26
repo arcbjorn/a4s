@@ -73,6 +73,7 @@ func (c *cli) runNode(args []string) error {
 	dnsState := flags.String("dns-state", "/var/lib/a4s/service-zone.json", "service names kept across a restart")
 	nftCommand := flags.String("nft", "nft", "nft binary for network policy (empty disables enforcement)")
 	nftDryRun := flags.Bool("nft-dry-run", false, "accept network policy without enforcing it")
+	openHostFirewall := flags.Bool("open-host-firewall", false, "let containers through a host firewall that denies by default: to each other, to their name servers, to services on other nodes, and to the internet")
 	policyState := flags.String("policy-state", "/var/lib/a4s/network-policy.json", "network policy kept across a restart")
 	serviceSubnet := flags.String("service-subnet", "10.43.0.0/24", "where services on other nodes get an address on this one (empty disables them)")
 	serviceState := flags.String("service-state", "/var/lib/a4s/service-addresses.json", "those addresses, kept across a restart")
@@ -352,6 +353,19 @@ func (c *cli) runNode(args []string) error {
 		defer resolver.Close()
 	}
 
+	hostFirewall := a4snode.HostFirewallConfig{
+		Open: *openHostFirewall, Bridge: *cniNetwork, Nameservers: containerNameservers,
+	}
+	if hostFirewall.Subnet, err = netip.ParsePrefix(*allocationSubnet); err != nil {
+		return fmt.Errorf("subnet: %w", err)
+	}
+	if services != nil {
+		hostFirewall.Services, _ = netip.ParsePrefix(*serviceSubnet)
+	}
+	if err := keepHostFirewall(ctx, logger, hostFirewall); err != nil {
+		return err
+	}
+
 	// A keyset lets this node trust several controller keys at once, which is
 	// what makes rotation possible without restarting the fleet. The single
 	// --public-key form remains supported for a one-key deployment.
@@ -551,6 +565,59 @@ func serveNames(ctx context.Context, logger *slog.Logger, resolver *a4snode.Reso
 		}
 	}
 }
+
+// keepHostFirewall puts the rules in the host's firewall before the first workload needs
+// them, and again when something else has thrown them out. Without the option it takes away
+// what an earlier start left there, and does not come back.
+func keepHostFirewall(ctx context.Context, logger *slog.Logger, config a4snode.HostFirewallConfig) error {
+	firewall, err := a4snode.NewHostFirewall(config)
+	if err != nil {
+		if !config.Open {
+			return nil
+		}
+		return err
+	}
+	var reported string
+	sync := func() {
+		changed, err := firewall.Sync(ctx)
+		message := ""
+		switch {
+		case err != nil:
+			message = err.Error()
+			// A host without iptables has nothing to take away.
+			if config.Open && message != reported && ctx.Err() == nil {
+				logger.Warn("the host's firewall may keep containers from each other and the internet",
+					slog.Any("error", err))
+			}
+		case changed && config.Open:
+			logger.Info("opened the host's firewall for containers", slog.String("subnet", config.Subnet.String()))
+		case changed:
+			logger.Info("took the rules for containers out of the host's firewall")
+		}
+		reported = message
+	}
+	sync()
+	if !config.Open {
+		return nil
+	}
+	go func() {
+		ticker := time.NewTicker(hostFirewallInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				sync()
+			}
+		}
+	}()
+	return nil
+}
+
+// hostFirewallInterval is how long containers may be cut off after something else has
+// replaced the host's rules.
+const hostFirewallInterval = 30 * time.Second
 
 // reassertRoutes keeps the gateway serving this node's routes: at the start,
 // and whenever something else took their place, which is what a restarted
