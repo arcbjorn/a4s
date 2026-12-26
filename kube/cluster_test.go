@@ -42,6 +42,8 @@ spec:
         - {name: plugins, mountPath: /srv/plugins, subPath: web}
         - {name: data, mountPath: /srv/data, subPath: files}
         - {name: run, mountPath: /run.sh, subPath: run.sh}
+        - {name: run, mountPath: /scripts}
+        - {name: all, mountPath: /all}
         readinessProbe: {exec: {command: [check]}, timeoutSeconds: 3}
         livenessProbe: {httpGet: {path: /, port: https, scheme: HTTPS}}
         lifecycle: {preStop: {exec: {command: [bye]}}}
@@ -49,6 +51,7 @@ spec:
       - {name: plugins, emptyDir: {}}
       - {name: data, persistentVolumeClaim: {claimName: data}}
       - {name: run, configMap: {name: run, defaultMode: 493}}
+      - {name: all, projected: {sources: [{secret: {name: login}}, {configMap: {name: run, items: [{key: run.sh, path: bin/run}]}}]}}
 ---
 apiVersion: v1
 kind: Secret
@@ -147,6 +150,19 @@ func TestAChartAsItIs(t *testing.T) {
 	}
 	if secret := env["DB_PASSWORD"].Secret; secret == nil || secret.Name != InlineSecret || app.Inline[secret.Key] != "hunter2" {
 		t.Errorf("a password is in the goal: %+v, %v", env["DB_PASSWORD"], app.Inline)
+	}
+	mounts := make(map[string]control.ContainerMount)
+	for _, mount := range web.Mounts {
+		mounts[mount.Path] = mount
+	}
+	if files := mounts["/scripts"].Files; len(files) != 1 || files[0] != (control.MountedFile{Name: "run.sh", Config: "run-run-sh"}) {
+		t.Errorf("/scripts has %+v", files)
+	}
+	if files := mounts["/all"].Files; len(files) != 2 || files[0] != (control.MountedFile{Name: "USER_NAME", Secret: "login", Key: "USER_NAME"}) || files[1].Name != "bin/run" {
+		t.Errorf("/all has %+v", files)
+	}
+	if mounts["/run.sh"].Config != "run-run-sh" || mounts["/srv/data"].SubPath != "files" {
+		t.Errorf("mounts %+v", mounts)
 	}
 	if !slices.Equal(app.Secrets(), []string{"login"}) {
 		t.Errorf("secrets %v", app.Secrets())
