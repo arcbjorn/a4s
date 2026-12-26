@@ -411,6 +411,9 @@ func reservation(action control.Action) DesiredAllocation {
 		Job: action.Job != nil,
 		UID: action.UID, Digest: action.Digest, Group: action.Group,
 	}
+	if action.Job != nil {
+		entry.Generation = action.Job.Generation()
+	}
 	return entry.clone()
 }
 
@@ -501,6 +504,9 @@ func (r *ContainerRuntime) containerSpec(entry DesiredAllocation) (ContainerSpec
 		}
 		// A user the host sets for every container has the last word.
 		spec.User = cmp.Or(spec.User, launch.User)
+	}
+	if entry.Generation != "" {
+		spec.Env = append(spec.Env, control.GenerationVariable+"="+entry.Generation)
 	}
 	files, err := r.writeFiles(entry)
 	if err != nil {
