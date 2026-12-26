@@ -231,6 +231,12 @@ the failed image. Updating the goal to the known-good image ends the rollback.
   right before the first goal with `hsts`. An older node refuses the route, and an older build
   refuses the whole log with `invalid hash` once it holds such a goal.
 
+## Images that are on the node
+
+- A new copy starts from an image that is on the node, without asking its registry. Taking a
+  login away no longer keeps a node from starting what it has. Remove the image from
+  containerd for that.
+
 ## The access log
 
 - A node writes one from now on, to wherever Caddy logs. Look at the space that the journal may
