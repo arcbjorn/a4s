@@ -91,6 +91,9 @@ func clusterOptions() Options {
 		Network: "172.30.42.0/24", Nodes: []string{"one"},
 		Requests: control.Resources{CPUMillis: 50, MemoryMB: 128}, Limits: control.Resources{MemoryMB: 512},
 		Image: func(image string) (ImageFacts, error) {
+			if name, _, _ := strings.Cut(image, "/"); !strings.Contains(name, ".") {
+				return ImageFacts{}, errors.New("no registry is asked for " + image)
+			}
 			if strings.Contains(image, "gone") {
 				return ImageFacts{}, errors.New("the registry does not have it")
 			}
