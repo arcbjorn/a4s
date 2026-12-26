@@ -351,6 +351,17 @@ would hand out every secret of the node.
 | A second attempt at an init step whose end is not known | A migration that runs twice |
 | A field that nothing carries out | Configuration that is silently ignored |
 
+### Goals from Kubernetes objects
+
+`a4s convert` runs where somebody works, with no key and no connection. Its input counts as
+written by somebody else: names and fields are checked strictly, the values of Secrets are
+dropped while reading, and an object can bring a whole goal along in the annotation `a4s.io/goal`. What
+comes out has no more authority than any other file. It is submitted by an operator or read from
+the repository, and policy, grants, approvals and the ceiling of the node decide as always.
+
+On the way to Kubernetes, whatever keeps somebody out is never left out quietly: a route with a
+login or with blocked requests is refused, and one for the tailnet becomes no Ingress.
+
 ## Approval security
 
 An approval is a separate control object because the entity requesting an
