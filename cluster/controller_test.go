@@ -20,6 +20,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
@@ -27,6 +29,7 @@ import (
 
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/kube"
+	"github.com/arcbjorn/a4s/node"
 	"github.com/arcbjorn/a4s/server"
 )
 
@@ -298,6 +301,93 @@ func TestObjectsBecomeGoalsAndComeBackAsStatus(t *testing.T) {
 	eventually(t, "the job is gone", gone("shop-migrate"))
 	if gone("from-git")() {
 		t.Error("a goal of somebody else was taken away")
+	}
+}
+
+func TestALostStoreEndsNothing(t *testing.T) {
+	ctx := context.Background()
+	system := func(uid string) kubernetes.Interface {
+		return fake.NewClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kube-system", UID: types.UID(uid)}})
+	}
+	plane, path := newControlPlane(t), filepath.Join(t.TempDir(), "store")
+	is := func(uid string, accept, want bool) {
+		t.Helper()
+		if same, err := SameStore(ctx, system(uid), plane, path, accept); err != nil || same != want {
+			t.Errorf("store %s: same %v, %v", uid, same, err)
+		}
+	}
+	is("a", false, true)
+	is("b", false, true) // nothing has come from the one before
+	objects := kube.ClusterGoals(read(t, shop()), kube.Options{Cluster: &kube.Cluster{Network: "172.30.42.0/24", Nodes: []string{"one"}, Image: facts,
+		Requests: control.Resources{CPUMillis: 50, MemoryMB: 128}, Limits: control.Resources{MemoryMB: 512}}})
+	for _, app := range objects {
+		if app.Object.Name == "migrate" {
+			if err := plane.Submit(app.Goal); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	is("b", false, true)
+	is("c", false, false)
+	controller := newController(t, system("c"), plane)
+	controller.Keep, controller.Now, controller.told = true, time.Now, map[string]string{}
+	watcher, err := NewWatcher(t.Context(), controller.Kube)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.round(ctx, watcher); err != nil {
+		t.Fatal(err)
+	}
+	if len(plane.Server.Goals()) != 1 {
+		t.Error("the goals of the lost store were taken away")
+	}
+	is("c", true, true)
+	is("c", false, true)
+}
+
+func read(t *testing.T, objects []metav1.Object) []*kube.Object {
+	t.Helper()
+	var given []*kube.Object
+	for _, object := range objects {
+		object.(runtime.Object).GetObjectKind().SetGroupVersionKind(kindOf(object.(runtime.Object)))
+		made, err := kube.FromAPI(object)
+		if err != nil {
+			t.Fatal(err)
+		}
+		given = append(given, made)
+	}
+	return given
+}
+
+func TestARegistryIsAskedInTheBackground(t *testing.T) {
+	answer, told := make(chan error), make(chan struct{}, 8)
+	asked := 0
+	images := &Images{Path: filepath.Join(t.TempDir(), "images.json"), Log: slog.New(slog.NewTextHandler(testLog{t}, nil)),
+		Told: func() { told <- struct{}{} },
+		Lookup: func(context.Context, string) (node.ImageFacts, error) {
+			asked++
+			return node.ImageFacts{Digest: "sha256:" + zeros, UID: 5}, <-answer
+		}}
+	for range 2 {
+		if _, err := images.Facts("a:1"); !errors.Is(err, kube.ErrWaiting) {
+			t.Fatalf("err %v", err)
+		}
+	}
+	answer <- nil
+	<-told
+	if facts, err := images.Facts("a:1"); err != nil || facts.UID != 5 || asked != 1 {
+		t.Errorf("%+v, %v, asked %d times", facts, err, asked)
+	}
+	_, _ = images.Facts("b:1")
+	answer <- errors.New("no such image")
+	<-told
+	if _, err := images.Facts("b:1"); err == nil || errors.Is(err, kube.ErrWaiting) {
+		t.Errorf("err %v", err)
+	}
+	// What was said once counts after a restart as well.
+	again := &Images{Path: images.Path, Log: images.Log}
+	if facts, err := again.Facts("a:1"); err != nil || facts.UID != 5 {
+		t.Errorf("%+v, %v", facts, err)
 	}
 }
 
