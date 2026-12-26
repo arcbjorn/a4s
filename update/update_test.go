@@ -617,7 +617,7 @@ func TestFetchingForANewHost(t *testing.T) {
 	w := newWorld(t)
 	manifest := w.publish("v0.2.1", true, map[string]string{"containerd": "containerd 2", "sops": "sops 1"})
 	into := t.TempDir()
-	if err := w.updater.Source.FetchAll(context.Background(), manifest, into); err != nil {
+	if err := w.updater.Source.FetchAll(context.Background(), manifest, "", into); err != nil {
 		t.Fatal(err)
 	}
 	w.root = into
