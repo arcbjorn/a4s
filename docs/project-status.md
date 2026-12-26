@@ -524,7 +524,8 @@ pair.
 - Build-time version, commit, and date stamping, with a release script
   producing checksummed binaries for four platforms.
 - CI runs `scripts/check-nftables.sh`, which sends real packets between containers'
-  worth of network namespaces on a real Linux kernel, with and without a policy.
+  worth of network namespaces on a real Linux kernel, with and without a policy, and past a
+  host firewall that denies by default.
 - Generic web-service example with an explicit public-route approval.
 
 ## Simulated in `a4s simulate`
@@ -1096,7 +1097,30 @@ machine, without a4s, 270 reloads under about 690 connections a second lost 94 o
 a closed listener. Connections that Caddy had just accepted were still closed: 57 of
 10526.
 
-Not tried there: a reboot, and removal, which was tried on an emulated machine only.
+Its ufw refuses what passes the host, and K3s sends traffic on bridges by there, so no
+container reached another one. With `--open-host-firewall` and `--dns`:
+
+| What was done | Result |
+| --- | --- |
+| a4s replaced by the build with the option | All 137 requests were answered, both containers and Caddy stayed |
+| An app read a PostgreSQL database by its service name | 20000 rows, three times out of three |
+| Two apps whose policy does not name them | Refused by the database, and without internet as before |
+| The internet, by name | Reached, where the policy allows it |
+| The provider's metadata service, the Kubernetes API, the tailnet, the API of a4s | Closed |
+| PostgreSQL from the official image, without a volume at `/run/postgresql` | Started |
+| 300 lookups of the name from a Debian image | None failed |
+| 1500 lookups from an Alpine image | 2 failed, see below |
+
+On an emulated machine with ufw, the rules were back 10 to 17 seconds after somebody had emptied
+the `FORWARD` chain, were there after a reboot before the first workload, and were gone after
+a start without the option.
+
+**Open: names in Alpine images.** musl asks all name servers at once and takes the first
+answer. The node's resolver answered after 0.13 ms and the provider's, which says that there
+is no such name, after 0.44 ms. Whenever the node is slower, the lookup fails. On the
+emulated machine under load that was most of the time.
+
+Not tried there: removal, which was tried on an emulated machine only.
 
 Caddy ended its attempts after the second failed download, and publishing the route anew
 got the certificate. Since then the node makes Caddy ask again by itself. That was tried
