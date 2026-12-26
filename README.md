@@ -10,6 +10,7 @@ it happens.
 It covers the ground of a small Kubernetes installation: placement, rollouts,
 networking, HTTPS, secrets, volumes, scheduled jobs and recovery. It is one binary
 beside containerd and Caddy, and it is not compatible with the Kubernetes API.
+[`a4s convert`](docs/kubernetes.md) turns manifests into goals and goals into manifests.
 
 > **Status: alpha.** The API is `v1alpha1` and can change. Read
 > [project status](docs/project-status.md) and the
