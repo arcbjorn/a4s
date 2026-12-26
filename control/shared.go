@@ -178,7 +178,7 @@ func zoneFor(world World, goals []Goal, node string) ServiceZone {
 	}
 	world.Allocations = named
 	zone := BuildServiceZone(world, WorkloadPorts(goals), node)
-	zone.Gateways = gateways
+	zone.Gateways, zone.Aliases = gateways, serviceAliases(goals)
 	return zone
 }
 
