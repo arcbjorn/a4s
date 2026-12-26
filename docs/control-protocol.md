@@ -114,6 +114,8 @@ When an image is not tried, what to do with one that failed, and what the trial 
 | `node` | no | The node whose gateway serves the route, for a name in DNS that leads there. See [which gateway serves a route](#gateway-snapshots) |
 | `block` | no | Requests that the gateway answers itself, with 404. See [blocked requests](#blocked-requests) |
 | `hsts` | no | What browsers are told about HTTPS. See [HTTPS only](#https-only) |
+| `path` | no | Where below the host the route begins. See [several goals on one host](#several-goals-on-one-host) |
+| `max_body_kb` | no | The most a request may send, in KiB. A larger one is answered with 413. Without it there is no limit |
 | `login` | no | A user and a password that every visitor is asked for. See [a login in front](#a-login-in-front) |
 
 ### HTTPS only
@@ -137,6 +139,27 @@ A route on port 80 cannot have it. Changing it replaces no copy.
 Visitors keep what they were told. Leaving the field out again tells them nothing: set
 `max_age` to `0s` and leave it so until they have come by. Begin with a few minutes
 where you are not sure that everything works over HTTPS.
+
+### Several goals on one host
+
+With `path`, a goal takes a part of a host and leaves the rest to others:
+
+```json
+{"host": "tools.example.com", "path": "/reports", "node": "edge-1", "port": 443, "exposure": "public"}
+```
+
+- `/reports` and everything below it goes to this workload, and `/reports2` does not. The
+  longest path that fits wins. Capital and small letters are the same.
+- The workload gets the path unchanged, `/reports` included.
+- `path` is made of plain letters, digits and any of `. _ ~ -`, with no slash at its end.
+- All goals of a host name the same `node`, `port` and `exposure`, and each public one needs
+  its own `public-route` approval. To change one of the three, withdraw the goals with a
+  `path` first.
+- `block`, `hsts`, `login` and `max_body_kb` count for the goal they are in and for no other. A
+  login for the host does not protect a path that another goal has. A `block` path has to
+  be below the `path` of its route.
+- If no goal has the rest of the host, it is answered with 404.
+- Actions, evidence and messages name such a route by host and path together.
 
 ### A login in front
 
