@@ -75,6 +75,34 @@ func (r *ContainerRuntime) writeFiles(entry DesiredAllocation) ([]FileMountSpec,
 	return mounts, nil
 }
 
+// writeConfigs writes the configs of an allocation with several containers and returns
+// where each one is. They lie next to its other files and go with them.
+func (r *ContainerRuntime) writeConfigs(entry DesiredAllocation) (map[string]string, error) {
+	written := make(map[string]string)
+	if entry.Group == nil || len(entry.Group.Configs) == 0 {
+		return written, nil
+	}
+	if r.FileRoot == "" {
+		return nil, fmt.Errorf("it has configs, and this node has nowhere to write them")
+	}
+	directory, err := r.fileDirectory(entry.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return nil, fmt.Errorf("create file directory: %w", err)
+	}
+	for i, config := range entry.Group.Configs {
+		// By position, for the reason the files above are.
+		path := filepath.Join(directory, fmt.Sprintf("config-%d", i))
+		if err := fsutil.WriteFileAtomic(path, []byte(config.Content), 0o444); err != nil {
+			return nil, fmt.Errorf("write config %q: %w", config.Name, err)
+		}
+		written[config.Name] = path
+	}
+	return written, nil
+}
+
 func (r *ContainerRuntime) removeFiles(allocation string) error {
 	if r.FileRoot == "" {
 		return nil
