@@ -1042,6 +1042,8 @@ login of the rest of a host, with a real Caddy and without containers.
 | A Next.js application with 12 secrets as environment variables, beside the original on Kubernetes | The same answers on 25 paths. No secret in the event log, the journal or containerd's store |
 | The same image printing a page with its Chromium | 5 seconds, within 232 MB, with seccomp on and no capabilities |
 | Its image, of which the registry has only the index left | Started, because the layers had been imported on the node. The node still asked the registry before every new copy then, and does not any more |
+| The same application for its real visitors, behind the Caddy of Kubernetes with the original as standby | 40 addresses the same before and after. The gateway of a4s was stopped for a while, and 196 of 196 requests were answered |
+| A goal whose image names a registry that does not exist, and which is on the node | Running after 7 seconds |
 
 ### A password in front of a public page
 
