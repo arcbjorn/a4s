@@ -1,0 +1,232 @@
+{
+  "api_version": "a4s.io/v1alpha1",
+  "id": "shop-store",
+  "objective": "Keep store running.",
+  "workload": {
+    "name": "shop-store",
+    "replicas": 1,
+    "stateful": true,
+    "volumes": [
+      {
+        "name": "shop-data-store-0",
+        "owner": {
+          "uid": 999,
+          "gid": 999,
+          "mode": "2770"
+        }
+      }
+    ],
+    "policy": {
+      "ingress": [
+        {
+          "from_workload": "shop-web"
+        },
+        {
+          "from_workload": "shop-receipts"
+        }
+      ]
+    },
+    "containers": [
+      {
+        "name": "store",
+        "image": "registry.example.com/shop/store:16@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "ports": [
+          {
+            "name": "store",
+            "port": 5432
+          }
+        ],
+        "user": {
+          "uid": 999,
+          "gid": 999
+        },
+        "mounts": [
+          {
+            "volume": "shop-data-store-0",
+            "path": "/var/lib/store"
+          }
+        ],
+        "requests": {
+          "cpu_millis": 100,
+          "memory_mb": 256
+        },
+        "limits": {
+          "cpu_millis": 1000,
+          "memory_mb": 512
+        },
+        "writable_root": true,
+        "ready": {
+          "kind": "tcp",
+          "port": "store",
+          "timeout_seconds": 1,
+          "failures": 3
+        }
+      }
+    ],
+    "termination_seconds": 60,
+    "health": {
+      "restart": "never"
+    }
+  },
+  "constraints": {},
+  "kubernetes": {
+    "namespace": "shop",
+    "objects": [
+      {
+        "apiVersion": "apps/v1",
+        "kind": "StatefulSet",
+        "metadata": {
+          "name": "store",
+          "namespace": "shop"
+        },
+        "spec": {
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "store"
+            }
+          },
+          "serviceName": "store",
+          "template": {
+            "metadata": {
+              "labels": {
+                "app.kubernetes.io/name": "store"
+              }
+            },
+            "spec": {
+              "containers": [
+                {
+                  "image": "registry.example.com/shop/store:16@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                  "name": "store",
+                  "ports": [
+                    {
+                      "containerPort": 5432,
+                      "name": "store"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "tcpSocket": {
+                      "port": "store"
+                    }
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "1",
+                      "memory": "512Mi"
+                    },
+                    "requests": {
+                      "cpu": "100m",
+                      "memory": "256Mi"
+                    }
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/var/lib/store",
+                      "name": "data"
+                    }
+                  ]
+                }
+              ],
+              "securityContext": {
+                "fsGroup": 999,
+                "runAsGroup": 999,
+                "runAsUser": 999
+              },
+              "terminationGracePeriodSeconds": 60
+            }
+          },
+          "volumeClaimTemplates": [
+            {
+              "metadata": {
+                "name": "data"
+              },
+              "spec": {
+                "accessModes": [
+                  "ReadWriteOnce"
+                ],
+                "resources": {
+                  "requests": {
+                    "storage": "10Gi"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Namespace",
+        "metadata": {
+          "name": "shop"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+          "name": "store",
+          "namespace": "shop"
+        },
+        "spec": {
+          "ports": [
+            {
+              "name": "store",
+              "port": 5432,
+              "targetPort": "store"
+            }
+          ],
+          "selector": {
+            "app.kubernetes.io/name": "store"
+          }
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {
+          "name": "deny-all",
+          "namespace": "shop"
+        },
+        "spec": {
+          "podSelector": {},
+          "policyTypes": [
+            "Ingress",
+            "Egress"
+          ]
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {
+          "name": "store",
+          "namespace": "shop"
+        },
+        "spec": {
+          "ingress": [
+            {
+              "from": [
+                {
+                  "podSelector": {}
+                }
+              ],
+              "ports": [
+                {
+                  "port": "store"
+                }
+              ]
+            }
+          ],
+          "podSelector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "store"
+            }
+          },
+          "policyTypes": [
+            "Ingress"
+          ]
+        }
+      }
+    ]
+  }
+}
