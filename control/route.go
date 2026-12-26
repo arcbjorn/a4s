@@ -28,6 +28,9 @@ func ObserveRoute(observed map[string]string, given RouteSnapshot) {
 	if rules := RulesFingerprint(given.Block); rules != "" {
 		observed["rules"] = rules
 	}
+	if login := LoginFingerprint(given.Login); login != "" {
+		observed["login"] = login
+	}
 }
 
 // ReachableAt reports whether a request through the gateway was answered, and
@@ -254,7 +257,7 @@ const handoverTime = 10 * time.Minute
 func handingOver(goal Goal, world World, route *Route) bool {
 	if goal.Route == nil || goal.Route.Host != route.Host || goal.Route.Port != route.Port ||
 		goal.Route.Exposure != route.Exposure || RulesFingerprint(goal.Route.Block) != route.Rules ||
-		!route.Handover {
+		LoginFingerprint(goal.Route.Login) != route.Login || !route.Handover {
 		return false
 	}
 	now := world.Now()
@@ -287,7 +290,7 @@ func publishRoute(world *World, route Route) {
 		}
 		route.Handover = len(route.Leftover) > 0 && (before.Handover || answered) &&
 			before.Workload == route.Workload && before.Port == route.Port && before.Exposure == route.Exposure &&
-			before.Rules == route.Rules
+			before.Rules == route.Rules && before.Login == route.Login
 	}
 	world.Routes[route.Host] = &route
 }
@@ -381,10 +384,15 @@ func validatePublishRoute(goal Goal, world World, action Action) error {
 		return fmt.Errorf("host %q is already routed to workload %q", action.Target, existing.Workload)
 	}
 	// Telling the gateway that already serves a host where its copies are now
-	// opens nothing. Anything else about a public route is a new exposure.
+	// opens nothing. Anything else about a public route is a new exposure, and
+	// so is letting everybody in where a password was asked for.
 	update := existing != nil && existing.Node == action.Node && existing.Workload == action.Workload &&
 		existing.Port == action.Port && existing.Exposure == action.Exposure
-	if action.Exposure == "public" && !update && !hasApproval(world, goal.ID, "public-route") {
+	opens := existing != nil && existing.Login != "" && goal.Route.Login == nil
+	if action.Exposure == "public" && (!update || opens) && !hasApproval(world, goal.ID, "public-route") {
+		if update {
+			return fmt.Errorf("a public route without the login it had requires public-route approval")
+		}
 		return fmt.Errorf("public route requires public-route approval")
 	}
 	if routed(goal, world) == nil && matchingReadyAllocations(goal, world) < goal.Workload.Replicas {
