@@ -2,10 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
+	"github.com/arcbjorn/a4s/internal/fsutil"
 	a4snode "github.com/arcbjorn/a4s/node"
 )
 
@@ -50,7 +53,11 @@ func (c *cli) seal(args []string) error {
 		return fmt.Errorf("create sealed secret directory: %w", err)
 	}
 	path := filepath.Join(*outDir, *name+"."+*version+".sealed")
-	if err := os.WriteFile(path, document, 0o600); err != nil {
+	// A version is one content for good. Replacing it would change what a copy gets when it
+	// is started again, without anything in history that says so.
+	if err := fsutil.WriteFileExclusive(path, document, 0o600); errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("secret %s version %s is sealed already; use another version", *name, *version)
+	} else if err != nil {
 		return fmt.Errorf("write sealed secret: %w", err)
 	}
 	// Report only the reference. The material is never echoed.
