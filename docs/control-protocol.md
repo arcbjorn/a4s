@@ -315,6 +315,8 @@ Names and paths may not repeat. A file may not sit under `/proc`, `/sys` or
 writes. No two of a workload's files, secrets and volumes may share a path, and
 `/.a4s` belongs to a4s.
 
+A file's text may lie [beside the goal](#files-beside-a-goal) instead.
+
 **None of these may hold a secret.** A goal is kept in plain text in the event
 log for as long as the log exists, and the container runtime keeps the
 environment on disk. Validation refuses variable names that say they hold one
@@ -323,6 +325,30 @@ That catches a mistake. It cannot recognize every secret, so it is not a
 control to lean on. Put the value in a [secret](#secrets).
 
 Changing any of them replaces the allocation, like a new image does.
+
+### Files beside a goal
+
+A goal document can name a file that lies beside it instead of holding what is in it:
+
+```json
+"configs": [{"name": "rules", "from": "alerts/rules.yaml"}],
+"secrets": [{"name": "web", "from": "web.enc.yaml", "format": "map"}]
+```
+
+| Where | `from` stands for |
+|---|---|
+| an entry of `configs` or `files` | `content`: the text of the file |
+| an entry of `secrets`, and `login` of a route | `version`: the digest of the encrypted file |
+
+- Whoever reads the document puts it in: the server's git source, `a4s submit` and
+  `a4s check`. The operator API refuses a goal in which such a name is left. History holds the
+  text and the digest, so an earlier goal can be read and submitted without the files.
+- A commit that changes the file changes the goal, and its copies are replaced.
+- The name is relative to the document and cannot lead out of its directory. If the file cannot
+  be read, the goal is refused and what runs stays as it is.
+- An encrypted file has `.enc.` in its name and can only be named in a secret. Anything else can
+  only be named as text. `from` together with `content` or `version` is refused.
+- A git source reads every `.json` file as a goal, so a config needs another extension.
 
 ### Several containers
 
