@@ -27,7 +27,8 @@ the data plane: containerd, runc, CNI plugins, nftables, Caddy and the file syst
 - Moving data from node to node without a shared backup store.
 - IPv6 inside the network of the containers.
 - Automatic failover of the controller, once recovering a single one is routine.
-- A one-way importer for simple Kubernetes manifests.
+- Answering `kubectl` for the kinds that [`a4s convert`](kubernetes.md) knows, from a program outside of
+  the server, see [ADR 0007](decisions/0007-convert-goals-and-kubernetes-objects.md).
 
 ## What a4s will not become
 
