@@ -91,8 +91,8 @@ func TestNodeStates(t *testing.T) {
 func TestGitSyncIsReported(t *testing.T) {
 	metrics := obs.NewMetrics()
 	at := func(seconds int64) time.Time { return time.Unix(seconds, 0) }
-	recordGitSync(metrics, at(100), source.Result{Changed: true}, nil)
-	reports(t, metrics, "a4s_git_read_timestamp_seconds 100", "a4s_git_rejected_files 0")
+	recordGitSync(metrics, at(100), source.Result{Commit: "one", Changed: true}, nil)
+	reports(t, metrics, "a4s_git_read_timestamp_seconds 100", "a4s_git_rejected_files 0", `a4s_git_commit_info{commit="one"} 1`)
 	recordGitSync(metrics, at(130), source.Result{}, errors.New("no route to host"))
 	reports(t, metrics, "a4s_git_read_timestamp_seconds 100")
 	recordGitSync(metrics, at(160), source.Result{Changed: true, Rejected: map[string]string{"web.json": "bad"}}, nil)
@@ -104,8 +104,11 @@ func TestGitSyncIsReported(t *testing.T) {
 	recordGitSync(metrics, at(220), source.Result{Changed: true, Rejected: map[string]string{"a.json": "", "b.json": ""}},
 		errors.New("no goal could be applied"))
 	reports(t, metrics, "a4s_git_read_timestamp_seconds 220", "a4s_git_rejected_files 2")
-	recordGitSync(metrics, at(250), source.Result{Changed: true}, nil)
-	reports(t, metrics, "a4s_git_rejected_files 0")
+	recordGitSync(metrics, at(250), source.Result{Commit: "two", Changed: true}, nil)
+	reports(t, metrics, "a4s_git_rejected_files 0", `a4s_git_commit_info{commit="two"} 1`)
+	if strings.Contains(metrics.Text(), `commit="one"`) {
+		t.Error("two commits apply at once")
+	}
 }
 
 func TestMetricsAddress(t *testing.T) {
