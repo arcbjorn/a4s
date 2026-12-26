@@ -14,7 +14,8 @@ const (
 	maxContainers     = 8
 	maxInitSteps      = 8
 	maxMounts         = 32
-	maxConfigs        = 32
+	maxConfigs        = 128
+	maxMountedFiles   = 128
 	maxConfigBytes    = 64 << 10
 	maxConfigTotal    = 192 << 10
 	maxArguments      = 64
@@ -433,8 +434,11 @@ func validateContainerMounts(c WorkloadContainer, has sources) error {
 				named++
 			}
 		}
+		if len(mount.Files) > 0 {
+			named++
+		}
 		if named != 1 {
-			return fmt.Errorf("the mount at %q must name exactly one volume, config, secret, scratch, or host_path", mount.Path)
+			return fmt.Errorf("the mount at %q must name exactly one volume, config, secret, scratch, or host_path, or files", mount.Path)
 		}
 		if mount.Key != "" && mount.Secret == "" {
 			return fmt.Errorf("the mount at %q has a key, which is for a secret", mount.Path)
@@ -446,6 +450,10 @@ func validateContainerMounts(c WorkloadContainer, has sources) error {
 			return fmt.Errorf("the mount at %q: %w", mount.Path, err)
 		}
 		switch {
+		case len(mount.Files) > 0:
+			if err := validateMountedFiles(c, mount, has); err != nil {
+				return fmt.Errorf("the mount at %q: %w", mount.Path, err)
+			}
 		case mount.Volume != "":
 			ref, declared := has.volumes[mount.Volume]
 			if !declared {
@@ -488,6 +496,41 @@ func validateContainerMounts(c WorkloadContainer, has sources) error {
 				return fmt.Errorf("host path %q is only read, so its mount at %q has to say read_only", mount.HostPath, mount.Path)
 			}
 			has.used["host path "+mount.HostPath] = c.Name
+		}
+	}
+	return nil
+}
+
+// validateMountedFiles checks a directory that is put together from configs and secrets.
+func validateMountedFiles(c WorkloadContainer, mount ContainerMount, has sources) error {
+	if len(mount.Files) > maxMountedFiles {
+		return fmt.Errorf("it has more than %d files", maxMountedFiles)
+	}
+	taken := make(map[string]bool)
+	for _, file := range mount.Files {
+		clean := path.Clean(file.Name)
+		if clean != file.Name || clean == "." || strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, "..") || len(clean) > 512 || strings.ContainsRune(clean, 0) {
+			return fmt.Errorf("file name %q must be clean, relative, and not begin with two dots", file.Name)
+		}
+		for other := range taken {
+			if other == clean || strings.HasPrefix(clean, other+"/") || strings.HasPrefix(other, clean+"/") {
+				return fmt.Errorf("files %q and %q cannot both be there", other, clean)
+			}
+		}
+		taken[clean] = true
+		switch {
+		case (file.Config == "") == (file.Secret == ""):
+			return fmt.Errorf("file %q must be either a config or a secret", file.Name)
+		case file.Secret != "":
+			if err := has.takeSecret(file.Secret, file.Key); err != nil {
+				return err
+			}
+		case !has.configs[file.Config]:
+			return fmt.Errorf("config %q is not among the configs of the workload", file.Config)
+		case file.Key != "" || file.Executable:
+			return fmt.Errorf("file %q has a key or is executable, which is for a secret; a config says that for itself", file.Name)
+		default:
+			has.used["config "+file.Config] = c.Name
 		}
 	}
 	return nil
