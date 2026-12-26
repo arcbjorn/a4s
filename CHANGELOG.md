@@ -5,6 +5,27 @@ of files and options, and its section says what to do. See [releasing](docs/rele
 
 ## Unreleased
 
+**`kubectl` and Helm work with a4s.** An add-on puts an original, unmodified Kubernetes API in front.
+`a4s-kube` makes goals from Deployments, StatefulSets, Jobs and CronJobs and what belongs to them, and
+writes back status, pods, events and logs. The kernel decides about these goals as about any
+other. CI installs charts as they are published, with real containers. See
+[the Kubernetes API](docs/kubernetes-api.md) and what does not work with it.
+
+New in goals, for apps from Kubernetes and for others:
+
+- `ready` can run a command (`exec`) and send headers.
+- `scratch` with `on_disk` is shared by all containers and steps of a copy.
+- A mount can have a `sub_path`.
+- A `schedule` with `once` runs one time.
+- `env` with `from` tells a container its name, address and node, or sets an empty text.
+- `configs` can be `executable`. `dns` can have a `search`. `revision` replaces the copies.
+- `services` gives a workload further names below `cluster.local`, and ports that lead to others.
+- An `egress` rule can say `any_port` for the internet.
+- A name in a grant of the workload policy can end in `*`.
+
+`a4s convert` knows all of these and Job objects, and refuses less: an `emptyDir` is on the disk as in
+Kubernetes, and a longer `terminationGracePeriodSeconds` becomes 110 seconds with a warning.
+
 - Replacing Caddy is tested with a real one: its sites are away for about a tenth of a second.
 
 ## v0.2.0 (2026-12-26)
@@ -850,7 +871,6 @@ failed before its fix. Confirmed defects not yet fixed are listed in
 ### Not implemented
 
 - Multi-server consensus or high availability; one server owns the event log.
-- Kubernetes manifest importer, deprioritized by decision record 0003.
 - Distributed tracing. Structured logs and metrics exist; spans do not.
 - Secret rotation without a workload restart, and a Vault-backed broker.
 - Non-root containers by default outside of production. The mechanism exists; the
