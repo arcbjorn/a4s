@@ -363,7 +363,7 @@ func (c *cli) runServer(args []string) error {
 			return err
 		}
 		repository := source.NewRepository(
-			gitcmd.NewSource(git, mirror, *gitRemote, *gitRef), *gitPath, gitSubmitter{instance})
+			git, gitcmd.NewSource(git, mirror, *gitRemote, *gitRef), *gitPath, gitSubmitter{instance})
 		// Both are there from the start, so that a repository which is never read shows.
 		metrics.SetGauge("a4s_git_read_timestamp_seconds", time.Now().Unix())
 		metrics.SetGauge("a4s_git_rejected_files", 0)
