@@ -64,8 +64,8 @@ ends that too.
    submitted or decided in those seconds is lost with it. If the host itself goes down in the
    middle, the next start of the service goes back.
 
-Containers go on running through all of it, and sites are served. Two exceptions: Caddy is
-away for about a second in a release that brings a new one, and new requests wait for it.
+Containers go on running through all of it, and sites are served. A release that brings a new
+Caddy is the exception: new connections are refused for about a tenth of a second.
 Containers use a new runc from their next start on.
 
 Units are not replaced: they belong to the host. If a version needs a new option, its notes
