@@ -65,6 +65,13 @@ containerd, networking implementations, model SDKs, and transport libraries.
 | `standing.go` | Checking the rest of a plan again before each step |
 | `canary.go` | Canary steps, what a hold keeps back, and endpoint traffic weights |
 | `launch.go` | How a process starts: command, arguments, environment, files, and what they may not hold |
+| `containers.go` / `containers_validate.go` | The long form of a workload: its types, what they mean when left out, its digest, and what may be declared |
+| `support.go` | The fields that a goal can have and that are refused by name, because nothing carries them out |
+| `initsteps.go` | Steps before a start: which one is due, what is known about an attempt, and what an operator decides |
+| `workload_policy.go` | What the server grants to single workloads |
+| `generation.go` | Counting the versions of a goal, and which one an approval is for |
+| `identity.go` | The uid of a copy, and putting it into the actions of an authorized plan |
+| `conditions.go` | How a goal is at the end of a run |
 | `standin.go` | Updating a service that has one copy: the stand-in. And which copy gets no more requests, because it is replaced next |
 | `leaving.go` | Taking away what a goal has when it is over: when nothing is left, and what may not go yet |
 | `update.go` | Goals that follow an image registry: which image is next, its trial, and the way back |
@@ -211,6 +218,9 @@ The node package owns the host mutation trust boundary.
 | `desired.go` / `supervisor.go` | Durable authorized intent and local reconciliation |
 | `job.go` | Starting a copy of a job at most once, and how it ended |
 | `container_runtime.go` | Runtime-neutral action-to-container contract, and the launch from the durable record |
+| `group.go` | Allocations of several containers: their specs, secrets, stop, delete, and state |
+| `init_journal.go` | Starting an attempt at an init step at most once, and how it ended |
+| `ceiling.go` | What this node lets any container have at most |
 | `files.go` | Configuration, hosts and resolver files bound into containers |
 | `logs.go` | Allocation log rotation |
 | `registry.go` | Which login belongs to which image registry |
