@@ -4,8 +4,9 @@
 #
 #   install-beside.sh <directory with the parts>
 #
-# The parts: a4s, caddy, runc, containerd.tar.gz and cni.tar.gz, already verified.
-# With a sops binary among them, 3.12 or later, goals can use secret files.
+# The parts come from `a4s update fetch --into <directory>`, which gets a release and checks
+# it. Or put them there yourself, already verified: a4s, caddy, runc, containerd.tar.gz and
+# cni.tar.gz. With a sops binary among them, 3.12 or later, goals can use secret files.
 #
 # Nothing here is shared with the neighbour. a4s has its own containerd with its
 # own socket and state, its own CNI plugins and its own networks. No package is
@@ -40,7 +41,9 @@ die() { echo "install-beside: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run it as root"
 [ -d "${1:-}" ] || die "name the directory with the parts"
 parts=$(cd "$1" && pwd)
-for part in a4s caddy runc containerd.tar.gz cni.tar.gz; do
+needed="a4s caddy runc containerd.tar.gz cni.tar.gz"
+[ ! -d "$parts/bin" ] || needed="bin/a4s bin/caddy bin/runc bin/containerd bin/containerd-shim-runc-v2 bin/ctr cni/bridge cni/host-local cni/loopback"
+for part in $needed; do
 	[ -s "$parts/$part" ] || die "$parts/$part is missing"
 done
 case $ENVIRONMENT in test | production) ;; *) die "ENVIRONMENT is test or production, not $ENVIRONMENT" ;; esac
@@ -68,6 +71,12 @@ if [ ! -e /etc/a4s/node.json ]; then
 fi
 
 install -d -m 755 /opt/a4s/bin /opt/a4s/cni /etc/a4s /etc/a4s-server/nodes /etc/a4s-server/operators
+if [ -d "$parts/bin" ]; then
+	for part in "$parts"/bin/* "$parts"/cni/*; do
+		to=/opt/a4s/${part#"$parts"/}
+		install -m 755 "$part" "$to.new" && mv "$to.new" "$to"
+	done
+else
 binaries="a4s caddy runc"
 [ ! -s "$parts/sops" ] || binaries="$binaries sops"
 for part in $binaries; do install -m 755 "$parts/$part" /opt/a4s/bin/$part.new; done
@@ -75,6 +84,7 @@ for part in $binaries; do mv /opt/a4s/bin/$part.new /opt/a4s/bin/$part; done
 tar -C /opt/a4s --no-same-owner --unlink-first -xzf "$parts/containerd.tar.gz" \
 	bin/containerd bin/containerd-shim-runc-v2 bin/ctr
 tar -C /opt/a4s/cni --no-same-owner --unlink-first -xzf "$parts/cni.tar.gz" ./bridge ./host-local ./loopback
+fi
 
 id a4s >/dev/null 2>&1 || useradd --system --no-create-home --home /var/lib/a4s-server --shell /usr/sbin/nologin a4s
 id a4s-caddy >/dev/null 2>&1 || useradd --system --no-create-home --home /var/lib/a4s-caddy --shell /usr/sbin/nologin a4s-caddy
@@ -191,6 +201,7 @@ ExecStart=/opt/a4s/bin/a4s server \\
     --api 127.0.0.1:7480 --operator-keys /etc/a4s-server/operators${METRICS:+ --metrics $METRICS} \\
     --environment $ENVIRONMENT $signed$policy \\
     --release-manifest /var/lib/a4s-server/releases.json --recovery-status /var/lib/a4s-recovery/status.json \\
+    --update-status /var/lib/a4s-update/status.json \\
     --require-encryption --require-attestation --log-format json
 User=a4s
 Group=a4s
@@ -250,6 +261,60 @@ TimeoutStopSec=30
 WantedBy=multi-user.target
 U
 
+# Updates of all of this, see docs/upgrading.md. The server only writes down which release
+# is wanted. Without that, this looks once a day whether there is a later one, and nothing
+# more. It is not in a4s.slice: it has to outlive what it replaces.
+unit a4s-update.service <<U
+[Unit]
+Description=Bring a4s to the release that is wanted
+After=network-online.target a4s-server.service a4s-node.service
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/opt/a4s/bin/a4s update run --wanted /var/lib/a4s-server/wanted-release.json
+TimeoutStartSec=45min
+TimeoutStopSec=5min
+Nice=5
+StateDirectory=a4s-update
+StateDirectoryMode=0755
+ReadWritePaths=/opt/a4s /var/lib/a4s-server /var/lib/a4s
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER CAP_SETUID CAP_SETGID
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+SystemCallArchitectures=native
+U
+
+unit a4s-update.path <<U
+[Unit]
+Description=Update a4s as soon as another release is wanted
+[Path]
+PathChanged=/var/lib/a4s-server/wanted-release.json
+[Install]
+WantedBy=multi-user.target
+U
+
+unit a4s-update.timer <<U
+[Unit]
+Description=Update a4s when its window opens, and finish what was interrupted
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=15min
+[Install]
+WantedBy=timers.target
+U
+
 cat >/etc/a4s-server/inventory.json <<U
 {"world": {"revision": 0, "nodes": {"$NODE_ID": {"id": "$NODE_ID", "labels": {"host": "$NODE_ID"},
   "capacity": {"cpu_millis": $CPU_MILLIS, "memory_mb": $MEMORY_MB}, "healthy": true}}}}
@@ -263,5 +328,6 @@ systemctl daemon-reload
 systemctl enable a4s-containerd a4s-caddy a4s-server a4s-node 2>/dev/null
 systemctl restart a4s-containerd a4s-caddy a4s-server
 systemctl restart a4s-node
+systemctl enable --now a4s-update.path a4s-update.timer 2>/dev/null
 sleep 3
 systemctl is-active a4s-containerd a4s-caddy a4s-server a4s-node
