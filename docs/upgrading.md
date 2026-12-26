@@ -225,6 +225,12 @@ the failed image. Updating the goal to the known-good image ends the rollback.
   older build refuses the whole log with `invalid hash`.
 - An older build does not know a goal that is leaving. It drives it as before.
 
+## Routes with `hsts`
+
+- Update every node first, then a standby, then the server, and take a [backup](#before-upgrading)
+  right before the first goal with `hsts`. An older node refuses the route, and an older build
+  refuses the whole log with `invalid hash` once it holds such a goal.
+
 ## Rolling back a4s itself
 
 If a new a4s build misbehaves:
