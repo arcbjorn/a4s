@@ -269,12 +269,8 @@ func (s *Server) stand(event control.Event, goal control.Goal) error {
 	return err
 }
 
-// Withdraw stops driving a goal.
-//
-// It removes nothing. The goal's workloads keep running and stay supervised by
-// their nodes, because ending a workload destroys something and withdrawing a
-// statement of intent should not. Submitting the goal again resumes it.
-func (s *Server) Withdraw(goalID, reason, operator string) error {
+// checkDecision checks what an operator says when a goal is to end.
+func checkDecision(goalID, reason, operator string) error {
 	if goalID == "" {
 		return fmt.Errorf("a goal is required")
 	}
@@ -283,6 +279,19 @@ func (s *Server) Withdraw(goalID, reason, operator string) error {
 	}
 	if len(reason) > maxReason {
 		return fmt.Errorf("reason is %d bytes; keep it under %d", len(reason), maxReason)
+	}
+	return nil
+}
+
+// Withdraw stops driving a goal.
+//
+// It removes nothing. The goal's workloads keep running and stay supervised by
+// their nodes, because ending a workload destroys something and withdrawing a
+// statement of intent should not. Submitting the goal again resumes it, and Remove is for
+// ending them.
+func (s *Server) Withdraw(goalID, reason, operator string) error {
+	if err := checkDecision(goalID, reason, operator); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
