@@ -198,7 +198,7 @@ func (n *launchNode) checkComplete() {
 		"/etc/resolv.conf":  "nameserver 192.0.2.53\n",
 		"/etc/app/app.yaml": "port: 8080\n",
 	}
-	for _, mount := range append(spec.FileMounts, FileMountSpec(spec.SecretMounts[0])) {
+	for _, mount := range append(spec.FileMounts, FileMountSpec{Source: spec.SecretMounts[0].Source, Destination: spec.SecretMounts[0].Destination}) {
 		content, err := os.ReadFile(mount.Source)
 		if err != nil {
 			n.t.Errorf("%s is bound to a file that is not there: %v", mount.Destination, err)
