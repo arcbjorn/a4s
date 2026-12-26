@@ -487,7 +487,7 @@ func TestDirectoryOfFiles(t *testing.T) {
 	config := `{apiVersion: v1, kind: ConfigMap, metadata: {name: conf, namespace: shop}, data: {a.conf: A, b.conf: B}}`
 	w, _, findings := oneGoal(t, deploymentYAML("volumeMounts: [{name: c, mountPath: /etc/app/}]", "volumes: [{name: c, configMap: {name: conf}}]", config), Options{})
 	want := []control.ContainerMount{{Config: "conf-a-conf", Path: "/etc/app/a.conf"}, {Config: "conf-b-conf", Path: "/etc/app/b.conf"}}
-	if !slices.Equal(w.Containers[0].Mounts, want) {
+	if !reflect.DeepEqual(w.Containers[0].Mounts, want) {
 		t.Errorf("the files are %+v", w.Containers[0].Mounts)
 	}
 	if !says(findings, Changed, "what the image has there stays") {
