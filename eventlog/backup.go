@@ -47,6 +47,9 @@ const backupFormat = "sqlite"
 
 const manifestSuffix = ".manifest.json"
 
+// ManifestPath is where the manifest of an archive is.
+func ManifestPath(archive string) string { return archive + manifestSuffix }
+
 // Backup writes a verified copy of the event log to destination.
 //
 // The copy is made with VACUUM INTO, which produces a transactionally
