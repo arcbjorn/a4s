@@ -1,24 +1,53 @@
 # Contributing
 
-a4s is an early architecture experiment. Contributions should strengthen one
-small, testable control or runtime boundary rather than broaden the platform
-surface prematurely.
+Thank you for looking into a4s. It is alpha software with a narrow goal: a small,
+checkable control plane for a few servers. Changes that make one boundary stronger or
+simpler are welcome. For anything that widens the scope, open an issue first.
 
-Before changing code:
+## Set up
 
-1. Read [project status](docs/project-status.md).
-2. Read [the control protocol](docs/control-protocol.md).
-3. Read [the security model](docs/security.md).
-4. Follow [the development guide](docs/development.md).
-5. Check the relevant [decision records](docs/decisions/README.md).
+```bash
+git clone https://github.com/arcbjorn/a4s && cd a4s
+go test ./...
+```
 
-For a new action or trust-boundary change, describe its deterministic policy,
-idempotency identity, crash window, evidence, compensation, and denial tests
-before implementation.
+Go 1.26.12 or later is enough for most of it. Tests that need Linux privileges, Caddy,
+containerd or sops are skipped without them; [development](docs/development.md) says how
+to run those. Use a machine that you can lose.
 
-Use Conventional Commits with subjects no longer than 50 characters. Keep one
-goal per commit. Do not include secrets, private keys, real credentials,
-sensitive inventory, or emojis.
+## Before a pull request
 
-The project is licensed under Apache-2.0; see [LICENSE](LICENSE). Contributions
-are accepted under the same license.
+```bash
+gofmt -l .                       # prints nothing
+go vet ./...
+go test -race ./...
+go vet -tags=architecture ./verification && go test -tags=architecture ./verification
+./scripts/check-doc-links.sh
+```
+
+- Test what is refused as well as what works.
+- Update the documents that the change touches, [CHANGELOG.md](CHANGELOG.md) included.
+- Use [Conventional Commits](https://www.conventionalcommits.org) with subjects of at most
+  50 characters, and one goal for each commit.
+
+## Changes to actions and trust boundaries
+
+Read the [control protocol](docs/control-protocol.md) and the
+[security model](docs/security.md) first. Then say in the issue or the pull request:
+
+- how the kernel checks the action without trusting whoever proposed it
+- what makes a repetition harmless, and what is left after a crash in the middle
+- which measurement proves the result
+- how it is undone, or how it stays safely blocked
+- which tests show that it is refused where it should be
+
+The [decision records](docs/decisions/README.md) explain why things are as they are.
+
+## This is a public repository
+
+Leave out real hostnames, addresses, keys, account names and reports about systems that
+somebody runs. Use `example.com`, `203.0.113.0/24` and made-up names.
+
+## License
+
+Contributions are accepted under [Apache-2.0](LICENSE).
