@@ -79,6 +79,25 @@ type ContainerSpec struct {
 	UserNamespace bool
 	HostUIDBase   uint32
 	UIDMapSize    uint32
+	// What follows is for a container of an allocation that has several. It is left out
+	// of the fingerprint where it is empty, so that nothing else is built anew for it.
+	//
+	// Allocation is the one that the container belongs to, and Hostname what it calls
+	// itself. Both are the ID for an allocation that is one container.
+	Allocation string `json:",omitempty"`
+	Hostname   string `json:",omitempty"`
+	WorkDir    string `json:",omitempty"`
+	// Groups are the further groups of the user.
+	Groups []int `json:",omitempty"`
+	// CPURequest is the share of the processor that it is sure to get, in thousandths.
+	CPURequest int             `json:",omitempty"`
+	ShmMB      int             `json:",omitempty"`
+	StopSignal string          `json:",omitempty"`
+	Scratch    []ScratchSpec   `json:",omitempty"`
+	HostMounts []HostMountSpec `json:",omitempty"`
+	// KeepOwners leaves the files on the volumes to whoever they belong to. Several
+	// containers with different users share them, and a volume has an owner of its own.
+	KeepOwners bool `json:",omitempty"`
 }
 
 // Fingerprint identifies a spec. The backend records it on the container it
@@ -214,6 +233,15 @@ type ContainerRuntime struct {
 	FileRoot string
 	// Nameservers are the resolvers every allocation is given, in order.
 	Nameservers []string
+	// Ceiling is the most that this node lets a container have, see Ceiling.
+	Ceiling Ceiling
+	// Record returns the node's durable record of an allocation. Without it only what was
+	// created since the start of this process is known.
+	Record func(string) (DesiredAllocation, bool)
+	// VolumePath returns where a volume of an allocation is, if the allocation has it.
+	VolumePath func(allocation string, ref control.VolumeRef) (string, bool)
+	// DealSecrets gives one container what it takes from the secrets of its allocation.
+	DealSecrets func(entry DesiredAllocation, container string, uses SecretUses) ([]SecretMountSpec, error)
 
 	mu sync.Mutex
 	// reserved holds allocations that were created here, for a node that keeps
@@ -289,6 +317,9 @@ func (r *ContainerRuntime) Execute(ctx context.Context, action control.Action) (
 		if action.Launch != nil && len(action.Launch.Files) > 0 && r.FileRoot == "" {
 			return control.Evidence{}, fmt.Errorf("allocation %q declares files, and this node has nowhere to write them", action.Target)
 		}
+		if err := r.admitGroup(action.Group); err != nil {
+			return control.Evidence{}, fmt.Errorf("allocation %q: %w", action.Target, err)
+		}
 		// Creating reserves the identity and nothing more. A container's mounts
 		// and namespace are fixed when it is built, and they do not exist yet:
 		// the steps that make them name this allocation. Building it here was
@@ -325,7 +356,7 @@ func (r *ContainerRuntime) Execute(ctx context.Context, action control.Action) (
 		if action.Target == "" {
 			return control.Evidence{}, fmt.Errorf("stop allocation requires target")
 		}
-		stopped, err := r.backend.Stop(ctx, action.Target, DefaultKillDeadline)
+		stopped, err := r.stop(ctx, action.Target)
 		if err != nil {
 			return control.Evidence{}, fmt.Errorf("stop allocation %q: %w", action.Target, err)
 		}
@@ -343,7 +374,7 @@ func (r *ContainerRuntime) Execute(ctx context.Context, action control.Action) (
 		if action.Target == "" {
 			return control.Evidence{}, fmt.Errorf("delete allocation requires target")
 		}
-		deleted, err := r.backend.Delete(ctx, action.Target)
+		deleted, err := r.remove(ctx, action.Target)
 		if err != nil {
 			return control.Evidence{}, fmt.Errorf("delete allocation %q: %w", action.Target, err)
 		}
@@ -378,6 +409,7 @@ func reservation(action control.Action) DesiredAllocation {
 			Allocation: action.Target, Kind: probeKindFor(action.Port), Port: action.Port,
 		},
 		Job: action.Job != nil,
+		UID: action.UID, Digest: action.Digest, Group: action.Group,
 	}
 	return entry.clone()
 }
@@ -391,6 +423,9 @@ func reservation(action control.Action) DesiredAllocation {
 func (r *ContainerRuntime) Launch(ctx context.Context, entry DesiredAllocation) (control.Evidence, error) {
 	if r == nil || r.backend == nil {
 		return control.Evidence{}, fmt.Errorf("container runtime is not initialized")
+	}
+	if entry.Group != nil {
+		return r.launchGroup(ctx, entry)
 	}
 	spec, err := r.containerSpec(entry)
 	if err != nil {
@@ -421,7 +456,6 @@ func (r *ContainerRuntime) containerSpec(entry DesiredAllocation) (ContainerSpec
 	spec := ContainerSpec{
 		VolumeMounts:    r.volumeMounts(entry.ID),
 		SecretMounts:    r.secretMounts(entry.ID),
-		Namespace:       r.Namespace(entry.ID),
 		ID:              entry.ID,
 		Workload:        entry.Workload,
 		Image:           entry.Image,
@@ -440,20 +474,9 @@ func (r *ContainerRuntime) containerSpec(entry DesiredAllocation) (ContainerSpec
 		HostUIDBase:   r.Sandbox.HostUIDBase,
 		UIDMapSize:    r.Sandbox.UIDMapSize,
 	}
-	unreachable := errors.New("none is attached")
-	if spec.Namespace == "" && r.NetworkFault != nil {
-		if err := r.NetworkFault(entry.ID); err != nil {
-			unreachable = err
-		}
-	}
-	if entry.Probe.Port > 0 && spec.Namespace == "" {
-		return ContainerSpec{}, fmt.Errorf("it serves port %d and has no network: %w", entry.Probe.Port, unreachable)
-	}
-	if entry.Address != "" && spec.Namespace == "" {
-		return ContainerSpec{}, fmt.Errorf("it has address %s and no network: %w", entry.Address, unreachable)
-	}
-	if entry.Address == "" && spec.Namespace != "" {
-		return ContainerSpec{}, errors.New("its network was not finished")
+	var err error
+	if spec.Namespace, err = r.joinNetwork(entry); err != nil {
+		return ContainerSpec{}, err
 	}
 	for _, ref := range entry.Volumes {
 		if !slices.ContainsFunc(spec.VolumeMounts, func(m VolumeMountSpec) bool { return m.Destination == ref.MountPath }) {
@@ -485,6 +508,26 @@ func (r *ContainerRuntime) containerSpec(entry DesiredAllocation) (ContainerSpec
 	}
 	spec.FileMounts = files
 	return spec, nil
+}
+
+// joinNetwork returns the namespace of an allocation, or why there is none it could run in.
+func (r *ContainerRuntime) joinNetwork(entry DesiredAllocation) (string, error) {
+	namespace := r.Namespace(entry.ID)
+	unreachable := errors.New("none is attached")
+	if namespace == "" && r.NetworkFault != nil {
+		if err := r.NetworkFault(entry.ID); err != nil {
+			unreachable = err
+		}
+	}
+	switch {
+	case entry.Probe.Port > 0 && namespace == "":
+		return "", fmt.Errorf("it serves port %d and has no network: %w", entry.Probe.Port, unreachable)
+	case entry.Address != "" && namespace == "":
+		return "", fmt.Errorf("it has address %s and no network: %w", entry.Address, unreachable)
+	case entry.Address == "" && namespace != "":
+		return "", errors.New("its network was not finished")
+	}
+	return namespace, nil
 }
 
 // ImageCollector is the optional backend capability that reclaims image
@@ -560,6 +603,9 @@ func (r *ContainerRuntime) collectImages(ctx context.Context,
 func (r *ContainerRuntime) Inspect(ctx context.Context, id string) (BackendState, error) {
 	if r == nil || r.backend == nil {
 		return BackendState{}, fmt.Errorf("container runtime is not initialized")
+	}
+	if entry, known := r.record(id); known && entry.Group != nil {
+		return r.inspectGroup(ctx, entry)
 	}
 	return r.backend.Inspect(ctx, id)
 }
