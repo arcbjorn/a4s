@@ -59,6 +59,9 @@ type Part struct {
 	// Files says where its contents go below the directory of a4s, by their name in the
 	// archive. A part that is no archive has one, named ".".
 	Files map[string]string `json:"files,omitempty"`
+	// AddOn is what a part is for, if not every host needs it. A host gets it by asking, and
+	// from then on it is updated like the others.
+	AddOn string `json:"add_on,omitempty"`
 }
 
 var (
