@@ -1,0 +1,10 @@
+[Unit]
+Description=Take a copy of the a4s controller to another machine every ten minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
