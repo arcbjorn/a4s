@@ -237,7 +237,6 @@ StateDirectoryMode=0700
 LogsDirectory=a4s/allocations
 NoNewPrivileges=true
 RestrictRealtime=true
-RestrictSUIDSGID=true
 LockPersonality=true
 ProtectClock=true
 ProtectHostname=true
