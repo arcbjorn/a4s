@@ -312,6 +312,7 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   through the gateway is answered. Tailnet hosts answer the tailnet only. A node
   keeps its routes and gives them back to a gateway that restarted. A route no
   goal asks for is removed.
+- Several names for one route, each with its own certificate and check.
 - Several goals on one host, each with a path of its own, a limit for what a request may
   send, and the address of the visitor for the workload, behind a trusted proxy too.
 - An access log at the gateway, without passwords, cookies and the node's own checks.
