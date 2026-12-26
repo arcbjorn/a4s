@@ -58,7 +58,10 @@ var actionEvidence = map[ActionKind]evidenceRule{
 	ActionStartAllocation:  allocationRule(EvidenceAllocationRunning),
 	ActionStopAllocation:   allocationRule(EvidenceAllocationStopped),
 	ActionDeleteAllocation: allocationRule(EvidenceAllocationDeleted),
-	ActionGrantTools:       allocationRule(EvidenceToolsGranted),
+
+	ActionRestartAllocation: allocationRule(EvidenceAllocationRestarted),
+
+	ActionGrantTools: allocationRule(EvidenceToolsGranted),
 	// A drain either completes or reports the instance still finishing its
 	// task; both are honest answers to the same request.
 	ActionDrainAllocation: allocationRule(EvidenceAllocationDrained, EvidenceAgentDraining),
