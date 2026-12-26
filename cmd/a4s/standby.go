@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,10 +34,11 @@ const DefaultFollowInterval = 5 * time.Second
 // copied, and the head it reaches is witnessed in an anchor, so a later `a4s
 // server` against the same log and anchor refuses to start if it is behind.
 //
-// Promotion is therefore not a mode of this command: it is starting `a4s server`
-// on the replica's log and anchor, which runs the same recovery, verification,
-// and anchor check as any other start. A promotion-only shortcut would be a
-// second path nothing else exercises.
+// Promotion is therefore not a mode of this command: it is `a4s takeover` on the
+// replica's log, which starts a new epoch, and then `a4s server` on that log and anchor,
+// which runs the same recovery, verification, and anchor check as any other start. A
+// promotion-only shortcut would be a second path nothing else exercises. Until somebody
+// has taken control over, a server refuses to start on a replica.
 func (c *cli) standby(args []string) error {
 	flags := c.flagSet("standby")
 	connection := registerClientFlags(flags)
@@ -49,6 +51,10 @@ func (c *cli) standby(args []string) error {
 		"how often to ask the primary for new records")
 	secretFiles := flags.String("secret-files", "",
 		"directory for the encrypted secret files that goals name (default: secret-files next to the event log)")
+	publicKey := flags.String("public-key", "", "public half of the primary's signing key, to know its history by")
+	publicKeyID := flags.String("public-key-id", "control-1", "the name of that key")
+	keyset := flags.String("keyset", "", "controller keyset to trust (supersedes --public-key)")
+	unsigned := flags.Bool("accept-unsigned", false, "take history nobody has signed, from a primary of an older version")
 	once := flags.Bool("once", false, "sync once and report, rather than following")
 	logLevel := flags.String("log-level", "info", "log verbosity: debug, info, warn, or error")
 	logFormat := flags.String("log-format", "text", "log format: text or json")
@@ -67,6 +73,27 @@ func (c *cli) standby(args []string) error {
 	client, err := connection.client()
 	if err != nil {
 		return err
+	}
+	// Whatever is in the history is what a promoted replica believes, approvals and
+	// goals among it. So it has to be the primary's.
+	var trusted map[string]ed25519.PublicKey
+	switch {
+	case *keyset != "":
+		set, err := readKeySet(*keyset)
+		if err != nil {
+			return err
+		}
+		if trusted, err = set.TrustMap(); err != nil {
+			return err
+		}
+	case *publicKey != "":
+		key, err := loadPublicKey(*publicKey)
+		if err != nil {
+			return err
+		}
+		trusted = map[string]ed25519.PublicKey{*publicKeyID: key}
+	case !*unsigned:
+		return fmt.Errorf("public-key or keyset is required, to know the primary's history from somebody else's")
 	}
 
 	// The base world carries what the log does not: node inventory, capacity,
@@ -93,7 +120,7 @@ func (c *cli) standby(args []string) error {
 	files := secretfile.Store{Dir: cmp.Or(*secretFiles, defaultSecretFiles(*eventLog))}
 
 	if *once {
-		return syncStandby(logger, client, follower, files)
+		return syncStandby(logger, client, trusted, follower, files)
 	}
 
 	ctx, stop := signalContext()
@@ -106,7 +133,7 @@ func (c *cli) standby(args []string) error {
 	// is usually started because the operator wants a current replica, and an
 	// idle first tick is a window in which promotion would refuse for no
 	// reason other than nobody having asked yet.
-	if err := followTick(logger, client, follower, files); err != nil {
+	if err := followTick(logger, client, trusted, follower, files); err != nil {
 		return err
 	}
 	for {
@@ -115,7 +142,7 @@ func (c *cli) standby(args []string) error {
 			logger.Info("shutting down")
 			return nil
 		case <-ticker.C:
-			if err := followTick(logger, client, follower, files); err != nil {
+			if err := followTick(logger, client, trusted, follower, files); err != nil {
 				return err
 			}
 		}
@@ -131,10 +158,10 @@ func (c *cli) standby(args []string) error {
 // can never legitimately become the primary, and a loop that kept warning
 // every few seconds would bury the one failure its operator most needs to act
 // on. Exiting is what makes a supervisor restart it loudly or a person notice.
-func followTick(logger *slog.Logger, client *operatorClient, follower *server.Standby,
-	files secretfile.Store) error {
+func followTick(logger *slog.Logger, client *operatorClient, trusted map[string]ed25519.PublicKey,
+	follower *server.Standby, files secretfile.Store) error {
 
-	err := syncStandby(logger, client, follower, files)
+	err := syncStandby(logger, client, trusted, follower, files)
 	if err == nil {
 		return nil
 	}
@@ -150,20 +177,28 @@ func followTick(logger *slog.Logger, client *operatorClient, follower *server.St
 // It loops rather than making one request because the primary batches: a
 // follower that had been down for a day would otherwise catch up one batch per
 // tick and never converge on a busy cluster.
-func syncStandby(logger *slog.Logger, client *operatorClient, follower *server.Standby,
-	files secretfile.Store) error {
+//
+// With keys to know the primary by, nothing is stored that it has not signed. Without
+// them the caller has agreed to that.
+func syncStandby(logger *slog.Logger, client *operatorClient, trusted map[string]ed25519.PublicKey,
+	follower *server.Standby, files secretfile.Store) error {
 
 	applied := 0
 	for {
 		head := follower.Head()
-		answer, err := client.do(http.MethodGet,
+		answer, err := client.ask(http.MethodGet,
 			fmt.Sprintf("/v1/records?after=%d&limit=%d", head.Sequence, server.MaxRecordBatch), nil)
 		if err != nil {
 			return err
 		}
 		var records []eventlog.Record
-		if err := json.Unmarshal(answer, &records); err != nil {
+		if err := json.Unmarshal(answer.body, &records); err != nil {
 			return fmt.Errorf("decode records: %w", err)
+		}
+		if trusted != nil {
+			if err := server.VerifyHead(answer.header.Get(server.HeadHeader), answer.nonce, trusted, head, records); err != nil {
+				return fmt.Errorf("history after %d: %w", head.Sequence, err)
+			}
 		}
 		if len(records) == 0 {
 			break
