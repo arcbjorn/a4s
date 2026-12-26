@@ -19,8 +19,11 @@ type approvalRequest struct {
 	id, goal, scope, reason string
 	lifetime                time.Duration
 	workload, from, to      string
-	issuedBy, keyID         string
-	key                     ed25519.PrivateKey
+	subject, decision       string
+	// owner is the workload of the goal, as the log has it.
+	owner           string
+	issuedBy, keyID string
+	key             ed25519.PrivateKey
 }
 
 // approve issues an operator-signed grant for one gated decision.
@@ -50,6 +53,8 @@ func (c *cli) approve(args []string) error {
 	workload := flags.String("workload", "", "workload a rollback approval applies to")
 	from := flags.String("from", "", "image being rolled back from (defaults to the failing one)")
 	to := flags.String("to", "", "expected known-good image to roll back to")
+	subject := flags.String("subject", "", "attempt at an init step that is decided about, as a4s names it: copy/step/attempt")
+	decision := flags.String("decision", "", "what that attempt did: succeeded, or retry to let the step run again")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -74,8 +79,11 @@ func (c *cli) approve(args []string) error {
 	}
 	request := approvalRequest{
 		id: *id, goal: *goalID, scope: *scope, reason: *reason, lifetime: *lifetime,
-		workload: *workload, from: *from, to: *to,
+		workload: *workload, from: *from, to: *to, subject: *subject, decision: *decision,
 		issuedBy: *issuedBy, keyID: *keyID, key: key,
+	}
+	if *scope == control.ScopeInitStep && *revoke {
+		return fmt.Errorf("a decision about an init step took effect when it was given and cannot be withdrawn")
 	}
 	if request.id == "" {
 		request.id = request.goal + "-" + request.scope
@@ -89,14 +97,18 @@ func (c *cli) approve(args []string) error {
 	return c.approveOffline(*eventLog, request, *revoke)
 }
 
-// grant builds and signs the decision against the world it is made for.
-func (c *cli) grant(request approvalRequest, world control.World, revoke bool,
+// grant builds and signs the decision against the world and the version of the goal that it
+// is made for.
+func (c *cli) grant(request approvalRequest, world control.World, generation uint64, revoke bool,
 	now time.Time) (control.SignedApproval, error) {
 
 	grant := control.ApprovalGrant{
 		ID: request.id, GoalID: request.goal, Scope: request.scope, IssuedBy: request.issuedBy,
 		IssuedAt: now, ExpiresAt: now.Add(request.lifetime),
-		Revision: world.Revision, Reason: request.reason,
+		Revision: world.Revision, Reason: request.reason, Generation: generation,
+	}
+	if request.scope == control.ScopeInitStep {
+		grant.Subject, grant.Decision = request.subject, request.decision
 	}
 	// A rollback grant names both versions, so the decision stays bound to one
 	// specific revert. They are read from the world rather than typed by the
@@ -115,7 +127,8 @@ func (c *cli) grant(request approvalRequest, world control.World, revoke bool,
 }
 
 func (c *cli) reportGrant(grant control.ApprovalGrant) {
-	fmt.Fprintf(c.stdout, "approved %s: %s for goal %s\n", grant.ID, grant.Scope, grant.GoalID)
+	fmt.Fprintf(c.stdout, "approved %s: %s for goal %s, generation %d\n",
+		grant.ID, grant.Scope, grant.GoalID, grant.Generation)
 	fmt.Fprintf(c.stdout, "issued by %s, expires %s\n",
 		grant.IssuedBy, grant.ExpiresAt.Format(time.RFC3339))
 }
@@ -132,7 +145,15 @@ func (c *cli) approveRemotely(address string, request approvalRequest, revoke bo
 	if err != nil {
 		return err
 	}
-	signed, err := c.grant(request, world, revoke, time.Now().UTC())
+	var generation uint64
+	if !revoke {
+		state, err := client.goalState(request.goal)
+		if err != nil {
+			return err
+		}
+		generation = state.Generation
+	}
+	signed, err := c.grant(request, world, generation, revoke, time.Now().UTC())
 	if err != nil {
 		return err
 	}
@@ -195,7 +216,20 @@ func (c *cli) approveOffline(eventLog string, request approvalRequest, revoke bo
 		return err
 	}
 	now := time.Now().UTC()
-	signed, err := c.grant(request, projector.World(), revoke, now)
+	var generation uint64
+	if !revoke {
+		events, err := store.ReplayEvents()
+		if err != nil {
+			return err
+		}
+		generation = 1
+		if _, last := control.LatestGoal(events, request.goal); last != nil {
+			generation, request.owner = last.Generation, last.Workload.Name
+		} else {
+			fmt.Fprintf(c.stdout, "goal %s is not in this event log yet; this approves the first version of it that is submitted\n", request.goal)
+		}
+	}
+	signed, err := c.grant(request, projector.World(), generation, revoke, now)
 	if err != nil {
 		return err
 	}
@@ -240,6 +274,9 @@ func (c *cli) approveOffline(eventLog string, request approvalRequest, revoke bo
 	evidence := verified.Evidence()
 	if verified.Scope == "rollback" {
 		evidence.Observed["rollback_workload"] = request.workload
+	}
+	if verified.Scope == control.ScopeInitStep && request.owner != "" {
+		evidence.Observed["init_workload"] = request.owner
 	}
 	if err := recordOperatorDecision(store, projector, verified, evidence,
 		"approval granted"); err != nil {
