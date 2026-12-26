@@ -567,6 +567,11 @@ happens under the app's own goal, so nobody else can get at the volume in betwee
    it wrote is in its log on the node.
 5. Submit the app's own goal again.
 
+A database server that runs does not have to give way. Two jobs restore it: one gets the dump
+from the backup into a volume of its own, and one shares that volume and the socket of the
+server, and loads the dump. Nothing needs an approval then. If the data itself is broken, let the
+server start on a new volume first, by giving its volume another name in the goal.
+
 If goals come from git, both changes are commits to the app's file. A backup that is due in
 the meantime fails or copies what is there at that moment. The ones from before stay.
 
