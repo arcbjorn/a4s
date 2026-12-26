@@ -718,6 +718,11 @@ func (e *Engine) refreshReadiness(goal Goal) error {
 			// One that serves no longer is news also when what was known had run
 			// out, or it would be waited for as one nobody has measured.
 			lost := current.Ready && !willBe
+			if willBe && !was {
+				// It serves, however it came to that, so a restart may be tried again when
+				// it hangs the next time.
+				e.Retries.succeeded(goal.ID, restartOf(current))
+			}
 			// And that one still does not is news once something is done about it.
 			confirm := !willBe && check.Kind == CheckAllocationReady && confirmRepair(goal, before, current)
 			if was == willBe && !renew && !lost && !confirm && check.Kind != CheckJobStarted {
