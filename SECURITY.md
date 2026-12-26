@@ -12,7 +12,10 @@ hostnames out.
 
 ## Supported versions
 
-a4s has no stable release yet. Fixes go to `master` only.
+Fixes go into a new release of the latest minor version. Hosts that run an older one report
+`a4s_update_security`, and [take the new one by themselves](docs/upgrading.md#a4s-updates-itself)
+if they follow the channel `stable`. There is no version 1 yet, so older minor versions get
+nothing.
 
 ## Scope
 
@@ -23,5 +26,6 @@ that it states, for example:
 - an action that a node carries out without a valid signature, or twice
 - a plan that changes something its goal, policy or approvals do not allow
 - a container that reaches more of its host, or of the network, than it was granted
+- a program that `a4s update` installs without a valid signature
 - a secret value in a goal, an event, a log or a file that is not meant for it
 - history that can be changed without the chain or its anchor showing it
