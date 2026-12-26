@@ -254,6 +254,8 @@ stable version and no compatibility guarantee, so everything below is under
 - [Operations](docs/operations.md#backing-up-the-data-of-an-app) describes a backup with restic
   and how to restore it.
 - Fixed: a copy could not be removed any more if its goal had dropped one of its volumes.
+- Fixed: a container sees what its image has in `/run`. An empty directory of root's hid it, so
+  that for example PostgreSQL did not start as its own user.
 - Read [the upgrade notes](docs/upgrading.md#jobs-with-volumes-and-user) before the first goal
   that uses any of this.
 
