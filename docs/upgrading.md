@@ -281,6 +281,22 @@ the failed image. Updating the goal to the known-good image ends the rollback.
   replaced. On a node with `--read-only-root` nothing can be written there: give such an app a
   volume at the path it needs.
 
+## Generations, copies and containers
+
+- **Take a [backup](#before-upgrading) before the server is upgraded.** The event log goes to schema 5
+  and an older build does not open it any more. Going back means restoring that backup.
+- Update every node first, then a standby, then the server. Every create names a copy now, and an
+  older node refuses the field.
+- No copy is replaced. One from before has no uid and is taken for the one that is meant.
+- **Approvals from before the upgrade count for nothing.** Give them again. From now on one is for the
+  version of the goal that was submitted when it was given, so submit first and approve then. An
+  older `a4s approve` cannot do it. A public route that is served already needs none.
+- `a4s seal` refuses to replace a sealed version. Use a new version for new content.
+- A node keeps its attempts at init steps in `--init-journal`, by default next to its other state.
+  Do not delete that file while a goal with `init` is there.
+- Containers that run as root, with capabilities or with a directory of the node need both the
+  server's `--workload-policy` and the node's `--container-ceiling`.
+
 ## Nodes behind a firewall that denies by default
 
 - Nothing changes without `--open-host-firewall`. Before you add it, look at the goals
