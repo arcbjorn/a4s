@@ -1109,7 +1109,7 @@ container reached another one. With `--open-host-firewall` and `--dns`:
 | The provider's metadata service, the Kubernetes API, the tailnet, the API of a4s | Closed |
 | PostgreSQL from the official image, without a volume at `/run/postgresql` | Started |
 | 300 lookups of the name from a Debian image | None failed |
-| 1500 lookups from an Alpine image | 2 failed, see below |
+| 1500 and 300 lookups from an Alpine image | 2 and 7 failed, see below |
 
 On an emulated machine with ufw, the rules were back 10 to 17 seconds after somebody had emptied
 the `FORWARD` chain, were there after a reboot before the first workload, and were gone after
