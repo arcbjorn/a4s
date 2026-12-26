@@ -2,6 +2,7 @@ package control
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -153,6 +154,45 @@ func TestRestartThatCannotBeDoneIsGivenUp(t *testing.T) {
 	world.ObservedAt = repairNow.Add(MaxBackoff)
 	if reasons := Escalated(goal, world); len(reasons) != 1 {
 		t.Fatalf("nobody is told: %v", reasons)
+	}
+	// What never reached the node says nothing about it.
+	world.retries = &Retries{}
+	for range 2 * maxFailedRestarts {
+		world.retries.failed(goal.ID, restart, repairNow, fmt.Errorf("dispatch: %w", &NotSent{errors.New("the node is busy")}))
+	}
+	if reasons := Escalated(goal, world); len(reasons) != 0 {
+		t.Fatalf("given up for restarts that were never tried: %v", reasons)
+	}
+}
+
+// Where the last step is not open, nothing is proposed for ever: somebody is told.
+func TestRepairThatCannotGoOnIsGivenUp(t *testing.T) {
+	for name, change := range map[string]func(*Goal, *World){
+		"a goal that production would not let back in": func(_ *Goal, w *World) {
+			policy := DefaultPolicy()
+			policy.Environment = Production
+			w.limits = &policy
+			w.Repairs = map[string]*Repair{"web-0": {Version: versionOf(w.Allocations["web-0"]), Steps: MaxRestartsInPlace}}
+		},
+		"a new version of several images": func(g *Goal, w *World) {
+			second := WorkloadContainer{Name: "worker", Image: "registry.example/worker@sha256:" + spreadImage[len(spreadImage)-64:]}
+			first := WorkloadContainer{Name: "web", Image: spreadImage, Ports: []ContainerPort{{Port: 8080}}, Requests: g.Workload.Resources}
+			g.Workload.Image, g.Workload.Port, g.Workload.Resources = "", 0, Resources{}
+			g.Workload.Containers = []WorkloadContainer{first, second}
+			*g = g.Effective()
+			held := w.Allocations["web-0"]
+			held.Digest, held.Served = g.Workload.Digest(), false
+			w.KnownGood["web"] = "registry.example/web@sha256:" + "ee" + spreadImage[len(spreadImage)-62:]
+			w.Repairs = map[string]*Repair{"web-0": {Version: versionOf(held), Steps: 1}}
+		},
+	} {
+		goal, world := hungGoal(), hungWorld(repairNow, time.Hour)
+		change(&goal, &world)
+		actions, _, err := repairCopy(goal, world)
+		var gaveUp *GaveUp
+		if len(actions) != 0 || !errors.As(err, &gaveUp) || len(Escalated(goal, world)) != 1 {
+			t.Errorf("%s: %v, %v, %v", name, actions, err, Escalated(goal, world))
+		}
 	}
 }
 
