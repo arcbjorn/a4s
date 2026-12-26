@@ -122,6 +122,8 @@ One attempt at a step is started at most once. It is in the journal (`--init-jou
 - When a start fails and there is certainly no process, the entry is taken back.
 - What an earlier attempt left is deleted before the next one is made, so that its exit code is
   not taken for the new one's.
+- A step runs beside the other actions of the node. Starting one, and looking at one, wait for
+  each other.
 - The supervisor ends a step that takes longer than its `timeout_seconds`, also without the server.
 - The supervisor never starts a step. After a reboot it starts the containers of an allocation that
   had come that far, and nothing else.
@@ -460,11 +462,12 @@ ends, waiting up to 1 second at first and never more than 30. A refused enrollme
 as well, since it is corrected on the server. Workloads and their supervision do
 not depend on the session.
 
-The node proves possession of `--identity-key` during enrollment. Use
-`--require-encryption` and a protected network path. The server does not
-prove possession of a controller key during enrollment. Each action is
-verified against the controller keys in `--keyset` or the single key
-configured with `--key-id` and `--public-key`.
+The server proves possession of a controller key during enrollment, and the node
+of `--identity-key`. The controller keys the node trusts are those in `--keyset`,
+or the single one of `--key-id` and `--public-key`. Each action is verified against
+them as well. The latest controller epoch the node has served is kept in
+`--controller-state`, and earlier ones are refused. See
+[controller epochs](control-protocol.md#controller-epochs).
 
 With `--server` empty, the node reads `SignedAction` JSON values from standard
 input and writes one `DispatchResult` per input to standard output. That harness
