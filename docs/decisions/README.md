@@ -11,7 +11,8 @@ explain why a decision exists, its cost, and when it should be revisited.
 | [0004](0004-transport-after-action-contract.md) | Accepted | Stabilize signed action semantics before transport |
 | [0005](0005-single-server-event-log-first.md) | Accepted | Prove single-server event recovery before consensus |
 | [0006](0006-replace-stateless-work-of-a-lost-node.md) | Accepted | Replace the stateless work of a lost node after five minutes |
-| [0007](0007-convert-goals-and-kubernetes-objects.md) | Accepted | Convert between goals and Kubernetes objects, in both directions |
+| [0007](0007-convert-goals-and-kubernetes-objects.md) | Accepted, extended by 0008 | Convert between goals and Kubernetes objects, in both directions |
+| [0008](0008-original-kubernetes-api-in-front.md) | Accepted | The original Kubernetes API in front of a4s, as an add-on |
 
 ## Status values
 
