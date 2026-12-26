@@ -89,6 +89,11 @@ func (w *Watcher) notice(object any) {
 	if typed := meta(object); typed == nil || ignored(typed) {
 		return
 	}
+	w.Notice()
+}
+
+// Notice says that something is different that the API does not know of.
+func (w *Watcher) Notice() {
 	select {
 	case w.Changed <- struct{}{}:
 	default:
