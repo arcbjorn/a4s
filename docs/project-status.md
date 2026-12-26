@@ -524,7 +524,8 @@ pair.
 - Build-time version, commit, and date stamping, with a release script
   producing checksummed binaries for four platforms.
 - CI runs `scripts/check-nftables.sh`, which sends real packets between containers'
-  worth of network namespaces on a real Linux kernel, with and without a policy.
+  worth of network namespaces on a real Linux kernel, with and without a policy, and past a
+  host firewall that denies by default.
 - Generic web-service example with an explicit public-route approval.
 
 ## Simulated in `a4s simulate`
