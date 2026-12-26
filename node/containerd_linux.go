@@ -244,7 +244,29 @@ func plainOpts(spec ContainerSpec) []oci.SpecOpts {
 		oci.WithMemoryLimit(uint64(spec.Resources.MemoryMB) * 1024 * 1024),
 		oci.WithCPUCFS(int64(spec.Resources.CPUMillis)*100, 100000),
 		oci.WithPidsLimit(256),
+		withOpenFiles,
 	}
+}
+
+// How many files a process may have open. These are the limits that systemd gives a
+// service. containerd's 1024 cannot be raised from inside, and a database that has a month
+// of data opens more than that. A program that can use them asks for the higher number
+// itself, as everything written in Go does. The lower one stays what it was for programs
+// that go through all numbers up to it.
+const (
+	openFiles    = 1024
+	maxOpenFiles = 524288
+)
+
+func withOpenFiles(_ context.Context, _ oci.Client, _ *containers.Container, spec *oci.Spec) error {
+	if spec.Process == nil {
+		spec.Process = &specs.Process{}
+	}
+	others := slices.DeleteFunc(slices.Clone(spec.Process.Rlimits), func(limit specs.POSIXRlimit) bool {
+		return limit.Type == "RLIMIT_NOFILE"
+	})
+	spec.Process.Rlimits = append(others, specs.POSIXRlimit{Type: "RLIMIT_NOFILE", Soft: openFiles, Hard: maxOpenFiles})
+	return nil
 }
 
 // groupOpts is what a container of an allocation with several says about itself.
