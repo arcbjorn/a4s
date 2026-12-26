@@ -125,6 +125,9 @@ stable version and no compatibility guarantee, so everything below is under
 
 - `scripts/install-beside.sh` installs a4s on one host that already runs containers, and
   `scripts/remove-beside.sh` takes it away again.
+- `a4s node --open-host-firewall` lets containers through a host firewall that denies by
+  default, such as ufw: to each other, to name servers, and to the internet. Private
+  networks and the host itself stay with the host's own rules. Off by default.
 - `a4s server --file` accepts an inventory without a goal. Goals can be submitted later.
 - A public certificate that was issued and could not be downloaded is asked for again.
   Caddy gives up on those. The node waits longer each time, because an authority issues
