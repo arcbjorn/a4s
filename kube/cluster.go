@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -42,6 +43,9 @@ type ImageFacts struct {
 	UID, GID int64
 }
 
+// ErrWaiting is for what is not known yet and will be, without anybody doing something.
+var ErrWaiting = errors.New("it is not known yet")
+
 // AppGoal is what became of one workload.
 type AppGoal struct {
 	Object *Object
@@ -52,6 +56,9 @@ type AppGoal struct {
 	// password. History keeps goals for good, so they belong into a secret: InlineSecret,
 	// which the goal names already and whose version is still to be filled in.
 	Inline map[string]string
+	// Waiting says that what is missing may come by itself: an answer of a registry, or a
+	// ConfigMap that was applied after the workload.
+	Waiting bool
 	// Findings are about the workload and everything it is made from.
 	Findings []Finding
 }
@@ -74,7 +81,7 @@ func ClusterGoals(objects []*Object, options Options) []AppGoal {
 	made := convert(objects, options, known{}, report)
 	apps := make([]AppGoal, 0, len(made.apps))
 	for _, a := range made.apps {
-		app := AppGoal{Object: a.object, Goal: a.goal, Stopped: a.stopped, Inline: a.inline}
+		app := AppGoal{Object: a.object, Goal: a.goal, Stopped: a.stopped, Waiting: a.waiting, Inline: a.inline}
 		app.Goal.Kubernetes = &control.KubernetesForm{Namespace: a.namespace(), Live: true}
 		if policy := app.Goal.Workload.Policy; policy != nil {
 			// As the server writes it, so that a goal can be compared with the one it has.
