@@ -31,6 +31,9 @@ type Goal struct {
 	Update *ImageUpdate `json:"update,omitempty"`
 	// Updated is what that has led to. The server keeps it.
 	Updated *UpdateState `json:"updated,omitempty"`
+	// Kubernetes is where this goal stands in Kubernetes, if it does, and what was said
+	// there that it cannot say itself. Nothing is decided by it. See KubernetesForm.
+	Kubernetes *KubernetesForm `json:"kubernetes,omitempty"`
 	// AcceptedAt is since when this goal's schedule applies. The server fills it
 	// in from its history, and it is no part of the document: without it nothing
 	// says which scheduled times were missed and which came before the goal.
