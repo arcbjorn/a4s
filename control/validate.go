@@ -22,10 +22,18 @@ func (s *Scenario) NormalizeAndValidate() error {
 	if strings.TrimSpace(s.Goal.Objective) == "" {
 		return fmt.Errorf("goal objective is required")
 	}
-	w := s.Goal.Workload
-	if !namePattern.MatchString(w.Name) {
+	if !namePattern.MatchString(s.Goal.Workload.Name) {
 		return fmt.Errorf("workload name must be lowercase DNS-style text")
 	}
+	if err := validateForms(s.Goal.Workload); err != nil {
+		return err
+	}
+	if err := validateGroup(s.Goal.Workload); err != nil {
+		return err
+	}
+	// The rest is asked of both forms alike. The goal itself stays as it was written.
+	effective := s.Goal.Effective()
+	w := effective.Workload
 	if !digestPattern.MatchString(w.Image) {
 		return fmt.Errorf("workload image must be pinned by sha256 digest")
 	}
@@ -36,7 +44,7 @@ func (s *Scenario) NormalizeAndValidate() error {
 	// outbound through granted tools. A scheduled job usually serves nothing
 	// either. Requiring a listening port would force both to expose a surface
 	// they do not need.
-	if (w.Runtime == nil && w.Schedule == nil) || w.Port != 0 {
+	if (w.Runtime == nil && w.Schedule == nil && !w.Grouped()) || w.Port != 0 {
 		if w.Port < 1 || w.Port > 65535 {
 			return fmt.Errorf("workload port must be between 1 and 65535")
 		}
@@ -62,22 +70,25 @@ func (s *Scenario) NormalizeAndValidate() error {
 	if err := validateNodeLoss(w); err != nil {
 		return err
 	}
-	if err := validateCanary(s.Goal); err != nil {
+	if err := validateReplace(w); err != nil {
 		return err
 	}
-	if err := validateUpdate(s.Goal); err != nil {
+	if err := validateCanary(effective); err != nil {
 		return err
 	}
-	if err := validateJobRoute(s.Goal); err != nil {
+	if err := validateUpdate(effective); err != nil {
 		return err
 	}
-	if err := validateSpread(s.Goal, s.World); err != nil {
+	if err := validateJobRoute(effective); err != nil {
 		return err
 	}
-	if err := validateQueues(s.Goal, &s.World); err != nil {
+	if err := validateSpread(effective, s.World); err != nil {
 		return err
 	}
-	if err := validateSecrets(w.Secrets); err != nil {
+	if err := validateQueues(effective, &s.World); err != nil {
+		return err
+	}
+	if err := validateSecrets(w); err != nil {
 		return err
 	}
 	if err := validateLaunch(w.LaunchSpec); err != nil {
@@ -93,6 +104,9 @@ func (s *Scenario) NormalizeAndValidate() error {
 		return err
 	}
 	if s.Goal.Route != nil {
+		if w.Grouped() && w.Port == 0 {
+			return fmt.Errorf("a route leads to the first port of the first container, which has none")
+		}
 		if strings.TrimSpace(s.Goal.Route.Host) == "" {
 			return fmt.Errorf("route host is required")
 		}
@@ -215,10 +229,13 @@ func (w *World) normalize() {
 // Expiry is checked against the world's own observation time rather than the
 // wall clock, so authorization is evaluated deterministically against the same
 // snapshot every other policy check reads.
-func hasApproval(world World, goalID, scope string) bool {
+//
+// It has to be for this version of the goal. An approval is somebody's judgement of what
+// they saw, and it must not carry over to whatever the goal says next.
+func hasApproval(world World, goal Goal, scope string) bool {
 	now := world.Now()
 	for _, approval := range world.Approvals {
-		if approval.GoalID == goalID && approval.Scope == scope && approval.Valid(now) {
+		if approval.covers(goal) && approval.Scope == scope && approval.Valid(now) {
 			return true
 		}
 	}
@@ -239,18 +256,26 @@ const maxSecretVersionLength = 64
 // The struct has no field for a value, so this guards the remaining risk: an
 // operator encoding material into a name, a version, or a mount path, any of
 // which are recorded in the durable log.
-func validateSecrets(refs []SecretRef) error {
+//
+// A workload with containers names each secret once and says in its containers where that
+// goes, which validateGroup has checked.
+func validateSecrets(w WorkloadSpec) error {
+	refs := w.Secrets
 	seenNames := make(map[string]bool, len(refs))
 	seenPaths := make(map[string]bool, len(refs))
 	for _, ref := range refs {
-		if err := validateSecretRef(ref); err != nil {
+		check := validateSecretRef
+		if w.Grouped() {
+			check = validateSecretName
+		}
+		if err := check(ref); err != nil {
 			return err
 		}
 		if seenNames[ref.Name] {
 			return fmt.Errorf("secret %q is referenced twice", ref.Name)
 		}
 		seenNames[ref.Name] = true
-		if len(ref.Env) > 0 {
+		if len(ref.Env) > 0 || w.Grouped() {
 			continue
 		}
 		if !strings.HasPrefix(ref.MountPath, "/") {
@@ -271,11 +296,16 @@ func validateSecrets(refs []SecretRef) error {
 
 // validateSecretRef enforces what a reference says about the material, wherever that goes.
 func validateSecretRef(ref SecretRef) error {
-	if !secretNamePattern.MatchString(ref.Name) {
-		return fmt.Errorf("secret name %q must be a short lowercase handle", ref.Name)
-	}
 	if err := validateSecretFile(ref); err != nil {
 		return err
+	}
+	return validateSecretName(ref)
+}
+
+// validateSecretName enforces what every reference has, whatever is taken from the secret.
+func validateSecretName(ref SecretRef) error {
+	if !secretNamePattern.MatchString(ref.Name) {
+		return fmt.Errorf("secret name %q must be a short lowercase handle", ref.Name)
 	}
 	if ref.Version == "" || len(ref.Version) > maxSecretVersionLength && !IsSecretFile(ref.Version) {
 		return fmt.Errorf("secret %q needs a version of at most %d characters",
@@ -308,7 +338,10 @@ func validateVolumes(w WorkloadSpec) error {
 		if !namePattern.MatchString(ref.Name) {
 			return fmt.Errorf("volume name %q must be lowercase DNS-style text", ref.Name)
 		}
-		if !strings.HasPrefix(ref.MountPath, "/") {
+		if err := validateReaders(ref); err != nil {
+			return err
+		}
+		if !w.Grouped() && !strings.HasPrefix(ref.MountPath, "/") {
 			return fmt.Errorf("volume %q mount path must be absolute", ref.Name)
 		}
 		if strings.Contains(ref.MountPath, "..") {
@@ -317,17 +350,38 @@ func validateVolumes(w WorkloadSpec) error {
 		if seenNames[ref.Name] {
 			return fmt.Errorf("volume %q is referenced twice", ref.Name)
 		}
-		if seenPaths[ref.MountPath] {
+		if !w.Grouped() && seenPaths[ref.MountPath] {
 			return fmt.Errorf("two volumes share mount path %q", ref.MountPath)
 		}
 		if ref.Shared && !ref.ReadOnly {
 			return fmt.Errorf("volume %q is shared, so it has to be read_only: only its owner writes it", ref.Name)
 		}
-		if ref.Shared && w.Schedule == nil {
-			return fmt.Errorf("volume %q is shared, which is only for a workload with a schedule", ref.Name)
+		if ref.Shared && w.Schedule == nil && !w.Grouped() {
+			return fmt.Errorf("volume %q is shared, which is only for a workload with a schedule or with containers", ref.Name)
 		}
 		seenNames[ref.Name] = true
 		seenPaths[ref.MountPath] = true
+	}
+	return nil
+}
+
+// validateReaders checks who a workload lets read one of its volumes.
+func validateReaders(ref VolumeRef) error {
+	if len(ref.Readers) == 0 {
+		return nil
+	}
+	if ref.Shared {
+		return fmt.Errorf("volume %q belongs to another workload, which says who may read it", ref.Name)
+	}
+	if len(ref.Readers) > maxReaders {
+		return fmt.Errorf("volume %q has more than %d readers", ref.Name, maxReaders)
+	}
+	seen := make(map[string]bool, len(ref.Readers))
+	for _, reader := range ref.Readers {
+		if !namePattern.MatchString(reader) || seen[reader] {
+			return fmt.Errorf("volume %q reader %q must be the name of a workload, and named once", ref.Name, reader)
+		}
+		seen[reader] = true
 	}
 	return nil
 }
@@ -587,7 +641,7 @@ func validateNetworkPolicy(goal *Goal) error {
 	// What cannot be compiled later is refused now. The workload would start,
 	// and stay without the rules it was declared with.
 	for index, rule := range policy.Ingress {
-		if rule.Port == 0 && goal.Workload.Port == 0 {
+		if rule.Port == 0 && goal.Workload.effective().Port == 0 {
 			return fmt.Errorf("network policy: ingress rule %d names no port, and workload %q declares none",
 				index, goal.Workload.Name)
 		}
