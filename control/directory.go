@@ -97,6 +97,8 @@ type RouteSnapshot struct {
 	MaxBodyKB int `json:"max_body_kb,omitempty"`
 	// Aliases are more names that all of this counts for.
 	Aliases []string `json:"aliases,omitempty"`
+	// Expect is what the gateway's node asks for to find out whether the route answers.
+	Expect []RouteCheck `json:"expect,omitempty"`
 }
 
 // BuildRouteSnapshots resolves every route to the endpoints that serve it now and
@@ -147,6 +149,7 @@ func snapshotRoute(world World, ports map[string]int, goal *Goal, route Route) R
 	serving := world
 	if goal != nil && goal.Route != nil && goal.Route.Key() == route.Key() {
 		snapshot.Aliases, snapshot.MaxBodyKB = goal.Route.Aliases, goal.Route.MaxBodyKB
+		snapshot.Expect = goal.Route.Expect
 		snapshot.Block, snapshot.HSTS, snapshot.Login = goal.Route.Block, goal.Route.HSTS, goal.Route.Login
 	}
 	if goal != nil {
