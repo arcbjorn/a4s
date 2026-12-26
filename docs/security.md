@@ -636,6 +636,10 @@ mechanisms exercised in isolation from the remaining production checks.
 - Taking the `login` away from a public route needs a `public-route` approval.
 - Two goals can share a host with a `path`. The gateway compares the cleaned path, so `..` and
   escapes do not lead around the login of the rest.
+- Every request to the gateway is logged with the visitor's address. `Authorization` and
+  cookies are masked, and secrets that an app puts into its links are not.
+- Removing a goal takes a signed request like submitting one, and says in the event log who did
+  it. Copies with durable data need their approval all the same.
 - A visitor cannot claim an address: the gateway replaces `X-Real-IP` and `X-Forwarded-For`,
   except on connections from `--gateway-trusted-proxies`.
 - The kernel works out which run of a job is due, and under what terms.
