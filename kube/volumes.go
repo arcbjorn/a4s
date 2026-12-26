@@ -156,6 +156,8 @@ type podVolume struct {
 	secret   *corev1.SecretVolumeSource
 	empty    *corev1.EmptyDirVolumeSource
 	host     *corev1.HostPathVolumeSource
+	// projected is a volume that is put together from several.
+	projected *corev1.ProjectedVolumeSource
 }
 
 // unread refuses what nobody asks a source of a volume for, whether it is mounted or not.
@@ -182,6 +184,24 @@ func (v *podVolume) unread(on subject) {
 		take(&rest.Optional)
 		items(rest.Items)
 		leftovers(rest, v.path+".secret", on)
+	}
+	if v.projected != nil {
+		rest := v.projected.DeepCopy()
+		take(&rest.DefaultMode)
+		for index := range rest.Sources {
+			source := &rest.Sources[index]
+			if source.ConfigMap != nil {
+				take(&source.ConfigMap.Name)
+				take(&source.ConfigMap.Optional)
+				items(source.ConfigMap.Items)
+			}
+			if source.Secret != nil {
+				take(&source.Secret.Name)
+				take(&source.Secret.Optional)
+				items(source.Secret.Items)
+			}
+		}
+		leftovers(rest, v.path+".projected", on)
 	}
 	if v.empty != nil {
 		rest := v.empty.DeepCopy()
@@ -219,11 +239,13 @@ func (i *importer) podVolumes(a *app, volumes []corev1.Volume, security podSecur
 			made.empty = take(&volume.EmptyDir)
 		case volume.HostPath != nil:
 			made.host = take(&volume.HostPath)
+		case volume.Projected != nil:
+			made.projected = take(&volume.Projected)
 		default:
 			known = false
 		}
 		if !known {
-			a.on.refuse(made.path, "a4s mounts claims, ConfigMaps, Secrets, emptyDir and hostPath, and nothing else")
+			a.on.refuse(made.path, "a4s mounts claims, ConfigMaps, Secrets, projected volumes of these, emptyDir and hostPath, and nothing else")
 			continue
 		}
 		leftovers(&volume, made.path, a.on)
@@ -268,6 +290,20 @@ func (v *podVolumes) mounts(a *app, container string, mounts []corev1.VolumeMoun
 			a.on.refuse(where+".name", "there is no volume %q", name)
 		case volume.claim != "":
 			converted = append(converted, v.durable(a, where, volume, target, readOnly, part))
+		case part == "" && (volume.projected != nil || v.importer.options.Cluster != nil && (volume.config != nil || volume.secret != nil)):
+			converted = append(converted, v.directory(a, volume, target)...)
+		case volume.projected != nil:
+			files := v.directory(a, volume, target)
+			if len(files) == 0 {
+				continue
+			}
+			at := slices.IndexFunc(files[0].Files, func(file control.MountedFile) bool { return file.Name == path.Clean(part) })
+			if at < 0 {
+				a.on.refuse(where+".subPath", "there is no file %q in the volume", part)
+				continue
+			}
+			file := files[0].Files[at]
+			converted = append(converted, control.ContainerMount{Config: file.Config, Secret: file.Secret, Key: file.Key, Path: target, Executable: file.Executable})
 		case volume.config != nil:
 			converted = append(converted, v.config(a, where, volume, target, part)...)
 		case volume.secret != nil:
@@ -391,6 +427,91 @@ func (a *app) modes(where string, standard *int32, items []corev1.KeyToPath) {
 	}
 }
 
+// directory is a volume of files as Kubernetes shows it: a directory with these and no others.
+func (v *podVolumes) directory(a *app, volume *podVolume, target string) []control.ContainerMount {
+	var sources []corev1.VolumeProjection
+	standard := (*int32)(nil)
+	switch {
+	case volume.projected != nil:
+		sources, standard = volume.projected.Sources, volume.projected.DefaultMode
+	case volume.config != nil:
+		standard = volume.config.DefaultMode
+		sources = []corev1.VolumeProjection{{ConfigMap: &corev1.ConfigMapProjection{LocalObjectReference: volume.config.LocalObjectReference, Items: volume.config.Items, Optional: volume.config.Optional}}}
+	default:
+		standard = volume.secret.DefaultMode
+		sources = []corev1.VolumeProjection{{Secret: &corev1.SecretProjection{
+			LocalObjectReference: corev1.LocalObjectReference{Name: volume.secret.SecretName}, Items: volume.secret.Items, Optional: volume.secret.Optional}}}
+	}
+	mount := control.ContainerMount{Path: target}
+	add := func(file control.MountedFile) {
+		// Of two sources with the same file the later one counts.
+		mount.Files = slices.DeleteFunc(mount.Files, func(other control.MountedFile) bool { return other.Name == file.Name })
+		mount.Files = append(mount.Files, file)
+	}
+	for index, source := range sources {
+		where := volume.path
+		if volume.projected != nil {
+			where = fmt.Sprintf("%s.projected.sources[%d]", volume.path, index)
+		}
+		if from := source.ConfigMap; from != nil {
+			data, found := v.importer.configMap(a, where+".configMap", from.Name, from.Optional)
+			if !found {
+				continue
+			}
+			a.modes(where+".configMap", standard, from.Items)
+			for _, each := range files(sortedKeys(data), from.Items) {
+				content, there := data[each.key]
+				if !there {
+					a.on.refuse(where+".configMap.items", "ConfigMap %s has no entry %q", from.Name, each.key)
+					continue
+				}
+				add(control.MountedFile{Name: path.Clean(each.path), Config: v.held(a, from.Name, each.key, content, runs(standard, from.Items, each.key))})
+			}
+		}
+		if from := source.Secret; from != nil {
+			keys, known := v.importer.secretKeys(a, from.Name)
+			if !known && len(from.Items) == 0 {
+				if from.Optional != nil && *from.Optional {
+					continue
+				}
+				a.waiting = true
+				a.on.refuse(where+".secret", "the entries of Secret %s are not known, and each becomes a file; give the Secret as well "+
+					"(its values are not read), or name the files under items", from.Name)
+				continue
+			}
+			a.modes(where+".secret", standard, from.Items)
+			for _, each := range files(keys, from.Items) {
+				if known && !slices.Contains(keys, each.key) {
+					a.on.refuse(where+".secret.items", "Secret %s has no entry %q", from.Name, each.key)
+					continue
+				}
+				v.importer.secret(a, from.Name)
+				add(control.MountedFile{Name: path.Clean(each.path), Secret: from.Name, Key: each.key, Executable: runs(standard, from.Items, each.key)})
+			}
+		}
+	}
+	if len(mount.Files) == 0 {
+		a.on.change(volume.path, "it has no files, so it is not mounted")
+		return nil
+	}
+	return []control.ContainerMount{mount}
+}
+
+// held returns the name of the config that has one entry of a ConfigMap.
+func (v *podVolumes) held(a *app, configMap, key, content string, runs bool) string {
+	object := v.importer.find("ConfigMap", a.namespace(), configMap)
+	name := v.configName(object, key)
+	if _, known := a.configs[name]; !known {
+		a.configs[name] = configKey{object, key}
+		v.configs = append(v.configs, control.Config{Name: name, Content: content})
+	}
+	if runs {
+		at := slices.IndexFunc(v.configs, func(config control.Config) bool { return config.Name == name })
+		v.configs[at].Executable = true
+	}
+	return name
+}
+
 func (v *podVolumes) config(a *app, where string, volume *podVolume, target, part string) []control.ContainerMount {
 	source := volume.config
 	data, found := v.importer.configMap(a, volume.path+".configMap", source.Name, source.Optional)
@@ -398,7 +519,6 @@ func (v *podVolumes) config(a *app, where string, volume *podVolume, target, par
 		return nil
 	}
 	a.modes(volume.path+".configMap.defaultMode", source.DefaultMode, source.Items)
-	object := v.importer.find("ConfigMap", a.namespace(), source.Name)
 	var mounts []control.ContainerMount
 	for _, each := range place(a, where, target, part, files(sortedKeys(data), source.Items)) {
 		content, there := data[each.key]
@@ -406,15 +526,7 @@ func (v *podVolumes) config(a *app, where string, volume *podVolume, target, par
 			a.on.refuse(volume.path+".configMap.items", "ConfigMap %s has no entry %q", source.Name, each.key)
 			continue
 		}
-		name := v.configName(object, each.key)
-		if _, known := a.configs[name]; !known {
-			a.configs[name] = configKey{object, each.key}
-			v.configs = append(v.configs, control.Config{Name: name, Content: content})
-		}
-		if runs(source.DefaultMode, source.Items, each.key) {
-			at := slices.IndexFunc(v.configs, func(config control.Config) bool { return config.Name == name })
-			v.configs[at].Executable = true
-		}
+		name := v.held(a, source.Name, each.key, content, runs(source.DefaultMode, source.Items, each.key))
 		mounts = append(mounts, control.ContainerMount{Config: name, Path: each.path})
 	}
 	return mounts
