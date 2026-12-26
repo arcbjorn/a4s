@@ -460,3 +460,38 @@ func TestProbeCountsBeforeItBelieves(t *testing.T) {
 		t.Fatal("a probe without counts is believed at once")
 	}
 }
+
+// A job in a container is started once, whoever asks how often, and knows its run.
+func TestJobInAContainerRunsOnce(t *testing.T) {
+	runtime, backend, entry := groupRuntime(t)
+	entry.Group.Containers, entry.Group.Init = entry.Group.Containers[:1], nil
+	entry.Job, entry.Generation = true, "20260701T130000Z"
+	desired, err := OpenDesiredState(filepath.Join(t.TempDir(), "desired.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := desired.Record(entry); err != nil {
+		t.Fatal(err)
+	}
+	runtime.Record = desired.Get
+	jobs := NewJobs(runtime, desired)
+	for range 2 {
+		if _, err := jobs.Start(t.Context(), runtime, entry.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if exit, _, err := jobs.Settle(t.Context(), entry.ID); exit != nil || err != nil {
+		t.Fatalf("it runs and has ended: %+v, %v", exit, err)
+	}
+	if env := backend.specs["app-0.api"].Env; !slices.Contains(env, "A4S_JOB_GENERATION=20260701T130000Z") {
+		t.Errorf("it does not know its run: %q", env)
+	}
+	backend.ends("app-0.api", 3)
+	exit, _, err := jobs.Settle(t.Context(), entry.ID)
+	if err != nil || exit == nil || exit.Code != 3 {
+		t.Fatalf("it ended with %+v, %v", exit, err)
+	}
+	if _, err := jobs.Start(t.Context(), runtime, entry.ID); err != nil || len(backend.started) != 1 {
+		t.Fatalf("started %q, %v", backend.started, err)
+	}
+}
