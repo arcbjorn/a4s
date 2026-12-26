@@ -114,6 +114,22 @@ func newRepository(t *testing.T, git *gitcmd.Runner, remote string,
 	return NewRepository(git, source, "goals", submitter)
 }
 
+// The wanted release of a4s lies beside the goals and is not one of them.
+func TestSyncReadsTheWantedRelease(t *testing.T) {
+	git, remote := upstream(t, map[string]string{"goals/web.json": goalJSON("web", 1), "release/one.json": "{}\n"})
+	for file, want := range map[string]string{"release/one.json": "{}\n", "release/two.json": "", "release": ""} {
+		repository := newRepository(t, git, remote, &recordingSubmitter{})
+		repository.Release = file
+		result, err := repository.Sync(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(result.Release) != want || (result.Release == nil) != (want == "") || len(result.Goals) != 1 {
+			t.Errorf("%s: %q, goals %v", file, result.Release, result.Goals)
+		}
+	}
+}
+
 // The headline case: goals in a repository reach the control plane's admission
 // path.
 func TestSyncSubmitsGoalsFromRepository(t *testing.T) {
