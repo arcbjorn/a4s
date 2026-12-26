@@ -676,7 +676,7 @@ func (e *Engine) refreshRoute(goal Goal) error {
 	if goal.Route == nil {
 		return nil
 	}
-	check := Check{Kind: CheckRouteReachable, Target: goal.Route.Host, Want: "true"}
+	check := Check{Kind: CheckRouteReachable, Target: goal.Route.Key(), Want: "true"}
 	for _, prober := range e.Probers {
 		before := e.observedWorld()
 		route := before.Routes[check.Target]
