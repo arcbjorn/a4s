@@ -98,6 +98,16 @@ func ObserveLaunch(observed map[string]string, action Action) {
 		observed["launch"] = action.Launch.Fingerprint()
 	}
 	observeJobTerms(observed, action.Job)
+	if action.UID != "" {
+		observed["uid"] = action.UID
+	}
+	if action.Digest != "" {
+		observed["digest"] = action.Digest
+	}
+	if action.Group != nil {
+		images := WorkloadSpec{ContainerGroup: *action.Group}.images()
+		observed["images"] = strings.Join(slices.DeleteFunc(images, func(image string) bool { return image == action.Image }), "\n")
+	}
 }
 
 // Bounds on what one goal may carry. A launch spec travels in a signed
@@ -246,7 +256,12 @@ func plainText(value string) error {
 // validateMountPaths refuses two things mounted at one path. Each list already
 // refuses its own duplicates; across lists one mount would silently hide the
 // other.
+//
+// A workload with containers has paths in each of them, which validateGroup has checked.
 func validateMountPaths(w WorkloadSpec) error {
+	if w.Grouped() {
+		return nil
+	}
 	owner := make(map[string]string)
 	claim := func(name, what string) error {
 		name = path.Clean(name)
