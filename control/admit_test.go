@@ -23,7 +23,7 @@ func TestEveryGrantedActionHasAnEvidenceRule(t *testing.T) {
 func TestNoActionMayReportAuthority(t *testing.T) {
 	authority := []string{
 		EvidenceApprovalGranted, EvidenceApprovalRevoked, EvidenceDiagnosisRecorded,
-		EvidenceNodeReachable, EvidenceNodeUnreachable,
+		EvidenceNodeReachable, EvidenceNodeUnreachable, EvidenceGoalStatus,
 	}
 	for kind, rule := range actionEvidence {
 		action := Action{Kind: kind, Target: "t", Node: "n", Image: "i", Volume: &VolumeRef{Name: "v"}}
