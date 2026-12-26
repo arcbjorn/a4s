@@ -250,10 +250,21 @@ the failed image. Updating the goal to the known-good image ends the rollback.
 - Nothing changes without `--open-host-firewall`. Before you add it, look at the goals
   without a network `policy`: with it, their containers get out to the internet.
 - It works for the containers that run already. `--dns` is different: a container knows the
-  resolver of its node only if it was built with that option, so replace the copies after
-  adding it.
+  name server of its node only if it was built with that option, so replace the copies after
+  adding it. See the next section for the ones built by an older version.
 - To take the rules away, start the node once without the option, and before you go back to
   an older build, which does not know them. A reboot removes them too.
+
+## Nodes with `--dns`
+
+- Containers built from now on are given the node as their only name server. It has to be
+  reachable from them: where the host's firewall denies by default, use
+  `--open-host-firewall` or a rule of your own for port 53, UDP and TCP.
+- Containers that run already keep the list they were built with, and it keeps working. In
+  Alpine images service names fail now and then until the copy is replaced.
+- **Before you go back to an older build, or take `--dns` away, plan to replace every copy
+  built since.** An older node refuses names outside a4s, and those copies have nobody else
+  to ask.
 
 ## Rolling back a4s itself
 
