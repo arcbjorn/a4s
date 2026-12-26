@@ -6,6 +6,14 @@ stable version and no compatibility guarantee, so everything below is under
 
 ## Unreleased
 
+### Limits of containers
+
+- A process may raise its open files to 524288. It was held at 1024, which stops a database with
+  many files.
+- `configs` hold up to 192 KiB together.
+- The node can make a volume whose files keep their group (`"mode": "2770"`). Its unit forbade it:
+  take `RestrictSUIDSGID` out of `a4s-node.service`.
+
 ### Restarts of the host
 
 - The node reports `a4s_node_reboot_required`, since no container can see it.
