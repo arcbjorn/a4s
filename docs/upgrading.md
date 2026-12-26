@@ -231,6 +231,16 @@ the failed image. Updating the goal to the known-good image ends the rollback.
   right before the first goal with `hsts`. An older node refuses the route, and an older build
   refuses the whole log with `invalid hash` once it holds such a goal.
 
+## Jobs with volumes, and `user`
+
+- Update every node first, then a standby, then the server, and take a [backup](#before-upgrading)
+  right before the first goal that uses a volume in a job, `shared` or `user`. An older node
+  refuses the plan, and an older build refuses the whole log with `invalid hash` once it holds
+  such a goal.
+- From the next time a container is built, its volumes belong to the user its process runs as.
+  Files in them that belong to somebody else than the directory does keep their owner. Nothing
+  changes for a process that runs as root, or that has its volume already.
+
 ## Rolling back a4s itself
 
 If a new a4s build misbehaves:
