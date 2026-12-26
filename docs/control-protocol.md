@@ -1320,7 +1320,8 @@ Kernel rules:
   [uid](#copies).
 
 The evidence is `allocation.restarted`. After three times that the node could not carry it out,
-it is not tried any more, and the goal says why. It counts as a repair and as a disruption, and takes
+it is not tried any more until the copy has served again or the goal is changed, and the goal
+says why. An action that never reached the node does not count. It counts as a repair and as a disruption, and takes
 back what was known about the readiness of the process before. If the node stops the process and
 cannot start it, its supervisor does so with the next pass.
 
