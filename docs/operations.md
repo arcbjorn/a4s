@@ -1,15 +1,8 @@
-# Operations and disposable-node runbook
+# Operations
 
-This runbook covers the current vertical slice. It is not a production install
-guide. The only authorized target is a disposable Linux host or VM whose
-containerd namespace and test workloads can be safely inspected and discarded.
-
-Earlier revisions ran against live containerd. The
-[architecture verification](architecture-verification.md) found missing
-mounts and network settings at first launch, incomplete task restart and
-misleading route evidence. Test only with synthetic data. Inspect the
-running task and exercise the service from a client before trusting a
-successful status.
+How to install, run, observe and repair a4s. It is alpha software: begin on a Linux host
+or VM that you can lose, with data that you can lose, and read
+[project status](project-status.md) before going further.
 
 ## Approving rollback
 
