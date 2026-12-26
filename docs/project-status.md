@@ -60,6 +60,15 @@ See [production wiring](architecture-verification.md#5-separate-available-action
 
 - `a4s.io/v1alpha1` goal and observed-world types.
 - Scenario normalization and strict JSON decoding.
+- Workloads of several containers, each with its own command, variables, user, limits and
+  mounts, on shared volumes and one address, with configs, memory as scratch space and
+  directories of the node. Fields that nothing carries out yet are refused by name.
+- Init steps before a start, each attempt written down on both sides before it is made.
+  One that may not be repeated and did not end well waits for an operator.
+- Generations of a goal, and approvals that are for one of them.
+- A uid for every copy, in every action and answer about it.
+- Conditions of a goal, recorded when they change.
+- Grants for single workloads in a file of the server, and a ceiling on every node.
 - Deterministic placement and network agents.
 - Agent identity checked against the authenticated descriptor supplied to the
   kernel.
@@ -585,7 +594,8 @@ The following defects remain open after December maintenance. See the
   not taken or verified on their own. Back up with a
   [job](operations.md#backing-up-the-data-of-an-app) instead.
 - A workload with a volume is updated only with a `destroy-stateful` approval,
-  although an update destroys no data. It cannot be moved to another node.
+  although an update destroys no data, unless the server's workload policy says
+  otherwise for it. It cannot be moved to another node.
 - A replica that is recorded as running and keeps measuring unready is not
   replaced. That includes one whose stop was carried out but whose answer was
   lost, if the goal is changed back before the stop is tried again.
@@ -624,8 +634,8 @@ The following defects remain open after December maintenance. See the
   goals are driven one at a time. A node that hangs during a bulk operation
   such as an image pull delays every goal until that operation's limit of 35
   minutes.
-- Copied trees (snapshots, restores, backups) are not fsynced, backup fetches
-  are not staged, and the copy follows symlinks swapped in after the check.
+- Backup fetches are not staged, and copying a tree (a snapshot, a restore, a backup)
+  follows symlinks swapped in after the check.
 - Agent runtime state is not durable across a node restart.
 - Snapshot ids and action targets are not validated on the node before they are
   used in paths. Control constrains them, so this is defense in depth.
@@ -700,6 +710,33 @@ cross-package behavior against the K3s replacement criteria. Against `acd6926`,
 tag, and CI runs it as a step of its own.
 The checks use temporary files, in-process executors, and test doubles for
 privileged host operations.
+
+## Containers, init steps, and goal identity
+
+**None of this has been run.** It was written on 2026-12-26 against `8b34d68`. It compiles, its
+tests are type-checked with `go vet`, and neither they nor the tests from before have been run
+with it. Nothing of it was tried with a real containerd. Before it is merged, these need a look
+on a disposable Linux machine:
+
+- capabilities for a process that is not root, `NET_BIND_SERVICE` first
+- scratch and `/dev/shm` sizes against the memory limit
+- a read-only root with mounts at paths that the image does not have
+- the state of containers and steps after a reboot in the middle of a migration
+- a server that is started from a backup which is older than the last update of a running app
+- a volume that was filled before a4s had it, whose files belong to somebody else than its `owner`
+
+What is left out on purpose, or because a4s does it another way since the design was written:
+
+- `pull_secrets`. The login for a registry belongs to the node (`--registry-logins`).
+- Importing files of sops. Nodes open them themselves.
+- A grant for secrets as variables. They have been possible without one in the short form.
+- Refusing a workload in the short form whose image runs as root.
+- An inventory of a node after the server's history was restored. What the server remembers wrongly
+  shows with the first probe, and the node takes a running copy over or makes room, see
+  [copies](control-protocol.md#copies). A restored history with an old goal in it brings that old
+  version back for workloads without volumes, until the current goal is submitted.
+
+The epoch in the uid of a copy is empty until something sets `Engine.Epoch`.
 
 ## Verification results
 
