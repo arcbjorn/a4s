@@ -826,6 +826,7 @@ address as `METRICS`.
 | `a4s_allocation_oom_kills{allocation}` | How many processes the kernel ended because of that limit |
 | `a4s_allocation_restarts{allocation}` | How often the node has started it again by itself |
 | `a4s_node_build_info{version}` | Always 1 |
+| `a4s_node_reboot_required` | 1 while the host waits for a restart, on Debian and Ubuntu. a4s never restarts a host |
 
 The counts of `a4s status` are there too. The reason why a goal is not met is not: it can name
 things that a reader of metrics should not see. `a4s diagnose --event-log PATH --goal ID` gives it.
