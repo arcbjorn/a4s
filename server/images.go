@@ -79,6 +79,8 @@ func (s *Server) followedGoal(goalID string) (control.Goal, *followed, bool) {
 // JudgeImage looks at an image that is on trial after its goal was driven, and is given
 // how that ended. It keeps the image or goes back, and returns what it did, if anything.
 func (s *Server) JudgeImage(goalID string, outcome error) (*ImageChange, error) {
+	s.following.Lock()
+	defer s.following.Unlock()
 	goal, state, ok := s.followedGoal(goalID)
 	var changed *control.GoalChanged
 	if !ok || !goal.OnTrial() || errors.As(outcome, &changed) {
@@ -103,7 +105,10 @@ func (s *Server) JudgeImage(goalID string, outcome error) (*ImageChange, error) 
 // and puts a new image on trial. It is called after every pass over the goals, with how
 // that ended for each, and asks about one goal at a time: a registry that does not answer
 // must not keep the goals from being driven. It returns which one that was, if any.
+// Goals may be driven and judged while the registry is asked.
 func (s *Server) FollowImage(outcomes map[string]error, lookup ImageLookup, every time.Duration) (string, *ImageChange, error) {
+	s.following.Lock()
+	defer s.following.Unlock()
 	var goal control.Goal
 	var state *followed
 	now := time.Now()
@@ -122,10 +127,13 @@ func (s *Server) FollowImage(outcomes map[string]error, lookup ImageLookup, ever
 	if node == "" {
 		return goal.ID, nil, fmt.Errorf("no node can be asked what the registry has")
 	}
+	s.following.Unlock()
 	found, err := lookup.LookupImage(node, goal)
+	s.following.Lock()
 	if err != nil {
 		return goal.ID, nil, err
 	}
+	world = s.View()
 	next, err := goal.Updating(found, now)
 	if err != nil {
 		return goal.ID, nil, err
@@ -187,6 +195,8 @@ type ImageState struct {
 
 // ImageStates returns that for every goal that follows a registry.
 func (s *Server) ImageStates() map[string]ImageState {
+	s.following.Lock()
+	defer s.following.Unlock()
 	world := s.View()
 	states := make(map[string]ImageState)
 	for _, candidate := range s.Goals() {
