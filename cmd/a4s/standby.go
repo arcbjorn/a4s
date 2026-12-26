@@ -186,17 +186,17 @@ func syncStandby(logger *slog.Logger, client *operatorClient, trusted map[string
 	applied := 0
 	for {
 		head := follower.Head()
-		answer, err := client.ask(http.MethodGet,
+		answer, err := client.Ask(http.MethodGet,
 			fmt.Sprintf("/v1/records?after=%d&limit=%d", head.Sequence, server.MaxRecordBatch), nil)
 		if err != nil {
 			return err
 		}
 		var records []eventlog.Record
-		if err := json.Unmarshal(answer.body, &records); err != nil {
+		if err := json.Unmarshal(answer.Body, &records); err != nil {
 			return fmt.Errorf("decode records: %w", err)
 		}
 		if trusted != nil {
-			if err := server.VerifyHead(answer.header.Get(server.HeadHeader), answer.nonce, trusted, head, records); err != nil {
+			if err := server.VerifyHead(answer.Header.Get(server.HeadHeader), answer.Nonce, trusted, head, records); err != nil {
 				return fmt.Errorf("history after %d: %w", head.Sequence, err)
 			}
 		}
