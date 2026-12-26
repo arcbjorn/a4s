@@ -365,7 +365,7 @@ func place(a *app, where, target, part string, listed []file) []file {
 	return nil
 }
 
-// runs reports whether one entry of a ConfigMap is a file that can be started.
+// runs reports whether one entry of a ConfigMap or a Secret is a file that can be started.
 func runs(standard *int32, items []corev1.KeyToPath, key string) bool {
 	mode := standard
 	for _, item := range items {
@@ -376,7 +376,7 @@ func runs(standard *int32, items []corev1.KeyToPath, key string) bool {
 	return mode != nil && *mode&0o111 != 0
 }
 
-func (a *app) modes(where string, standard *int32, items []corev1.KeyToPath, programs bool) {
+func (a *app) modes(where string, standard *int32, items []corev1.KeyToPath) {
 	modes := []*int32{standard}
 	for _, item := range items {
 		modes = append(modes, item.Mode)
@@ -385,9 +385,7 @@ func (a *app) modes(where string, standard *int32, items []corev1.KeyToPath, pro
 		if mode == nil {
 			continue
 		}
-		if *mode&0o111 != 0 && !programs {
-			a.on.refuse(where, "a4s writes secrets as files that can be read and not run (0444); name the interpreter in the command, or put the file into the image")
-		} else if *mode&0o044 != 0o044 {
+		if *mode&0o044 != 0o044 {
 			a.on.change(where, "every user of the container can read the file (0444), and some programs refuse a key like that")
 		}
 	}
@@ -399,7 +397,7 @@ func (v *podVolumes) config(a *app, where string, volume *podVolume, target, par
 	if !found {
 		return nil
 	}
-	a.modes(volume.path+".configMap.defaultMode", source.DefaultMode, source.Items, true)
+	a.modes(volume.path+".configMap.defaultMode", source.DefaultMode, source.Items)
 	object := v.importer.find("ConfigMap", a.namespace(), source.Name)
 	var mounts []control.ContainerMount
 	for _, each := range place(a, where, target, part, files(sortedKeys(data), source.Items)) {
@@ -453,7 +451,7 @@ func (v *podVolumes) secret(a *app, where string, volume *podVolume, target, par
 	if source.Optional != nil && *source.Optional {
 		a.on.change(volume.path+".secret.optional", "a container does not start without its secrets")
 	}
-	a.modes(volume.path+".secret.defaultMode", source.DefaultMode, source.Items, false)
+	a.modes(volume.path+".secret.defaultMode", source.DefaultMode, source.Items)
 	var mounts []control.ContainerMount
 	for _, each := range place(a, where, target, part, files(keys, source.Items)) {
 		if known && !slices.Contains(keys, each.key) {
@@ -461,7 +459,9 @@ func (v *podVolumes) secret(a *app, where string, volume *podVolume, target, par
 			continue
 		}
 		v.importer.secret(a, source.SecretName)
-		mounts = append(mounts, control.ContainerMount{Secret: source.SecretName, Key: each.key, Path: each.path})
+		mounts = append(mounts, control.ContainerMount{
+			Secret: source.SecretName, Key: each.key, Path: each.path, Executable: runs(source.DefaultMode, source.Items, each.key),
+		})
 	}
 	return mounts
 }
