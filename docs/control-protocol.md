@@ -379,7 +379,10 @@ empty beside them. [containers.json](../examples/containers.json) and
 | `volumes` | As below, without `mount_path`. `owner` (`uid`, `gid`, `mode`) counts when the volume is made and never again. `readers` lists up to 8 workloads that may read it | the first container that writes to it owns it |
 | `secrets` | `name` and `version`, and `format`: `raw` for one value, `map` for a JSON object of them. An encrypted file is always a `map` | `raw` |
 | `configs` | Up to 32 text files, 64 KiB each and 192 KiB together | none |
-| `scratch` | Directories in memory, 1 to 1024 MB. Each belongs to one container, is empty whenever that starts, and counts toward its memory limit | none |
+| `scratch` | In memory with a `size_mb` of 1 to 1024: it belongs to one container, is empty whenever that starts, and counts toward its memory limit. Or with `on_disk`: all containers and steps of a copy share it, it stays until the copy is replaced, and nothing limits its size | none |
+| `services` | Further names below `cluster.local`, each with `ports`: a connection to `port` arrives at `to`. For apps from Kubernetes. A name belongs to one goal | none |
+| `dns` | `search`: domains that are tried behind a short name | none |
+| `revision` | Any text. Another one replaces the copies | none |
 | `host_paths` | Directories of the node. Each needs a [grant](#grants-for-single-workloads) | none |
 | `termination_seconds` | 1 to 110, for all containers together | 30 |
 
@@ -388,15 +391,15 @@ empty beside them. [containers.json](../examples/containers.json) and
 | `name` | Lowercase letters, digits and single dashes. Unique among containers and steps | required |
 | `image`, `attestation`, `rollback_attestation` | As for the short form, for each container | image required |
 | `command`, `args`, `workdir` | At most 64 entries of 4 KiB; an absolute path | the image's |
-| `env` | `name` with either a `value` or a `secret` (`name`, and `key` for a map) | none |
+| `env` | `name` with a `value`, a `secret` (`name`, and `key` for a map), or `from`: `copy`, `address` or `node` for what is only known there, `nothing` for an empty text | none |
 | `ports` | TCP, unique in the workload | none |
 | `requests`, `limits` | A node is charged the requests. The cgroup gets the limits | limits are the requests |
 | `user` | `uid`, `gid` and up to 16 `groups`, in numbers. Uid 0 needs a grant | required |
 | `add_capabilities` | From a closed list, each with a grant. The process has them as any user | none |
 | `writable_root` | Lets it write to the files of its image | read-only |
-| `mounts` | Up to 32. Each names one `volume`, `config`, `secret`, `scratch` or `host_path`, and a `path` | none |
+| `mounts` | Up to 32. Each names one `volume`, `config`, `secret`, `scratch` or `host_path`, and a `path`. `sub_path` mounts a part of a volume or of scratch on the disk, and makes it as a directory if it is not there. A link on the way to it is refused | none |
 | `shm_mb`, `stop_signal` | 1 to 4096; `TERM`, `INT` or `QUIT` | 64, `TERM` |
-| `ready` | For the first container: `kind` `http`, `tcp` or `process`, `port` by name, `path`, `timeout_seconds`, `failures`, `successes` | a connection to the port, or a running process |
+| `ready` | For the first container: `kind` `http`, `tcp`, `process` or `exec`, `port` by name, `path` and `headers` for http, `command` for exec, `timeout_seconds`, `failures`, `successes` | a connection to the port, or a running process |
 
 What a node is charged for an allocation is the larger of all containers together and the
 largest step, because the steps are over by then.
@@ -410,9 +413,12 @@ node's own program at the last moment, as in the short form, and are in nothing 
 stores.
 
 **Refused by name, because nothing carries them out yet:** `startup`, `live`,
-`pre_stop_seconds`, `ready.period_seconds`, `dns` and `runtime` together with `containers`, and
-a step for every change in a workload with several replicas. A probe that
-runs a command is refused for good. The table is in `control/support.go`.
+`pre_stop_seconds`, `ready.period_seconds`, `dns.servers` and `runtime` together with `containers`, and
+a step for every change in a workload with several replicas. The table is in `control/support.go`.
+
+The command of an `exec` probe is part of the digest. A node runs the one that the copy was made with,
+as the user of the container and within its limits. The question from the server does not
+contain it, so nothing here can be used to run something else. What it prints is thrown away.
 
 A `schedule` goes with exactly one container, without init steps and without `ready`: a job is
 judged by how it ends. That is the way to give a job a directory of the node or a capability.
@@ -538,8 +544,9 @@ counts is how it ends: exit code 0 is a success and anything else is not.
 
 | Field | Meaning |
 |---|---|
-| `cron` | When a run is due, in UTC. Either this or `after` |
+| `cron` | When a run is due, in UTC. This, `after` or `once` |
 | `after` | The workload of another job. This one runs once for each run of that one that succeeds. See [jobs that follow each other](#jobs-that-follow-each-other) |
+| `once` | It runs one time, as soon as the goal is accepted, and again when the workload changes. Restarting a server or a node is no reason to |
 | `protects` | The workloads whose data a success of this job proves to be restorable, for [monitoring](operations.md#monitoring) and `a4s check` |
 | `deadline` | How long one run may take, retries included. One hour unless set |
 | `retries` | How many failed copies one run may replace. None unless set |
