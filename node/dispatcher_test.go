@@ -235,6 +235,8 @@ func TestHeldTargetHandover(t *testing.T) {
 		}
 		next := validEnvelope(now.Add(test.after))
 		next.ID, next.IdempotencyKey, next.LeaseID = "action-2", "idempotent-2", "lease-2"
+		// Not a pull, which claims nothing.
+		next.Action = createOnBase("web-0")
 		test.change(&next)
 		first := validEnvelope(now)
 		first.Action = next.Action
