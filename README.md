@@ -1,155 +1,123 @@
 # a4s
 
-`a4s` is a control-plane experiment for replacing K3s with agentic
-infrastructure. The name is provisional.
+[![ci](https://github.com/arcbjorn/a4s/actions/workflows/ci.yml/badge.svg)](https://github.com/arcbjorn/a4s/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-This is infrastructure controlled by agents. Workloads remain ordinary OCI
-containers, services, jobs, databases, and gateways.
+a4s runs containers on your own Linux servers. You say what should run, agents
+propose how to get there, and a deterministic kernel checks every step before
+it happens.
 
-Agent workloads are one of those kinds, not the point of the system. The word
-"agent" names two separate objects here: a **control agent** proposes typed
-plans and holds infrastructure capabilities, while an **agent workload** is
-scheduled cargo that proposes nothing and reaches the world through granted
-tools. Their authority vocabularies are deliberately disjoint. See
-[agent workloads](docs/agent-workloads.md).
+It covers the ground of a small Kubernetes installation: placement, rollouts,
+networking, HTTPS, secrets, volumes, scheduled jobs and recovery. It is one binary
+beside containerd and Caddy, and it is not compatible with the Kubernetes API.
 
-## Thesis
+> **Status: alpha.** The API is `v1alpha1` and can change. Read
+> [project status](docs/project-status.md) and the
+> [security model](docs/security.md) before you give it anything that matters.
 
-Kubernetes reconciles a large graph of low-level resources with fixed
-controllers. a4s starts from an operator goal and a stream of observed facts.
-Specialized control agents propose bounded plans for placement, rollout,
-networking, storage, security, and recovery. A deterministic kernel—not an
-agent—checks and executes those plans.
+## How it works
 
 <p align="center">
   <img src="docs/assets/architecture.svg" alt="a4s control flow: goal, policies, and observations feed control agents that propose bounded plans; a deterministic policy kernel simulates and checks them; approved plans become typed node capabilities executed against containerd, CNI, volumes, and the gateway; external evidence flows back into observations, and every transition is appended to a hash-chained event log." width="880">
 </p>
 
-Agents never receive ambient root or shell access. They can only propose typed
-actions granted to their role. The kernel checks a complete proposal against
-an observed world revision, hard constraints and approvals. The design calls
-for idempotent execution and independent measurement of the outcome.
+1. An operator or a Git repository submits a **goal**: a workload, its route, its
+   limits, and who may reach it.
+2. **Control agents** for placement, rollout, networking, storage and repair propose
+   typed plans. They never touch a server themselves.
+3. The **kernel** simulates each plan against what was last observed, and checks it
+   against policy, capacity and approvals. No model is involved.
+4. **Nodes** carry out signed actions, each at most once.
+5. **Probes** measure the result. A goal is met when a measurement says so, and never
+   because a plan ran to its end.
 
-**Migration is on hold.** The [architecture verification](docs/architecture-verification.md)
-found gaps in first launch, authorization during execution and evidence of
-convergence. Use this build for development and disposable-host testing.
+Every step is an entry in a hash-chained event log, so there is always an answer to
+"why is this running" and "who allowed it".
 
-## What the spike proves
+The agents that come with a4s are ordinary code. A language model can propose plans
+too, is held to the same checks, and is never needed to start, converge or recover.
 
-The current code implements both the control-plane contract and the first real
-node-runtime boundary:
+## What it does
 
-- `Goal`, `World`, `Agent`, `Proposal`, `Action`, `Policy`, and `Evidence`.
-- A durable, hash-chained controller event log.
-- Separate placement and network agents.
-- Revision-bound proposals and stale-plan rejection.
-- Capability grants per control agent.
-- Whole-proposal simulation before mutation.
-- Placement-label and capacity enforcement.
-- Digest-pinned images and privileged-workload rejection.
-- Explicit approval before public exposure.
-- Execution evidence and separate allocation readiness probes.
-- Ed25519-signed, node-bound action envelopes with short expiry.
-- A durable node idempotency ledger that survives daemon restart.
-- A Linux node adapter for containerd pull/create/start with digest checks,
-  resource limits, no-new-privileges, empty capabilities, and namespaced
-  cgroups. It brings a service back after a crash or a reboot without the
-  server, with its network, volumes, secrets, and files.
-- Nodes prove possession of their enrollment keys. Sessions support
-  encryption, and actions require a trusted controller signature. Protect
-  the connection because enrollment does not authenticate the server.
-- An authenticated operator API. Each request carries a signed envelope bound
-  to its method, path, and body. A process-local nonce ledger rejects repeats.
-  The server needs a trusted base inventory to accept goals.
-- Typed network policy, enforced with nftables in each container's own network
-  before its process starts.
-- Service directory generation, verified backup and restore of controller state, and controller key rotation
-  without a fleet restart.
-- Signed evidence binds a report to the node that produced it. A compromised
-  node can still misreport its own observations.
-- An audit chain anchored outside its own store, which detects wholesale
-  replacement of a log whose internal chain still verifies.
-- Routes through Caddy that lead to the copies serving now, count only while a
-  request through them is answered, and survive a restart. Tailnet hosts answer
-  the tailnet only.
-- Scheduled jobs that run when they are due and are judged by their exit code,
-  with retries and a deadline.
-- Goals from a versioned Git repository, and canary weights.
+| Area | |
+| --- | --- |
+| Workloads | One or several containers per copy, init steps, configs, health checks, resource limits, jobs on a schedule or after one another |
+| Updates | The new version serves before the old one stops, gradual rollouts, images that update themselves and are undone if they fail |
+| Traffic | HTTPS through Caddy with automatic certificates, several names and paths per app, logins, blocked requests, a request log |
+| Network | A policy for each workload that denies what it does not list, enforced with nftables before its process starts. Services find each other by name across servers |
+| Secrets | Files encrypted with [sops](https://getsops.io) that only the right node can open |
+| Data | Volumes with one owner at a time. Replacing or removing data waits for an approval |
+| Recovery | Crashes and reboots are handled without the server. The controller is backed up encrypted and can be rebuilt |
+| Operations | Goals from Git, Prometheus metrics, `a4s diagnose` and `a4s explain` |
 
-Earlier revisions ran against live containerd on linux/amd64 and linux/arm64.
-This one ran a service on linux/amd64 by hand, through a kill, restarts, and a
-reboot, a site behind a real Caddy, scheduled jobs, and network policy. Then two
-machines, with services that call each other, a broken network, and the loss and
-return of one machine. See
-[project status](docs/project-status.md) and [security](docs/security.md).
+## Try it
 
-The example is an ordinary public web service and exercises only general
-infrastructure primitives.
+You need Go 1.26.12 or later. Nothing here touches your machine: the simulator runs the
+real kernel against servers in memory.
 
 ```bash
-go test ./...
+git clone https://github.com/arcbjorn/a4s && cd a4s
 go run ./cmd/a4s validate --file examples/web-service.json
 go run ./cmd/a4s simulate --file examples/web-service.json
 ```
 
-An agent workload runs through the same loop, adding a budget reservation and a
-tool-envelope grant before it starts:
+To run containers, take a Linux machine that you can lose, with cgroup v2 and
+containerd 2.x, and follow [getting started](docs/getting-started.md).
+`scripts/install-beside.sh` puts a4s next to something that is already there.
 
-```bash
-go run ./cmd/a4s simulate --file examples/agent-workload.json
+A goal looks like this:
+
+```json
+{
+  "api_version": "a4s.io/v1alpha1",
+  "id": "shop",
+  "objective": "Keep the shop reachable.",
+  "workload": {
+    "name": "shop",
+    "image": "ghcr.io/example/shop@sha256:<64 hex digits>",
+    "replicas": 2,
+    "port": 8080,
+    "resources": {"cpu_millis": 250, "memory_mb": 128},
+    "user": "10001:10001",
+    "policy": {"ingress": [], "egress": [{"to_workload": "shop-db", "port": 5432}]}
+  },
+  "route": {"host": "shop.example.com", "port": 443, "exposure": "public"}
+}
 ```
 
-Expected reconciliation for the web service, with the actor column omitted. The
-route is published only after a prober measures the allocation ready, and the
-goal is met only after another gets an answer through the route:
+More are in [examples](examples).
 
-```text
-goal.accepted         operator
-proposal.created      placement-agent
-proposal.approved     policy-kernel
-action.dispatched     pull_image
-action.completed      pull_image
-action.dispatched     create_allocation
-action.completed      create_allocation
-action.dispatched     attach_network
-action.completed      attach_network
-action.dispatched     start_allocation
-action.completed      start_allocation
-observation.recorded  allocation.ready
-proposal.created      network-agent
-proposal.approved     policy-kernel
-action.dispatched     publish_zone
-action.completed      publish_zone
-action.dispatched     publish_route
-action.completed      publish_route
-observation.recorded  route.reachable
-goal.achieved         verifier
-```
+## Compared with Kubernetes
 
-See [the node runtime](docs/node-runtime.md) for the exact host boundary and the
-Linux smoke test.
+| | Kubernetes | a4s |
+| --- | --- | --- |
+| Unit of intent | Many objects, joined by labels | One goal for each app |
+| Who decides | Controllers, each for its own kind | Agents propose, one kernel authorizes the whole plan |
+| "Done" | The controller has finished | An independent measurement confirms it |
+| Dangerous changes | Role-based access | A signed approval for this version of this goal |
+| History | Events that expire | A hash-chained log that can be replayed |
+| Size | Any | A few servers, with one controller and no consensus |
+| Ecosystem | Vast | None. No Helm charts, no operators |
+
+Choose Kubernetes if you need its ecosystem, a highly available control plane or more
+than a handful of servers.
 
 ## Documentation
 
-Start with the [documentation index](docs/index.md). The essential set is:
+- [Getting started](docs/getting-started.md) and [operations](docs/operations.md)
+- [Control protocol](docs/control-protocol.md): every field of a goal
+- [Architecture](docs/architecture.md) and [decision records](docs/decisions/README.md)
+- [Security model](docs/security.md) and [recovery](docs/recovery.md)
+- [Project status](docs/project-status.md), [roadmap](docs/roadmap.md) and
+  [support matrix](docs/support-matrix.md)
+- [All documents](docs/index.md)
 
-- [Project status](docs/project-status.md): exact implementation inventory and
-  next milestone.
-- [Getting started](docs/getting-started.md): build, test, simulation, and Linux
-  requirements.
-- [Architecture](docs/architecture.md): complete target design and K3s
-  replacement map.
-- [Control protocol](docs/control-protocol.md): current objects, actions,
-  events, and signed envelopes.
-- [Security model](docs/security.md): trust boundaries, threat model, and
-  production blockers.
-- [Codebase guide](docs/codebase.md): package ownership and extension paths.
-- [Operations](docs/operations.md): disposable Linux-node runbook and recovery
-  behavior.
-- [Support matrix](docs/support-matrix.md): supported versions and platforms.
-- [Upgrading](docs/upgrading.md): upgrade, key rotation, and rollback procedure.
-- [Roadmap](docs/roadmap.md): ordered milestones and exit criteria.
+## Contributing
+
+Bug reports, questions and patches are welcome. Start with
+[CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities as
+[SECURITY.md](SECURITY.md) says and not in an issue.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+[Apache-2.0](LICENSE)
