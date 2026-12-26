@@ -1049,6 +1049,7 @@ plugin accepted the recorded network without them on that server.
 | a4s replaced by the build with the fix | All 117 requests were answered, and the container stayed |
 | Its page changed five times in a row | Each update ended after 12 to 16 seconds. 791 of 792 requests were answered |
 | The address changed on purpose, 5 ms after it was recorded | Both new copies started. All 475 requests were answered |
+| `hsts` changed on its route | Browsers got the new header, and both containers stayed. All 65 requests were answered |
 
 After the sixth update within ten minutes the disruption budget held back the removal of
 the stand-in, which is what it is for. Both copies served the new page meanwhile.
