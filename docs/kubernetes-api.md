@@ -17,13 +17,14 @@ a4s server      (policy, grants, approvals, plans)
 a4s node        (containerd, nftables, volumes, Caddy)
 ```
 
-It is for a host from `install-beside.sh`, takes about 400 MB of memory, and is not installed unless you
-ask for it. To move manifests over once, [`a4s convert`](kubernetes.md) is enough and needs none
+It is for a host from `install-beside.sh`, takes about 200 MB of memory with a handful of apps, and is not
+installed unless you ask for it. To move manifests over once, [`a4s convert`](kubernetes.md) is enough and needs none
 of this.
 
 **This is not a Kubernetes distribution, and it is not certified as one.** Tools for Kubernetes work, and
 so do most apps that do not talk to Kubernetes themselves. [What does not work](#what-does-not-work) is
-listed, and CI [installs charts as they are published](../.github/workflows/kubernetes.yml) on every change.
+listed. On every change, CI [installs charts as they are published](../.github/workflows/kubernetes.yml), with real
+containers: Gitea, Grafana, Metabase, Nextcloud, podinfo, Uptime Kuma, Vaultwarden and the blackbox exporter.
 
 ## Installing it
 
