@@ -39,7 +39,9 @@ func (c *cli) exitCode(err error) int {
 	if err == nil || errors.Is(err, flag.ErrHelp) {
 		return 0
 	}
-	fmt.Fprintln(c.stderr, "a4s:", err)
+	if !errors.Is(err, errReported) {
+		fmt.Fprintln(c.stderr, "a4s:", err)
+	}
 	return 1
 }
 
@@ -95,6 +97,8 @@ func (c *cli) run(args []string) error {
 		return c.recovery(args[1:])
 	case "takeover":
 		return c.takeover(args[1:])
+	case "convert":
+		return c.companion("a4s-convert", args[1:])
 	case "check":
 		return c.check(args[1:])
 	case "releases":
@@ -162,6 +166,14 @@ Usage:
   a4s check --goals DIR --inventory FILE [--environment production]
             [--against DIR] [--workload-policy FILE] [--copies NAME,NAME]
             [--allow-disruptive] [--json]
+  a4s convert --to goals --file PATH|- [--out DIR] [--secret NAME=VERSION]
+            [--namespace NS] [--id NS/NAME=ID] [--skip KIND,KIND]
+            [--scratch-size 64Mi] [--route-node NODE] [--onto GOALS]
+            [--plain] [--strict] [--replace] [--json]
+  a4s convert --to kubernetes --file PATH|- [--out DIR] [--namespace NS]
+            [--without-route] [--ingress-class NAME] [--ingress-namespace NS]
+            [--storage 10Gi] [--onto MANIFESTS] [--plain] [--strict]
+            [--replace] [--json]
   a4s keygen --out /path
   a4s keys init --keyset /path/keyset.json --key-id control-1 --out /path/key
   a4s keys rotate --keyset /path/keyset.json --key-id control-2 --out /path/key2
