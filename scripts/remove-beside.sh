@@ -36,6 +36,12 @@ iptables -t nat -S | grep 'name: \\"a4s0\\"' | grep '^-A POSTROUTING' | sed 's/^
 for chain in $(iptables -t nat -S | grep 'name: \\"a4s0\\"' | awk '/^-A CNI-/{print $2}' | sort -u); do
 	iptables -t nat -F "$chain" && iptables -t nat -X "$chain"
 done
+# The way through the host's firewall, from --open-host-firewall.
+for chain in FORWARD INPUT; do
+	iptables -S "A4S-$chain" >/dev/null 2>&1 || continue
+	while iptables -D "$chain" -j "A4S-$chain" 2>/dev/null; do :; done
+	iptables -F "A4S-$chain" && iptables -X "A4S-$chain"
+done
 
 rm -f /etc/systemd/system/a4s-{node,server,caddy,containerd}.service /etc/systemd/system/a4s.slice
 systemctl daemon-reload
