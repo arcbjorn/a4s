@@ -114,20 +114,25 @@ func (s Source) Fetch(ctx context.Context, part release.Part, cache, into string
 }
 
 // FetchAll puts everything of a release for this machine into a directory, for a host that
-// is set up.
-func (s Source) FetchAll(ctx context.Context, manifest release.Manifest, into string) error {
+// is set up. With the name of an add-on it is what that one consists of, and nothing else.
+func (s Source) FetchAll(ctx context.Context, manifest release.Manifest, addOn, into string) error {
 	cache, err := os.MkdirTemp(into, ".parts-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(cache)
+	found := false
 	for _, part := range manifest.For(runtime.GOOS, runtime.GOARCH) {
-		if len(part.Files) == 0 {
+		if len(part.Files) == 0 || part.AddOn != addOn {
 			continue
 		}
+		found = true
 		if err := s.Fetch(ctx, part, cache, into); err != nil {
 			return err
 		}
+	}
+	if !found {
+		return fmt.Errorf("the release has nothing for %q", addOn)
 	}
 	return nil
 }
