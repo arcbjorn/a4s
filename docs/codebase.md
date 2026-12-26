@@ -11,6 +11,7 @@
 |-- README.md                 project entry point
 |-- cmd/a4s/                  CLI composition root
 |-- cmd/a4s-convert/          goals and Kubernetes objects, a program of its own
+|-- cmd/a4s-kube/             a4s behind a Kubernetes API, a program of its own
 |-- control/                  trusted control vocabulary and kernel
 |-- server/                   long-running control plane and operator API
 |-- eventlog/                 durable controller event records
@@ -20,6 +21,7 @@
 |-- release/                  what a signed release is, and the keys it is checked with
 |-- update/                   replaces the a4s of a host with a release, and goes back
 |-- kube/                     conversion between goals and Kubernetes objects
+|-- cluster/                  a Kubernetes API on one side, the operator API on the other
 |-- obs/                      structured logging and metrics
 |-- internal/fsutil/          crash-safe file writes shared by every package
 |-- docs/                     handbook and decision records
@@ -339,6 +341,13 @@ stdin, stdout, and stderr. Commands never touch `os.Stdout` directly, so tests
 drive the real command code with buffers; `server` and `node` both check their
 required flags before opening anything, and a daemon component that stops
 cancels the daemon with its cause.
+
+### `cluster` and `cmd/a4s-kube`
+
+Keeps goals and the objects of a Kubernetes API together. `controller.go` goes round: objects to goals, goals to the
+server, and back. `status.go` and `pods.go` write what became of them, `logs.go` answers for the output of
+containers, `seal.go` encrypts Secrets, and `images.go` remembers what a tag stands for. It is a client on both
+sides and decides nothing. What a manifest means is in `kube/cluster.go`.
 
 ### `kube` and `cmd/a4s-convert`
 
