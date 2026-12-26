@@ -24,6 +24,7 @@ table says what else should work. Which versions of a4s go together is in
 | git | 2.30 or later | Only when `--git-remote` is set. The server invokes the binary; there is no shell involved and every call is timed out. |
 | SQLite | embedded 3.54.1 | Provided by `modernc.org/sqlite`, a pure-Go implementation. No system SQLite is used and no CGO is required. |
 | sops | 3.12 or later | Only for secret files. |
+| kube-apiserver, kine | 1.38, 0.18 | Only with the [Kubernetes API](kubernetes-api.md) in front. |
 | libSQL / Turso | untested | The schema is deliberately restricted to SQL libSQL also implements, so moving should be a driver and DSN change rather than a rewrite. Not exercised against a libSQL server. |
 
 ## Platforms
@@ -67,8 +68,8 @@ disposable privileged container. A namespace creation failure stops the check.
 
 ## What is not supported
 
-- The Kubernetes API. a4s is not a Kubernetes distribution and serves none.
-  [`a4s convert`](kubernetes.md) turns a fixed set of Kubernetes objects into goals
+- Being a Kubernetes distribution. The [original API can be put in front](kubernetes-api.md), and what
+  does not work with it is listed there. [`a4s convert`](kubernetes.md) turns a fixed set of Kubernetes objects into goals
   and back. Custom resources and operators are not among them.
 - Multi-server control planes. One server owns the event log; there is no
   consensus or failover.
