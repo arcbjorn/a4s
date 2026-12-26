@@ -172,8 +172,9 @@ func IsPrivateRange(prefix netip.Prefix) bool {
 	})
 }
 
-// innerWithin lists the inner ranges a wider range happens to cover.
-func innerWithin(prefix netip.Prefix) []string {
+// InnerWithin lists the inner ranges a wider range happens to cover, which a rule for the
+// wider one leaves out.
+func InnerWithin(prefix netip.Prefix) []string {
 	var within []string
 	for _, inner := range innerRanges {
 		if prefix.Bits() < inner.Bits() && prefix.Contains(inner.Addr()) {
@@ -258,7 +259,7 @@ func CompilePolicies(world World, ports map[string]int,
 				if err != nil {
 					return CompiledPolicy{}, err
 				}
-				opening.CIDR, opening.Except = prefix.Masked().String(), innerWithin(prefix.Masked())
+				opening.CIDR, opening.Except = prefix.Masked().String(), InnerWithin(prefix.Masked())
 			}
 			rules.Egress = append(rules.Egress, opening)
 		}
