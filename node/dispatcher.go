@@ -24,6 +24,12 @@ type Launcher interface {
 	Launch(context.Context, DesiredAllocation) (control.Evidence, error)
 }
 
+// InitLauncher is a runtime that can run the steps before a start. Like a start, that goes
+// by the node's own record.
+type InitLauncher interface {
+	LaunchInit(context.Context, DesiredAllocation, control.InitAttempt) (control.Evidence, error)
+}
+
 type DispatchResult struct {
 	EnvelopeDigest string           `json:"envelope_digest"`
 	Evidence       control.Evidence `json:"evidence"`
@@ -163,6 +169,19 @@ func (d *Dispatcher) Dispatch(ctx context.Context, signed SignedAction) (Dispatc
 	if err := d.checkLease(envelope); err != nil {
 		return DispatchResult{}, err
 	}
+	// The id in an action is that of a slot. Whatever is in that slot now has to be the
+	// copy that was meant.
+	if evidence, gone := d.gone(envelope.Action); gone {
+		attested, err := d.attest(evidence)
+		if err != nil {
+			return DispatchResult{}, err
+		}
+		result := DispatchResult{EnvelopeDigest: digest, Evidence: evidence, Attested: attested}
+		return result, d.Ledger.Put(key, result)
+	}
+	if err := d.checkCopy(ctx, envelope.Action); err != nil {
+		return DispatchResult{}, err
+	}
 	// Intent that removes or stops a workload is narrowed before the mutation
 	// runs. The supervisor reconciles concurrently and without this lock, so
 	// recording a stop only after it completed left a window in which a
@@ -225,6 +244,20 @@ func (d *Dispatcher) execute(ctx context.Context, action control.Action) (contro
 	if action.Job != nil && (d.Jobs == nil || d.Desired == nil || !ok) {
 		return control.Evidence{}, fmt.Errorf("this node cannot run jobs")
 	}
+	if action.Kind == control.ActionStartInit {
+		steps, able := d.Runtime.(InitLauncher)
+		if !able || d.Desired == nil || action.Init == nil {
+			return control.Evidence{}, fmt.Errorf("this node cannot run init steps")
+		}
+		entry, known := d.Desired.Get(action.Target)
+		if !known {
+			return control.Evidence{}, fmt.Errorf("allocation %q was never created on this node", action.Target)
+		}
+		return steps.LaunchInit(ctx, entry, *action.Init)
+	}
+	if action.Group != nil && d.Desired == nil {
+		return control.Evidence{}, fmt.Errorf("this node keeps no record that several containers could be started from")
+	}
 	if action.Kind != control.ActionStartAllocation || d.Desired == nil || !ok {
 		return d.Runtime.Execute(ctx, action)
 	}
@@ -239,6 +272,96 @@ func (d *Dispatcher) execute(ctx context.Context, action control.Action) (contro
 		return d.Jobs.Start(ctx, launcher, entry.ID)
 	}
 	return launcher.Launch(ctx, entry)
+}
+
+// gone answers what takes away a copy that is not here any more, because another one is in
+// its slot. That is done already, and the one that is there is left alone.
+//
+// Refusing it instead would leave a server without a way to be rid of the copy: every step of
+// its removal would fail.
+func (d *Dispatcher) gone(action control.Action) (control.Evidence, bool) {
+	if d.Desired == nil || action.UID == "" {
+		return control.Evidence{}, false
+	}
+	entry, known := d.Desired.Get(action.Target)
+	if !known || entry.UID == "" || entry.UID == action.UID {
+		return control.Evidence{}, false
+	}
+	evidence := control.Evidence{Target: action.Target, Observed: map[string]string{"uid": action.UID, "in_its_place": entry.UID}}
+	switch action.Kind {
+	case control.ActionStopAllocation:
+		evidence.Kind, evidence.Observed["already_gone"] = control.EvidenceAllocationStopped, "true"
+	case control.ActionDeleteAllocation:
+		evidence.Kind, evidence.Observed["deleted"] = control.EvidenceAllocationDeleted, "false"
+	case control.ActionDetachVolume:
+		if action.Volume == nil {
+			return control.Evidence{}, false
+		}
+		// The volume stays with the copy that is there, which holds it under the same id.
+		evidence.Kind, evidence.Target = control.EvidenceVolumeDetached, action.Volume.Name
+		evidence.Observed["allocation"], evidence.Observed["released"] = action.Target, "false"
+	default:
+		return control.Evidence{}, false
+	}
+	return d.attribute(evidence, action), true
+}
+
+// checkCopy compares the copy an action names with the one this node has under that id.
+//
+// A copy from before copies had a uid is taken for the one that is meant, and so is any
+// copy for an action that names none.
+//
+// A create for a slot in which another copy runs is what a server asks for whose history was
+// lost and restored from a backup: it does not know that copy. If it asks for the same thing
+// that runs, the copy is taken over as it is. Otherwise it makes room, unless it holds data:
+// then somebody has to look first, because nobody can say what it has written. The copy of a
+// job is never taken over, and makes room once it has ended.
+func (d *Dispatcher) checkCopy(ctx context.Context, action control.Action) error {
+	if d.Desired == nil || action.UID == "" {
+		return nil
+	}
+	entry, known := d.Desired.Get(action.Target)
+	if !known || entry.UID == "" || entry.UID == action.UID {
+		return nil
+	}
+	if action.Kind != control.ActionCreateAllocation {
+		return fmt.Errorf("%s is about copy %s of %q, and this node has copy %s", action.Kind, action.UID, action.Target, entry.UID)
+	}
+	switch {
+	case entry.Job && entry.Launched && entry.Exit == nil:
+		return fmt.Errorf("copy %s of job %q may still be running here, and the server does not know it; it is left to end", entry.UID, action.Target)
+	case entry.Job:
+		// It has ended, or never began. What it did belongs to another run than the one that
+		// is asked for, so it is no copy to take over.
+	case !entry.Running, entry.asksFor(action):
+		return nil
+	case len(entry.Volumes) > 0:
+		return fmt.Errorf("copy %s of %q runs here, and the server does not know it; it holds data, so it is not replaced; "+
+			"submit the goal that it was made from, and it is taken over", entry.UID, action.Target)
+	}
+	if err := d.Desired.SetRunning(action.Target, false); err != nil {
+		return err
+	}
+	for _, kind := range []control.ActionKind{control.ActionStopAllocation, control.ActionDeleteAllocation} {
+		if _, err := d.Runtime.Execute(ctx, control.Action{Kind: kind, Target: action.Target, Workload: entry.Workload}); err != nil {
+			return fmt.Errorf("make room for %q: %w", action.Target, err)
+		}
+	}
+	return d.Desired.Forget(action.Target)
+}
+
+// asksFor reports whether a create action describes what this record already is.
+func (d DesiredAllocation) asksFor(action control.Action) bool {
+	wanted := reservation(action)
+	launch, other := control.LaunchSpec{}, control.LaunchSpec{}
+	if d.Launch != nil {
+		launch = *d.Launch
+	}
+	if wanted.Launch != nil {
+		other = *wanted.Launch
+	}
+	return d.Workload == wanted.Workload && d.Image == wanted.Image && d.Resources == wanted.Resources &&
+		d.Digest == wanted.Digest && launch.Equal(other) && d.Probe.Port == wanted.Probe.Port
 }
 
 // probe measures readiness for one allocation and returns attested evidence.
@@ -280,6 +403,8 @@ func (d *Dispatcher) probe(envelope ActionEnvelope) (DispatchResult, error) {
 		kind = control.EvidenceAgentReady
 	case control.ProbeJob:
 		kind = control.EvidenceJobObserved
+	case control.ProbeInit:
+		kind = control.EvidenceInitObserved
 	case control.ProbeRoute:
 		kind = control.EvidenceRouteReachable
 	}
@@ -400,6 +525,12 @@ func (d *Dispatcher) attribute(evidence control.Evidence, action control.Action)
 		evidence.ObservedAt = d.Now().UTC()
 	}
 	evidence.Observed["node"] = d.NodeID
+	// Which copy this is about, from this node's own record. After a delete there is none.
+	if d.Desired != nil && evidence.Observed["uid"] == "" {
+		if entry, known := d.Desired.Get(action.Target); known && entry.UID != "" && action.Kind != control.ActionCreateAllocation {
+			evidence.Observed["uid"] = entry.UID
+		}
+	}
 	if action.Kind == control.ActionPullImage {
 		evidence.Observed["image"] = action.Image
 	}
@@ -455,6 +586,11 @@ func (d *Dispatcher) widenDesired(action control.Action, evidence control.Eviden
 	case control.ActionCreateAllocation:
 		entry := reservation(action)
 		entry.UpdatedAt = d.Now().UTC()
+		if held, known := d.Desired.Get(action.Target); known && held.Running && !held.Job && held.asksFor(action) {
+			// The copy that runs was taken over, with everything it has.
+			held.UID, held.UpdatedAt = action.UID, entry.UpdatedAt
+			entry = held
+		}
 		return d.Desired.Record(entry)
 	case control.ActionAttachNetwork:
 		return d.Desired.SetAddress(action.Target, evidence.Observed["address"])
