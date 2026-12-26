@@ -1,6 +1,8 @@
 package node
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -64,7 +66,12 @@ func (u *upstreamFiles) serves(snapshot control.RouteSnapshot) bool {
 }
 
 func (u *upstreamFiles) path(snapshot control.RouteSnapshot, slot int) string {
-	return filepath.Join(u.dir, fmt.Sprintf("%s_%d.%d", snapshot.Host, snapshot.Port, slot))
+	name := snapshot.Host
+	if snapshot.Path != "" {
+		path := sha256.Sum256([]byte(snapshot.Path))
+		name += "_" + hex.EncodeToString(path[:8])
+	}
+	return filepath.Join(u.dir, fmt.Sprintf("%s_%d.%d", name, snapshot.Port, slot))
 }
 
 // slots is how many upstreams the configuration has for a route. It never shrinks
