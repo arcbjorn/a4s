@@ -181,29 +181,53 @@ func (c *cli) submit(args []string) error {
 
 // withdraw stops a running control plane from driving a goal.
 func (c *cli) withdraw(args []string) error {
-	flags := c.flagSet("withdraw")
-	connection := registerClientFlags(flags)
-	goal := flags.String("goal", "", "goal to stop driving")
-	reason := flags.String("reason", "", "why the goal is being withdrawn")
-	if err := flags.Parse(args); err != nil {
+	goal, _, err := c.end("withdraw", args)
+	if err != nil {
 		return err
 	}
+	fmt.Fprintf(c.stdout, "goal %s is withdrawn; its workloads keep running\n", goal)
+	return nil
+}
+
+// remove has a running control plane take away what a goal has running.
+func (c *cli) remove(args []string) error {
+	goal, answer, err := c.end("remove", args)
+	if err != nil {
+		return err
+	}
+	var removed server.RemovedGoal
+	if err := json.Unmarshal(answer, &removed); err != nil {
+		return fmt.Errorf("decode answer: %w", err)
+	}
+	fmt.Fprintf(c.stdout, "goal %s is being removed: its route, then its copies; its volumes stay\n", goal)
+	if removed.InRepository {
+		fmt.Fprintln(c.stdout, "its file is still in the repository and brings it back with the next commit; delete that too")
+	}
+	return nil
+}
+
+// end sends one of the two decisions that end a goal.
+func (c *cli) end(how string, args []string) (string, []byte, error) {
+	flags := c.flagSet(how)
+	connection := registerClientFlags(flags)
+	goal := flags.String("goal", "", "goal to "+how)
+	reason := flags.String("reason", "", "why, for the event log")
+	if err := flags.Parse(args); err != nil {
+		return "", nil, err
+	}
 	if *goal == "" {
-		return fmt.Errorf("goal is required")
+		return "", nil, fmt.Errorf("goal is required")
 	}
 	client, err := connection.client()
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	var body any
 	if *reason != "" {
 		body = map[string]string{"reason": *reason}
 	}
-	if _, err := client.do(http.MethodPost, "/v1/goals/"+url.PathEscape(*goal)+"/withdraw", body); err != nil {
-		return err
-	}
-	fmt.Fprintf(c.stdout, "goal %s is withdrawn; its workloads keep running\n", *goal)
-	return nil
+	answer, err := client.do(http.MethodPost, "/v1/goals/"+url.PathEscape(*goal)+"/"+how, body)
+	return *goal, answer, err
 }
 
 // loadGoal reads a goal from either a full scenario document or a bare goal, so
