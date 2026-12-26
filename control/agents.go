@@ -435,7 +435,7 @@ func (NetworkAgent) Propose(goal Goal, world World) (Proposal, error) {
 	if route := staleRoute(goal, world); len(route) > 0 {
 		proposal.Reasoning = "give the gateway the copies that serve the route now"
 		proposal.Actions = append(proposal.Actions, route...)
-		proposal.ExpectedEvidence = []Check{{Kind: CheckRouteReachable, Target: goal.Route.Host, Want: "true"}}
+		proposal.ExpectedEvidence = []Check{{Kind: CheckRouteReachable, Target: goal.Route.Key(), Want: "true"}}
 		return proposal, nil
 	}
 	// Only once the route is where it belongs is it taken away elsewhere, so
@@ -457,7 +457,7 @@ func (NetworkAgent) Propose(goal Goal, world World) (Proposal, error) {
 		return proposal, err
 	}
 	if goal.Route != nil && routeInstalled(goal, world) {
-		if route := world.Routes[goal.Route.Host]; !route.ReachableAt(world.Now()) {
+		if route := world.Routes[goal.Route.Key()]; !route.ReachableAt(world.Now()) {
 			return proposal, routeProblem(route)
 		}
 	}
