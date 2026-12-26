@@ -31,7 +31,7 @@ const DefaultGatewaySockets = "/run/a4s-gateway"
 // new socket: the gateway keeps connections for later, and one that leads to the old
 // copy must not be taken for the new one.
 func gatewaySocket(dir string, route control.RouteSnapshot, copy control.Endpoint) string {
-	name := sha256.Sum256(fmt.Appendf(nil, "%q %d %q %q %s", route.Host, route.Port, copy.Node, copy.Allocation, copy.HostPort()))
+	name := sha256.Sum256(fmt.Appendf(nil, "%q %d %q %q %s", route.Key(), route.Port, copy.Node, copy.Allocation, copy.HostPort()))
 	return filepath.Join(dir, "copy-"+hex.EncodeToString(name[:12])+".sock")
 }
 
@@ -104,7 +104,7 @@ func (f *Forwarder) Apply(routes []control.RouteSnapshot) error {
 				// Whoever stands in is a different one for each copy, so that no
 				// single one gets all requests of a node that is gone.
 				wanted[gatewaySocket(f.dir, route, copy)] = &forwardSocket{
-					route: route.Host, workload: route.Workload,
+					route: route.Key(), workload: route.Workload,
 					copies: slices.Concat(route.Endpoints[i:], route.Endpoints[:i]),
 				}
 			}
