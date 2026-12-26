@@ -3,9 +3,8 @@
 This document describes the implemented `a4s.io/v1alpha1` control vocabulary
 and the current node envelope. It is a behavioral reference, not a generated
 schema. The Go types in `control/types.go` and `node/envelope.go` remain the
-executable source of truth. Some capabilities are library-only. The
-[architecture verification](architecture-verification.md) maps them to
-the server and node commands and identifies unverified outcomes.
+executable source of truth. Some capabilities are library-only; see
+[project status](project-status.md).
 
 ## Design rules
 
