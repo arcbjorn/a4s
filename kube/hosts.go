@@ -134,7 +134,7 @@ func (i *importer) translateNames(a *app) {
 func eachText(w *control.WorkloadSpec, change func(where, text string) string) {
 	container := func(c *control.WorkloadContainer) {
 		for index := range c.Env {
-			if c.Env[index].Secret == nil {
+			if c.Env[index].Secret == nil && c.Env[index].From == "" {
 				c.Env[index].Value = change(fmt.Sprintf("env %s of %s", c.Env[index].Name, c.Name), c.Env[index].Value)
 			}
 		}
