@@ -95,16 +95,15 @@ func TestRefused(t *testing.T) {
 		"image's group":          {strings.Replace(deploymentYAML("", ""), "runAsUser: 1000, runAsGroup: 1000", "runAsUser: 1000", 1), "runAsGroup"},
 		"root that must not be":  {deploymentYAML("securityContext: {runAsUser: 0, runAsNonRoot: true}", ""), "runAsNonRoot"},
 		"privileged":             {deploymentYAML("securityContext: {privileged: true}", ""), "privileged"},
-		"udp port":               {deploymentYAML("ports: [{containerPort: 53, protocol: UDP}]", ""), "UDP"},
 		"host port":              {deploymentYAML("ports: [{containerPort: 80, hostPort: 80}]", ""), "hostPort"},
-		"exec probe":             {deploymentYAML("readinessProbe: {exec: {command: [ok]}}", ""), "readinessProbe.exec"},
+		"exec probe of nothing":  {deploymentYAML("readinessProbe: {exec: {}}", ""), "readinessProbe.exec"},
 		"grpc probe":             {deploymentYAML("readinessProbe: {grpc: {port: 5}}", ""), "readinessProbe.grpc"},
 		"https probe":            {deploymentYAML("readinessProbe: {httpGet: {port: 443, scheme: HTTPS}}", ""), "scheme"},
 		"probe without question": {deploymentYAML("readinessProbe: {periodSeconds: 5}", ""), "asks nothing"},
 		"pre stop command":       {deploymentYAML("lifecycle: {preStop: {exec: {command: [/bin/save]}}}", ""), "preStop"},
 		"post start":             {deploymentYAML("lifecycle: {postStart: {exec: {command: [x]}}}", ""), "postStart"},
-		"field ref":              {deploymentYAML("env: [{name: IP, valueFrom: {fieldRef: {fieldPath: status.podIP}}}]", ""), "fieldRef"},
-		"empty variable":         {deploymentYAML(`env: [{name: PROXY, value: ""}]`, ""), "PROXY"},
+		"field ref":              {deploymentYAML("env: [{name: IP, valueFrom: {fieldRef: {fieldPath: status.hostIP}}}]", ""), "fieldRef"},
+		"resources of nobody":    {deploymentYAML("env: [{name: M, valueFrom: {resourceFieldRef: {resource: limits.ephemeral-storage}}}]", ""), "resourceFieldRef"},
 		"secret in arguments": {deploymentYAML("args: [--password=$(P)]\nenv: [{name: P, valueFrom: {secretKeyRef: {name: s, key: p}}}]", ""),
 			"$(P) is a secret"},
 		"service variable":    {deploymentYAML("args: [$(DB_SERVICE_HOST)]", ""), "no variables for services"},
@@ -113,18 +112,18 @@ func TestRefused(t *testing.T) {
 		"unknown keys":        {deploymentYAML("envFrom: [{secretRef: {name: gone}}]", ""), KeysAnnotation},
 		"secret version":      {deploymentYAML("env: [{name: P, valueFrom: {secretKeyRef: {name: s, key: p}}}]", ""), "--secret s=VERSION"},
 		"shared emptyDir": {deploymentYAML("volumeMounts: [{name: tmp, mountPath: /tmp}]",
-			"volumes: [{name: tmp, emptyDir: {sizeLimit: 1Mi}}]\ninitContainers: [{name: a, image: x@sha256:"+zeros+", volumeMounts: [{name: tmp, mountPath: /tmp}], resources: {limits: {cpu: 1, memory: 1Mi}}}]"),
+			"volumes: [{name: tmp, emptyDir: {medium: Memory, sizeLimit: 1Mi}}]\ninitContainers: [{name: a, image: x@sha256:"+zeros+", volumeMounts: [{name: tmp, mountPath: /tmp}], resources: {limits: {cpu: 1, memory: 1Mi}}}]"),
 			"has this emptyDir already"},
-		"emptyDir without size": {deploymentYAML("volumeMounts: [{name: tmp, mountPath: /tmp}]", "volumes: [{name: tmp, emptyDir: {}}]"), "sizeLimit"},
-		"executable config": {deploymentYAML("volumeMounts: [{name: c, mountPath: /c}]", "volumes: [{name: c, configMap: {name: c, defaultMode: 493}}]",
-			"{apiVersion: v1, kind: ConfigMap, metadata: {name: c, namespace: shop}, data: {run.sh: ls}}"), "0444"},
+		"emptyDir without size": {deploymentYAML("volumeMounts: [{name: tmp, mountPath: /tmp}]", "volumes: [{name: tmp, emptyDir: {medium: Memory}}]"), "sizeLimit"},
+		"part of memory":        {deploymentYAML("volumeMounts: [{name: tmp, mountPath: /tmp, subPath: a}]", "volumes: [{name: tmp, emptyDir: {medium: Memory, sizeLimit: 1Mi}}]"), "subPath"},
+		"executable secret":     {deploymentYAML("volumeMounts: [{name: c, mountPath: /c}]", "volumes: [{name: c, secret: {secretName: c, defaultMode: 493, items: [{key: a, path: a}]}}]"), "0444"},
 		"binary config": {deploymentYAML("volumeMounts: [{name: c, mountPath: /c}]", "volumes: [{name: c, configMap: {name: c}}]",
 			"{apiVersion: v1, kind: ConfigMap, metadata: {name: c, namespace: shop}, data: {a: b}, binaryData: {x: AAAA}}"), "binaryData"},
 		"nfs volume":        {deploymentYAML("", "volumes: [{name: files, nfs: {server: a, path: /}}]"), "spec.template.spec.volumes[0]"},
 		"directory to make": {deploymentYAML("volumeMounts: [{name: h, mountPath: /h}]", "volumes: [{name: h, hostPath: {path: /srv/h, type: DirectoryOrCreate}}]"), "hostPath.type"},
 		"sidecar": {deploymentYAML("", "initContainers: [{name: a, restartPolicy: Always, image: x@sha256:"+zeros+", resources: {limits: {cpu: 1, memory: 1Mi}}}]"),
 			"a sidecar"},
-		"long goodbye":       {deploymentYAML("", "terminationGracePeriodSeconds: 600"), "terminationGracePeriodSeconds"},
+		"seen processes":     {deploymentYAML("", "shareProcessNamespace: true"), "shareProcessNamespace"},
 		"other scheduler":    {deploymentYAML("", "topologySpreadConstraints: [{maxSkew: 1, topologyKey: zone, whenUnsatisfiable: DoNotSchedule}]") + "\n  replicas: 3", "topologySpreadConstraints"},
 		"scaled to nothing":  {deploymentYAML("", "") + "\n  replicas: 0", "spec.replicas"},
 		"unknown field":      {deploymentYAML("", "") + "\n  replica: 2", `unknown field "spec.replica"`},
@@ -281,7 +280,7 @@ func TestResources(t *testing.T) {
 func TestProbes(t *testing.T) {
 	ready := "ports: [{name: http, containerPort: 8080}]\nreadinessProbe: {httpGet: {path: /ready, port: http}, timeoutSeconds: 2, failureThreshold: 5}\n"
 	w, _, _ := oneGoal(t, deploymentYAML(ready, ""), Options{})
-	if want := (control.ProbeSpec{Kind: "http", Port: "http", Path: "/ready", TimeoutSeconds: 2, Failures: 5}); *w.Containers[0].Ready != want {
+	if want := (control.ProbeSpec{Kind: "http", Port: "http", Path: "/ready", TimeoutSeconds: 2, Failures: 5}); !reflect.DeepEqual(*w.Containers[0].Ready, want) {
 		t.Errorf("ready is %+v", *w.Containers[0].Ready)
 	}
 	if w.Health == nil || w.Health.Restart != control.RestartNever {
