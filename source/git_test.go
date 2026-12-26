@@ -602,3 +602,44 @@ func TestRepositoryOnlyMovesForward(t *testing.T) {
 		t.Fatalf("an agreed commit is refused: %v", err)
 	}
 }
+
+// A rule file is reviewed as a file. What changes in it changes the goal that names it,
+// and nothing else.
+func TestSyncTakesInFilesBesideAGoal(t *testing.T) {
+	const sealed = "DB: ENC[AES256_GCM,data:x,iv:x,tag:x,type:str]\nsops:\n  mac: ENC[x]\n"
+	named := strings.Replace(goalJSON("web", 1), `"port": 8080,`, `"port": 8080,
+	    "files": [{"path": "/etc/rules.yaml", "from": "web/rules.yaml"}],
+	    "secrets": [{"name": "web", "from": "web.enc.yaml", "key": "DB", "mount_path": "/run/secrets/db"}],`, 1)
+	git, dir := upstream(t, map[string]string{
+		"goals/a/web.json": named, "goals/a/web/rules.yaml": "groups: []\n\n", "goals/a/web.enc.yaml": sealed,
+		"goals/a/api.json": goalJSON("api", 1), "goals/rules.yaml": "somebody else's",
+	})
+	submitter := &recordingSubmitter{}
+	repository := NewRepository(git, gitcmd.NewSource(git, filepath.Join(t.TempDir(), "mirror"), dir, "main"), "goals", submitter)
+	result, err := repository.Sync(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	web := submitter.goals[1]
+	if web.ID != "web" || web.Workload.Files[0].Content != "groups: []\n\n" ||
+		web.Workload.Secrets[0].Version != control.SecretFileVersion([]byte(sealed)) {
+		t.Fatalf("submitted %+v, rejected %v", web.Workload, result.Rejected)
+	}
+
+	// The file goes away. The goal is refused, and it does not end for that.
+	if err := os.Remove(filepath.Join(dir, "goals/a/web/rules.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "gone"}} {
+		if _, err := git.Run(context.Background(), dir, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept := len(submitter.kept)
+	if result, err = repository.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result.Rejected["goals/a/web.json"], "rules.yaml") || len(submitter.kept) != kept {
+		t.Fatalf("rejected %v, kept %v", result.Rejected, submitter.kept[kept:])
+	}
+}
