@@ -1,16 +1,20 @@
 package node
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/arcbjorn/a4s/control"
 )
@@ -34,12 +38,19 @@ const dnsTTL = 5
 
 // Resolver answers a4s service names for workloads on this node.
 //
-// It serves only the internal zone and refuses everything else rather than
-// forwarding. A refusal says "not mine", so the caller's libc goes on to the
-// next server in its resolv.conf; "no such name" would have been final. A resolver that fell back to the public internet would turn a
-// typo in a service name into a request to a stranger's server, which is a
-// data-exfiltration path disguised as a convenience.
+// It is the only name server containers are given, so it has the last word about a name.
+// With a second one beside it, musl, the libc of Alpine images, asks both at once, and
+// "no such name" from the outside wins whenever it comes first. So names outside the
+// service zone are passed on to the name servers of the host. Names inside never are: a
+// typo in a service name must not become a question to a stranger.
 type Resolver struct {
+	// Upstreams are asked for names outside the service zone. Without any, those are
+	// refused, which sends a client on to the next server in its resolv.conf.
+	Upstreams []netip.AddrPort
+	// Clients are the addresses that may ask for such names.
+	Clients netip.Prefix
+	// Logger is told when no upstream answers. Optional.
+	Logger *slog.Logger
 	// StatePath, when set, is where the zone is kept across a restart. The
 	// node brings its workloads back without the server, and they need to find
 	// each other just as they did before. The server sends the current zone as
@@ -49,9 +60,16 @@ type Resolver struct {
 	// nodes. Nil means that they cannot, and such a name has no address.
 	Services func(workload string) (netip.AddrPort, bool)
 
-	mu   sync.RWMutex
-	zone control.ServiceZone
-	conn net.PacketConn
+	mu       sync.RWMutex
+	zone     control.ServiceZone
+	conn     net.PacketConn
+	listener net.Listener
+	// reported is when an outage of the upstreams was last logged.
+	reported time.Time
+	// preferred is the upstream that answered last. One that is down then costs a wait
+	// once and not with every name.
+	preferred atomic.Int32
+	intake    intake
 }
 
 // NewResolver builds a resolver holding an initially empty zone.
@@ -139,16 +157,35 @@ func (r *Resolver) Lookup(name string) []string {
 	return addresses
 }
 
-// ListenAndServe answers queries on the given UDP address until closed.
+// ListenAndServe answers queries on the given address, over UDP and TCP, until closed.
 func (r *Resolver) ListenAndServe(address string) error {
-	conn, err := net.ListenPacket("udp", address)
+	var config net.ListenConfig
+	// An address of the containers' network is the bridge's, which is still to come on a
+	// host that has just started. Any other one has to be there.
+	if own, err := netip.ParseAddrPort(address); err == nil && r.Clients.IsValid() && r.Clients.Contains(own.Addr()) {
+		config.Control = listenEarly
+	}
+	conn, err := config.ListenPacket(context.Background(), "udp", address)
 	if err != nil {
 		return fmt.Errorf("listen for dns queries: %w", err)
 	}
+	listener, err := config.Listen(context.Background(), "tcp", conn.LocalAddr().String())
+	if err != nil {
+		conn.Close()
+		return fmt.Errorf("listen for dns queries: %w", err)
+	}
 	r.mu.Lock()
-	r.conn = conn
+	r.conn, r.listener = conn, listener
 	r.mu.Unlock()
-	return r.serve(conn)
+	// Both or none: a client that is told to come back over TCP has to find somebody.
+	ended := make(chan error, 2)
+	go func() { ended <- r.serve(conn) }()
+	go func() { ended <- r.serveStream(listener) }()
+	err = <-ended
+	conn.Close()
+	listener.Close()
+	<-ended
+	return err
 }
 
 func (r *Resolver) serve(conn net.PacketConn) error {
@@ -168,6 +205,17 @@ func (r *Resolver) serve(conn net.PacketConn) error {
 			// useful reply to a message whose header could not be parsed.
 			continue
 		}
+		if client := clientAddress(from); refused(response) && r.passes(client) {
+			if !r.intake.enter(client) {
+				continue
+			}
+			query := append([]byte(nil), buffer[:read]...)
+			go func() {
+				defer r.intake.leave(client)
+				_, _ = conn.WriteTo(r.passOn("udp", query), from)
+			}()
+			continue
+		}
 		if _, err := conn.WriteTo(response, from); err != nil {
 			if errors.Is(err, net.ErrClosed) {
 				return nil
@@ -180,19 +228,28 @@ func (r *Resolver) serve(conn net.PacketConn) error {
 func (r *Resolver) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.conn == nil {
-		return nil
+	var failed error
+	if r.conn != nil {
+		failed = r.conn.Close()
 	}
-	err := r.conn.Close()
-	r.conn = nil
-	return err
+	if r.listener != nil {
+		failed = errors.Join(failed, r.listener.Close())
+	}
+	r.conn, r.listener = nil, nil
+	return failed
 }
 
-// answer builds a response for one query message.
+// answer builds a response that fits a datagram.
+func (r *Resolver) answer(query []byte) ([]byte, error) { return r.reply(query, maxDNSMessage) }
+
+// refused reports whether an answer of this resolver says that a name is not its own.
+func refused(response []byte) bool { return response[3]&0x0f == 5 }
+
+// reply builds a response for one query message, of at most limit bytes.
 //
-// Only the internal zone is answered. A name outside it is refused, which is
-// what keeps this resolver from being usable as a general forwarder.
-func (r *Resolver) answer(query []byte) ([]byte, error) {
+// Only the internal zone is answered. A name outside it is refused. Whether it is passed
+// on instead depends on who asks.
+func (r *Resolver) reply(query []byte, limit int) ([]byte, error) {
 	header, question, name, qtype, err := parseQuery(query)
 	if err != nil {
 		return nil, err
@@ -209,14 +266,13 @@ func (r *Resolver) answer(query []byte) ([]byte, error) {
 		return nil, fmt.Errorf("unsupported dns opcode %d", opcode)
 	}
 
-	// Header: same id, response bit, recursion refused.
+	// Header: same id, response bit.
 	response := make([]byte, 0, maxDNSMessage)
 	response = append(response, header[0], header[1])
 	flags := uint16(0x8000) // QR
 	if header[2]&0x01 != 0 {
-		// Echo the recursion-desired bit but never set recursion-available:
-		// this resolver does not recurse for anyone. header[2] is the first
-		// flags byte, whose low bit is RD.
+		// Echo the recursion-desired bit. header[2] is the first flags byte, whose low
+		// bit is RD.
 		flags |= 0x0100
 	}
 
@@ -253,7 +309,7 @@ func (r *Resolver) answer(query []byte) ([]byte, error) {
 		if address == nil {
 			continue
 		}
-		if len(response)+recordSize > maxDNSMessage {
+		if len(response)+recordSize > limit {
 			response[2] |= 0x02 // TC
 			break
 		}
@@ -284,6 +340,11 @@ func parseQuery(query []byte) (header []byte, question []byte, name string, qtyp
 	if len(query) > maxDNSMessage {
 		return nil, nil, "", 0, fmt.Errorf("dns query exceeds %d bytes", maxDNSMessage)
 	}
+	return parseQuestion(query)
+}
+
+// parseQuestion does the same for a message of any length.
+func parseQuestion(query []byte) (header []byte, question []byte, name string, qtype uint16, err error) {
 	if len(query) < 12 {
 		return nil, nil, "", 0, fmt.Errorf("dns query is too short")
 	}
