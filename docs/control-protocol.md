@@ -114,6 +114,7 @@ When an image is not tried, what to do with one that failed, and what the trial 
 | `node` | no | The node whose gateway serves the route, for a name in DNS that leads there. See [which gateway serves a route](#gateway-snapshots) |
 | `block` | no | Requests that the gateway answers itself, with 404. See [blocked requests](#blocked-requests) |
 | `hsts` | no | What browsers are told about HTTPS. See [HTTPS only](#https-only) |
+| `login` | no | A user and a password that every visitor is asked for. See [a login in front](#a-login-in-front) |
 
 ### HTTPS only
 
@@ -136,6 +137,36 @@ A route on port 80 cannot have it. Changing it replaces no copy.
 Visitors keep what they were told. Leaving the field out again tells them nothing: set
 `max_age` to `0s` and leave it so until they have come by. Begin with a few minutes
 where you are not sure that everything works over HTTPS.
+
+### A login in front
+
+`login` has the gateway ask for a user and a password before anything reaches the workload,
+in the window that every browser has for it (HTTP Basic, RFC 7617). It is for sites that only
+their operators use:
+
+```json
+{"login": {"user": "admin", "secret": "grafana-login", "version": "sha256:<64 hex digits>", "key": "password"}}
+```
+
+| Field | Required | Rule |
+|---|---:|---|
+| `user` | yes | Letters, digits, and any of `. _ @ -`. At most 64. No secret: it is in the goal |
+| `secret` | yes | What the secret is called |
+| `version` | yes | The digest of an [encrypted file](#secrets), or the version of a secret sealed for the node with the gateway |
+| `key` | for a file | The entry of the file whose value is the password |
+
+- The password is stored itself and not as a hash. It has 12 to 72 characters, all of them
+  plain letters, digits and signs. Nothing but its length slows down whoever guesses.
+- Every path asks for it, and every answer that is not a [blocked request](#blocked-requests)
+  comes after it. The workload never sees the password: the gateway takes the `Authorization`
+  header away. A program that has to send one of its own to the workload cannot use the route.
+- A route on port 80 cannot have a login.
+- The route counts as answered when the gateway turns away a request without the password
+  and gets an answer from the workload with it.
+- If the node cannot open the password, a route that is new is not published, and the goal
+  says why. After a reboot such a route answers 503 and lets nobody in.
+- Changing the login replaces no copy. Taking it away from a public route needs the
+  `public-route` approval again, because it lets everybody in.
 
 ### Blocked requests
 
@@ -964,7 +995,7 @@ Kernel rules:
 - Every desired allocation is ready, for a route that is not served yet. One that
   is served is brought up to date with whatever is ready.
 - Public exposure has a granted `public-route` approval. Giving a gateway that
-  serves the route already the new addresses needs none.
+  serves the route already the new addresses needs none. Taking a `login` away does.
 - Proposal declares a `route_reachable` check for the host.
 
 Node behavior:
