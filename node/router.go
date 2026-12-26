@@ -263,6 +263,13 @@ func (r *Router) Reassert(ctx context.Context) (bool, error) {
 // routeCheckLimit bounds one measurement of a route.
 const routeCheckLimit = 8 * time.Second
 
+// checkTime is routeCheckLimit and a little for every further name and expected answer. It
+// stays below what the server waits for a measurement.
+func checkTime(route control.RouteSnapshot) time.Duration {
+	more := time.Duration(len(route.Aliases)+len(route.Expect)) * 2 * time.Second
+	return min(routeCheckLimit+more, probeAnswerLimit-5*time.Second)
+}
+
 // ObserveReadiness makes a request for one route through this node's gateway.
 // What the gateway was given is reported beside the result, so that the server
 // notices if it is not what the server believes.
@@ -277,7 +284,7 @@ func (r *Router) ObserveReadiness(target control.ProbeTarget) (bool, map[string]
 	if !held {
 		return false, map[string]string{"problem": "the gateway was not given this route"}, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), routeCheckLimit)
+	ctx, cancel := context.WithTimeout(context.Background(), checkTime(route))
 	defer cancel()
 	observed := map[string]string{"fingerprint": route.Fingerprint()}
 	if problem := inspector.Check(ctx, route); problem != "" {
@@ -354,6 +361,29 @@ func (c *CompositeRuntime) Launch(ctx context.Context, entry DesiredAllocation) 
 	c.lifecycle.Lock()
 	defer c.lifecycle.Unlock()
 	return c.launch(ctx, entry)
+}
+
+// Restart stops the process of an allocation and starts it again, on its network and with
+// its data. If only the stop succeeds, the supervisor starts it with its next pass.
+func (c *CompositeRuntime) Restart(ctx context.Context, entry DesiredAllocation) (control.Evidence, error) {
+	c.lifecycle.Lock()
+	defer c.lifecycle.Unlock()
+	if c.Containers == nil {
+		return control.Evidence{}, fmt.Errorf("node has no container capability")
+	}
+	stopped, err := c.Containers.Execute(ctx, control.Action{
+		Kind: control.ActionStopAllocation, Target: entry.ID, Workload: entry.Workload,
+	})
+	if err != nil {
+		return control.Evidence{}, err
+	}
+	started, err := c.launch(ctx, entry)
+	if err != nil {
+		return control.Evidence{}, fmt.Errorf("start %q again: %w", entry.ID, err)
+	}
+	started.Kind = control.EvidenceAllocationRestarted
+	started.Observed["killed"], started.Observed["exit_code"] = stopped.Observed["killed"], stopped.Observed["exit_code"]
+	return started, nil
 }
 
 func (c *CompositeRuntime) launch(ctx context.Context, entry DesiredAllocation) (control.Evidence, error) {
