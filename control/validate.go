@@ -96,6 +96,12 @@ func (s *Scenario) NormalizeAndValidate() error {
 		if strings.TrimSpace(s.Goal.Route.Host) == "" {
 			return fmt.Errorf("route host is required")
 		}
+		if err := s.Goal.Route.validatePath(); err != nil {
+			return err
+		}
+		if s.Goal.Route.MaxBodyKB < 0 || s.Goal.Route.MaxBodyKB > maxBodyKB {
+			return fmt.Errorf("route max_body_kb must be between 1 and %d", maxBodyKB)
+		}
 		if s.Goal.Route.Port < 1 || s.Goal.Route.Port > 65535 {
 			return fmt.Errorf("route port must be between 1 and 65535")
 		}
@@ -107,7 +113,7 @@ func (s *Scenario) NormalizeAndValidate() error {
 		if node := s.Goal.Route.Node; node != "" && !namePattern.MatchString(node) {
 			return fmt.Errorf("route node %q is not a valid node id", node)
 		}
-		if err := validateRouteRules(s.Goal.Route.Block); err != nil {
+		if err := validateRouteRules(s.Goal.Route.Block, s.Goal.Route.Path); err != nil {
 			return err
 		}
 		if hsts := s.Goal.Route.HSTS; hsts != nil {
