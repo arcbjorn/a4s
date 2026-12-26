@@ -15,6 +15,7 @@ import (
 
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/source"
+	"github.com/arcbjorn/a4s/update"
 )
 
 // finding is one thing that a check of goals has to say.
@@ -51,6 +52,7 @@ func (c *cli) check(args []string) error {
 	copies := flags.String("copies", "", "comma-separated workloads whose data is itself a copy, such as a backup store, and needs no backup")
 	against := flags.String("against", "", "directory with the goals from before, to find what a change takes away")
 	allow := flags.Bool("allow-disruptive", false, "report what a change takes away and do not fail for it")
+	releaseFile := flags.String("git-release", "", "the file that says which release of a4s the host should run")
 	jsonOutput := flags.Bool("json", false, "emit JSON")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -75,6 +77,15 @@ func (c *cli) check(args []string) error {
 		return err
 	}
 	findings = append(findings, checkGoals(goals, world, environment, workloads, splitList(*copies))...)
+	if *releaseFile != "" {
+		raw, err := os.ReadFile(*releaseFile)
+		if err != nil {
+			return err
+		}
+		if _, err := update.ParseWanted(raw); err != nil {
+			findings = append(findings, finding{Kind: "error", File: *releaseFile, Message: err.Error()})
+		}
+	}
 	if *against != "" {
 		before, _, err := readGoals(*against)
 		if err != nil {
