@@ -19,6 +19,7 @@ type Metrics struct {
 	counters map[string]uint64
 	gauges   map[string]int64
 	families map[string]family
+	series   map[string][]Series
 	started  time.Time
 	now      func() time.Time
 }
@@ -39,6 +40,7 @@ func newMetricsAt(now func() time.Time) *Metrics {
 		counters: make(map[string]uint64),
 		gauges:   make(map[string]int64),
 		families: make(map[string]family),
+		series:   make(map[string][]Series),
 		started:  now(),
 		now:      now,
 	}
@@ -80,6 +82,26 @@ func (m *Metrics) SetGauges(name, label string, values map[string]int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.families[name] = family{label: label, values: maps.Clone(values)}
+}
+
+// Label is one name and value that a series is told apart by.
+type Label struct{ Name, Value string }
+
+// Series is one value of a gauge with more than one label.
+type Series struct {
+	Labels []Label
+	Value  int64
+}
+
+// SetSeries records a gauge whose values are told apart by several labels. They replace
+// all it had. What is said about labels at SetGauges holds here too.
+func (m *Metrics) SetSeries(name string, series []Series) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.series[name] = slices.Clone(series)
 }
 
 // CountRequest records an operator API request outcome. Outcomes are a small
@@ -144,6 +166,9 @@ func (m *Metrics) Text() string {
 		defer m.mu.Unlock()
 		for _, name := range slices.Sorted(maps.Keys(m.families)) {
 			builder.family(name, "gauge", m.families[name])
+		}
+		for _, name := range slices.Sorted(maps.Keys(m.series)) {
+			builder.series(name, "gauge", m.series[name])
 		}
 	}
 	return builder.String()
