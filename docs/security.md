@@ -638,6 +638,8 @@ mechanisms exercised in isolation from the remaining production checks.
   escapes do not lead around the login of the rest.
 - Every request to the gateway is logged with the visitor's address. `Authorization` and
   cookies are masked, and secrets that an app puts into its links are not.
+- Another name for a public route is a new exposure and needs its approval. No gateway serves
+  one name for two workloads.
 - An image is known by its digest. A node that has one starts copies from it without asking the
   registry, whose login then says nothing about who may run it.
 - Removing a goal takes a signed request like submitting one, and says in the event log who did
