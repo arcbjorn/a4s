@@ -26,6 +26,9 @@ type KubernetesForm struct {
 	// Objects are the ones the goal was made from, without what a server adds to them.
 	// A goal that was written by hand has none.
 	Objects []json.RawMessage `json:"objects,omitempty"`
+	// Live says that the goal follows an object in a Kubernetes API in front of a4s, and is
+	// submitted and taken away with it. Whoever keeps the two together touches no other goal.
+	Live bool `json:"live,omitempty"`
 }
 
 const (
