@@ -134,6 +134,8 @@ type ContainerMount struct {
 type Config struct {
 	Name    string `json:"name"`
 	Content string `json:"content"`
+	// From names a file beside the goal instead, see Goal.Inlined.
+	From string `json:"from,omitempty"`
 }
 
 // ScratchVolume is a directory in memory.
