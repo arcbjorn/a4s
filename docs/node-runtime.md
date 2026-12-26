@@ -179,7 +179,8 @@ the resolver cannot listen, says so once, and tries again every five seconds.
 
 The names are kept in the file named by `--dns-state`. After a restart the node
 serves them again at once, without the server, just as it brings its workloads
-back. The server sends the current ones when it is connected.
+back. The server sends the current ones when it is connected. While the node restarts, a
+new lookup of a service name fails, and open connections go on.
 
 ## Services on other nodes
 
@@ -219,9 +220,9 @@ a `local` route for it, which says that the host answers there. `--service-state
 keeps which service has which address, so that one a client remembers never comes to
 mean another service while unused addresses are left.
 
-A host firewall has to let containers reach the service subnet, and the other nodes
-reach the gateway port. See
-[start the node](operations.md#start-the-node).
+A host firewall has to let containers reach the service subnet, which is part of what
+[`--open-host-firewall`](#the-hosts-firewall) does, and the other nodes reach the gateway
+port. See [start the node](operations.md#start-the-node).
 
 ## Copies on other nodes
 
@@ -257,7 +258,8 @@ The rules of an allocation are in its own network namespace, in the table
 `inet a4s`. Everything it sends or receives passes there, whatever network
 `--cni-conf` describes, and a container has no capability to change them. The
 host's own firewall is not involved. Nothing here can lock an operator out, and
-reloading the host's rules does not open a workload.
+reloading the host's rules does not open a workload. What the policy allows still has to
+get past the host, see [the host's firewall](#the-hosts-firewall).
 
 `--nft` is the path or name of nft, and `nft` by default. With `--nft ""`, or where
 it is not installed, the node says that it has no firewall and gets no workload that
@@ -277,6 +279,40 @@ To see what a workload may do, and how many packets were refused:
 ```bash
 nsenter --net=/run/a4s/netns/web-0 nft list table inet a4s
 ```
+
+## The host's firewall
+
+A host firewall that denies by default also decides about containers. ufw and Docker let
+nothing pass the host, which is a container's way to the internet. Where Docker or
+Kubernetes has loaded `br_netfilter`, traffic between two containers on the same bridge
+goes by there as well. A container then reaches nobody, and is reached by the node only.
+
+With `--open-host-firewall` the node adds what is missing, through `iptables`:
+
+| From a container to | |
+| --- | --- |
+| Another container of this node | Open |
+| Its name servers: the node's own and those of `--nameservers` or the host, port 53 | Open, also on a private network |
+| The services in `--service-subnet` | Open |
+| The internet | Open |
+| Private networks, `100.64.0.0/10` of a tailnet, link-local addresses with a cloud's metadata service | Left to the host's own rules |
+| Any other port of the host | Left to the host's own rules |
+
+- It only adds. Nothing gets in from outside, and nothing the host refused to anyone else
+  is allowed. What the host lets through by itself stays open, a tailnet included if the
+  host forwards to one.
+- **It does not replace a network policy.** A workload with a policy may do what the policy
+  says and no more. One without a policy gets a way out to the whole internet with this.
+- The rules are in the chains `A4S-FORWARD` and `A4S-INPUT`, and one rule at the top of
+  `FORWARD` and of `INPUT` leads to each. They are for `--subnet` on the bridge named by
+  `--cni-network`, so they fit the network the node makes by itself. A bridge with another
+  name in `--cni-conf` is not covered.
+- They are there before the node brings its workloads back. The node looks every 30
+  seconds whether something has thrown them out, such as a saved ruleset that was loaded
+  again. They stay while the node is stopped, because the containers run on.
+- Without the option the node takes them away when it starts.
+- firewalld decides in tables of its own, and no rule of iptables opens those. Add the
+  bridge to a zone there instead.
 
 ## Secrets
 
