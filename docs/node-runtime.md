@@ -85,6 +85,48 @@ signed envelope stream
         +--> RouteBackend     -> gateway route snapshot
 ```
 
+## Several containers
+
+An allocation with `containers` is one record on disk like any other, with the whole group in it.
+Its containers are called `ALLOCATION.CONTAINER`, so are their logs, and they carry the
+allocation as a label.
+
+- All of them join the one network namespace, and get the volumes, configs and entries of secrets
+  that they mount, and no others.
+- Every spec is put together before the first container is started, so what is missing for one is
+  found while nothing runs. Containers that run already are left alone, which makes the first
+  start, a repeated one, and the return of a single crashed container the same function.
+- The allocation runs while each container does. If one ends, the supervisor starts that one.
+- A stop asks all of them at the same time, each with its own signal, within one deadline.
+- Deleting finds the containers by their label, because the record is gone by then.
+- The files on a volume keep their owner. The volume is made for its `owner`.
+
+`--container-ceiling` names a file with what this node lets containers have at most:
+
+```json
+{"root": false, "capabilities": ["NET_BIND_SERVICE"], "host_paths": [{"path": "/srv/data"}]}
+```
+
+## Init steps
+
+One attempt at a step is started at most once. It is in the journal (`--init-journal`) as
+`starting`, and on disk, before a container is made for it.
+
+| What the node finds | What it answers |
+|---|---|
+| No entry | `waiting`: it was never started here |
+| An entry, and the process runs | `running` |
+| An entry, and the process has ended | `succeeded` or `failed`, with the exit code |
+| An entry, and no process and no exit code, as after a restart of the machine | `unknown` |
+
+- When a start fails and there is certainly no process, the entry is taken back.
+- What an earlier attempt left is deleted before the next one is made, so that its exit code is
+  not taken for the new one's.
+- The supervisor ends a step that takes longer than its `timeout_seconds`, also without the server.
+- The supervisor never starts a step. After a reboot it starts the containers of an allocation that
+  had come that far, and nothing else.
+- A journal that cannot be read stops the node.
+
 ## Container safety defaults
 
 The adapter requires immutable `sha256` image references and verifies the
@@ -115,6 +157,9 @@ Every observation the node reports is signed with its enrollment identity key.
 The control plane verifies that signature before the evidence advances the world,
 so a node cannot report a readiness, spend, or ownership fact it did not measure,
 and cannot report one on another node's behalf.
+
+The uid of the copy is in the record too. An action for another copy than the one in the slot is
+refused, and every answer about an allocation names the copy.
 
 `allocation.running` means the OCI task started. It does not mean the service
 is ready. Readiness must come from a separate process, TCP, or HTTP probe and
