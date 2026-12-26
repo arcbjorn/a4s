@@ -84,6 +84,10 @@ func (c *cli) runServer(args []string) error {
 		"how long one goal may be driven before it has to make room and start over")
 	recoveryStatus := flags.String("recovery-status", "",
 		"status file of a4s recovery, to report how old the backups of this controller are (empty reports nothing)")
+	gitRelease := flags.String("git-release", "",
+		"file in the repository that says which release of a4s this host should run, for a4s-update.service (empty leaves that to an operator)")
+	updateStatus := flags.String("update-status", "",
+		"status file of a4s update, to report whether this host runs the release it should (empty reports nothing)")
 	releaseManifest := flags.String("release-manifest", "",
 		"file to keep the accepted image of every goal in (empty keeps none)")
 	logLevel := flags.String("log-level", "info", "log verbosity: debug, info, warn, or error")
@@ -313,7 +317,7 @@ func (c *cli) runServer(args []string) error {
 
 	metrics := obs.NewMetrics()
 	recordController(metrics, environment, instance.Epoch())
-	go watchController(ctx, logger, metrics, instance, *recoveryStatus)
+	go watchController(ctx, logger, metrics, instance, *recoveryStatus, *updateStatus)
 	api := server.NewAPI(instance, server.APIConfig{
 		Logger: logger, Metrics: metrics, Signer: &server.Signer{KeyID: *keyID, Key: signingKey},
 	})
@@ -364,10 +368,15 @@ func (c *cli) runServer(args []string) error {
 		}
 		repository := source.NewRepository(
 			git, gitcmd.NewSource(git, mirror, *gitRemote, *gitRef), *gitPath, gitSubmitter{instance})
+		var wanted *wantedRelease
+		if *gitRelease != "" {
+			repository.Release = *gitRelease
+			wanted = &wantedRelease{path: *gitRelease, file: defaultWantedRelease(*eventLog), logger: logger}
+		}
 		// Both are there from the start, so that a repository which is never read shows.
 		metrics.SetGauge("a4s_git_read_timestamp_seconds", time.Now().Unix())
 		metrics.SetGauge("a4s_git_rejected_files", 0)
-		go watchGitSource(ctx, logger, repository, *gitInterval, metrics)
+		go watchGitSource(ctx, logger, repository, *gitInterval, metrics, wanted)
 	}
 
 	executor := a4snode.NewRegistryExecutor(registry, *keyID, signingKey)
@@ -453,11 +462,12 @@ func defaultSecretFiles(eventLog string) string {
 // is a network problem, and a control plane that stopped tracking its repository
 // over a blip would need manual intervention to resume.
 func watchGitSource(ctx context.Context, logger *slog.Logger,
-	repository *source.Repository, interval time.Duration, metrics *obs.Metrics) {
+	repository *source.Repository, interval time.Duration, metrics *obs.Metrics, wanted *wantedRelease) {
 
 	// A commit is read again while something of it is not done, and that is told once.
 	var told string
 	_ = repository.Watch(ctx, interval, func(result source.Result, err error) {
+		wanted.take(&result)
 		recordGitSync(metrics, time.Now(), result, err)
 		now := fmt.Sprint(result.Commit, result.Leaving, result.Held, result.Rejected, err)
 		news := now != told
@@ -487,8 +497,8 @@ func watchGitSource(ctx context.Context, logger *slog.Logger,
 				slog.String("goals", strings.Join(result.Held, ", ")))
 		}
 		for file, reason := range result.Rejected {
-			// A rejected goal is the operator's problem to fix, so name the file.
-			logger.Warn("git source rejected a goal",
+			// A rejected file is the operator's problem to fix, so name it.
+			logger.Warn("git source rejected a file",
 				slog.String("file", file), slog.String("reason", reason))
 		}
 	})
