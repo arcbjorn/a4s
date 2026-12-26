@@ -114,6 +114,10 @@ func AdmitActionEvidence(action Action, evidence Evidence) error {
 				return fmt.Errorf("%s evidence reports %s %q, not %q", action.Kind, key, evidence.Observed[key], want[key])
 			}
 		}
+	case ActionAttachVolume:
+		if shared := action.Volume != nil && action.Volume.Shared; (evidence.Observed["shared"] == "true") != shared {
+			return fmt.Errorf("%s evidence does not say whether the volume is only read, as was asked", action.Kind)
+		}
 	case ActionApplyPolicy:
 		// A node of another version may accept a policy without understanding it.
 		// One that says it enforces nothing has answered, and is not enforcing.
