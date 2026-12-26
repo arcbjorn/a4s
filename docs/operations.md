@@ -426,6 +426,10 @@ The document in git keeps naming the image it was written with, and a commit doe
 update back. Change the image in it, or the tag or versions it follows, and the document wins.
 Taking `update` out of it returns to the image it names, so write the one that runs into it.
 
+**An app that keeps data** follows its registry with `"with_data": true`, without a trial and
+without a way back. The history says so: "for good because it may change the data". Have
+its data copied before each new version, as in [postgres.json](../examples/postgres.json).
+
 A trial shows only what readiness shows. An image that answers its check and does the rest
 wrong passes. One that ends after it took over costs the requests of up to a minute, and of
 the time that the image from before takes to start.
