@@ -718,7 +718,12 @@ func (p *podMaker) mount(mount control.ContainerMount) corev1.VolumeMount {
 		for index := range p.list {
 			if source := p.list[index].Secret; source != nil && p.list[index].Name == made.Name &&
 				!slices.ContainsFunc(source.Items, func(item corev1.KeyToPath) bool { return item.Key == key }) {
-				source.Items = append(source.Items, corev1.KeyToPath{Key: key, Path: key})
+				item := corev1.KeyToPath{Key: key, Path: key}
+				if mount.Executable {
+					mode := int32(0o555)
+					item.Mode = &mode
+				}
+				source.Items = append(source.Items, item)
 			}
 		}
 	}
