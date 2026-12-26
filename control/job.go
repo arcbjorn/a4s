@@ -146,7 +146,13 @@ func (g Goal) AcceptedAfter(previous *Goal, at time.Time) Goal {
 // StandingGoal returns the version of a goal that history says is being driven,
 // or nil if none is.
 func StandingGoal(events []Event, id string) *Goal {
-	var standing *Goal
+	standing, _ := LatestGoal(events, id)
+	return standing
+}
+
+// LatestGoal returns the same, and the last version there ever was, which is another one
+// once the goal was withdrawn. The next version goes on counting from that.
+func LatestGoal(events []Event, id string) (standing, last *Goal) {
 	for _, event := range events {
 		if event.GoalID != id {
 			continue
@@ -155,11 +161,11 @@ func StandingGoal(events []Event, id string) *Goal {
 		case event.Type == EventGoalWithdrawn:
 			standing = nil
 		case event.Type == EventGoalSubmitted && event.Goal != nil:
-			goal := event.Goal.AcceptedAfter(standing, event.At)
-			standing = &goal
+			goal := event.Accepted(standing, last)
+			standing, last = &goal, &goal
 		}
 	}
-	return standing
+	return standing, last
 }
 
 // dueSlot returns the scheduled time a run has to start for now, if there is one.
