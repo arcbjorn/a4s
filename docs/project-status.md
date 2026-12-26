@@ -1025,6 +1025,21 @@ the server wanted to delete a copy that was running. That one is older than upda
 Not tried: a registry that is slow or away for long, and more than one copy while the image
 dies again and again. `TestFlappingImageIsUndone` covers the second one without containers.
 
+### Two goals on one public host
+
+On the same machine, for a few minutes. `TestCaddySplitsAHost` covers a trusted proxy and the
+login of the rest of a host, with a real Caddy and without containers.
+
+| What was done | Result |
+| --- | --- |
+| A second goal with `"path": "/echo"` | It answered after 5 seconds. The page on the rest of the host answered 147 of 147 requests during all of this |
+| `/echo/deep?x=1`, `/echoes`, `/echo/%2e%2e/` | The first went to the new goal, the other two to the page |
+| `max_body_kb` of 10, with 10240 and with 10241 bytes | 200 and 413 |
+| A visitor with an `X-Real-IP` and an `X-Forwarded-For` of their own | The workload was told the real address |
+
+Removing it again took a detour. `a4s withdraw` leaves a workload running, and only a file
+deleted from a repository ends one. There is no operator command for that yet.
+
 ### A password in front of a public page
 
 On one real machine with a public address, asked from another one about 100 ms away.
