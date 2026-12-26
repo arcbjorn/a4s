@@ -61,6 +61,9 @@ type EgressRule struct {
 	// Port is the destination port. Zero means any port, which is why a rule
 	// naming a CIDR without a port is refused for anything but a private range.
 	Port int `json:"port,omitempty"`
+	// AnyPort says that no port was left out by mistake, and opens every one of a range
+	// outside of private networks, for every protocol.
+	AnyPort bool `json:"any_port,omitempty"`
 }
 
 // Validate checks that a policy is expressible and safe to compile.
@@ -98,9 +101,12 @@ func (p NetworkPolicy) Validate() error {
 			if err != nil {
 				return fmt.Errorf("egress rule %d: %w", index, err)
 			}
-			if rule.Port == 0 && !privatePrefix(prefix) {
-				return fmt.Errorf("egress rule %d requires a port outside private IPv4 ranges", index)
+			if rule.Port == 0 && !rule.AnyPort && !privatePrefix(prefix) {
+				return fmt.Errorf("egress rule %d requires a port outside private IPv4 ranges, or any_port", index)
 			}
+		}
+		if rule.AnyPort && (rule.Port != 0 || rule.ToCIDR == "") {
+			return fmt.Errorf("egress rule %d has any_port, which is for a range without a port", index)
 		}
 		if rule.Port < 0 || rule.Port > 65535 {
 			return fmt.Errorf("egress rule %d has port %d outside 0-65535", index, rule.Port)
