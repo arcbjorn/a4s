@@ -303,6 +303,15 @@ func (r random) grouped(w *control.WorkloadSpec, job bool) {
 			mount(c, control.ContainerMount{Secret: "login", Key: "tls.key", Path: "/run/key", Executable: r.chance(20)})
 		})
 	}
+	if len(w.Configs) > 0 && r.chance(40) {
+		files := []control.MountedFile{{Name: "app.conf", Config: w.Configs[0].Name}}
+		if len(w.Secrets) > 0 {
+			files = append(files, control.MountedFile{Name: "deep/tls.key", Secret: "login", Key: "tls.key", Executable: r.chance(30)})
+		}
+		each(func(c *control.WorkloadContainer) {
+			mount(c, control.ContainerMount{Files: files, Path: "/etc/together"})
+		})
+	}
 	if r.chance(40) {
 		w.TerminationSeconds = 1 + r.IntN(110)
 	}
