@@ -111,7 +111,7 @@ func newRepository(t *testing.T, git *gitcmd.Runner, remote string,
 
 	t.Helper()
 	source := gitcmd.NewSource(git, filepath.Join(t.TempDir(), "mirror.git"), remote, "main")
-	return NewRepository(source, "goals", submitter)
+	return NewRepository(git, source, "goals", submitter)
 }
 
 // The headline case: goals in a repository reach the control plane's admission
@@ -578,6 +578,12 @@ func TestRepositoryOnlyMovesForward(t *testing.T) {
 		t.Fatal(err)
 	}
 	commitFiles(t, git, dir, map[string]string{"goals/web.json": goalJSON("web", 2)}, "two")
+	if _, err := repository.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// Several commits at once go on from the last one as well.
+	commitFiles(t, git, dir, map[string]string{"goals/web.json": goalJSON("web", 3)}, "three")
+	commitFiles(t, git, dir, map[string]string{"goals/web.json": goalJSON("web", 2)}, "four")
 	if _, err := repository.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
