@@ -1,0 +1,314 @@
+# A small shop, written for Kubernetes. The goals next to it are made from this file:
+#
+#   a4s convert --to goals --file examples/kubernetes/shop.yaml --out examples/kubernetes/goals \
+#     --secret shop-login=sha256:1111111111111111111111111111111111111111111111111111111111111111 \
+#     --route-node main
+#
+# The digests are all zeroes, so none of the images can be pulled.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: shop
+  labels:
+    app.kubernetes.io/name: web
+    team: checkout
+  annotations:
+    kubernetes.io/description: Sell things to people.
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: web
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      containers:
+        - name: web
+          image: registry.example.com/shop/web:1.4.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          args: ["--listen=:8080", "--database=$(DB_HOST)"]
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: web
+            - secretRef:
+                name: shop-login
+          env:
+            - name: DB_HOST
+              value: store:5432
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 20
+          startupProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: theme
+              mountPath: /etc/web/theme.css
+              subPath: theme.css
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: theme
+          configMap:
+            name: web-theme
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Mi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web
+  namespace: shop
+data:
+  CURRENCY: EUR
+  LANGUAGE: en
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-theme
+  namespace: shop
+data:
+  theme.css: |
+    body { color: #222; }
+---
+# Only the names of the entries are needed, so the values can stay where they are.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: shop-login
+  namespace: shop
+  annotations:
+    a4s.io/secret-keys: SESSION_KEY,STORE_PASSWORD
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: shop
+spec:
+  selector:
+    app.kubernetes.io/name: web
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  namespace: shop
+spec:
+  tls:
+    - hosts: [shop.example.com, www.shop.example.com]
+  rules:
+    - host: shop.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  name: http
+    - host: www.shop.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  name: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: store
+  namespace: shop
+spec:
+  serviceName: store
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: store
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: store
+    spec:
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+      containers:
+        - name: store
+          image: registry.example.com/shop/store:16@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          ports:
+            - name: store
+              containerPort: 5432
+          readinessProbe:
+            tcpSocket:
+              port: store
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/store
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: store
+  namespace: shop
+spec:
+  selector:
+    app.kubernetes.io/name: store
+  ports:
+    - name: store
+      port: 5432
+      targetPort: store
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: receipts
+  namespace: shop
+spec:
+  schedule: "15 2 * * MON-FRI"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: receipts
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+          containers:
+            - name: receipts
+              image: registry.example.com/shop/web:1.4.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+              command: [/app/send-receipts]
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 128Mi
+---
+# Nothing is allowed that is not named below.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all
+  namespace: shop
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: store
+  namespace: shop
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: store
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - port: store
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-the-store
+  namespace: shop
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [web, receipts]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: store
+      ports:
+        - port: store
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
