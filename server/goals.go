@@ -130,6 +130,9 @@ func (s *Server) admitGoal(goal *control.Goal) ([]byte, error) {
 	if err := validateGoal(*goal, inventory); err != nil {
 		return nil, fmt.Errorf("reject goal %q: %w", goal.ID, err)
 	}
+	if err := s.policy.Workloads.Check(*goal); err != nil {
+		return nil, fmt.Errorf("reject goal %q: %w", goal.ID, err)
+	}
 	// Only a goal that is new is refused for this. One that was accepted goes on being
 	// driven without its node, for the sake of everything but the route.
 	if route := goal.Route; route != nil && route.Node != "" {
@@ -193,7 +196,8 @@ func (s *Server) standing(goalID string) []control.Goal {
 // sharing returns the goal behind each workload that runs, or may still run,
 // ordered by workload. A withdrawn goal is among them until another one takes
 // its workload over: the workload was left running, so what depends on it was
-// too. Nothing here may be changed by the caller.
+// too. They are as the agents work with them, see control.Goal.Effective. Nothing here may
+// be changed by the caller.
 func (s *Server) sharing() []control.Goal {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -210,7 +214,7 @@ func (s *Server) sharing() []control.Goal {
 	}
 	goals := make([]control.Goal, 0, len(byWorkload))
 	for _, workload := range slices.Sorted(maps.Keys(byWorkload)) {
-		goals = append(goals, byWorkload[workload])
+		goals = append(goals, byWorkload[workload].Effective())
 	}
 	return goals
 }
@@ -247,6 +251,12 @@ func (s *Server) stand(event control.Event, goal control.Goal) error {
 	// accepted exactly when it was.
 	at := time.Now().UTC()
 	goal = goal.AcceptedAfter(previous, at)
+	if last, known := s.last[goal.ID]; known {
+		goal = goal.Succeeds(&last)
+	} else {
+		goal = goal.Succeeds(nil)
+	}
+	event.Generation = goal.Generation
 	event.At, event.Type, event.GoalID = at, control.EventGoalSubmitted, goal.ID
 	event.Target, event.Goal = goal.Workload.Name, &goal
 	err := s.appendDecision(event)
@@ -257,7 +267,7 @@ func (s *Server) stand(event control.Event, goal control.Goal) error {
 	if previous != nil {
 		s.retired[previous.Workload.Name] = *previous
 	}
-	s.goals[goal.ID] = goal
+	s.goals[goal.ID], s.last[goal.ID] = goal, goal
 	delete(s.retired, goal.Workload.Name)
 	delete(s.suspended, goal.ID)
 	delete(s.leaving, goal.ID)
@@ -396,7 +406,12 @@ func (s *Server) recoverGoals(events []control.Event) {
 			} else {
 				since[event.GoalID] = index
 			}
-			current[event.GoalID] = event.Goal.AcceptedAfter(before, event.At)
+			var last *control.Goal
+			if known, had := s.last[event.GoalID]; had {
+				last = &known
+			}
+			goal := event.Accepted(before, last)
+			current[event.GoalID], s.last[event.GoalID] = goal, goal
 			delete(s.leaving, event.GoalID)
 			switch event.Actor {
 			case SourceFile:
