@@ -66,9 +66,10 @@ func CheckOwnership(goal Goal, others []Goal) error {
 				return ownedError("volume", ref.Name, other.ID)
 			}
 		}
-		if goal.Route != nil && other.Route != nil &&
-			canonicalHost(goal.Route.Host) == canonicalHost(other.Route.Host) {
-			return ownedError("route host", goal.Route.Host, other.ID)
+		if goal.Route != nil && other.Route != nil {
+			if err := checkSharedHost(*goal.Route, *other.Route, other.ID); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
