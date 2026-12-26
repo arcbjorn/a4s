@@ -65,7 +65,7 @@ func (r *Router) ObtainCertificates(ctx context.Context, now time.Time) ([]strin
 	has := map[string]bool{}
 	for _, route := range routes {
 		if held, err := keeper.HasCertificate(ctx, route); err == nil {
-			has[route.Host] = held
+			has[route.Key()] = held
 		}
 	}
 
@@ -79,15 +79,15 @@ func (r *Router) ObtainCertificates(ctx context.Context, now time.Time) ([]strin
 		}
 	}
 	for _, route := range ordered(r.routes) {
-		if held, known := has[route.Host]; !known || held {
+		if held, known := has[route.Key()]; !known || held {
 			continue
 		}
-		wait, waiting := r.uncertified[route.Host]
+		wait, waiting := r.uncertified[route.Key()]
 		if !waiting {
 			wait = certificateWait{since: now}
-			r.uncertified[route.Host] = wait
+			r.uncertified[route.Key()] = wait
 		}
-		missing = append(missing, route.Host)
+		missing = append(missing, route.Key())
 		due = due || wait.due(now)
 	}
 	if !due {
