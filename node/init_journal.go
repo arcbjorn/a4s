@@ -312,7 +312,7 @@ func (s *InitSteps) run(ctx context.Context, spec ContainerSpec) error {
 	if _, err := s.Runtime.backend.Create(ctx, spec); err != nil {
 		return fmt.Errorf("build container: %w", err)
 	}
-	_, err := s.Runtime.backend.Start(ctx, spec.ID, spec.LogPath)
+	_, err := s.Runtime.startBound(ctx, spec)
 	return err
 }
 
