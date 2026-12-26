@@ -30,6 +30,11 @@ MEMORY_MB=${MEMORY_MB:-128}
 NODE_ID=${NODE_ID:-$(hostname -s)}
 # Where a scraper may read the metrics, such as 100.64.0.7:7481. Without it, nowhere.
 METRICS=${METRICS:-}
+# The same for what the copies on this node use, such as 100.64.0.7:7482.
+NODE_METRICS=${NODE_METRICS:-}
+# What this is for: test, or production, which refuses goals that leave their network
+# policy, user or node open and ends none because its file is gone from the repository.
+ENVIRONMENT=${ENVIRONMENT:-test}
 
 die() { echo "install-beside: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run it as root"
@@ -38,6 +43,7 @@ parts=$(cd "$1" && pwd)
 for part in a4s caddy runc containerd.tar.gz cni.tar.gz; do
 	[ -s "$parts/$part" ] || die "$parts/$part is missing"
 done
+case $ENVIRONMENT in test | production) ;; *) die "ENVIRONMENT is test or production, not $ENVIRONMENT" ;; esac
 for tool in nft iptables ip; do command -v $tool >/dev/null || die "$tool is not installed"; done
 
 # Stop before anything is written if this host already uses what a4s would.
@@ -97,6 +103,19 @@ U
 echo '{"admin":{"listen":"127.0.0.1:2019"}}' >/etc/a4s/caddy.json
 
 unit() { cat >"/etc/systemd/system/$1"; }
+
+# Images are only checked against the keys that are here.
+signed=--require-signed-images=false
+if [ -n "$(ls /etc/a4s-server/image-signers/*.pub 2>/dev/null)" ]; then
+	signed="--image-signers /etc/a4s-server/image-signers --require-signed-images=true"
+elif [ "$ENVIRONMENT" = production ]; then
+	echo "install-beside: no key in /etc/a4s-server/image-signers, so images need no signature" >&2
+fi
+
+# What single workloads may have beyond the rest is in files that somebody puts there.
+policy="" ceiling=""
+[ -e /etc/a4s-server/workload-policy.json ] && policy=" --workload-policy /etc/a4s-server/workload-policy.json"
+[ -e /etc/a4s/container-ceiling.json ] && ceiling=" --container-ceiling /etc/a4s/container-ceiling.json"
 
 # The kernel takes a4s first when memory runs out, and not the neighbour.
 unit a4s.slice <<U
@@ -170,6 +189,8 @@ ExecStart=/opt/a4s/bin/a4s server \\
     --signing-key /etc/a4s-server/control-1 --key-id control-1 \\
     --listen 127.0.0.1:7443 --node-keys /etc/a4s-server/nodes \\
     --api 127.0.0.1:7480 --operator-keys /etc/a4s-server/operators${METRICS:+ --metrics $METRICS} \\
+    --environment $ENVIRONMENT $signed$policy \\
+    --release-manifest /var/lib/a4s-server/releases.json --recovery-status /var/lib/a4s-recovery/status.json \\
     --require-encryption --require-attestation --log-format json
 User=a4s
 Group=a4s
@@ -207,7 +228,9 @@ ExecStart=/opt/a4s/bin/a4s node --node-id $NODE_ID \\
     --ledger /var/lib/a4s/node-ledger.jsonl --desired-state /var/lib/a4s/desired-state.jsonl \\
     --log-dir /var/log/a4s/allocations --cni-bin /opt/a4s/cni --cni-conf /etc/a4s/cni \\
     --subnet $SUBNET --service-subnet $SERVICE_SUBNET --dns $DNS \\
-    --open-host-firewall --gateway-admin 127.0.0.1:2019 --gateway-upstreams /run/a4s-gateway \\
+    --controller-state /var/lib/a4s/controller.json --init-journal /var/lib/a4s/init-journal.jsonl \\
+    --open-host-firewall$ceiling${NODE_METRICS:+ --metrics $NODE_METRICS} \\
+    --gateway-admin 127.0.0.1:2019 --gateway-upstreams /run/a4s-gateway \\
     --gateway-access-log-file /var/log/a4s/gateway/access.log --seccomp --log-format json
 StateDirectory=a4s
 StateDirectoryMode=0700
