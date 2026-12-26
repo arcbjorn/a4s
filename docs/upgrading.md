@@ -240,6 +240,10 @@ the failed image. Updating the goal to the known-good image ends the rollback.
 - From the next time a container is built, its volumes belong to the user its process runs as.
   Files in them that belong to somebody else than the directory does keep their owner. Nothing
   changes for a process that runs as root, or that has its volume already.
+- From then on `/run` is the image's, as with Docker and Kubernetes, and no longer an empty
+  directory in memory. What a process leaves there survives its restart, until the copy is
+  replaced. On a node with `--read-only-root` nothing can be written there: give such an app a
+  volume at the path it needs.
 
 ## Rolling back a4s itself
 
