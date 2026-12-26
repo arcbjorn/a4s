@@ -213,6 +213,16 @@ stable version and no compatibility guarantee, so everything below is under
 - Read [the upgrade notes](docs/upgrading.md#secret-files-and-blocked-requests) before the first
   goal that uses any of this.
 
+### Names
+
+- A node with `--dns` is the only name server of its containers. It answers for the services
+  and passes all other names on to the name servers of the host, with a second one when the
+  first is slow or refuses. Containers were given those as well before. Alpine images ask all
+  servers at once, so "no such name" from the outside won now and then, and service names
+  escaped to strangers.
+- The node is the name server from its start and not five seconds after the first container.
+- While a node with `--dns` is stopped, its containers cannot look up any name.
+
 ### Alerts
 
 - `a4s server --metrics ADDRESS` serves the metrics to a scraper without a signature, on a
