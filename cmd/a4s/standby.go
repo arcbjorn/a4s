@@ -205,7 +205,7 @@ func syncSecretFiles(client *operatorClient, files secretfile.Store) error {
 		return fmt.Errorf("decode goals: %w", err)
 	}
 	for _, goal := range goals {
-		for _, version := range goal.Workload.SecretFiles() {
+		for _, version := range goal.SecretFiles() {
 			if _, err := files.Get(version); err == nil {
 				continue
 			}
