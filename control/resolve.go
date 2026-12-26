@@ -18,6 +18,10 @@ import (
 // to the public resolver fails rather than silently reaching a stranger's host.
 const ServiceDomain = "a4s.internal"
 
+// ClusterDomain is where the further names of a workload are, see ServiceAlias. It is what
+// Kubernetes uses, so that apps that were written for it find each other.
+const ClusterDomain = "cluster.local"
+
 // ResolvedEndpoint is one address a caller on a specific node should dial.
 //
 // It differs from Endpoint in that it has already been translated for the
@@ -200,6 +204,8 @@ type ServiceZone struct {
 	Node string `json:"node"`
 	// Records maps a fully qualified name to its resolved endpoints.
 	Records map[string][]ResolvedEndpoint `json:"records"`
+	// Aliases maps the further names of workloads to the workload.
+	Aliases map[string]string `json:"aliases,omitempty"`
 	// Peers are the nodes that carry connections for each other, by id. This node
 	// is one of them, which tells it where to listen.
 	Peers map[string]ServicePeer `json:"peers,omitempty"`
@@ -233,6 +239,9 @@ func (z ServiceZone) Fingerprint() string {
 			}
 		}
 	}
+	for _, name := range sortedNames(z.Aliases) {
+		fmt.Fprintf(hash, "alias=%q %q\n", name, z.Aliases[name])
+	}
 	for _, id := range sortedNames(z.Peers) {
 		peer := z.Peers[id]
 		fmt.Fprintf(hash, "peer=%q %q %d %q\n", id, peer.Address, peer.Port, peer.Identity)
@@ -261,6 +270,20 @@ func BuildServiceZone(world World, ports map[string]int, fromNode string) Servic
 		zone.Records[ServiceName(workload)] = endpoints
 	}
 	return zone
+}
+
+// serviceAliases collects the further names of all workloads.
+func serviceAliases(goals []Goal) map[string]string {
+	var aliases map[string]string
+	for _, goal := range goals {
+		for _, service := range goal.Workload.Services {
+			if aliases == nil {
+				aliases = make(map[string]string)
+			}
+			aliases[service.Name] = goal.Workload.Name
+		}
+	}
+	return aliases
 }
 
 // gatewaysTo lists, by workload, the other nodes whose gateway serves a route to what
