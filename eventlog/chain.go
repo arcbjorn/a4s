@@ -72,3 +72,24 @@ func verifyChain(records []Record) error {
 	}
 	return nil
 }
+
+// VerifyBatch derives the hash of every record that is to follow one this side has, and
+// reports the first that is not what it says.
+func VerifyBatch(after Record, records []Record) error {
+	previous, sequence := after.Hash, after.Sequence
+	for _, record := range records {
+		sequence++
+		if record.Sequence != sequence || record.Event.Sequence != sequence {
+			return fmt.Errorf("record %d arrived where %d belongs", record.Sequence, sequence)
+		}
+		hash, err := eventHash(previous, record.Event)
+		if err != nil {
+			return err
+		}
+		if record.PreviousHash != previous || hash != record.Hash {
+			return fmt.Errorf("%w: record %d does not continue the history that is here", ErrDiverged, sequence)
+		}
+		previous = hash
+	}
+	return nil
+}
