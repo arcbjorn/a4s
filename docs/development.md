@@ -164,7 +164,8 @@ Use relative links inside the project; CI checks that they resolve.
 - Keep the subject at 50 characters or fewer.
 - One granular goal per commit.
 - Never commit raw secrets, private keys, real credentials, or sensitive host
-  inventory.
+  inventory. The repository is public: no real hostnames, addresses or names, and
+  no reports about systems that somebody runs.
 - Do not use emojis in communication, code, logs, documentation, or commits.
 
 Security-sensitive changes should call out:
