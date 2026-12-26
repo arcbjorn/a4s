@@ -275,11 +275,13 @@ func (v *podVolumes) mounts(a *app, container string, mounts []corev1.VolumeMoun
 		case volume.empty != nil && target == shmPath && volume.empty.Medium == corev1.StorageMediumMemory && part == "":
 			if limit := volume.empty.SizeLimit; limit != nil {
 				made.ShmMB = megabytes(*limit)
+			} else if v.importer.options.Cluster != nil {
+				made.ShmMB = defaultScratchMB
 			} else {
 				a.on.refuse(volume.path+".emptyDir.sizeLimit", "it is required: it counts toward the memory limit")
 			}
 		case volume.empty != nil:
-			converted = append(converted, v.empty(a, where, name, volume, target, part, made.Name)...)
+			converted = append(converted, v.empty(a, where, name, volume, target, part, made.Name, readOnly)...)
 		case volume.host != nil:
 			converted = append(converted, v.host(a, where, name, volume, target, readOnly, part))
 		}
@@ -292,11 +294,8 @@ func (v *podVolumes) durable(a *app, where string, volume *podVolume, target str
 	if held.object != nil {
 		v.importer.uses(a, held.object)
 	}
-	if part != "" {
-		a.on.refuse(where+".subPath", "a volume is mounted as a whole; the program can be given the directory inside")
-	}
 	name, owner := held.volumeName(), held.owner()
-	mount := control.ContainerMount{Volume: name, Path: target, ReadOnly: readOnly || volume.readOnly || owner != a}
+	mount := control.ContainerMount{Volume: name, Path: target, ReadOnly: readOnly || volume.readOnly || owner != a, SubPath: cleanPath(part)}
 	if slices.ContainsFunc(v.refs, func(ref control.VolumeRef) bool { return ref.Name == name }) {
 		return mount
 	}
@@ -366,7 +365,18 @@ func place(a *app, where, target, part string, listed []file) []file {
 	return nil
 }
 
-func (a *app) modes(where string, standard *int32, items []corev1.KeyToPath) {
+// runs reports whether one entry of a ConfigMap is a file that can be started.
+func runs(standard *int32, items []corev1.KeyToPath, key string) bool {
+	mode := standard
+	for _, item := range items {
+		if item.Key == key && item.Mode != nil {
+			mode = item.Mode
+		}
+	}
+	return mode != nil && *mode&0o111 != 0
+}
+
+func (a *app) modes(where string, standard *int32, items []corev1.KeyToPath, programs bool) {
 	modes := []*int32{standard}
 	for _, item := range items {
 		modes = append(modes, item.Mode)
@@ -375,8 +385,8 @@ func (a *app) modes(where string, standard *int32, items []corev1.KeyToPath) {
 		if mode == nil {
 			continue
 		}
-		if *mode&0o111 != 0 {
-			a.on.refuse(where, "a4s writes files that can be read and not run (0444); name the interpreter in the command, or put the file into the image")
+		if *mode&0o111 != 0 && !programs {
+			a.on.refuse(where, "a4s writes secrets as files that can be read and not run (0444); name the interpreter in the command, or put the file into the image")
 		} else if *mode&0o044 != 0o044 {
 			a.on.change(where, "every user of the container can read the file (0444), and some programs refuse a key like that")
 		}
@@ -389,7 +399,7 @@ func (v *podVolumes) config(a *app, where string, volume *podVolume, target, par
 	if !found {
 		return nil
 	}
-	a.modes(volume.path+".configMap.defaultMode", source.DefaultMode, source.Items)
+	a.modes(volume.path+".configMap.defaultMode", source.DefaultMode, source.Items, true)
 	object := v.importer.find("ConfigMap", a.namespace(), source.Name)
 	var mounts []control.ContainerMount
 	for _, each := range place(a, where, target, part, files(sortedKeys(data), source.Items)) {
@@ -402,6 +412,10 @@ func (v *podVolumes) config(a *app, where string, volume *podVolume, target, par
 		if _, known := a.configs[name]; !known {
 			a.configs[name] = configKey{object, each.key}
 			v.configs = append(v.configs, control.Config{Name: name, Content: content})
+		}
+		if runs(source.DefaultMode, source.Items, each.key) {
+			at := slices.IndexFunc(v.configs, func(config control.Config) bool { return config.Name == name })
+			v.configs[at].Executable = true
 		}
 		mounts = append(mounts, control.ContainerMount{Config: name, Path: each.path})
 	}
@@ -439,7 +453,7 @@ func (v *podVolumes) secret(a *app, where string, volume *podVolume, target, par
 	if source.Optional != nil && *source.Optional {
 		a.on.change(volume.path+".secret.optional", "a container does not start without its secrets")
 	}
-	a.modes(volume.path+".secret.defaultMode", source.DefaultMode, source.Items)
+	a.modes(volume.path+".secret.defaultMode", source.DefaultMode, source.Items, false)
 	var mounts []control.ContainerMount
 	for _, each := range place(a, where, target, part, files(keys, source.Items)) {
 		if known && !slices.Contains(keys, each.key) {
@@ -452,20 +466,41 @@ func (v *podVolumes) secret(a *app, where string, volume *podVolume, target, par
 	return mounts
 }
 
-func (v *podVolumes) empty(a *app, where, name string, volume *podVolume, target, part, container string) []control.ContainerMount {
+const defaultScratchMB = 64
+
+// onDisk is scratch that all containers of a pod see, as an emptyDir is.
+func (v *podVolumes) onDisk(name, target, part string, readOnly bool) []control.ContainerMount {
+	at := slices.IndexFunc(v.scratch, func(scratch control.ScratchVolume) bool { return scratch.Name == name })
+	if at < 0 {
+		v.scratch = append(v.scratch, control.ScratchVolume{Name: name, OnDisk: true})
+	} else {
+		v.scratch[at].OnDisk, v.scratch[at].SizeMB = true, 0
+	}
+	return []control.ContainerMount{{Scratch: name, Path: target, SubPath: cleanPath(part), ReadOnly: readOnly}}
+}
+
+func (v *podVolumes) empty(a *app, where, name string, volume *podVolume, target, part, container string, readOnly bool) []control.ContainerMount {
 	path := volume.path + ".emptyDir"
 	switch volume.empty.Medium {
 	case corev1.StorageMediumMemory:
 	case corev1.StorageMediumDefault:
-		a.on.change(path, "it is kept in memory and counts toward the memory limit")
+		if volume.empty.SizeLimit != nil {
+			a.on.change(path+".sizeLimit", "it is on the disk of the node, where nobody holds it to a size")
+		}
+		return v.onDisk(name, target, part, readOnly)
 	default:
 		a.on.refuse(path+".medium", "a4s keeps it in memory")
 	}
-	if part != "" {
-		a.on.refuse(where+".subPath", "it is mounted as a whole; use a volume for each directory")
-	}
-	if other := v.taken[name]; other != "" {
-		a.on.refuse(where, "%s has this emptyDir already, and in a4s it belongs to one container and is empty whenever that starts; use a claim for what is shared", other)
+	if other := v.taken[name]; other != "" || part != "" {
+		if v.importer.options.Cluster != nil {
+			a.on.change(path+".medium", "in memory it would belong to one container and be mounted as a whole, so it is on the disk")
+			return v.onDisk(name, target, part, readOnly)
+		}
+		if part != "" {
+			a.on.refuse(where+".subPath", "in memory it is mounted as a whole; leave out the medium, or use a volume for each directory")
+		} else {
+			a.on.refuse(where, "%s has this emptyDir already, and in memory it belongs to one container and is empty whenever that starts; leave out the medium for what is shared", other)
+		}
 		return nil
 	}
 	v.taken[name] = container
@@ -479,6 +514,10 @@ func (v *podVolumes) empty(a *app, where, name string, volume *podVolume, target
 				size = scratch.SizeMB
 			}
 		}
+	}
+	if size == 0 && v.importer.options.Cluster != nil {
+		size = defaultScratchMB
+		a.on.change(path+".sizeLimit", "it names none, and it takes from the memory limit, so it is %d MiB", size)
 	}
 	if size == 0 {
 		a.on.refuse(path+".sizeLimit", "it is required, because it takes from the memory limit (for all that name none: --scratch-size 64Mi)")
