@@ -140,6 +140,8 @@ Environment=XDG_DATA_HOME=/var/lib/a4s-caddy XDG_CONFIG_HOME=/var/lib/a4s-caddy
 ExecStart=/opt/a4s/bin/caddy run --config /etc/a4s/caddy.json
 StateDirectory=a4s-caddy
 StateDirectoryMode=0700
+LogsDirectory=a4s/gateway
+LogsDirectoryMode=0750
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
@@ -205,7 +207,8 @@ ExecStart=/opt/a4s/bin/a4s node --node-id $NODE_ID \\
     --ledger /var/lib/a4s/node-ledger.jsonl --desired-state /var/lib/a4s/desired-state.jsonl \\
     --log-dir /var/log/a4s/allocations --cni-bin /opt/a4s/cni --cni-conf /etc/a4s/cni \\
     --subnet $SUBNET --service-subnet $SERVICE_SUBNET --dns $DNS \\
-    --open-host-firewall --gateway-admin 127.0.0.1:2019 --gateway-upstreams /run/a4s-gateway --seccomp --log-format json
+    --open-host-firewall --gateway-admin 127.0.0.1:2019 --gateway-upstreams /run/a4s-gateway \\
+    --gateway-access-log-file /var/log/a4s/gateway/access.log --seccomp --log-format json
 StateDirectory=a4s
 StateDirectoryMode=0700
 LogsDirectory=a4s/allocations
