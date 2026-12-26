@@ -1023,6 +1023,20 @@ the server wanted to delete a copy that was running. That one is older than upda
 Not tried: a registry that is slow or away for long, and more than one copy while the image
 dies again and again. `TestFlappingImageIsUndone` covers the second one without containers.
 
+### A password in front of a public page
+
+On one real machine with a public address, asked from another one about 100 ms away.
+
+| What was done | Result |
+| --- | --- |
+| A `login` added while somebody asked all the time | 8 answers with 200, then 10 with 401, and no other. Neither the container nor Caddy was restarted |
+| No password, a wrong one, another user, another path | 401 within one round trip each |
+| The right password | The page |
+| The password changed | Within seconds the new one worked and the old one did not |
+| The node restarted | 17 of 17 with the password got the page, 17 of 17 with a wrong one did not |
+| Password and hash searched for in the event log, the state on disk, the journal and Caddy's configuration | Found in none |
+| The `login` removed | The page kept asking until `public-route` was approved, and was open 3 seconds later |
+
 ### A backup and a restore on one machine
 
 An app that adds rows to a SQLite database all the time, a job that copies the database every
