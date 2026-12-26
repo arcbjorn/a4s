@@ -219,6 +219,10 @@ var credentialSuffixes = []string{
 	"API_KEY", "APIKEY", "SECRET_KEY", "PRIVATE_KEY", "ACCESS_KEY", "ENCRYPTION_KEY", "SIGNING_KEY",
 }
 
+// LooksSecret reports whether a goal would be refused for this variable, because it reads
+// like a password. Whoever makes goals from something else can keep it out of them.
+func LooksSecret(name, value string) bool { return namesCredential(name) || plainText(value) != nil }
+
 func namesCredential(name string) bool {
 	upper := strings.ToUpper(name)
 	for _, suffix := range credentialSuffixes {
