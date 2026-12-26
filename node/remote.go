@@ -151,10 +151,11 @@ func (e *RemoteExecutor) Execute(action control.Action) (control.Evidence, error
 // fileFor returns the encrypted file an action names. The node may have one that is
 // missing here, and says so if it does not.
 func (e *RemoteExecutor) fileFor(action control.Action) ([]byte, error) {
-	if e.Files == nil || action.Secret == nil || !control.IsSecretFile(action.Secret.Version) {
+	version := action.SecretFile()
+	if e.Files == nil || version == "" {
 		return nil, nil
 	}
-	file, err := e.Files.Get(action.Secret.Version)
+	file, err := e.Files.Get(version)
 	if errors.Is(err, secretfile.ErrMissing) {
 		return nil, nil
 	}
