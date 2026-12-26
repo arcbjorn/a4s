@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,12 @@ type RouteInspector interface {
 	// Check makes a request for a route the way a client would. It returns what
 	// is wrong, or nothing if the request was answered.
 	Check(context.Context, control.RouteSnapshot) string
+}
+
+// LoginOpener is a gateway that can ask for a password.
+type LoginOpener interface {
+	// OpenLogin finds out whether it could for this login.
+	OpenLogin(context.Context, control.RouteLogin) error
 }
 
 // Router handles route actions on the node. It is separate from the container
@@ -75,6 +82,9 @@ func (r *Router) Execute(ctx context.Context, action control.Action) (control.Ev
 	case control.ActionPublishRoute:
 		if err := r.accept(action); err != nil {
 			return control.Evidence{}, err
+		}
+		if err := r.openLogin(ctx, action.Route.Login); err != nil {
+			return control.Evidence{}, fmt.Errorf("login for %q: %w", action.Target, err)
 		}
 		next[action.Target] = *action.Route
 		evidence.Kind = control.EvidenceRoutePublished
@@ -134,6 +144,19 @@ func (r *Router) accept(action control.Action) error {
 	return nil
 }
 
+// openLogin refuses a route whose password this node cannot open. The one that is served
+// now stays as it is.
+func (r *Router) openLogin(ctx context.Context, login *control.RouteLogin) error {
+	if login == nil || r.backend == nil {
+		return nil
+	}
+	opener, ok := r.backend.(LoginOpener)
+	if !ok {
+		return errors.New("the gateway of this node cannot ask for a password")
+	}
+	return opener.OpenLogin(ctx, *login)
+}
+
 func ordered(routes map[string]control.RouteSnapshot) []control.RouteSnapshot {
 	snapshot := make([]control.RouteSnapshot, 0, len(routes))
 	for _, host := range slices.Sorted(maps.Keys(routes)) {
@@ -154,11 +177,35 @@ func (r *Router) apply(ctx context.Context, routes map[string]control.RouteSnaps
 	return r.backend.Apply(ctx, ordered(routes))
 }
 
+// guardedRoutes is how routes are kept when one of them has a login. A build from before
+// logins reads a list, and what it does not know it leaves out: it would serve the route to
+// everybody. This it cannot read, and then it leaves the gateway alone.
+type guardedRoutes struct {
+	Routes []control.RouteSnapshot `json:"routes"`
+}
+
+func readRoutes(raw []byte) ([]control.RouteSnapshot, error) {
+	var kept guardedRoutes
+	var target any = &kept.Routes
+	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+		target = &kept
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	// The same for what a later build may add.
+	decoder.DisallowUnknownFields()
+	err := decoder.Decode(target)
+	return kept.Routes, err
+}
+
 func (r *Router) keep(routes map[string]control.RouteSnapshot) error {
 	if r.StatePath == "" {
 		return nil
 	}
-	raw, err := json.Marshal(ordered(routes))
+	var document any = ordered(routes)
+	if slices.ContainsFunc(ordered(routes), func(route control.RouteSnapshot) bool { return route.Login != nil }) {
+		document = guardedRoutes{Routes: ordered(routes)}
+	}
+	raw, err := json.Marshal(document)
 	if err != nil {
 		return fmt.Errorf("encode routes: %w", err)
 	}
@@ -178,8 +225,8 @@ func (r *Router) Restore() error {
 	if err != nil {
 		return fmt.Errorf("read routes: %w", err)
 	}
-	var snapshots []control.RouteSnapshot
-	if err := json.Unmarshal(raw, &snapshots); err != nil {
+	snapshots, err := readRoutes(raw)
+	if err != nil {
 		return fmt.Errorf("decode routes %s: %w", r.StatePath, err)
 	}
 	r.mu.Lock()
