@@ -494,6 +494,76 @@ A goal with a `schedule` runs when it is due, in UTC. The
 - To run a job now, submit it under another goal and workload name with a `cron`
   that is due in the next minutes, and withdraw it afterwards.
 
+### Backing up the data of an app
+
+A backup is a job. It reads the app's volume while the app runs, and there is nothing to
+approve. Any tool that comes as an image will do; this uses [restic](https://restic.net).
+
+```json
+{
+  "name": "shop-backup",
+  "image": "docker.io/restic/restic@sha256:<64 digits>",
+  "replicas": 1,
+  "resources": {"cpu_millis": 500, "memory_mb": 512},
+  "user": "10001:10001",
+  "command": ["sh", "-ec"],
+  "args": ["restic backup --host shop /copies\nrestic restore latest:/copies --target /scratch/check --delete\ncmp /copies/shop.db /scratch/check/shop.db"],
+  "env": [{"name": "RESTIC_CACHE_DIR", "value": "/scratch/.cache"}],
+  "secrets": [{"name": "restic", "version": "sha256:<64 digits>", "env": ["RESTIC_REPOSITORY", "RESTIC_PASSWORD"]}],
+  "volumes": [
+    {"name": "shop-scratch", "mount_path": "/scratch"},
+    {"name": "shop-copies", "mount_path": "/copies", "read_only": true, "shared": true}
+  ],
+  "schedule": {"cron": "0 2 * * *", "deadline": "1h", "retries": 2}
+}
+```
+
+- **Copy a database with its own tool first.** Files that are being written make a backup
+  that may not open. So this is two jobs. The first one, at 01:30, has the image of the app
+  or of the database, reads the app's volume and writes a finished copy into a volume of its
+  own, `shop-copies`. The second one sends that away. For a server such as PostgreSQL the
+  first job calls it over the network and needs no volume of the app.
+- **SQLite** can be read like that with its backup API and `mode=ro`, as long as the app runs.
+  In WAL mode it needs the two files next to the database, which a last clean exit removes. A
+  read-only mount cannot make them again, so the copy of an app that is stopped fails.
+- **Set `user` to the one the app runs as.** Nobody else can read its volume.
+- **The store has to be on another machine.** A volume on the same node is not a backup.
+- **Read it back in the same job**, as above. A backup that was never restored is a guess.
+- **Watch it.** A failed run leaves the goal unmet. `a4s_job_success_timestamp_seconds` says
+  when a run last succeeded, which also covers a job that never starts. See
+  [monitoring](#monitoring).
+
+Encrypt the store's password for the node that runs the job, and keep a copy of it
+somewhere else. It is of no use if it is lost together with the machine.
+
+### Restoring the data of an app
+
+The app gives way to a job that writes into its volume, and comes back afterwards. All of it
+happens under the app's own goal, so nobody else can get at the volume in between.
+
+1. Write down the image and settings the app has now, or have them in git.
+2. Submit the app's goal with the image and secrets of the backup, a command that restores,
+   the same `user`, no route or port, and a `schedule` that is due in a few minutes and not again
+   soon, like `"30 14 26 12 *"`:
+
+   ```bash
+   restic restore latest:/copies --target /data --delete
+   ```
+
+   `--delete` removes what is not in the backup, such as the other files of a SQLite database.
+3. Approve stopping the app. Until then it runs on:
+
+   ```bash
+   a4s approve --goal shop --scope destroy-stateful --lifetime 15m --reason "restore" \
+     --server http://127.0.0.1:8080 --key-id ops --operator-key ~/.a4s/ops
+   ```
+
+4. The app stops, and the job runs when it is due. `a4s diagnose` says how it ended, and what
+   it wrote is in its log on the node.
+5. Submit the app's own goal again.
+
+If goals come from git, both changes are commits to the app's file.
+
 ## Smoke-test sequence
 
 Expected evidence for one stateless replica reaching a published route:
@@ -568,6 +638,7 @@ address as `METRICS`.
 | `a4s_git_rejected_files` | Goal and secret files that were refused in the commit that applies |
 | `a4s_image_checked_timestamp_seconds{goal}` | When a registry last said which image it has, and nothing stood in the way of it. Only for goals with `update` |
 | `a4s_image_update_undone{goal}` | 1 if the image the registry has failed here, and the one from before runs |
+| `a4s_job_success_timestamp_seconds{goal}` | When a run of a job last succeeded. For one that never did, when its goal was accepted. Only for goals with `schedule` |
 
 The counts of `a4s status` are there too. The reason why a goal is not met is not: it can name
 things that a reader of metrics should not see. `a4s diagnose --event-log PATH --goal ID` gives it.
@@ -585,6 +656,13 @@ time() - a4s_git_read_timestamp_seconds > 900
 a4s_git_rejected_files > 0
 a4s_image_update_undone == 1
 time() - a4s_image_checked_timestamp_seconds > 86400
+```
+
+For jobs it depends on how often each one runs. This is for backups that run every night and
+have names that end in `-backup`:
+
+```promql
+time() - a4s_job_success_timestamp_seconds{goal=~".*-backup"} > 129600
 ```
 
 The server cannot report that its own host is gone, nor that a site cannot be reached from
