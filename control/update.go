@@ -31,6 +31,11 @@ type ImageUpdate struct {
 	// Trial is how long a new image has to get any further, and then how long it has to
 	// serve without interruption, before the one it replaces is given up.
 	Trial Duration `json:"trial,omitempty"`
+	// WithData allows it for a workload that keeps data. The new image may change that
+	// data, and then an older one cannot read it any more. So there is no trial and no
+	// way back: the image stays, and a goal that is not met with it waits for a newer one
+	// or for a person.
+	WithData bool `json:"with_data,omitempty"`
 }
 
 const (
@@ -169,26 +174,54 @@ func validateUpdate(goal Goal) error {
 	}
 	w := goal.Workload
 	switch {
-	case w.HasDurableData():
+	case w.HasDurableData() && !goal.Update.WithData:
 		return fmt.Errorf("a workload with durable data cannot update itself: " +
-			"an older version may not read what a newer one has written")
+			"an older version may not read what a newer one has written; with_data accepts that there is no way back")
+	case !w.HasDurableData() && goal.Update.WithData:
+		return fmt.Errorf("with_data is for a workload that keeps data, and this one has a way back")
+	case goal.Update.WithData && goal.Update.Trial != 0:
+		return fmt.Errorf("an update with_data has no trial: nothing could be undone after it")
 	case w.Schedule != nil:
 		return fmt.Errorf("a scheduled workload cannot update itself: nothing shows whether a new image works until its next run")
 	case w.Runtime != nil:
 		return fmt.Errorf("an agent workload cannot update itself: it would be taken from its task")
-	case w.Grouped():
-		return fmt.Errorf("a workload with containers cannot update itself: it names an image for each of them")
-	case w.Attestation != nil:
+	case w.Grouped() && len(w.images()) != 1:
+		return fmt.Errorf("a workload with several images cannot update itself: nobody could tell which of them failed")
+	case slices.ContainsFunc(w.attestedImages(), func(image attestedImage) bool { return image.attestation != nil }):
 		return fmt.Errorf("an attested image cannot update itself: the attestation names one digest")
 	}
 	return nil
+}
+
+// RunsImage is the image a goal runs, in the short form and in the long one.
+func (g Goal) RunsImage() string { return g.Effective().Workload.Image }
+
+// running returns the goal with another image, in every container and init step of the long
+// form. Those of a goal that follows a registry all have the same one.
+func (g Goal) running(image string) Goal {
+	if !g.Workload.Grouped() {
+		g.Workload.Image = image
+		return g
+	}
+	group := g.Workload.clone()
+	for i := range group.Containers {
+		group.Containers[i].Image = image
+	}
+	for i := range group.Init {
+		group.Init[i].Image = image
+	}
+	g.Workload.ContainerGroup = *group
+	if g.Workload.Image != "" { // an effective goal stays one
+		g.Workload.Image = image
+	}
+	return g
 }
 
 // Document returns the goal as it was submitted, without what following a registry has
 // made of it.
 func (g Goal) Document() Goal {
 	if g.Updated != nil {
-		g.Workload.Image, g.Updated = g.Updated.Pinned, nil
+		g, g.Updated = g.running(g.Updated.Pinned), nil
 	}
 	return g
 }
@@ -202,7 +235,7 @@ func (g Goal) Document() Goal {
 func (g Goal) Continues(previous *Goal) Goal {
 	if previous == nil || previous.Updated == nil || g.Update == nil || previous.Update == nil ||
 		previous.ID != g.ID || previous.Workload.Name != g.Workload.Name ||
-		previous.Updated.Pinned != g.Workload.Image ||
+		previous.Updated.Pinned != g.RunsImage() ||
 		previous.Update.Tag != g.Update.Tag || previous.Update.Versions != g.Update.Versions {
 		return g
 	}
@@ -210,7 +243,8 @@ func (g Goal) Continues(previous *Goal) Goal {
 	if !previous.Document().Equal(g) {
 		state.Refused = nil
 	}
-	g.Workload.Image, g.Updated = previous.Workload.Image, &state
+	g = g.running(previous.RunsImage())
+	g.Updated = &state
 	return g
 }
 
@@ -226,12 +260,13 @@ func (g Goal) Updating(found ResolvedImage, now time.Time) (*Goal, error) {
 	if !bareDigest.MatchString(found.Digest) || !g.Update.covers(found.Tag) {
 		return nil, fmt.Errorf("tag %q with digest %q is not what the update of goal %q asks for", found.Tag, found.Digest, g.ID)
 	}
-	state := UpdateState{Pinned: g.Workload.Image}
+	running := g.RunsImage()
+	state := UpdateState{Pinned: running}
 	if g.Updated != nil {
 		state = *g.Updated
 	}
-	next := ImageVersion{Image: ImageRepository(g.Workload.Image) + "@" + found.Digest, Version: found.Tag}
-	if next.Image == g.Workload.Image ||
+	next := ImageVersion{Image: ImageRepository(running) + "@" + found.Digest, Version: found.Tag}
+	if next.Image == running ||
 		g.Update.Versions != "" && state.Version != "" && compareReleases(next.Version, state.Version) < 0 {
 		return nil, nil
 	}
@@ -240,9 +275,13 @@ func (g Goal) Updating(found ResolvedImage, now time.Time) (*Goal, error) {
 			return nil, nil
 		}
 	}
-	state.Before = &ImageVersion{Image: g.Workload.Image, Version: state.Version}
+	state.Before = &ImageVersion{Image: running, Version: state.Version}
+	if g.Update.WithData {
+		state.Before = nil
+	}
 	state.Version, state.Undone = next.Version, false
-	g.Workload.Image, g.Updated = next.Image, &state
+	g = g.running(next.Image)
+	g.Updated = &state
 	return &g, nil
 }
 
@@ -258,7 +297,7 @@ func (g Goal) Kept() Goal {
 // one that was tried for this goal and failed.
 func (g Goal) trusts(image string) int {
 	switch {
-	case image == g.Workload.Image:
+	case image == g.RunsImage():
 		return 2
 	case g.Updated != nil && slices.ContainsFunc(g.Updated.Refused, func(r RefusedImage) bool { return r.Image == image }):
 		return 0
@@ -269,7 +308,7 @@ func (g Goal) trusts(image string) int {
 // Undone returns the goal with the image from before the one on trial, which failed.
 func (g Goal) Undone(now time.Time) Goal {
 	state := *g.Updated
-	failed := RefusedImage{ImageVersion: ImageVersion{Image: g.Workload.Image, Version: state.Version}, At: now.UTC(), Times: 1}
+	failed := RefusedImage{ImageVersion: ImageVersion{Image: g.RunsImage(), Version: state.Version}, At: now.UTC(), Times: 1}
 	refused := make([]RefusedImage, 0, len(state.Refused)+1)
 	for _, earlier := range state.Refused {
 		if earlier.Image == failed.Image {
@@ -280,7 +319,8 @@ func (g Goal) Undone(now time.Time) Goal {
 	}
 	refused = append(refused, failed)
 	state.Refused = refused[max(0, len(refused)-keptRefusals):]
-	g.Workload.Image, state.Version = state.Before.Image, state.Before.Version
+	g = g.running(state.Before.Image)
+	state.Version = state.Before.Version
 	state.Before, state.Undone = nil, true
 	g.Updated = &state
 	return g
@@ -368,6 +408,7 @@ const downLimit = time.Minute
 // Nothing is held against an image while a node that runs a copy cannot be reached, or
 // while the rollout waits because the goal wants it to.
 func (t *Trial) Judge(goal Goal, world World, outcome error) (Verdict, string) {
+	goal = goal.Effective()
 	now, limit := world.Now(), goal.Update.TrialTime()
 	if t.image != goal.Workload.Image {
 		*t = Trial{image: goal.Workload.Image, left: len(world.Allocations), progressed: now}
