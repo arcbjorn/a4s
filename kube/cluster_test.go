@@ -34,6 +34,7 @@ spec:
         - {name: DB, value: "postgres://db.shop:5432/web"}
         - {name: DB_PASSWORD, value: hunter2}
         - {name: EMPTY, value: ""}
+        - {name: SELF, value: "$(WEB_SERVICE_HOST):$(WEB_SERVICE_PORT) $(CACHE_HOST_PORT)"}
         - {name: IP, valueFrom: {fieldRef: {fieldPath: status.podIP}}}
         - {name: MEMORY, valueFrom: {resourceFieldRef: {resource: limits.memory, divisor: 1Mi}}}
         envFrom: [{secretRef: {name: login}}]
@@ -137,6 +138,9 @@ func TestAChartAsItIs(t *testing.T) {
 	// Names stay what they are: they mean the same here.
 	if env["DB"].Value != "postgres://db.shop:5432/web" || env["MEMORY"].Value != "512" || env["EMPTY"].From != "nothing" || env["IP"].From != "address" {
 		t.Errorf("env %+v", env)
+	}
+	if env["SELF"].Value != "web.shop.svc.cluster.local:80 $(CACHE_HOST_PORT)" {
+		t.Errorf("itself is %q", env["SELF"].Value)
 	}
 	if secret := env["DB_PASSWORD"].Secret; secret == nil || secret.Name != InlineSecret || app.Inline[secret.Key] != "hunter2" {
 		t.Errorf("a password is in the goal: %+v, %v", env["DB_PASSWORD"], app.Inline)
