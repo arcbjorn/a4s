@@ -101,6 +101,13 @@ func (w World) WithGoals(goals []Goal) World {
 	return w
 }
 
+// WithRetries returns the world with what keeps failing in it, so that whoever looks at it
+// sees what the engine gave up on.
+func (w World) WithRetries(retries *Retries) World {
+	w.retries = retries
+	return w
+}
+
 // WithPolicy returns the world with the policy that plans are judged by, so that whoever
 // looks at it sees the same choices as the engine.
 func (w World) WithPolicy(policy Policy) World {
