@@ -206,12 +206,12 @@ func TestExpiredApprovalStopsAuthorizing(t *testing.T) {
 			},
 		},
 	}
-	if !hasApproval(world, "homepage-public", "public-route") {
+	if !hasApproval(world, Goal{ID: "homepage-public"}, "public-route") {
 		t.Fatal("a live grant should authorize")
 	}
 
 	world.ObservedAt = now.Add(2 * time.Hour)
-	if hasApproval(world, "homepage-public", "public-route") {
+	if hasApproval(world, Goal{ID: "homepage-public"}, "public-route") {
 		t.Fatal("an expired grant still authorized")
 	}
 }
@@ -232,7 +232,7 @@ func TestRevokedApprovalIsKeptButPowerless(t *testing.T) {
 	if err != nil {
 		t.Fatalf("granting failed: %v", err)
 	}
-	if !hasApproval(granted, "homepage-public", "public-route") {
+	if !hasApproval(granted, Goal{ID: "homepage-public"}, "public-route") {
 		t.Fatal("a projected grant should authorize")
 	}
 
@@ -242,7 +242,7 @@ func TestRevokedApprovalIsKeptButPowerless(t *testing.T) {
 	if err != nil {
 		t.Fatalf("revoking failed: %v", err)
 	}
-	if hasApproval(revoked, "homepage-public", "public-route") {
+	if hasApproval(revoked, Goal{ID: "homepage-public"}, "public-route") {
 		t.Fatal("a revoked grant still authorized")
 	}
 	if _, kept := revoked.Approvals["a1"]; !kept {
