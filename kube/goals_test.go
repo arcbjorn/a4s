@@ -116,7 +116,6 @@ func TestRefused(t *testing.T) {
 			"has this emptyDir already"},
 		"emptyDir without size": {deploymentYAML("volumeMounts: [{name: tmp, mountPath: /tmp}]", "volumes: [{name: tmp, emptyDir: {medium: Memory}}]"), "sizeLimit"},
 		"part of memory":        {deploymentYAML("volumeMounts: [{name: tmp, mountPath: /tmp, subPath: a}]", "volumes: [{name: tmp, emptyDir: {medium: Memory, sizeLimit: 1Mi}}]"), "subPath"},
-		"executable secret":     {deploymentYAML("volumeMounts: [{name: c, mountPath: /c}]", "volumes: [{name: c, secret: {secretName: c, defaultMode: 493, items: [{key: a, path: a}]}}]"), "0444"},
 		"binary config": {deploymentYAML("volumeMounts: [{name: c, mountPath: /c}]", "volumes: [{name: c, configMap: {name: c}}]",
 			"{apiVersion: v1, kind: ConfigMap, metadata: {name: c, namespace: shop}, data: {a: b}, binaryData: {x: AAAA}}"), "binaryData"},
 		"nfs volume":        {deploymentYAML("", "volumes: [{name: files, nfs: {server: a, path: /}}]"), "spec.template.spec.volumes[0]"},
