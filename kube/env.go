@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/arcbjorn/a4s/control"
 )
@@ -40,8 +43,8 @@ var serviceVariable = regexp.MustCompile(`\$\([A-Z0-9_]+_(SERVICE_HOST|SERVICE_P
 func (e *environment) expand(a *app, path, text string) string {
 	expanded := expand(text, func(name string) (string, bool) {
 		variable, known := e.values[name]
-		if known && variable.Secret != nil {
-			a.on.refuse(path, "$(%s) is a secret, and would have to be written into the goal; let the program read the variable, or run it with a shell", name)
+		if known && (variable.Secret != nil || variable.From != "" && variable.From != control.EnvFromNothing) {
+			a.on.refuse(path, "$(%s) is a secret or not known before the copy exists, and would have to be written into the goal; let the program read the variable, or run it with a shell", name)
 			return "$(" + name + ")", true
 		}
 		return variable.Value, known
@@ -60,7 +63,7 @@ func (e *environment) expandAll(a *app, path string, texts []string) []string {
 	return expanded
 }
 
-func (i *importer) environment(a *app, path string, from []corev1.EnvFromSource, single []corev1.EnvVar) *environment {
+func (i *importer) environment(a *app, path string, from []corev1.EnvFromSource, single []corev1.EnvVar, resources corev1.ResourceRequirements) *environment {
 	env := &environment{values: make(map[string]control.ContainerEnv)}
 	for index, source := range from {
 		where := fmt.Sprintf("%s.envFrom[%d]", path, index)
@@ -120,21 +123,70 @@ func (i *importer) environment(a *app, path string, from []corev1.EnvFromSource,
 				continue
 			}
 			env.set(control.ContainerEnv{Name: variable.Name, Value: value})
-		case from.FieldRef != nil && from.FieldRef.FieldPath == "metadata.namespace":
-			env.set(control.ContainerEnv{Name: variable.Name, Value: a.namespace()})
 		case from.FieldRef != nil:
-			a.on.refuse(where+".valueFrom.fieldRef", "a container is not told about itself; write the value")
+			if told, known := a.itself(variable.Name, from.FieldRef.FieldPath); known {
+				env.set(told)
+				continue
+			}
+			a.on.refuse(where+".valueFrom.fieldRef", "a container is told its name, its namespace, its labels, its address and its node, and not %s", from.FieldRef.FieldPath)
+		case from.ResourceFieldRef != nil:
+			value, known := resourceValue(resources, from.ResourceFieldRef)
+			if !known {
+				a.on.refuse(where+".valueFrom.resourceFieldRef", "the container does not say how much it has of %s; write the value", from.ResourceFieldRef.Resource)
+				continue
+			}
+			env.set(control.ContainerEnv{Name: variable.Name, Value: value})
 		default:
 			a.on.refuse(where+".valueFrom", "write the value")
 		}
 	}
-	// What is empty is a variable in Kubernetes, and none that a goal could name.
+	// What is empty is a variable in Kubernetes, and a goal has to say that it is meant.
 	for _, name := range slices.Clone(env.order) {
-		if variable := env.values[name]; variable.Secret == nil && variable.Value == "" {
-			a.on.refuse(path+".env", "%s is set to nothing; a4s cannot set an empty variable, so leave it out if that is the same to the program", name)
+		if variable := env.values[name]; variable.Secret == nil && variable.Value == "" && variable.From == "" {
+			env.set(control.ContainerEnv{Name: name, From: control.EnvFromNothing})
 		}
 	}
 	return env
+}
+
+// itself is what a container can be told about its own pod.
+func (a *app) itself(name, field string) (control.ContainerEnv, bool) {
+	switch field {
+	case "metadata.name":
+		return control.ContainerEnv{Name: name, From: control.EnvFromCopy}, true
+	case "status.podIP", "status.podIPs":
+		return control.ContainerEnv{Name: name, From: control.EnvFromAddress}, true
+	case "spec.nodeName":
+		return control.ContainerEnv{Name: name, From: control.EnvFromNode}, true
+	case "metadata.namespace":
+		return control.ContainerEnv{Name: name, Value: a.namespace()}, true
+	case "spec.serviceAccountName":
+		return control.ContainerEnv{Name: name, Value: "default"}, true
+	}
+	if key, is := strings.CutPrefix(field, "metadata.labels['"); is {
+		value, there := a.labels[strings.TrimSuffix(key, "']")]
+		return control.ContainerEnv{Name: name, Value: value}, there
+	}
+	return control.ContainerEnv{}, false
+}
+
+// resourceValue is what a container may use, in the unit that it asks for.
+func resourceValue(resources corev1.ResourceRequirements, ref *corev1.ResourceFieldSelector) (string, bool) {
+	kind, name, _ := strings.Cut(ref.Resource, ".")
+	list := resources.Limits
+	if kind == "requests" {
+		list = resources.Requests
+	}
+	quantity, known := list[corev1.ResourceName(name)]
+	if !known {
+		return "", false
+	}
+	unit := ref.Divisor
+	if unit.IsZero() {
+		unit = resource.MustParse("1")
+	}
+	have, each := quantity.MilliValue(), unit.MilliValue()
+	return strconv.FormatInt((have+each-1)/each, 10), true
 }
 
 func (i *importer) secretVariable(a *app, name, secret, key string) control.ContainerEnv {
@@ -158,6 +210,9 @@ func (i *importer) secret(a *app, name string) {
 				version = ref.Version
 			}
 		}
+	}
+	if version == "" && i.options.Cluster != nil {
+		version = PendingVersion
 	}
 	if version == "" {
 		a.on.refuse("", "it uses Secret %s, and a goal names the version of a secret: seal it with a4s, and give what that prints (--secret %s=VERSION)", name, name)
