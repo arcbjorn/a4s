@@ -184,3 +184,38 @@ func TestContainerSeesTheRunDirectoryOfItsImage(t *testing.T) {
 		t.Fatalf("mounted are %v", mounted)
 	}
 }
+
+// A database opens more files than containerd's default allows, and nothing inside of a
+// container can raise the upper limit.
+func TestAProcessMayOpenManyFiles(t *testing.T) {
+	spec := &oci.Spec{Process: &specs.Process{Rlimits: []specs.POSIXRlimit{
+		{Type: "RLIMIT_NOFILE", Soft: 1024, Hard: 1024}, {Type: "RLIMIT_CORE"},
+	}}}
+	if err := withOpenFiles(context.Background(), nil, &containers.Container{}, spec); err != nil {
+		t.Fatal(err)
+	}
+	limits := make(map[string]specs.POSIXRlimit)
+	for _, limit := range spec.Process.Rlimits {
+		if _, twice := limits[limit.Type]; twice {
+			t.Errorf("%s is there twice, and runc refuses that", limit.Type)
+		}
+		limits[limit.Type] = limit
+	}
+	if got := limits["RLIMIT_NOFILE"]; got.Soft != 1024 || got.Hard != 524288 {
+		t.Errorf("open files: %+v", got)
+	}
+	if _, kept := limits["RLIMIT_CORE"]; !kept {
+		t.Error("another limit is gone")
+	}
+
+	made, err := oci.GenerateSpec(namespaces.WithNamespace(t.Context(), "a4s"), nil, &containers.Container{ID: "db-0"},
+		plainOpts(ContainerSpec{ID: "db-0"})...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(made.Process.Rlimits, func(limit specs.POSIXRlimit) bool {
+		return limit.Type == "RLIMIT_NOFILE" && limit.Hard == 524288
+	}) {
+		t.Errorf("a container gets %+v", made.Process.Rlimits)
+	}
+}
