@@ -614,9 +614,9 @@ func (e *Engine) refreshInit(goal Goal) error {
 		}
 		check := Check{Kind: CheckInitStep, Target: id, Want: "true"}
 		for _, prober := range e.Probers {
-			before := e.observedWorld()
-			evidence, ok := prober.Probe(before, check)
-			if !ok {
+			asked := e.observedWorld()
+			evidence, ok, before := e.probe(prober, asked, check)
+			if !ok || !sameCopy(asked.Allocations[id], before.Allocations[id]) {
 				continue
 			}
 			if gone, err := e.dropReplaced(goal, before, check, evidence); err != nil {
