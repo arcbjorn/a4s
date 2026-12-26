@@ -176,7 +176,7 @@ func (k Kernel) checkImageProvenance(goal Goal, world World, proposal Proposal) 
 	runsImage := false
 	for _, action := range proposal.Actions {
 		switch action.Kind {
-		case ActionPullImage, ActionCreateAllocation, ActionStartAllocation:
+		case ActionPullImage, ActionCreateAllocation, ActionStartAllocation, ActionStartInit:
 			runsImage = true
 		}
 	}
@@ -188,18 +188,18 @@ func (k Kernel) checkImageProvenance(goal Goal, world World, proposal Proposal) 
 }
 
 func (k Kernel) verifyWorkloadImage(goal Goal, world World) error {
-	attestation := goal.Workload.Attestation
-	if attestation == nil {
-		if k.Policy.RequireSignedImages {
-			return fmt.Errorf(
-				"image %q carries no provenance attestation and policy requires one",
-				goal.Workload.Image)
+	for _, each := range goal.Workload.attestedImages() {
+		if each.attestation == nil {
+			if k.Policy.RequireSignedImages {
+				return fmt.Errorf(
+					"image %q carries no provenance attestation and policy requires one", each.image)
+			}
+			continue
 		}
-		return nil
-	}
-	if _, err := VerifyImageAttestation(*attestation, goal.Workload.Image,
-		k.Policy.ImageSigners, world.Now()); err != nil {
-		return fmt.Errorf("image provenance: %w", err)
+		if _, err := VerifyImageAttestation(*each.attestation, each.image,
+			k.Policy.ImageSigners, world.Now()); err != nil {
+			return fmt.Errorf("image provenance: %w", err)
+		}
 	}
 	return nil
 }
