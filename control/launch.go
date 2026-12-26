@@ -42,6 +42,8 @@ type EnvVar struct {
 type ConfigFile struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`
+	// From names a file beside the goal instead, see Goal.Inlined.
+	From string `json:"from,omitempty"`
 }
 
 // IsZero reports whether the image starts exactly as it was built to.
