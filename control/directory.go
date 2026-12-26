@@ -201,8 +201,8 @@ func splitsTraffic(weighted []WeightedEndpoint) bool {
 func WorkloadPorts(goals []Goal) map[string]int {
 	ports := make(map[string]int, len(goals))
 	for _, goal := range goals {
-		if goal.Workload.Port > 0 {
-			ports[goal.Workload.Name] = goal.Workload.Port
+		if port := goal.Workload.effective().Port; port > 0 {
+			ports[goal.Workload.Name] = port
 		}
 	}
 	return ports
