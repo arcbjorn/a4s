@@ -416,8 +416,37 @@ a4s approve --goal shop --scope destroy-stateful --reason "update to 2.4" \
 ```
 
 The data stays on its volume and the new copy gets it back. The approval holds
-for an hour, or for `--lifetime`, and later updates of the same goal use it too
-while it does. Add `--revoke` to end it when the update is done.
+for an hour, or for `--lifetime`, and only for the version of the goal that is
+submitted now: submit the change first and approve it then. Add `--revoke` to end
+it when the update is done.
+
+A workload that is updated often can be allowed this for good. `replace_stateful` in the
+server's [workload policy](control-protocol.md#grants-for-single-workloads) lets its copies be
+replaced without an approval. Removing the goal still needs one.
+
+### An init step that did not end well
+
+A step with `rerun` set to `ask` that failed, or whose end nobody saw, blocks its goal. So does one
+that used up its attempts. `a4s status --goal` names the attempt as `copy/step/attempt`:
+
+```bash
+a4s status --goal app --server http://127.0.0.1:8080 --key-id ops --operator-key ~/.a4s/ops
+```
+
+Find out what the step did, from its log (`COPY.STEP.log` in the node's log directory) and from the
+data. Then say which it was:
+
+```bash
+a4s approve --goal app --scope resolve-init-step --subject al-abc/migrate/1 --decision succeeded \
+  --reason "the migration had committed" --server http://127.0.0.1:8080 --key-id ops --operator-key ~/.a4s/ops
+```
+
+`succeeded` goes on with what comes after the step. `retry` lets it run once more. The decision
+takes effect at once and cannot be withdrawn.
+
+Changing something else in the goal does not get around the question. Changing the steps does,
+because they are other steps then. The same is the way to have steps run again that are done, for
+example after a volume was restored from before a migration: give one of them another variable.
 
 A goal given to `a4s server --file` is applied when the file's goal changes, not
 at every start, so it does not undo a later submission or withdrawal. Goals from
@@ -642,7 +671,8 @@ happens under the app's own goal, so nobody else can get at the volume in betwee
 
 4. The app stops, and the job runs when it is due. `a4s diagnose` says how it ended, and what
    it wrote is in its log on the node.
-5. Submit the app's own goal again.
+5. Submit the app's own goal again. That is another version of it, so a public route needs its
+   `public-route` approval once more, given after this. Taking the job away needs none.
 
 A database server that runs does not have to give way. Two jobs restore it: one gets the dump
 from the backup into a volume of its own, and one shares that volume and the socket of the
@@ -833,6 +863,13 @@ whether the cause is storage failure, accidental edit, or compromise. Restore a
 verified backup with `a4s restore`, which verifies the archive before touching
 the destination and preserves the log it supersedes, then reconcile missing
 dispatched actions against node ledgers before reissuing anything.
+
+A restored log is as old as its backup, and so are the goals in it. Submit the current ones
+before the server drives the old ones, or start it with the repository they come from: a workload
+without volumes that was updated since would go back to its old version first. Copies that the
+server remembers and that were replaced since are found with the first probe, and what runs is
+taken over where it is what the goal asks for; see [copies](control-protocol.md#copies). Approvals
+from after the backup are gone, too.
 
 A store written by a newer schema is refused rather than interpreted. That is a
 build mismatch, not corruption; see [upgrading](upgrading.md).
