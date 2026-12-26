@@ -26,6 +26,8 @@ This directory is the project handbook for a4s.
 14. [Recovering the controller](recovery.md) before relying on one.
 15. [Upgrading and rolling back](upgrading.md) before moving a deployment to a
     new build.
+16. [Goals and Kubernetes objects](kubernetes.md) if you have manifests, or want to be able to
+    go back to them.
 
 The [glossary](glossary.md) defines project-specific terms. The
 [decision records](decisions/README.md) preserve architectural choices and the
@@ -54,6 +56,7 @@ Update these documents with code changes:
 | Change | Documents to review |
 |---|---|
 | Goal, proposal, action, evidence, or event field | `control-protocol.md`, examples, status |
+| Goal field that says how something runs | `kubernetes.md`, `kube`, and the random goals of its tests |
 | New action kind | protocol, security, codebase, tests, roadmap |
 | New control agent | architecture, protocol capability table, codebase |
 | Agent-workload runtime, budget, tool, or queue behavior | `agent-workloads.md`, protocol, security |
