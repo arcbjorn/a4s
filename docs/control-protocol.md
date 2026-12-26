@@ -113,6 +113,29 @@ When an image is not tried, what to do with one that failed, and what the trial 
 | `exposure` | yes | `tailnet` or `public` |
 | `node` | no | The node whose gateway serves the route, for a name in DNS that leads there. See [which gateway serves a route](#gateway-snapshots) |
 | `block` | no | Requests that the gateway answers itself, with 404. See [blocked requests](#blocked-requests) |
+| `hsts` | no | What browsers are told about HTTPS. See [HTTPS only](#https-only) |
+
+### HTTPS only
+
+`hsts` puts a `Strict-Transport-Security` header on every answer of the route. A browser that
+has seen it asks for the host over HTTPS only, for as long as `max_age` after its last visit:
+
+```json
+{"hsts": {"max_age": "8760h", "include_subdomains": true}}
+```
+
+| Field | Required | Meaning |
+|---|---:|---|
+| `max_age` | yes | From `0s` to `17520h`, which is two years. `8760h` is one |
+| `include_subdomains` | no | Every name below the host as well, whoever serves it |
+
+The gateway's own answers have it too, such as the 404 of a blocked request, but not the
+error it sends when a copy does not answer. It takes the place of what the workload sends.
+A route on port 80 cannot have it. Changing it replaces no copy.
+
+Visitors keep what they were told. Leaving the field out again tells them nothing: set
+`max_age` to `0s` and leave it so until they have come by. Begin with a few minutes
+where you are not sure that everything works over HTTPS.
 
 ### Blocked requests
 
