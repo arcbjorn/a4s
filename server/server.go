@@ -54,6 +54,8 @@ type Config struct {
 	ClusterCeiling control.Resources
 	MaxAllocations int
 	ClusterBudget  control.Budget
+	// Workloads says which workloads may have what others are refused. Nil grants nothing.
+	Workloads *control.WorkloadPolicy
 	// SecretFiles is the directory for the encrypted files that goals name. The server
 	// passes them on and cannot open them. Empty means it takes none.
 	SecretFiles string
@@ -80,6 +82,9 @@ type Server struct {
 	// workload may still be running, and its names and firewall rules stay as
 	// they were for as long as it does.
 	retired map[string]control.Goal
+	// last is the last version of every goal there ever was, withdrawn ones included. The
+	// generation of the next one goes on from it.
+	last map[string]control.Goal
 	// leaving holds the goals whose route and copies are being taken away. They are
 	// among the goals that are driven until nothing is left.
 	leaving map[string]bool
@@ -170,6 +175,11 @@ func Open(config Config, agents ...control.Agent) (*Server, error) {
 	policy.ClusterCeiling = config.ClusterCeiling
 	policy.MaxAllocations = config.MaxAllocations
 	policy.ClusterBudget = config.ClusterBudget
+	if err := config.Workloads.Validate(); err != nil {
+		log.Close()
+		return nil, fmt.Errorf("workload policy: %w", err)
+	}
+	policy.Workloads = config.Workloads
 	policy.ImageSigners = make(map[string]ed25519.PublicKey, len(config.ImageSigners))
 	for id, key := range config.ImageSigners {
 		policy.ImageSigners[id] = key
@@ -178,7 +188,7 @@ func Open(config Config, agents ...control.Agent) (*Server, error) {
 		log: log, projector: projector, agents: agents,
 		leases: control.NewLeaseManager(), maxRounds: rounds,
 		goals: make(map[string]control.Goal), suspended: make(map[string]suspendedGoal),
-		retired: make(map[string]control.Goal), sessions: make(map[string]uint64),
+		retired: make(map[string]control.Goal), last: make(map[string]control.Goal), sessions: make(map[string]uint64),
 		leaving: make(map[string]bool), fromGit: make(map[string]bool), images: make(map[string]*followed),
 		clock:     time.Now,
 		nodeKeys:  maps.Clone(config.NodeKeys),
@@ -222,7 +232,7 @@ func (s *Server) World() control.World { return s.projector.World() }
 // recorded. An answer to "what is serving" read from it directly would go on
 // naming an instance for as long as nothing else happened.
 func (s *Server) View() control.World {
-	return s.projector.World().At(time.Now()).WithGoals(s.sharing())
+	return s.projector.World().At(time.Now()).WithGoals(s.sharing()).WithPolicy(s.policy)
 }
 
 // Goals returns the accepted goals, ordered by id. They are copies, so what a
@@ -303,6 +313,7 @@ func (s *Server) engine(executor control.Executor, probers []control.Prober) *co
 	engine.Runs = s.runs
 	engine.Retries = s.retries
 	engine.Goals = s.sharing
+	engine.RecordStatus = true
 	engine.WithEventSink(s.log)
 	if len(probers) > 0 {
 		engine.WithProbers(probers...)
@@ -445,15 +456,25 @@ func (s *Server) Approve(signed control.SignedApproval) (control.ApprovalGrant, 
 		return control.ApprovalGrant{}, fmt.Errorf(
 			"goal %q has not been submitted; approve it after submitting", grant.GoalID)
 	}
+	// What was approved is one version of the goal. Whoever signed this has not seen
+	// what the goal says since.
+	if grant.Generation != goal.Generation {
+		return control.ApprovalGrant{}, fmt.Errorf(
+			"the approval is for generation %d of goal %q, which is at generation %d now; look at it and approve it again",
+			grant.Generation, grant.GoalID, goal.Generation)
+	}
 	if err := control.CheckRegrant(s.projector.World().Approvals[grant.ID], grant); err != nil {
 		return control.ApprovalGrant{}, err
 	}
 	evidence := grant.Evidence()
 	if grant.Scope == "rollback" {
-		if grant.Subject != goal.Workload.Image {
+		if grant.Subject != goal.Effective().Workload.Image {
 			return control.ApprovalGrant{}, fmt.Errorf("rollback subject must match the submitted image")
 		}
 		evidence.Observed["rollback_workload"] = goal.Workload.Name
+	}
+	if grant.Scope == control.ScopeInitStep {
+		evidence.Observed["init_workload"] = goal.Workload.Name
 	}
 	if err := s.recordDecision(grant, evidence, "approval granted"); err != nil {
 		return control.ApprovalGrant{}, err
