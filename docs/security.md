@@ -603,6 +603,11 @@ mechanisms exercised in isolation from the remaining production checks.
   network namespace, before its process starts and after every reboot, without
   the server. The kernel places no copy of a filtered workload on a node that has
   not reported the current policy.
+- `--open-host-firewall` adds accept rules to the host's own firewall, for the addresses of
+  the containers on their bridge only: to each other, to their name servers, to the services
+  the node stands in for, and to public addresses. It is off by default, takes nothing from
+  a goal or an agent, and never opens a way in. A workload without a policy can reach the
+  internet with it.
 - Scope checks compare action targets with the workload and resources of
   the supplied goal. A workload, a volume and a route host belong to one goal,
   checked when a goal is admitted, so no other goal can act on them.
