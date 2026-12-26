@@ -381,17 +381,19 @@ can explain or improve ranking but cannot place onto an infeasible node.
 | local-path provisioner | Explicit node-affine volume manager |
 | Secrets/Vault injector | Opaque secret broker and tmpfs credential mounts |
 | ArgoCD | Git source agent submitting versioned goals |
-| Helm/Kustomize | Recipes that compile high-level goals; no Kubernetes API compatibility layer |
+| Helm/Kustomize | Recipes that compile high-level goals; `a4s convert` takes what they render |
 | NetworkPolicy | Policy intent compiled to gateway/nftables rules |
 | probes and restart policy | Node supervisor plus external evidence |
 | etcd/Kine/SQLite object store | Append-only SQLite event log; optional Raft only when justified |
 
 ## Compatibility stance
 
-Do not implement the Kubernetes API. That path ends with recreating Kubernetes.
+Do not implement the Kubernetes API in the server. That path ends with recreating
+Kubernetes.
 
-A one-way importer could turn a subset of Kubernetes manifests into goals. It would be a
-migration tool and no promise of compatibility.
+[`a4s convert`](kubernetes.md) translates a fixed set of Kubernetes objects into goals
+and goals into objects, outside of the control plane. See
+[ADR 0007](decisions/0007-convert-goals-and-kubernetes-objects.md).
 
 ## What not to build yet
 
