@@ -77,6 +77,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/status", a.authenticated(a.status))
 	mux.HandleFunc("GET /v1/world", a.authenticated(a.world))
 	mux.HandleFunc("GET /v1/goals", a.authenticated(a.listGoals))
+	mux.HandleFunc("GET /v1/goals/{goal}", a.authenticated(a.goalState))
 	mux.HandleFunc("GET /v1/events", a.authenticated(a.events))
 	mux.HandleFunc("GET /v1/approvals", a.authenticated(a.approvals))
 	mux.HandleFunc("GET /v1/directory", a.authenticated(a.directory))
