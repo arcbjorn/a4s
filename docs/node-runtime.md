@@ -172,7 +172,9 @@ When `--dns` is an address that containers can reach on port 53, such as the
 bridge's `10.42.0.1:53`, it is listed first and service names work. It answers
 only for `a4s.internal` and refuses everything else, on which a client asks the
 next server in the list. musl, the libc of Alpine images, asks all servers at
-once, so those containers also send service names to the other resolvers.
+once, so those containers also send service names to the other resolvers. One of them
+says that there is no such name, and if it is faster than the node, the lookup fails. On an
+idle server that was 2 of 1500. Let such an app try again.
 
 The bridge address exists only once the first allocation is attached. Until then
 the resolver cannot listen, says so once, and tries again every five seconds.
