@@ -1,0 +1,37 @@
+[Unit]
+Description=Bring a4s to the release that is wanted
+Documentation=https://github.com/arcbjorn/a4s/blob/master/docs/upgrading.md
+After=network-online.target a4s-server.service a4s-node.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# --root is the directory above bin, where a4s and what it needs are. Parts that are not
+# there are left alone.
+ExecStart=/usr/local/bin/a4s update run --root /usr/local --wanted /var/lib/a4s/wanted-release.json
+TimeoutStartSec=45min
+# An update that has begun is brought to its end, or undone.
+TimeoutStopSec=5min
+Nice=5
+
+# It replaces programs and their history, so it is root, and may write nowhere else.
+StateDirectory=a4s-update
+StateDirectoryMode=0755
+ReadWritePaths=/usr/local /var/lib/a4s
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+# The last two are to try a new version as the user it will run as.
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER CAP_SETUID CAP_SETGID
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+SystemCallArchitectures=native
