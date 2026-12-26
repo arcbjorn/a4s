@@ -560,8 +560,6 @@ The simulator can treat a running task as ready. The node's
   copies that use it.
 - Kubernetes manifest importer.
 - Distributed tracing. Structured logs and metrics exist; spans do not.
-- Volumes for scheduled jobs, so a4s cannot run a backup or an export to disk as
-  one.
 - IPv6 allocation addressing. The CNI configuration and the policy compiler
   both assume IPv4.
 
@@ -574,8 +572,9 @@ The following defects remain open after December maintenance. See the
 
 - A workload without a network policy is not filtered. It reaches the host, its
   neighbours, and the internet.
-- The server never runs the storage agent, and nothing proposes a first backup.
-  Backups are not taken or re-verified on their own.
+- The server never runs the storage agent, so the built-in snapshots and backups are
+  not taken or verified on their own. Back up with a
+  [job](operations.md#backing-up-the-data-of-an-app) instead.
 - A workload with a volume is updated only with a `destroy-stateful` approval,
   although an update destroys no data. It cannot be moved to another node.
 - A replica that is recorded as running and keeps measuring unready is not
