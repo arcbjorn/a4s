@@ -330,7 +330,7 @@ func (g Goal) RoomToTry(world World) error {
 // should. Such a goal is not met, and still nobody has to look at it.
 func (g Goal) TriesInPeace(world World) bool {
 	return g.OnTrial() && servingAllocations(g, world) >= desiredReplicas(g, world) &&
-		(g.Route == nil || world.Routes[g.Route.Host].ReachableAt(world.Now()))
+		(g.Route == nil || world.Routes[g.Route.Key()].ReachableAt(world.Now()))
 }
 
 // Trial watches an image that is on trial. It is not kept: a server that restarts watches
