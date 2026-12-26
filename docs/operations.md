@@ -244,6 +244,10 @@ sudo ./scripts/remove-beside.sh --yes      # takes all of it away, with its data
   outbound NAT rule per container. Removal takes all of them away.
 - Ports 80 and 443 have to be free on the host. A K3s load balancer takes its own IPv4
   address before the host sees it, so a gateway of a4s can have IPv6 on the same machine.
+- **Do not take K3s away with its own `k3s-killall.sh` or uninstall script.** They delete every
+  NAT rule whose name starts with `CNI-` and all of `/var/lib/cni`, which the bridge plugin uses
+  for a4s as well: the apps lose the internet and their addresses are given out twice. Stop its
+  service and containers, and remove only its own rules (`KUBE-`, `FLANNEL-`) and networks (`cbr0`).
 
 ## Submit a goal
 
@@ -363,10 +367,12 @@ Install [sops](https://github.com/getsops/sops/releases) 3.12 or later on every 
    ```
 
 4. Name that digest in the goal's [`secrets`](control-protocol.md#secrets) and submit the goal.
-   With `--git-remote`, put the `.enc.yaml` next to the goals instead: the server takes it from
-   there, and `sha256sum web.enc.yaml` is the digest.
+   With `--git-remote`, put the `.enc.yaml` next to the goals instead and name it with
+   [`"from": "web.enc.yaml"`](control-protocol.md#files-beside-a-goal): the server takes the file
+   from there and finds the digest itself.
 
-To change a value, encrypt the file again and put its new digest in the goal. The copies are
+To change a value, encrypt the file again and put its new digest in the goal, which `from` does
+by itself. The copies are
 replaced one at a time. To take a node away, remove it from the recipients **and change the
 values**: it could open the file until now.
 
