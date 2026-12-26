@@ -141,8 +141,12 @@ func (g *CaddyGateway) HasCertificate(ctx context.Context, route control.RouteSn
 func (g *CaddyGateway) StartOver(ctx context.Context, snapshots []control.RouteSnapshot) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	accounts := g.logins.open(ctx, snapshots)
 	document, err := g.render(snapshots)
 	if err != nil {
+		return err
+	}
+	if _, err := g.logins.write(accounts); err != nil {
 		return err
 	}
 	return g.push(ctx, document, true)
