@@ -313,13 +313,41 @@ a control-plane outage. That autonomy is deliberately narrow:
 - Immutable SHA-256 image reference required.
 - Pulled target digest must equal requested digest.
 - CPU, memory, and PID limits.
-- Empty Linux capability set.
+- Empty Linux capability set, but for those that a workload with containers was granted.
 - `noNewPrivileges`.
+- A workload with containers names who each of them runs as, and has a read-only root unless it
+  says otherwise. One in the short form still runs as its image says, which can be root.
 - Namespaced cgroup.
 - Existing containers require a4s ownership, workload, and image labels.
 - Allocation log path is constrained beneath the configured directory.
 
 These controls do not prove image trust, application safety, or host isolation.
+
+### More than the baseline
+
+A workload with containers can ask for uid 0, for one of nine capabilities, or for a directory of
+the node. Two parties have to allow it, and neither of them is whoever wrote the goal:
+
+- The server's `--workload-policy` names the goal and the workload. It is checked at submission and
+  for every plan that makes or starts a copy.
+- The node's `--container-ceiling` bounds what any container gets there, whatever the server says.
+
+Both allow nothing when they are not set. A path of the node that is a symbolic link, or leads
+through one, is refused when the container is built. A directory that is, or has in it, something
+of the kernel, of containerd or of a4s cannot be granted. That goes for its parents too: `/run`
+would hand out every secret of the node.
+
+| Refused | What it prevents |
+|---|---|
+| No numeric user, or uid 0 without a grant | Root in a container reaching the host |
+| A capability without a grant | `DAC_READ_SEARCH` reads every file |
+| A path of the node without a grant, or through a link | Reading or changing the host |
+| A probe that runs a command | A shell under another name |
+| A secret nobody declared, or a value that looks like one | Leaks through history |
+| A volume of another workload that does not name this one | Reading somebody else's data |
+| An action or an answer about another copy | Acting on what has been replaced |
+| A second attempt at an init step whose end is not known | A migration that runs twice |
+| A field that nothing carries out | Configuration that is silently ignored |
 
 ## Approval security
 
@@ -338,7 +366,7 @@ What is implemented:
   it, both inside the signed bytes. The key id must match the key that actually
   signed, so a grant cannot be re-signed by one operator while attributing
   itself to another.
-- **Closed scope set.** `ApprovalScopes` enumerates the five decisions the
+- **Closed scope set.** `ApprovalScopes` enumerates the seven decisions the
   kernel gates on. A free-form scope would let a goal or an importer invent an
   authorization the kernel never asked for, and a typo would silently grant
   nothing while appearing to grant something. The projection re-checks the scope
@@ -348,6 +376,8 @@ What is implemented:
   remembers issuing. `hasApproval` checks expiry against the world's observation
   time, so authorization is evaluated deterministically alongside every other
   policy check.
+- **Bound to one version of the goal.** The generation is inside the signed bytes. An approval
+  is somebody's judgement of what they saw, so it does not carry over to what the goal says next.
 - **Recorded revision and reason.** The grant carries the world revision the
   operator saw and their own words. The revision is advisory — refusing on drift
   would make approvals unusable on a live cluster — but it is what makes a later
