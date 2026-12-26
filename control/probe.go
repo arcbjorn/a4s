@@ -39,6 +39,13 @@ type ProbeTarget struct {
 	// observable from the node running it, so a prober that dispatches over the
 	// network needs this to know who to ask; a co-located observer ignores it.
 	Node string `json:"node,omitempty"`
+	// TimeoutSeconds, Failures, and Successes are as in ProbeSpec. The node counts, since
+	// only it sees every probe.
+	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
+	Failures       int `json:"failures,omitempty"`
+	Successes      int `json:"successes,omitempty"`
+	// Init names the attempt that an init probe asks about.
+	Init *InitAttempt `json:"init,omitempty"`
 }
 
 // Subject is what the measurement is about: an allocation, or a route's host.
@@ -52,7 +59,7 @@ func (t ProbeTarget) Subject() string {
 // Verdict names what a node answers about the target: that it is ready, or for a
 // job that it has finished.
 func (t ProbeTarget) Verdict() string {
-	if t.Kind == ProbeJob {
+	if t.Kind == ProbeJob || t.Kind == ProbeInit {
 		return "finished"
 	}
 	return "ready"
@@ -74,6 +81,8 @@ const (
 	// ProbeJob asks whether a copy of a job has finished, and how. Its verdict is
 	// "finished" and not "ready", because an exit is what a job is for.
 	ProbeJob = "job"
+	// ProbeInit asks how an attempt at an init step is doing. Its verdict is "finished".
+	ProbeInit = "init"
 	// ProbeRoute makes a request through the gateway that serves a route, the
 	// way a client would. It shows that the gateway, its certificate, and a copy
 	// behind it work together. It does not show that the name resolves to the
@@ -129,6 +138,18 @@ func (p *MeasuredProber) Probe(world World, check Check) (Evidence, bool) {
 		evidenceKind = EvidenceAgentReady
 	case CheckJobStarted:
 		evidenceKind, verdict = EvidenceJobObserved, "finished"
+	case CheckInitStep:
+		allocation := world.Allocations[check.Target]
+		if allocation == nil {
+			return Evidence{}, false
+		}
+		attempt := runningStep(allocation)
+		if attempt == nil {
+			return Evidence{}, false
+		}
+		return p.measure(EvidenceInitObserved, "finished", ProbeTarget{
+			Allocation: allocation.ID, Kind: ProbeInit, Node: allocation.Node, Init: attempt,
+		})
 	default:
 		return Evidence{}, false
 	}
