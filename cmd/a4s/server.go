@@ -595,6 +595,7 @@ func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Se
 				}
 				recordImages(metrics, instance.ImageStates())
 			}
+			recordJobs(metrics, goals, instance.View())
 			// What the goals are reported as is as old as this.
 			metrics.SetGauge("a4s_goals_checked_timestamp_seconds", time.Now().Unix())
 		}
