@@ -14,6 +14,7 @@ run by hand; it does not imply production readiness. See
 | runc | 1.1 or later | Whatever containerd is configured to use. a4s does not invoke runc directly. |
 | CNI plugins | 1.4 or later | The node invokes the plugin binaries in `--cni-bin` through `libcni`, with its own `bridge` and `host-local` configuration unless `--cni-conf` has one. The bridge plugin needs `iptables` or `nft` for outbound NAT. Run by hand with 1.10.0. |
 | nftables | 1.0 or later | Needed for workloads with a network policy, and used where `nft` is found. The rules use an `inet` table, `ct state`, `ct direction` and `reject`. Run by hand with 1.0.9. |
+| iptables | 1.8 or later | Only with `--open-host-firewall`, in its nftables or its older variant. Both run in the checks, with 1.8.10. |
 | Caddy | 2.7 or later, 2.8 for `--gateway-upstreams` | Only when `--gateway-admin` is set. The node drives the admin API. Weighted upstreams need the `weighted_round_robin` policy. Run by hand with 2.11.9. |
 | git | 2.30 or later | Only when `--git-remote` is set. The server invokes the binary; there is no shell involved and every call is timed out. |
 | SQLite | embedded 3.54.1 | Provided by `modernc.org/sqlite`, a pure-Go implementation. No system SQLite is used and no CGO is required. |
@@ -55,7 +56,7 @@ a4s version --json
 ```
 
 The firewall test runs in a temporary network namespace. It requires root
-with `nft`, `ip` and `unshare` on Linux, or Docker with permission to run a
+with `nft`, `iptables`, `ip` and `unshare` on Linux, or Docker with permission to run a
 disposable privileged container. A namespace creation failure stops the check.
 
 ## What is not supported
