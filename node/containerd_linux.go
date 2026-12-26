@@ -408,7 +408,11 @@ func bindMounts(spec ContainerSpec) []specs.Mount {
 	for _, mount := range spec.SecretMounts {
 		// Read-only so a compromised workload cannot rewrite its own
 		// credentials, and bound rather than copied so rotation is a remount.
-		bind(mount.Source, mount.Destination, "ro", "noexec")
+		if mount.Executable {
+			bind(mount.Source, mount.Destination, "ro")
+		} else {
+			bind(mount.Source, mount.Destination, "ro", "noexec")
+		}
 	}
 	for _, mount := range spec.FileMounts {
 		if mount.Executable {
