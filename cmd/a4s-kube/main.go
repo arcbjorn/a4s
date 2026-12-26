@@ -61,6 +61,7 @@ func run(args []string) error {
 	requestMemory := flags.Int("default-memory-request", 128, "MiB for a container that asks for none")
 	limitMemory := flags.Int("default-memory-limit", 512, "MiB for a container that names no limit, or twice what it asks for if that is more")
 	logFormat := flags.String("log-format", "text", "text or json")
+	newStore := flags.Bool("new-store", false, "take this for the Kubernetes API from now on, and end the goals of the one before")
 	takeAway := flags.Bool("take-away", false, "end every goal that came from a Kubernetes API, and nothing else")
 	showVersion := flags.Bool("version", false, "print the version")
 	if err := flags.Parse(args); err != nil {
@@ -117,9 +118,14 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	images := &cluster.Images{Path: filepath.Join(*state, "images.json"), Lookup: (&node.RegistryImages{}).Inspect, Log: log}
+	images := &cluster.Images{Path: filepath.Join(*state, "images.json"), Lookup: (&node.RegistryImages{}).Inspect, Log: log, Told: watcher.Notice}
+	plane := cluster.Remote{Client: operator.New(*address, *keyID, *keyID, signer)}
+	same, err := cluster.SameStore(ctx, client, plane, filepath.Join(*state, "store"), *newStore)
+	if err != nil {
+		return err
+	}
 	controller := &cluster.Controller{
-		Kube: client, Server: cluster.Remote{Client: operator.New(*address, *keyID, *keyID, signer)},
+		Kube: client, Server: plane, Keep: !same,
 		Options: kube.Cluster{
 			Network: *network, Nodes: []string{*nodeID}, Image: images.Facts,
 			Requests: control.Resources{CPUMillis: *requestCPU, MemoryMB: *requestMemory}, Limits: control.Resources{MemoryMB: *limitMemory},
