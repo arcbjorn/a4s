@@ -73,6 +73,9 @@ type Repository struct {
 	// Path is the directory inside the repository holding goal documents. Empty
 	// means the repository root.
 	Path string
+	// Release is a file that says which release of a4s the host should run. It is only read
+	// and handed on, so it lies outside of Path, where every document is a goal.
+	Release string
 	// Submitter receives every goal read from a new commit.
 	Submitter Submitter
 	// Now is injectable so tests do not depend on the wall clock.
@@ -96,6 +99,8 @@ type Result struct {
 	Leaving []string
 	// Held names the goals whose file is gone and that go on until that is approved.
 	Held []string
+	// Release is what the file with the wanted release says, or nil without one.
+	Release []byte
 	// Changed is false when the ref had not moved since the last sync.
 	Changed bool
 	// Rejected maps a file path to why its goal was refused. A bad file does not
@@ -146,6 +151,15 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 	}
 
 	result := Result{Commit: commit, Message: message, Changed: true}
+	if r.Release != "" {
+		if there, err := r.Source.ListFiles(ctx, commit, r.Release); err != nil {
+			return Result{}, err
+		} else if slices.Contains(there, r.Release) {
+			if result.Release, err = r.readExactly(ctx, commit, r.Release); err != nil {
+				return Result{}, err
+			}
+		}
+	}
 	goals := make(map[string]control.Goal)
 	var pending, present []string
 	unreadable := false
