@@ -6,7 +6,9 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"net/netip"
 	"os/exec"
 	"slices"
@@ -84,6 +86,8 @@ func (c *cli) runNode(args []string) error {
 	serviceState := flags.String("service-state", "/var/lib/a4s/service-addresses.json", "those addresses, kept across a restart")
 	initJournal := flags.String("init-journal", "/var/lib/a4s/init-journal.jsonl", "attempts at init steps, kept so that none is made twice")
 	containerCeiling := flags.String("container-ceiling", "", "file that says what this node lets containers have at most: root, capabilities, host paths (empty allows nothing)")
+	controllerState := flags.String("controller-state", "/var/lib/a4s/controller.json", "remembers the latest controller this node has served, so that one that was replaced cannot come back")
+	metricsListen := flags.String("metrics", "", "loopback, private or tailnet address to serve /metrics about the copies on this node, without a signature (empty disables it)")
 	logLevel := flags.String("log-level", "info", "log verbosity: debug, info, warn, or error")
 	logFormat := flags.String("log-format", "text", "log format: text or json")
 	if err := flags.Parse(args); err != nil {
@@ -91,6 +95,11 @@ func (c *cli) runNode(args []string) error {
 	}
 	if *nodeID == "" {
 		return fmt.Errorf("node-id is required")
+	}
+	if *metricsListen != "" {
+		if err := metricsAddress(*metricsListen); err != nil {
+			return err
+		}
 	}
 	if *keysetPath == "" && (*keyID == "" || *publicKeyPath == "") {
 		return fmt.Errorf("either keyset, or key-id and public-key, are required")
@@ -478,6 +487,19 @@ func (c *cli) runNode(args []string) error {
 	defer stopSupervisor()
 	go superviseLoop(supervisorCtx, logger, composite, supervisor, logs, *superviseInterval)
 
+	if *metricsListen != "" {
+		metrics := obs.NewMetrics()
+		metrics.SetGauges("a4s_node_build_info", "version", map[string]int64{buildVersion(): 1})
+		usage := a4snode.NewUsageReader(runtime, desired)
+		go recordUsage(ctx, logger, metrics, usage)
+		handler := http.NewServeMux()
+		handler.HandleFunc("GET /metrics", func(writer http.ResponseWriter, _ *http.Request) {
+			writer.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+			_, _ = io.WriteString(writer, metrics.Text())
+		})
+		go serveMetrics(ctx, logger, handler, *metricsListen, 5*time.Second)
+	}
+
 	if router != nil {
 		go reassertRoutes(supervisorCtx, logger, router)
 		go obtainCertificates(supervisorCtx, logger, router)
@@ -491,10 +513,14 @@ func (c *cli) runNode(args []string) error {
 	if identityKey == nil {
 		return fmt.Errorf("identity-key is required to connect to a server")
 	}
+	epochs, err := a4snode.OpenControllerEpochs(*controllerState)
+	if err != nil {
+		return err
+	}
 	logger.Info("connecting to server", slog.String("addr", *serverAddress))
 	return a4snode.MaintainSession(ctx, a4snode.SessionConfig{
 		Network: "tcp", Address: *serverAddress, NodeID: *nodeID,
-		NodeKey: identityKey, Dispatcher: &dispatcher,
+		NodeKey: identityKey, Dispatcher: &dispatcher, Epochs: epochs, Build: buildVersion(),
 		OnConnect: func(serverKeyID string) {
 			logger.Info("enrolled with server", slog.String("server_key_id", serverKeyID))
 		},
@@ -509,6 +535,44 @@ func (c *cli) runNode(args []string) error {
 		},
 	})
 }
+
+// recordUsage keeps the numbers about the copies on this node up to date.
+func recordUsage(ctx context.Context, logger *slog.Logger, metrics *obs.Metrics, usage *a4snode.UsageReader) {
+	ticker := time.NewTicker(usageInterval)
+	defer ticker.Stop()
+	var reported string
+	for {
+		used, err := usage.Read(ctx)
+		if err != nil && err.Error() != reported && ctx.Err() == nil {
+			logger.Warn("cannot tell what every copy uses", slog.Any("error", err))
+			reported = err.Error()
+		}
+		memory, limits := make(map[string]int64), make(map[string]int64)
+		kills, restarts := make(map[string]int64), make(map[string]int64)
+		for id, each := range used {
+			restarts[id] = int64(each.Restarts)
+			if !each.Measured {
+				continue
+			}
+			memory[id], kills[id] = each.MemoryBytes, each.OOMKills
+			if each.LimitBytes > 0 {
+				limits[id] = each.LimitBytes
+			}
+		}
+		metrics.SetGauges("a4s_allocation_memory_bytes", "allocation", memory)
+		metrics.SetGauges("a4s_allocation_memory_limit_bytes", "allocation", limits)
+		metrics.SetGauges("a4s_allocation_oom_kills", "allocation", kills)
+		metrics.SetGauges("a4s_allocation_restarts", "allocation", restarts)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// usageInterval is shorter than a scraper's as a rule.
+const usageInterval = 15 * time.Second
 
 // secretMountSpecs binds each mounted secret into the container.
 //
