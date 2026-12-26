@@ -44,7 +44,7 @@ func (r *Route) ReachableAt(now time.Time) bool {
 // authorize the proposal.
 func routeSnapshot(goal Goal, world World, node string) RouteSnapshot {
 	return snapshotRoute(world, WorkloadPorts([]Goal{goal}), &goal, Route{
-		Host: goal.Route.Host, Workload: goal.Workload.Name,
+		Host: goal.Route.Host, Path: goal.Route.Path, Workload: goal.Workload.Name,
 		Port: goal.Route.Port, Exposure: goal.Route.Exposure, Node: node,
 	})
 }
@@ -55,13 +55,13 @@ func routeSnapshot(goal Goal, world World, node string) RouteSnapshot {
 //
 // It is also out of date on another node than the one the goal names.
 func routeInstalled(goal Goal, world World) bool {
-	route := world.Routes[goal.Route.Host]
+	route := world.Routes[goal.Route.Key()]
 	return routeCurrent(goal, world) && (goal.Route.Node == "" || goal.Route.Node == route.Node)
 }
 
 // routeCurrent is routeInstalled on whichever node serves the route now.
 func routeCurrent(goal Goal, world World) bool {
-	route := world.Routes[goal.Route.Host]
+	route := world.Routes[goal.Route.Key()]
 	if route == nil || route.Workload != goal.Workload.Name {
 		return false
 	}
@@ -77,7 +77,7 @@ func routeServed(goal Goal, world World) bool {
 		return false
 	}
 	return goal.Route == nil || routeInstalled(goal, world) &&
-		world.Routes[goal.Route.Host].ReachableAt(world.Now())
+		world.Routes[goal.Route.Key()].ReachableAt(world.Now())
 }
 
 // routeNode picks the node whose gateway serves a route, or none if that cannot be
@@ -109,7 +109,7 @@ func routeNode(goal Goal, world World) string {
 	if len(nodes) == 0 {
 		return ""
 	}
-	if route := world.Routes[goal.Route.Host]; route != nil {
+	if route := world.Routes[goal.Route.Key()]; route != nil {
 		if slices.Contains(nodes, route.Node) || serves(route.Node) {
 			return route.Node
 		}
@@ -140,7 +140,7 @@ func staleRoute(goal Goal, world World) []Action {
 	}
 	return []Action{{
 		ID: "publish-" + goal.Workload.Name, Kind: ActionPublishRoute,
-		Target: goal.Route.Host, Workload: goal.Workload.Name, Node: node,
+		Target: goal.Route.Key(), Workload: goal.Workload.Name, Node: node,
 		Port: goal.Route.Port, Exposure: goal.Route.Exposure, Route: &snapshot,
 	}}
 }
@@ -167,7 +167,7 @@ func routeObstacle(goal Goal, world World) error {
 	if route := routed(goal, world); route != nil && route.Node != id {
 		why += fmt.Sprintf("; node %q serves it until then", route.Node)
 	}
-	return fmt.Errorf("route %q is to be served by node %q, %s", goal.Route.Host, id, why)
+	return fmt.Errorf("route %q is to be served by node %q, %s", goal.Route.Key(), id, why)
 }
 
 // checkServedFrom refuses to put a copy where the gateway that the goal names could
@@ -184,7 +184,7 @@ func checkServedFrom(goal Goal, world World, id string) error {
 		return nil
 	}
 	return fmt.Errorf("the gateway on node %q, which serves route %q, does not reach node %q",
-		gateway.ID, goal.Route.Host, id)
+		gateway.ID, goal.Route.Key(), id)
 }
 
 // checkLetIn refuses to give a gateway copies on other nodes only, while none of those
@@ -202,7 +202,7 @@ func checkLetIn(goal Goal, world World, snapshot RouteSnapshot, gateway string) 
 
 // routed returns the goal's route if it is already served for this workload.
 func routed(goal Goal, world World) *Route {
-	if route := world.Routes[goal.Route.Host]; route != nil && route.Workload == goal.Workload.Name {
+	if route := world.Routes[goal.Route.Key()]; route != nil && route.Workload == goal.Workload.Name {
 		return route
 	}
 	return nil
@@ -225,7 +225,7 @@ func unwantedRoutes(goal Goal, world World) []Action {
 		if handingOver(goal, world, route) {
 			nodes = nil
 		}
-		if goal.Route == nil || goal.Route.Host != host {
+		if goal.Route == nil || goal.Route.Key() != host {
 			nodes = append(nodes, route.Node)
 		}
 		for _, id := range nodes {
@@ -255,7 +255,7 @@ const handoverTime = 10 * time.Minute
 // names no node, the route followed its copies, no name is moved along, and they are done
 // once the new one answers.
 func handingOver(goal Goal, world World, route *Route) bool {
-	if goal.Route == nil || goal.Route.Host != route.Host || goal.Route.Port != route.Port ||
+	if goal.Route == nil || goal.Route.Key() != route.Key() || goal.Route.Port != route.Port ||
 		goal.Route.Exposure != route.Exposure || RulesFingerprint(goal.Route.Block) != route.Rules ||
 		LoginFingerprint(goal.Route.Login) != route.Login || !route.Handover {
 		return false
@@ -277,7 +277,7 @@ func sortedNames[V any](values map[string]V) []string {
 // publishRoute records that a gateway was given a route. Whether it answers is
 // for a probe to say.
 func publishRoute(world *World, route Route) {
-	if before := world.Routes[route.Host]; before != nil {
+	if before := world.Routes[route.Key()]; before != nil {
 		for _, node := range append(slices.Clone(before.Leftover), before.Node) {
 			if node != "" && node != route.Node && !slices.Contains(route.Leftover, node) {
 				route.Leftover = append(route.Leftover, node)
@@ -292,7 +292,7 @@ func publishRoute(world *World, route Route) {
 			before.Workload == route.Workload && before.Port == route.Port && before.Exposure == route.Exposure &&
 			before.Rules == route.Rules && before.Login == route.Login
 	}
-	world.Routes[route.Host] = &route
+	world.Routes[route.Key()] = &route
 }
 
 // removeRoute records that one node's gateway serves a host no more. While
@@ -313,7 +313,7 @@ func removeRoute(world *World, host, node string) {
 		return
 	}
 	world.Routes[host] = &Route{
-		Host: host, Workload: route.Workload, Port: route.Port, Exposure: route.Exposure,
+		Host: route.Host, Path: route.Path, Workload: route.Workload, Port: route.Port, Exposure: route.Exposure,
 		Node: left[0], Leftover: left[1:],
 	}
 }
@@ -355,7 +355,7 @@ func routeProblem(route *Route) error {
 	if why == "" {
 		why = "it has not been measured since"
 	}
-	err := fmt.Errorf("route %q is published on node %q and does not answer: %s", route.Host, route.Node, why)
+	err := fmt.Errorf("route %q is published on node %q and does not answer: %s", route.Key(), route.Node, why)
 	if route.Handover {
 		return fmt.Errorf("%w; until it does, %s still serves it", err, strings.Join(route.Leftover, " and "))
 	}
@@ -366,7 +366,7 @@ func validatePublishRoute(goal Goal, world World, action Action) error {
 	if goal.Route == nil {
 		return fmt.Errorf("goal does not request a route")
 	}
-	if action.Target != goal.Route.Host || action.Port != goal.Route.Port || action.Exposure != goal.Route.Exposure {
+	if action.Target != goal.Route.Key() || action.Port != goal.Route.Port || action.Exposure != goal.Route.Exposure {
 		return fmt.Errorf("route differs from goal")
 	}
 	if action.Workload != goal.Workload.Name {
@@ -435,7 +435,7 @@ func validateRemoveRoute(goal Goal, world World, action Action) error {
 	if action.Node != route.Node {
 		return fmt.Errorf("node %q does not serve host %q", action.Node, action.Target)
 	}
-	if goal.Route != nil && goal.Route.Host == action.Target {
+	if goal.Route != nil && goal.Route.Key() == action.Target {
 		return fmt.Errorf("goal %q still asks for host %q", goal.ID, action.Target)
 	}
 	return nil
