@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -18,6 +19,7 @@ import (
 	"github.com/arcbjorn/agentic-git/pkg/gitcmd"
 
 	"github.com/arcbjorn/a4s/control"
+	"github.com/arcbjorn/a4s/eventlog"
 	a4snode "github.com/arcbjorn/a4s/node"
 	"github.com/arcbjorn/a4s/obs"
 	"github.com/arcbjorn/a4s/server"
@@ -37,16 +39,16 @@ func (c *cli) runServer(args []string) error {
 	signingKeyPath := flags.String("signing-key", "", "path to the base64 Ed25519 private signing key")
 	nodeKeyDir := flags.String("node-keys", "", "directory of <node-id>.pub enrolled node keys")
 	operatorKeyDir := flags.String("operator-keys", "", "directory of <key-id>.pub operator keys")
-	requireEncryption := flags.Bool("require-encryption", false,
-		"refuse nodes that do not negotiate an encrypted channel")
+	requireEncryption := flags.Bool("require-encryption", true,
+		"refuse nodes that do not negotiate an encrypted channel, which only ones of a very old version do not")
 	requireAttestation := flags.Bool("require-attestation", false,
 		"refuse evidence a node did not sign with its identity key")
 	anchorPath := flags.String("anchor", "",
 		"absolute path to the external chain-head anchor (empty disables it)")
 	imageSignerDir := flags.String("image-signers", "",
 		"directory of <key-id>.pub build signer keys for image provenance")
-	requireSignedImages := flags.Bool("require-signed-images", false,
-		"refuse any image without a valid provenance attestation")
+	requireSignedImages := flags.Bool("require-signed-images", true,
+		"refuse any image without a valid provenance attestation; in a test environment only if it is given")
 	maxCPU := flags.Int("cluster-cpu", 0,
 		"cluster-wide cpu ceiling in millis; zero means no ceiling")
 	maxMemory := flags.Int("cluster-memory", 0,
@@ -70,10 +72,20 @@ func (c *cli) runServer(args []string) error {
 	secretFiles := flags.String("secret-files", "",
 		"directory for the encrypted secret files that goals name (default: secret-files next to the event log)")
 	workloadPolicy := flags.String("workload-policy", "",
-		"file that says which workloads may run as root, add capabilities, or mount directories of the node (empty grants nothing)")
+		"file that says which workloads may run as root, add capabilities, mount directories of the node, or have copies with data replaced (empty grants nothing)")
 	apiListen := flags.String("api", "", "address to serve the operator API on (empty disables it)")
 	metricsListen := flags.String("metrics", "",
 		"loopback, private or tailnet address to serve /metrics on without a signature, for a scraper (empty disables it)")
+	environmentName := flags.String("environment", "",
+		"what this control plane is for, which has to be said to serve: production refuses goals that leave their network policy, user or node open, unsigned images, and to end a goal because its file is gone; test does not")
+	repairWorkers := flags.Int("repair-workers", 4, "how many goals are repaired, measured or due at a time")
+	deployWorkers := flags.Int("deploy-workers", 2, "how many goals are brought to another version at a time")
+	goalDeadline := flags.Duration("goal-deadline", 15*time.Minute,
+		"how long one goal may be driven before it has to make room and start over")
+	recoveryStatus := flags.String("recovery-status", "",
+		"status file of a4s recovery, to report how old the backups of this controller are (empty reports nothing)")
+	releaseManifest := flags.String("release-manifest", "",
+		"file to keep the accepted image of every goal in (empty keeps none)")
 	logLevel := flags.String("log-level", "info", "log verbosity: debug, info, warn, or error")
 	logFormat := flags.String("log-format", "text", "log format: text or json")
 	if err := flags.Parse(args); err != nil {
@@ -84,6 +96,21 @@ func (c *cli) runServer(args []string) error {
 	}
 	if *updateInterval < 0 {
 		return fmt.Errorf("update-interval cannot be negative")
+	}
+	if *repairWorkers < 1 || *deployWorkers < 1 || *goalDeadline < time.Minute {
+		return fmt.Errorf("repair-workers and deploy-workers must be at least 1, and goal-deadline at least a minute")
+	}
+	// Nobody gets either by not knowing about it. Production by default would hold up the
+	// goals of a server that is only updated, and test by default would leave the rules
+	// out where they were meant.
+	environment, err := control.ParseEnvironment(*environmentName)
+	if err != nil && !*statusOnly {
+		return fmt.Errorf("--environment has to be given: %w", err)
+	}
+	signedSaid := false
+	flags.Visit(func(given *flag.Flag) { signedSaid = signedSaid || given.Name == "require-signed-images" })
+	if environment != control.Production && !signedSaid {
+		*requireSignedImages = false
 	}
 	// Everything a serving run needs is checked before the event log is
 	// opened. Discovering a missing flag after recovery, a listener, and an
@@ -148,8 +175,8 @@ func (c *cli) runServer(args []string) error {
 	// Requiring provenance with nobody trusted to attest would refuse every
 	// image, so the contradiction is reported at startup rather than as an
 	// unexplained denial on the first goal.
-	if *requireSignedImages && len(imageSigners) == 0 {
-		return fmt.Errorf("image-signers is required to require signed images")
+	if *requireSignedImages && len(imageSigners) == 0 && !*statusOnly {
+		return fmt.Errorf("image-signers is required to require signed images, which production does unless --require-signed-images=false is given")
 	}
 
 	nodeKeys := map[string]ed25519.PublicKey{}
@@ -161,6 +188,11 @@ func (c *cli) runServer(args []string) error {
 		nodeKeys = loaded
 	}
 
+	if !*statusOnly {
+		if err := eventlog.CheckNotReplica(*eventLog); err != nil {
+			return err
+		}
+	}
 	workloads, err := loadWorkloadPolicy(*workloadPolicy)
 	if err != nil {
 		return err
@@ -171,6 +203,7 @@ func (c *cli) runServer(args []string) error {
 		Anchor: *anchorPath, ImageSigners: imageSigners,
 		SecretFiles:         cmp.Or(*secretFiles, defaultSecretFiles(*eventLog)),
 		RequireSignedImages: *requireSignedImages,
+		Environment:         environment,
 		ClusterCeiling: control.Resources{
 			CPUMillis: *maxCPU, MemoryMB: *maxMemory,
 		},
@@ -234,8 +267,16 @@ func (c *cli) runServer(args []string) error {
 	registry := a4snode.NewRegistry()
 	defer registry.CloseAll()
 	listener, err := a4snode.Listen("tcp", *listen, registry, a4snode.ListenerConfig{
-		NodeKeys: nodeKeys, ServerKeyID: *keyID,
+		NodeKeys: nodeKeys, ServerKeyID: *keyID, ServerKey: signingKey, Epoch: instance.Epoch(),
 		RequireEncryption: *requireEncryption,
+		OnSuperseded: func(superseded *a4snode.SupersededError) {
+			// Whoever took over is in charge now. This one stays up to say so, and
+			// does nothing any more.
+			instance.StandDown(superseded)
+			logger.Error("another controller has taken over; this one acts no more. If it is the one that should, stop it and run a4s takeover on its event log",
+				slog.String("node", superseded.NodeID), slog.String("epoch", superseded.Epoch),
+				slog.String("own_epoch", superseded.Own))
+		},
 		OnError: func(err error) {
 			// A rejected enrollment is a security-relevant event, not noise:
 			// it is what an unenrolled or misconfigured peer looks like.
@@ -271,7 +312,11 @@ func (c *cli) runServer(args []string) error {
 		slog.String("key_id", *keyID))
 
 	metrics := obs.NewMetrics()
-	api := server.NewAPI(instance, server.APIConfig{Logger: logger, Metrics: metrics})
+	recordController(metrics, environment, instance.Epoch())
+	go watchController(ctx, logger, metrics, instance, *recoveryStatus)
+	api := server.NewAPI(instance, server.APIConfig{
+		Logger: logger, Metrics: metrics, Signer: &server.Signer{KeyID: *keyID, Key: signingKey},
+	})
 	if *metricsListen != "" {
 		go serveMetrics(ctx, logger, api.MetricsHandler(), *metricsListen, 5*time.Second)
 	}
@@ -332,6 +377,7 @@ func (c *cli) runServer(args []string) error {
 	executor.NodeKeys = nodeKeys
 	executor.RequireAttestation = *requireAttestation
 	executor.Files = instance.SecretFiles()
+	executor.Epoch = instance.Epoch()
 
 	// Readiness is measured on the node holding each allocation, on the same
 	// terms. Without this the control plane observes readiness once, when an
@@ -341,7 +387,11 @@ func (c *cli) runServer(args []string) error {
 	observer := a4snode.NewRegistryObserver(registry, *keyID, signingKey)
 	observer.NodeKeys = nodeKeys
 	observer.RequireAttestation = *requireAttestation
-	if err := reconcileLoop(ctx, logger, instance, executor, observer, registry, metrics, base, *updateInterval); err != nil {
+	driver := newReconciler(reconcilerConfig{
+		Repairs: *repairWorkers, Deployments: *deployWorkers, Deadline: *goalDeadline,
+		Updates: *updateInterval, Releases: *releaseManifest,
+	}, logger, instance, executor, observer, registry, metrics, base)
+	if err := driver.loop(ctx); err != nil {
 		return err
 	}
 	return shutdownCause(ctx)
@@ -369,8 +419,27 @@ func (g gitSubmitter) Keep(present []string) ([]string, error) {
 	return g.instance.KeepFromGit(present)
 }
 
+func (g gitSubmitter) Held() []string { return g.instance.Held() }
+
+func (g gitSubmitter) AppliedCommit() string { return g.instance.AppliedCommit() }
+
+func (g gitSubmitter) AcceptsCommit(commit string) bool { return g.instance.AcceptsCommit(commit) }
+
+func (g gitSubmitter) RecordCommit(commit string) error { return g.instance.RecordCommit(commit) }
+
 func (g gitSubmitter) AddSecretFile(content []byte) (string, error) {
 	return g.instance.AddSecretFile(content)
+}
+
+// splitList reads a comma-separated option.
+func splitList(value string) []string {
+	var entries []string
+	for _, entry := range strings.Split(value, ",") {
+		if entry = strings.TrimSpace(entry); entry != "" {
+			entries = append(entries, entry)
+		}
+	}
+	return entries
 }
 
 // defaultSecretFiles is where a server and its standby keep encrypted secret files.
@@ -390,25 +459,32 @@ func watchGitSource(ctx context.Context, logger *slog.Logger,
 	var told string
 	_ = repository.Watch(ctx, interval, func(result source.Result, err error) {
 		recordGitSync(metrics, time.Now(), result, err)
-		now := fmt.Sprint(result.Commit, result.Leaving, result.Rejected, err)
-		if result.Changed && now == told {
-			return
-		}
+		now := fmt.Sprint(result.Commit, result.Leaving, result.Held, result.Rejected, err)
+		news := now != told
 		told = now
 		if err != nil {
-			logger.Warn("git source sync failed", slog.Any("error", err))
+			if news || !result.Changed {
+				logger.Warn("git source sync failed", slog.Any("error", err))
+			}
 			return
 		}
-		if !result.Changed {
+		if !news {
 			return
 		}
-		logger.Info("applied goals from git",
-			slog.String("commit", result.Commit),
-			slog.String("message", result.Message),
-			slog.Int("goals", len(result.Goals)))
+		// Without a new commit there can still be news about the goals that were held.
+		if result.Changed {
+			logger.Info("applied goals from git",
+				slog.String("commit", result.Commit),
+				slog.String("message", result.Message),
+				slog.Int("goals", len(result.Goals)))
+		}
 		if len(result.Leaving) > 0 {
 			logger.Warn("files of goals are gone from git, so their routes and copies are taken away",
 				slog.String("goals", strings.Join(result.Leaving, ", ")))
+		}
+		if len(result.Held) > 0 {
+			logger.Warn("files of goals are gone from git, and what they asked for goes on until an operator approves their end with the scope remove-goal",
+				slog.String("goals", strings.Join(result.Held, ", ")))
 		}
 		for file, reason := range result.Rejected {
 			// A rejected goal is the operator's problem to fix, so name the file.
@@ -484,133 +560,4 @@ func (o outcomeLog) report(goalID string, level slog.Level, message string, attr
 	o.last[goalID] = outcome
 	o.logger.LogAttrs(context.Background(), level, message,
 		append([]slog.Attr{slog.String("goal", goalID)}, attrs...)...)
-}
-
-// reconcileLoop drives accepted goals whenever nodes are connected. A goal that
-// cannot converge is reported and retried rather than terminating the server,
-// because the cause is usually a node that has not connected yet.
-func reconcileLoop(ctx context.Context, logger *slog.Logger, instance *server.Server,
-	executor *a4snode.RegistryExecutor, observer *a4snode.RegistryObserver,
-	registry *a4snode.Registry, metrics *obs.Metrics, inventory control.World, updates time.Duration) error {
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
-	started, settled := time.Now(), false
-	// The prober is rebuilt per goal because its target set is the engine's,
-	// and the engine is rebuilt per reconciliation. The observer underneath
-	// keeps its node connections.
-	prober := func() control.Prober {
-		return control.NewMeasuredProber(observer, map[string]control.ProbeTarget{})
-	}
-	outcomes := outcomeLog{logger: logger, last: make(map[string]string)}
-	lookups := outcomeLog{logger: logger, last: make(map[string]string)}
-	changed := func(change *server.ImageChange, err error) {
-		switch {
-		case err != nil:
-			logger.Warn("change the image of a goal", slog.Any("error", err))
-		case change != nil && change.Kind == server.ImageUndone:
-			logger.Warn(change.String(), slog.String("goal", change.GoalID))
-		case change != nil:
-			logger.Info(change.String(), slog.String("goal", change.GoalID))
-		}
-	}
-	states := newGoalStates(metrics)
-	// Nothing was checked yet. That is worth a call once it has gone on for a while.
-	metrics.SetGauge("a4s_goals_checked_timestamp_seconds", started.Unix())
-	for {
-		select {
-		case <-ctx.Done():
-			logger.Info("shutting down")
-			return nil
-		case <-ticker.C:
-			// A tick and a shutdown can be ready together. The sessions are
-			// being closed by then, and recording that as every node having
-			// stopped answering would date an outage that never happened.
-			if ctx.Err() != nil {
-				continue
-			}
-			connected := registry.Nodes()
-			metrics.SetGauge("a4s_connected_nodes", int64(len(connected)))
-			metrics.SetGauges("a4s_node_connected", "node", nodeStates(inventory, connected))
-			if !settled && settling(time.Since(started), instance.World(), connected) {
-				continue
-			}
-			// Reachability is recorded before reconciling, so this round's
-			// placement decisions are made against what the control plane can
-			// actually talk to rather than against last tick's belief.
-			if err := instance.ObserveSessions(registry.Sessions()); err != nil {
-				logger.Warn("record node reachability", slog.Any("error", err))
-			}
-			if len(connected) == 0 {
-				continue
-			}
-			if !settled {
-				settled = true
-				if err := instance.Measure(prober); err != nil {
-					logger.Warn("measure running workloads", slog.Any("error", err))
-				}
-			}
-			goals := instance.Goals()
-			states.begin(goals, instance.SuspendedGoals())
-			ended := make(map[string]error, len(goals))
-			for _, goal := range goals {
-				metrics.Count("a4s_reconciliations_total")
-				leaving := instance.Leaving(goal.ID)
-				err := instance.Reconcile(goal.ID, executor, prober())
-				ended[goal.ID] = err
-				changed(instance.JudgeImage(goal.ID, err))
-				states.record(goal.ID, err, instance.ImageStates()[goal.ID].Trying)
-				if err != nil {
-					// A goal held back by a safeguard is not a failure. Counting
-					// it as one would make a working governor indistinguishable
-					// from a broken cluster on every dashboard watching this.
-					var pacing control.Pacing
-					if errors.As(err, &pacing) {
-						metrics.Count("a4s_reconciliations_paced_total")
-						outcomes.report(goal.ID, slog.LevelInfo, "goal paced by a safeguard",
-							slog.String("reason", pacing.Reason),
-							slog.Time("until", pacing.Until))
-						continue
-					}
-					var step *control.InitStepRunning
-					if errors.As(err, &step) {
-						metrics.Count("a4s_reconciliations_paced_total")
-						outcomes.report(goal.ID, slog.LevelInfo, step.Error())
-						continue
-					}
-					// Nor is one that an operator changed in the meantime.
-					var changed *control.GoalChanged
-					if errors.As(err, &changed) {
-						outcomes.report(goal.ID, slog.LevelInfo, changed.Error())
-						continue
-					}
-					metrics.Count("a4s_reconcile_failures_total")
-					outcomes.report(goal.ID, slog.LevelWarn, "reconcile failed",
-						slog.Any("error", err))
-					continue
-				}
-				if leaving {
-					outcomes.report(goal.ID, slog.LevelInfo, "goal removed, nothing of it is left but its volumes")
-					continue
-				}
-				status := instance.Status()
-				outcomes.report(goal.ID, slog.LevelInfo, "goal converged",
-					slog.Uint64("revision", status.Revision),
-					slog.Int("allocations", status.Allocations),
-					slog.Int("routes", status.Routes))
-			}
-			if updates > 0 {
-				id, change, err := instance.FollowImage(ended, observer, updates)
-				if err != nil {
-					lookups.report(id, slog.LevelWarn, "the image of a goal is not updated", slog.Any("error", err))
-				} else if id != "" {
-					lookups.report(id, slog.LevelInfo, "the registry of a goal with an update answers")
-					changed(change, nil)
-				}
-				recordImages(metrics, instance.ImageStates())
-			}
-			recordJobs(metrics, goals, instance.View())
-			// What the goals are reported as is as old as this.
-			metrics.SetGauge("a4s_goals_checked_timestamp_seconds", time.Now().Unix())
-		}
-	}
 }
