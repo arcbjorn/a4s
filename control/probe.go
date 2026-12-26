@@ -24,10 +24,12 @@ type ProbeTarget struct {
 	// Host names the route to request, for a route probe. Such a probe has no
 	// allocation: the gateway chooses the copy.
 	Host string `json:"host,omitempty"`
-	// Kind is "process", "tcp", "http", "database", "agent", "job", or "route".
+	// Kind is "process", "tcp", "http", "exec", "database", "agent", "job", or "route".
 	Kind string `json:"kind"`
 	Port int    `json:"port,omitempty"`
 	Path string `json:"path,omitempty"`
+	// Headers go along with an http probe.
+	Headers []ProbeHeader `json:"headers,omitempty"`
 	// Provider names the model provider an agent probe must reach.
 	Provider string `json:"provider,omitempty"`
 	// Address is the allocation's own IP. Probing this rather than loopback is
@@ -69,6 +71,9 @@ const (
 	ProbeProcess = "process"
 	ProbeTCP     = "tcp"
 	ProbeHTTP    = "http"
+	// ProbeExec runs the command that the first container of the copy was made with. The
+	// question does not say which: a node runs nothing because it is asked to.
+	ProbeExec = "exec"
 	// ProbeDatabase asks the engine whether it accepts connections. A TCP probe
 	// only proves the port is open, which a database that is still recovering
 	// its write-ahead log will pass while refusing every query.
