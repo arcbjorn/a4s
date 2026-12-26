@@ -352,8 +352,10 @@ func checkCovered(goal Goal, world World, allocation *Allocation) error {
 	if starting != "" {
 		return fmt.Errorf("%q stays until %q is ready", allocation.ID, starting)
 	}
-	// Only the first failure is recorded, so this ends although it keeps failing.
-	if !allocation.Ready && allocation.ReadyExpiresAt.After(now) {
+	// What counts is the first failure. Later ones may be recorded as well, and this has
+	// to end although it keeps failing.
+	if !allocation.Ready && allocation.ReadyExpiresAt.After(now) &&
+		(allocation.UnreadySince.IsZero() || now.Sub(allocation.UnreadySince) < DefaultReadinessTTL) {
 		return fmt.Errorf("%q stays until it has been asked once more", allocation.ID)
 	}
 	return nil
