@@ -142,3 +142,55 @@ func TestScratchOfACopy(t *testing.T) {
 		}
 	}
 }
+
+func TestADirectoryLikeAVolumeOfKubernetes(t *testing.T) {
+	root := t.TempDir()
+	runtime := NewContainerRuntime(&fakeBackend{})
+	runtime.FileRoot = root
+	entry := DesiredAllocation{ID: "web-0", Group: &control.ContainerGroup{Configs: []control.Config{
+		{Name: "conf", Content: "listen 80"}, {Name: "run", Content: "#!/bin/sh", Executable: true}}}}
+	mount := control.ContainerMount{Path: "/etc/app", Files: []control.MountedFile{{Name: "app.conf", Config: "conf"}, {Name: "bin/run", Config: "run"}}}
+	add := func() (ContainerSpec, error) {
+		spec := ContainerSpec{ID: "web-0.web"}
+		err := runtime.addMount(&spec, entry, mount, nil)
+		return spec, err
+	}
+	if err := os.MkdirAll(filepath.Join(root, "web-0"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := add()
+	if err != nil {
+		t.Fatal(err)
+	}
+	place := spec.FileMounts[0].Source
+	if !spec.FileMounts[0].Executable {
+		t.Error("the script cannot be started")
+	}
+	for name, want := range map[string]string{"app.conf": "listen 80", "bin/run": "#!/bin/sh"} {
+		if raw, err := os.ReadFile(filepath.Join(place, name)); err != nil || string(raw) != want {
+			t.Errorf("%s: %q, %v", name, raw, err)
+		}
+	}
+	for link, to := range map[string]string{"app.conf": "..data/app.conf", "bin": "..data/bin", "..data": "..files"} {
+		if got, err := os.Readlink(filepath.Join(place, link)); err != nil || got != to {
+			t.Errorf("%s leads to %q, %v", link, got, err)
+		}
+	}
+	if info, err := os.Stat(filepath.Join(place, "bin/run")); err != nil || info.Mode().Perm() != 0o555 {
+		t.Errorf("the script: %v, %v", info.Mode(), err)
+	}
+	// A container that runs has it open, so it stays the same one.
+	before, _ := os.Stat(place)
+	if _, err := add(); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.Stat(place); !os.SameFile(before, after) {
+		t.Error("it was made anew under a container that runs")
+	}
+	if err := writeDirectory(filepath.Join(root, "x"), []fileContent{{name: "../out"}}); err == nil {
+		t.Error("a file was written outside")
+	}
+	if _, err := contentsOf(entry, control.ContainerMount{Files: []control.MountedFile{{Name: "a", Secret: "login"}}}, nil); err == nil {
+		t.Error("a secret was made up")
+	}
+}
