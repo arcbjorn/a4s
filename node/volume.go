@@ -6,15 +6,18 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"sync"
 
 	"github.com/arcbjorn/a4s/control"
+	"github.com/arcbjorn/a4s/internal/fsutil"
 )
 
 // VolumeRecord is the node's durable record of one volume and who holds it.
@@ -47,6 +50,9 @@ type Volumes struct {
 	// backups ships verified snapshots off-host. Without it a snapshot dies
 	// with the node that holds it.
 	backups BackupStore
+	// OwnerBase is added to the ids of an owner on a node whose containers have user ids
+	// of their own.
+	OwnerBase int
 
 	mu      sync.Mutex
 	volumes map[string]VolumeRecord
@@ -182,12 +188,52 @@ func (v *Volumes) create(action control.Action) (control.Evidence, error) {
 	if err := os.MkdirAll(path, 0o750); err != nil {
 		return control.Evidence{}, fmt.Errorf("create volume %q: %w", name, err)
 	}
+	if err := v.give(path, action.Volume.Owner); err != nil {
+		return control.Evidence{}, fmt.Errorf("create volume %q: %w", name, err)
+	}
 	if err := v.persist(VolumeRecord{Name: name, Path: path}); err != nil {
 		return control.Evidence{}, err
 	}
 	return volumeEvidence(control.EvidenceVolumeCreated, name, map[string]string{
 		"node": action.Node, "path": path, "created": "true",
 	}), nil
+}
+
+// give makes the directory of a new volume belong to its owner. It is done before the
+// volume is written down, so a volume that exists is one that its workload can use.
+func (v *Volumes) give(path string, owner *control.VolumeOwner) error {
+	if owner == nil {
+		return nil
+	}
+	mode := uint64(0o750)
+	if owner.Mode != "" {
+		var err error
+		if mode, err = strconv.ParseUint(owner.Mode, 8, 12); err != nil {
+			return fmt.Errorf("mode %q is not octal", owner.Mode)
+		}
+	}
+	// The mode comes first. The bit that makes new files keep the group can only be set by
+	// somebody in that group, or with a capability that the node does not have. A directory
+	// keeps it when it is given away.
+	if err := os.Chmod(path, os.FileMode(mode&0o777)|specialBits(mode)); err != nil {
+		return err
+	}
+	return os.Chown(path, v.OwnerBase+owner.UID, v.OwnerBase+owner.GID)
+}
+
+// specialBits translates the set-id and sticky bits, which os.FileMode keeps elsewhere.
+func specialBits(mode uint64) os.FileMode {
+	var bits os.FileMode
+	if mode&0o4000 != 0 {
+		bits |= os.ModeSetuid
+	}
+	if mode&0o2000 != 0 {
+		bits |= os.ModeSetgid
+	}
+	if mode&0o1000 != 0 {
+		bits |= os.ModeSticky
+	}
+	return bits
 }
 
 func (v *Volumes) attach(action control.Action) (control.Evidence, error) {
@@ -259,7 +305,7 @@ func (v *Volumes) detach(action control.Action) (control.Evidence, error) {
 }
 
 func copyTree(source, destination string) error {
-	return filepath.WalkDir(source, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(source, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -287,8 +333,32 @@ func copyTree(source, destination string) error {
 		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 			return err
 		}
-		return os.WriteFile(target, content, info.Mode().Perm())
+		return writeDurable(target, content, info.Mode().Perm())
 	})
+	if err != nil {
+		return err
+	}
+	// The names of the files are kept by their directories, which are a write of their own.
+	return filepath.WalkDir(destination, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.IsDir() {
+			return err
+		}
+		return fsutil.SyncDir(path)
+	})
+}
+
+// writeDurable writes a file and returns once it is on disk. A copy that is reported as made
+// and lost with the power afterwards would be taken for a recovery point.
+func writeDurable(path string, content []byte, mode fs.FileMode) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(content)
+	if err == nil {
+		err = file.Sync()
+	}
+	return errors.Join(err, file.Close())
 }
 
 // checksumTree computes a checksum over a directory's contents and structure.
@@ -350,6 +420,17 @@ func (v *Volumes) Mounts(allocation string, refs []control.VolumeRef) []VolumeMo
 		})
 	}
 	return mounts
+}
+
+// Path returns where a volume is that an allocation holds, or that it reads.
+func (v *Volumes) Path(allocation string, ref control.VolumeRef) (string, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	record, ok := v.volumes[ref.Name]
+	if !ok || record.Owner != allocation && !ref.Shared {
+		return "", false
+	}
+	return record.Path, true
 }
 
 // Owner reports which allocation holds a volume, which is what lets the node
