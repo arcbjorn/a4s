@@ -154,10 +154,19 @@ func (g Goal) AcceptedAfter(previous *Goal, at time.Time) Goal {
 	if previous != nil && previous.Workload.Name == g.Workload.Name &&
 		previous.Workload.Schedule != nil && g.Workload.Schedule != nil &&
 		previous.Workload.Schedule.Cron == g.Workload.Schedule.Cron &&
-		previous.Workload.Schedule.After == g.Workload.Schedule.After {
+		previous.Workload.Schedule.After == g.Workload.Schedule.After &&
+		previous.Workload.Schedule.Once == g.Workload.Schedule.Once &&
+		(!g.Workload.Schedule.Once || sameWork(previous.Workload, g.Workload)) {
 		g.AcceptedAt = previous.AcceptedAt
 	}
 	return g
+}
+
+// sameWork reports whether a job that runs once would do the same again. How often it is
+// tried and who may talk to it is not part of that.
+func sameWork(a, b WorkloadSpec) bool {
+	a.Schedule, b.Schedule, a.Policy, b.Policy = nil, nil, nil, nil
+	return Goal{Workload: a}.Equal(Goal{Workload: b})
 }
 
 // StandingGoal returns the version of a goal that history says is being driven,
@@ -199,6 +208,9 @@ func dueSlot(goal Goal, world World) (time.Time, bool) {
 	if schedule.After != "" {
 		return followedSlot(goal, world)
 	}
+	if schedule.Once {
+		return onlySlot(goal, world)
+	}
 	cron, err := ParseCron(schedule.Cron)
 	if err != nil {
 		return time.Time{}, false
@@ -221,6 +233,23 @@ func dueSlot(goal Goal, world World) (time.Time, bool) {
 		}
 	}
 	return cron.Latest(now, earliest)
+}
+
+// onlySlot is dueSlot for a job that runs once: the moment its workload was accepted, until
+// there is a run for it. Whatever became of that one, there is no other.
+func onlySlot(goal Goal, world World) (time.Time, bool) {
+	slot := goal.AcceptedAt.UTC().Truncate(time.Second)
+	run := world.Jobs[goal.Workload.Name]
+	switch {
+	case goal.AcceptedAt.IsZero():
+		// Nothing says since when it is there, as in a simulation.
+		return world.Now().UTC().Truncate(time.Second), run == nil
+	case run == nil:
+		return slot, true
+	case run.Active(world.Now()) && goal.Workload.Schedule.ConcurrencyPolicyOrDefault() != ConcurrencyReplace:
+		return time.Time{}, false
+	}
+	return slot, slot.After(run.Slot)
 }
 
 // followedSlot is dueSlot for a job that follows another one: the slot of the latest run
