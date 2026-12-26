@@ -78,6 +78,11 @@ type Engine struct {
 	// Runs, when set, leaves out of the record a run that changed nothing and
 	// said only what the goal's previous run said.
 	Runs *RunHistory
+	// Epoch names the history that this engine continues, see World.Epoch. Empty is the
+	// first one.
+	Epoch string
+	// RecordStatus has every run leave behind how the goal is, see GoalStatus.
+	RecordStatus bool
 	// held is what the current run has said so far, while nothing it did has
 	// needed recording. It is nil once events are being written directly.
 	held    []Event
@@ -113,6 +118,9 @@ func (e *Engine) observedWorld() World {
 		world.ObservedAt = now
 	}
 	world.retries, world.limits = e.Retries, &e.Kernel.Policy
+	if e.Epoch != "" {
+		world.Epoch = e.Epoch
+	}
 	if e.Goals != nil {
 		world = world.WithGoals(e.Goals())
 	}
@@ -227,7 +235,17 @@ func (e *Engine) WithProbers(probers ...Prober) *Engine {
 }
 
 // Run drives a goal until it is achieved, blocked, or out of rounds.
+//
+// How the goal is afterwards is worked out at the end, once every agent was asked.
 func (e *Engine) Run(goal Goal, maxRounds int) error {
+	err := e.drive(goal, maxRounds)
+	if statusErr := e.noteStatus(goal, err); statusErr != nil {
+		return errors.Join(err, statusErr)
+	}
+	return err
+}
+
+func (e *Engine) drive(goal Goal, maxRounds int) error {
 	if e.Runs == nil {
 		return e.run(goal, maxRounds)
 	}
@@ -364,6 +382,8 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 			if bound, ok := e.Executor.(BoundExecutor); ok {
 				bound.Bind(goal.ID, proposal.ID, proposal.BasedOnRevision, leaseID)
 			}
+			// From here on every action says which copy it is about.
+			proposal = e.Kernel.Identify(effective, world, proposal)
 			executed, err := e.executeProposal(goal, effective, proposal, leaseID)
 			if executed {
 				progress = true
@@ -395,6 +415,13 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 					return err
 				}
 				return failed
+			}
+			// Nor is one stuck whose copy is at one of its init steps.
+			if waits := initObstacle(effective, e.observedWorld()); waits != nil {
+				return errors.Join(waits, e.record(Event{
+					Type: EventGoalBlocked, Actor: "coordinator", GoalID: goal.ID,
+					Target: goal.Workload.Name, Message: waits.Error(),
+				}))
 			}
 			// A safeguard that is merely waiting is reported as pacing rather
 			// than as a blockage. Both stop the round; only one of them means
@@ -541,11 +568,20 @@ func (e *Engine) ensureProbeTarget(goal Goal, allocation string) {
 	if e.probeTargets == nil || allocation == "" {
 		return
 	}
+	goal = goal.Effective()
 	existing, held := e.probeTargets[allocation]
 	if held && (existing.Kind == ProbeJob) == (goal.Workload.Schedule != nil) {
 		if placed, ok := e.World.World().Allocations[allocation]; ok {
 			existing.Node, existing.Port = placed.Node, placed.servedPort(existing.Port)
+			if goal.Workload.Grouped() && placed.runs(goal.Workload) {
+				// The slot can have passed to another copy, which is asked what its own
+				// version says.
+				delete(e.probeTargets, allocation)
+				held = false
+			}
 		}
+	}
+	if held && (existing.Kind == ProbeJob) == (goal.Workload.Schedule != nil) {
 		e.probeTargets[allocation] = existing
 		return
 	}
@@ -571,14 +607,21 @@ func (e *Engine) ensureProbeTarget(goal Goal, allocation string) {
 	// The node is read from the world rather than from the action, because a
 	// target registered once has to stay correct after the allocation is
 	// replaced somewhere else.
-	node, port := "", goal.Workload.Port
+	node, port, declares := "", goal.Workload.Port, true
 	if held, ok := e.World.World().Allocations[allocation]; ok {
 		node, port = held.Node, held.servedPort(port)
+		// A copy of an earlier version is asked in the simplest way there is. How that
+		// version wanted to be asked is not known any more.
+		declares = held.runs(goal.Workload)
 	}
-	e.probeTargets[allocation] = ProbeTarget{
+	target := ProbeTarget{
 		Allocation: allocation, Kind: kind, Port: port,
 		Engine: goal.Workload.Engine, Provider: provider, Node: node,
 	}
+	if declares {
+		target = goal.Workload.declaredProbe(target)
+	}
+	e.probeTargets[allocation] = target
 }
 
 // refreshReadiness re-measures the goal's running allocations.
@@ -600,6 +643,9 @@ func (e *Engine) ensureProbeTarget(goal Goal, allocation string) {
 func (e *Engine) refreshReadiness(goal Goal) error {
 	if len(e.Probers) == 0 {
 		return nil
+	}
+	if err := e.refreshInit(goal); err != nil {
+		return err
 	}
 	world := e.observedWorld()
 	ids := make([]string, 0, len(world.Allocations))
@@ -624,6 +670,11 @@ func (e *Engine) refreshReadiness(goal Goal) error {
 			evidence, ok := prober.Probe(before, probe)
 			if !ok {
 				continue
+			}
+			if gone, err := e.dropReplaced(goal, before, probe, evidence); err != nil {
+				return err
+			} else if gone {
+				break
 			}
 			if err := admitProbe(before, probe, evidence); err != nil {
 				return fmt.Errorf("refuse readiness for %q: %w", id, err)
@@ -785,6 +836,13 @@ func verifyChecks(world World, checks []Check) error {
 			// judge, which may have a retry left.
 			allocation := world.Allocations[check.Target]
 			observed := allocation != nil && !allocation.Slot.IsZero() && allocation.Phase != AllocationCreated
+			if fmt.Sprint(observed) != check.Want {
+				return fmt.Errorf("check %s for %s: observed %t, want %s", check.Kind, check.Target, observed, check.Want)
+			}
+		case CheckInitStep:
+			// That it was begun. How it ends decides what is planned next.
+			allocation := world.Allocations[check.Target]
+			observed := allocation != nil && len(allocation.Init) > 0
 			if fmt.Sprint(observed) != check.Want {
 				return fmt.Errorf("check %s for %s: observed %t, want %s", check.Kind, check.Target, observed, check.Want)
 			}
