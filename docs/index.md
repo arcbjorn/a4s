@@ -4,14 +4,12 @@ This directory is the project handbook for a4s.
 
 ## Suggested reading order
 
-1. [Project README](../README.md) for the thesis and a five-minute tour.
+1. [Project README](../README.md) for a five-minute tour.
 2. [Project status](project-status.md) for what exists, what is simulated, and
    the exact next milestone.
 3. [Getting started](getting-started.md) to build, test, and run the current
    implementation.
-4. [Architecture](architecture.md) for the intended K3s replacement design
-   and [architecture verification](architecture-verification.md) for tested
-   behavior, open failures and migration gates.
+4. [Architecture](architecture.md) for the design.
 5. [Control protocol](control-protocol.md) for objects, state transitions,
    actions, events, signatures, and versioning.
 6. [Agent workloads](agent-workloads.md) for the workload kind whose cost is
@@ -45,7 +43,7 @@ When documents disagree, use this order:
    components that do not exist yet.
 5. [Roadmap](roadmap.md) describes proposed sequencing, not a promise.
 
-This distinction matters because a4s is an early spike. Some architecture
+This distinction matters while a4s is alpha. Some architecture
 sections intentionally describe components that do not exist yet, such as
 multi-server consensus.
 
