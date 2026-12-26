@@ -634,6 +634,10 @@ mechanisms exercised in isolation from the remaining production checks.
   the right one is turned away before anything is computed. A missing hash makes Caddy
   refuse its configuration, and a password that cannot be opened closes the route.
 - Taking the `login` away from a public route needs a `public-route` approval.
+- Two goals can share a host with a `path`. The gateway compares the cleaned path, so `..` and
+  escapes do not lead around the login of the rest.
+- A visitor cannot claim an address: the gateway replaces `X-Real-IP` and `X-Forwarded-For`,
+  except on connections from `--gateway-trusted-proxies`.
 - The kernel works out which run of a job is due, and under what terms.
 - A dry run, a missing firewall and a missing resolver are reported as what they
   are and never as installed. A declared policy that is not enforced blocks its
