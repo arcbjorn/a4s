@@ -21,6 +21,7 @@ import (
 	"github.com/arcbjorn/a4s/recovery"
 	"github.com/arcbjorn/a4s/server"
 	"github.com/arcbjorn/a4s/source"
+	"github.com/arcbjorn/a4s/update"
 )
 
 // goalStates reports for every goal whether it was met when it was last driven.
@@ -292,11 +293,20 @@ func recordController(metrics *obs.Metrics, environment control.Environment, epo
 // watchController keeps up what changes without anybody driving a goal: how much memory
 // this process takes, and when each destination last got a backup of it. The backups are
 // made by another process, which leaves a note.
-func watchController(ctx context.Context, logger *slog.Logger, metrics *obs.Metrics, instance *server.Server, status string) {
+func watchController(ctx context.Context, logger *slog.Logger, metrics *obs.Metrics, instance *server.Server, status, updates string) {
 	ticker := time.NewTicker(controllerInterval)
 	defer ticker.Stop()
-	var reported string
+	var reported, reportedUpdate string
 	for {
+		if updates != "" {
+			noted, err := update.ReadStatus(updates)
+			if err == nil {
+				recordUpdate(metrics, noted)
+			} else if message := err.Error(); message != reportedUpdate {
+				logger.Warn("cannot tell which release this host should run", slog.Any("error", err))
+				reportedUpdate = message
+			}
+		}
 		if bytes, err := residentMemory("/proc/self/statm"); err == nil {
 			metrics.SetGauge("a4s_controller_memory_bytes", bytes)
 		}
