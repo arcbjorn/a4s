@@ -34,7 +34,7 @@ func signedGrant(t *testing.T, key ed25519.PrivateKey, scope string) control.Sig
 	now := time.Now().UTC()
 	signed, err := control.SignApproval(control.ApprovalGrant{
 		ID: "web-" + scope, GoalID: "web-public", Scope: scope, IssuedBy: "arc",
-		IssuedAt: now, ExpiresAt: now.Add(time.Hour), Reason: "reviewed",
+		IssuedAt: now, ExpiresAt: now.Add(time.Hour), Reason: "reviewed", Generation: 1,
 	}, "operator-arc", key)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestRollbackRejectsUnboundGrantBeforeAppend(t *testing.T) {
 	for _, subject := range []string{"", testImage} {
 		signed, err := control.SignApproval(control.ApprovalGrant{
 			ID: "rollback", Scope: "rollback", GoalID: testGoal().ID, IssuedBy: "operator",
-			IssuedAt: now, ExpiresAt: now.Add(time.Hour), Subject: subject,
+			IssuedAt: now, ExpiresAt: now.Add(time.Hour), Subject: subject, Generation: 1,
 			Rollback: "registry.example/app@sha256:" + strings.Repeat("3", 64),
 		}, "operator-arc", key)
 		if err != nil {
@@ -416,7 +416,7 @@ func revocationOf(t *testing.T, key ed25519.PrivateKey, grant control.ApprovalGr
 	now := time.Now().UTC()
 	signed, err := control.SignApproval(control.ApprovalGrant{
 		ID: grant.ID, GoalID: grant.GoalID, Scope: grant.Scope, IssuedBy: "arc",
-		IssuedAt: now, ExpiresAt: now.Add(time.Hour), Reason: "withdrawn",
+		IssuedAt: now, ExpiresAt: now.Add(time.Hour), Reason: "withdrawn", Generation: grant.Generation,
 	}, "operator-arc", key)
 	if err != nil {
 		t.Fatal(err)
