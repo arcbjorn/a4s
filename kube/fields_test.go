@@ -28,7 +28,9 @@ var quiet = []string{
 	`^spec\.jobTemplate\.metadata\..*`,
 	// How much a cluster remembers, and how it goes about a rollout.
 	`^spec\.(revisionHistoryLimit|progressDeadlineSeconds|serviceName|podManagementPolicy|successfulJobsHistoryLimit|failedJobsHistoryLimit)$`,
-	`^spec\.jobTemplate\.spec\.ttlSecondsAfterFinished$`,
+	`^spec\.(jobTemplate\.spec\.)?ttlSecondsAfterFinished$`,
+	// The API server fills it in to find the pods of a job.
+	`^spec\.selector\..*`, `^spec\.manualSelector$`,
 	`^spec\.strategy\.rollingUpdate\..*`, `^spec\.updateStrategy\.rollingUpdate\.maxUnavailable$`,
 	// The image is pinned, so it does not matter when it is pulled. Neither does where a last
 	// message would be written, as nobody reads it.
@@ -131,6 +133,20 @@ kind: Namespace
 metadata: {name: shop}
 ---
 apiVersion: batch/v1
+kind: Job
+metadata: {name: prepare, namespace: shop}
+spec:
+  activeDeadlineSeconds: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: prepare
+        image: example.com/web@sha256:` + zeros + `
+        securityContext: {runAsUser: 1000, runAsGroup: 1000}
+        resources: {requests: {cpu: 100m, memory: 64Mi}, limits: {cpu: 100m, memory: 64Mi}}
+---
+apiVersion: batch/v1
 kind: CronJob
 metadata: {name: tidy, namespace: shop}
 spec:
@@ -197,7 +213,9 @@ func outcome(objects []*Object) string {
 
 func TestEveryFieldIsReadOrRefused(t *testing.T) {
 	// The job and the store stand alone, so there is no need to convert the shop with them.
-	alone := func(object *Object) bool { return object.Kind == "CronJob" || object.Kind == "StatefulSet" }
+	alone := func(object *Object) bool {
+		return object.Kind == "CronJob" || object.Kind == "StatefulSet" || object.Kind == "Job"
+	}
 	total := 0
 	for _, object := range mustRead(t, shopYAML) {
 		objects := slices.DeleteFunc(mustRead(t, shopYAML), func(other *Object) bool {
