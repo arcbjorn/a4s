@@ -56,15 +56,16 @@ func (r RouteSpec) validatePath() error {
 // checkSharedHost makes sure that two goals can be served under one host: by one gateway,
 // on one port, for the same visitors.
 func checkSharedHost(route, other RouteSpec, owner string) error {
-	if canonicalHost(route.Host) != canonicalHost(other.Host) {
+	name, shared := sharedName(route, other)
+	if !shared {
 		return nil
 	}
 	if strings.EqualFold(route.Path, other.Path) {
-		return ownedError("route host", route.Key(), owner)
+		return ownedError("route host", name+route.Path, owner)
 	}
 	if route.Port != other.Port || route.Exposure != other.Exposure || route.Node != other.Node {
 		return fmt.Errorf("route %q shares its host with goal %q and must have the same port, exposure, and node",
-			route.Key(), owner)
+			name+route.Path, owner)
 	}
 	return nil
 }
