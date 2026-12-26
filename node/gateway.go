@@ -51,6 +51,8 @@ type CaddyConfig struct {
 	// them says in ClientHeader is taken for the address of the visitor.
 	TrustedProxies []netip.Prefix
 	ClientHeader   string
+	// AccessLog has the gateway write a line for every request, beside what else it says.
+	AccessLog bool
 	// ACMEEmail is the contact address for certificate issuance.
 	ACMEEmail string
 	// Secrets opens the passwords of routes with a login. Those need UpstreamDir too.
@@ -271,6 +273,11 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 			"listen": []string{fmt.Sprintf(":%d", port)},
 			"routes": served,
 		}
+		if g.config.AccessLog {
+			// It masks passwords and cookies by itself, and says who asked by client_ip.
+			server["logs"] = map[string]any{}
+			server["routes"] = append([]map[string]any{unlogged}, served...)
+		}
 		if len(g.config.TrustedProxies) > 0 {
 			server["trusted_proxies"] = map[string]any{"source": "static", "ranges": g.config.TrustedProxies}
 			server["client_ip_headers"] = []string{g.config.ClientHeader}
@@ -306,6 +313,20 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 		"admin": map[string]any{"listen": g.admin}, "apps": apps,
 	}, "", "  ")
 }
+
+// unlogged keeps the requests out of the access log that this node makes itself, several
+// times a minute for every route. Nobody else can send one like it: the address has to be
+// this machine's.
+var unlogged = map[string]any{
+	"match": []map[string]any{{
+		"remote_ip": map[string]any{"ranges": []string{"127.0.0.0/8", "::1/128"}},
+		"header":    map[string]any{"User-Agent": []string{probeAgent}},
+	}},
+	"handle": []map[string]any{{"handler": "vars", "log_skip": true}},
+}
+
+// probeAgent is how this node introduces itself to its gateway.
+const probeAgent = "a4s-route-probe"
 
 // blocked renders what a route answers with 404, ahead of what it passes on. The matcher
 // of the route is part of each, so that nobody learns of a route that is not for them.
@@ -558,7 +579,7 @@ func head(ctx context.Context, client *http.Client, url string, login *account) 
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("User-Agent", "a4s-route-probe")
+	request.Header.Set("User-Agent", probeAgent)
 	if login != nil {
 		request.SetBasicAuth(login.user, string(login.password.Bytes()))
 	}
