@@ -29,9 +29,17 @@ type standing struct {
 	ready           int32
 }
 
-// patience is how long a goal may be stuck before that is called a failure. In the first
-// moments it is stuck on what is still on its way, such as an image.
+// patience is how long something may be missing before that is called a failure.
 const patience = time.Minute
+
+// deadline is how long an app may take to serve, as Kubernetes has it for a Deployment. Some
+// take minutes to start, and until then a4s says that the goal is not met.
+func deadline(object metav1.Object) time.Duration {
+	if deployment, is := object.(*appsv1.Deployment); is && deployment.Spec.ProgressDeadlineSeconds != nil {
+		return time.Duration(*deployment.Spec.ProgressDeadlineSeconds) * time.Second
+	}
+	return 10 * time.Minute
+}
 
 func (c *Controller) stands(a *app, world control.World) standing {
 	var now standing
@@ -66,7 +74,7 @@ func (c *Controller) stands(a *app, world control.World) standing {
 	switch {
 	case blocked.Status:
 		now.reason, now.message = blocked.Reason, blocked.Message
-		now.failed = blocked.Reason != "NotMet" || c.Now().Sub(blocked.LastTransition) > patience
+		now.failed = blocked.Reason != "NotMet" || c.Now().Sub(blocked.LastTransition) > deadline(a.typed)
 	case blocked.Reason == "Met":
 		now.met, now.reason, now.message = true, "Met", "a4s has measured that it is as asked"
 	default:
