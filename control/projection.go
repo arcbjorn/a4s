@@ -225,6 +225,11 @@ func projectInto(world *World, evidence Evidence) error {
 		if !ok {
 			return fmt.Errorf("evidence %q names unknown allocation %q", evidence.Kind, owner)
 		}
+		if evidence.Observed["shared"] == "true" {
+			// It reads what somebody else holds, or nobody at the moment.
+			allocation.mounted(volumeKey(evidence.Target), evidence.Observed["mounted_at"])
+			return nil
+		}
 		// Attaching to the current owner is an idempotent repeat. Attaching to
 		// a different one while the volume is still held would create a second
 		// writer, which is the failure this whole subsystem exists to prevent.
