@@ -121,7 +121,11 @@ func (i *importer) service(object *Object, service *corev1.Service) {
 	switch kind := take(&spec.Type); kind {
 	case corev1.ServiceTypeClusterIP, "":
 	case corev1.ServiceTypeLoadBalancer, corev1.ServiceTypeNodePort:
-		on.refuse("spec.type", "a route leads to an app from outside; make this one ClusterIP and add an Ingress")
+		if i.options.Cluster != nil {
+			on.change("spec.type", "nobody gets in from outside by this; a route leads to an app, so add an Ingress")
+		} else {
+			on.refuse("spec.type", "a route leads to an app from outside; make this one ClusterIP and add an Ingress")
+		}
 		// These only say how it does that.
 		take(&spec.ExternalTrafficPolicy)
 		take(&spec.AllocateLoadBalancerNodePorts)
@@ -153,8 +157,14 @@ func (i *importer) service(object *Object, service *corev1.Service) {
 	i.uses(a, object)
 
 	ports := take(&spec.Ports)
+	if i.options.Cluster != nil {
+		a.alias(on, object, ports)
+	}
 	for index, port := range ports {
 		path := fmt.Sprintf("spec.ports[%d]", index)
+		if port.Protocol != "" && port.Protocol != corev1.ProtocolTCP && i.options.Cluster != nil {
+			continue
+		}
 		if port.Protocol != "" && port.Protocol != corev1.ProtocolTCP {
 			on.refuse(path+".protocol", "a4s leads TCP to an app, and not %s", port.Protocol)
 			continue
@@ -167,6 +177,9 @@ func (i *importer) service(object *Object, service *corev1.Service) {
 		switch {
 		case a.primary == 0:
 			a.primary = target
+			if i.options.Cluster != nil {
+				break
+			}
 			on.change(path, "it is called %s:%d in a4s, and not %s:%d", control.ServiceName(a.goal.Workload.Name), target, object.Name, port.Port)
 		case a.primary != target:
 			on.change(path, "an app has one port that is reached by its name from every node, which is %d; port %d is only reached on the same node", a.primary, target)
@@ -276,6 +289,8 @@ func (i *importer) policy(a *app) {
 		}
 	}
 	switch {
+	case i.options.Cluster != nil && i.options.Cluster.Network != "":
+		i.openPolicy(a, policy, len(ingress) > 0, len(egress) > 0)
 	case len(ingress) == 0 && len(egress) == 0:
 		return
 	case len(egress) == 0:
@@ -481,6 +496,9 @@ func (i *importer) egressRule(a *app, object *Object, path string, rule networki
 			}
 			for _, port := range ports {
 				rules = append(rules, control.EgressRule{ToWorkload: other.goal.Workload.Name, Port: port})
+				for _, outside := range other.outside(port) {
+					rules = append(rules, control.EgressRule{ToWorkload: other.goal.Workload.Name, Port: outside})
+				}
 			}
 		}
 	}
