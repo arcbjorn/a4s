@@ -87,6 +87,8 @@ type RouteSnapshot struct {
 	Weighted []WeightedEndpoint `json:"weighted,omitempty"`
 	// Block lists requests the gateway answers itself, with 404.
 	Block []RouteRule `json:"block,omitempty"`
+	// HSTS is what the gateway tells browsers about HTTPS, if anything.
+	HSTS *HSTS `json:"hsts,omitempty"`
 }
 
 // BuildRouteSnapshots resolves every route to the endpoints that serve it now and
@@ -136,7 +138,7 @@ func snapshotRoute(world World, ports map[string]int, goal *Goal, route Route) R
 	}
 	serving := world
 	if goal != nil && goal.Route != nil && goal.Route.Host == route.Host {
-		snapshot.Block = goal.Route.Block
+		snapshot.Block, snapshot.HSTS = goal.Route.Block, goal.Route.HSTS
 	}
 	if goal != nil {
 		// A goal is rendered as it was accepted and as it is rolled back, and the
