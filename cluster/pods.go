@@ -102,7 +102,7 @@ func (c *Controller) showPods(ctx context.Context, world control.World, watcher 
 				made, err := pods.Pods(a.Object.Namespace).Create(ctx, c.pod(a, allocation), metav1.CreateOptions{FieldManager: "a4s"})
 				if err != nil {
 					// The one before may still be on its way out.
-					if !apierrors.IsAlreadyExists(err) && !apierrors.IsNotFound(err) {
+					if !apierrors.IsAlreadyExists(err) && !apierrors.IsNotFound(err) && !apierrors.HasStatusCause(err, corev1.NamespaceTerminatingCause) {
 						failures = append(failures, fmt.Errorf("show pod %s: %w", id, err))
 					}
 					continue
