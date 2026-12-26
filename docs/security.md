@@ -610,12 +610,19 @@ Still to add before production:
 - Vulnerability and malware scanning policy.
 - SBOM retention.
 - Controlled dependency update and Go checksum verification.
-- Reproducible release builds and signed a4s binaries.
+- Signed release files that expire. Today somebody who controls what a host downloads can keep a
+  later release from it. It still never takes an older one, and forgets none it has seen.
 
 ## Required before production
 
 ### Implemented controls and their limits
 
+- Signed releases that a host installs by itself. What replaces a4s runs as root and takes only
+  what is signed with a key built into the running a4s, of a later version. The server hands
+  on a version from the repository and has no right to change its host. The signing key is
+  not on GitHub, and a build there that differs from the signed one is not published. Limits: one
+  signature is enough, and the parts of other projects are pinned by checksum and not
+  built from source. See [releasing](releasing.md).
 - Authenticated server API and separately authenticated approvals. Operator
   requests carry a signed envelope bound to method, path, and body, made
   single-use by a nonce ledger. The ledger is in memory, so mutating requests
