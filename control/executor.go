@@ -2,6 +2,7 @@ package control
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -748,7 +749,7 @@ func simulateAction(world *World, action Action) error {
 			Host: action.Target, Workload: action.Workload,
 			Port: action.Port, Exposure: action.Exposure, Node: action.Node,
 			Fingerprint: action.Route.Fingerprint(), Rules: RulesFingerprint(action.Route.Block),
-			Login: LoginFingerprint(action.Route.Login),
+			Login: LoginFingerprint(action.Route.Login), Aliases: slices.Clone(action.Route.Aliases),
 		})
 
 	case ActionRemoveRoute:
