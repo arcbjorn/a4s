@@ -40,6 +40,8 @@ type Options struct {
 	StorageMB int
 	// Plain converts what is there and neither keeps the original nor looks for one.
 	Plain bool
+	// Cluster is set for objects that stay in Kubernetes, see Cluster.
+	Cluster *Cluster
 
 	// known are the goals that some of the objects have already, by namespace/name.
 	known known
@@ -69,6 +71,8 @@ type importer struct {
 	claims     map[string]*claim
 	// volumes holds which claim has a name of a4s.
 	volumes map[string]string
+	// images is what the registry said about each image.
+	images map[string]answer
 }
 
 // app is a workload on its way to a goal.
@@ -93,6 +97,11 @@ type app struct {
 	configs map[string]configKey
 	// believed is what is only known from a running pod.
 	believed []*seen
+	// cluster and stopped are for an app that stays in Kubernetes: scaled to nothing, it has
+	// no goal until somebody scales it up again.
+	cluster, stopped bool
+	// inline are values that must not be in a goal, see AppGoal.
+	inline map[string]string
 	// leftovers refuses what nobody has read, once everybody has.
 	leftovers func()
 }
@@ -134,6 +143,7 @@ func importObjects(objects []*Object, options Options, report *report) *importer
 		options: options, report: report, objects: objects,
 		used: make(map[*Object]bool), byName: make(map[string]*Object),
 		namespaces: make(map[string]labels.Set), claims: make(map[string]*claim), volumes: make(map[string]string),
+		images: make(map[string]answer),
 	}
 	for _, object := range objects {
 		i.byName[object.key()] = object
@@ -152,6 +162,8 @@ func importObjects(objects []*Object, options Options, report *report) *importer
 			i.statefulSet(object, typed.DeepCopy())
 		case *batchv1.CronJob:
 			i.cronJob(object, typed.DeepCopy())
+		case *batchv1.Job:
+			i.job(object, typed.DeepCopy())
 		}
 	}
 	i.checkNames()
@@ -168,7 +180,9 @@ func importObjects(objects []*Object, options Options, report *report) *importer
 	i.routes()
 	for _, a := range i.apps {
 		a.leftovers()
-		i.translateNames(a)
+		if options.Cluster == nil {
+			i.translateNames(a)
+		}
 	}
 	i.unused()
 	return i
@@ -220,7 +234,7 @@ func scoped(namespace, name string) string {
 func (i *importer) newApp(object *Object, meta *metav1.ObjectMeta, template *corev1.PodTemplateSpec, path string) *app {
 	a := &app{
 		object: object, on: i.report.on(object.String()), pod: &template.Spec, path: path + ".spec",
-		labels: labels.Set(template.Labels), configs: make(map[string]configKey), templates: make(map[string]string),
+		labels: labels.Set(template.Labels), cluster: i.options.Cluster != nil, configs: make(map[string]configKey), templates: make(map[string]string),
 	}
 	id := i.options.IDs[object.scope()]
 	name := id
@@ -232,10 +246,14 @@ func (i *importer) newApp(object *Object, meta *metav1.ObjectMeta, template *cor
 		name = id
 	}
 	annotations := i.metadata(meta)
-	i.metadata(&template.ObjectMeta)
+	marks := i.metadata(&template.ObjectMeta)
 	a.goal = control.Goal{APIVersion: control.APIVersion, ID: id, Objective: annotations[descriptionAnnotation]}
 	a.goal.Workload.Name = name
 	a.goal.Workload.Replicas = 1
+	a.goal.Workload.Revision = marks[revisionAnnotation]
+	if i.options.Cluster != nil {
+		a.goal.Workload.DNS, a.goal.Workload.Revision = searches(object.Namespace), restarted(marks)
+	}
 	i.uses(a, object)
 	if own := i.byName["Namespace "+object.Namespace]; own != nil {
 		i.uses(a, own)
@@ -270,6 +288,10 @@ func (a *app) selector(selector *metav1.LabelSelector) {
 
 func (a *app) replicas(replicas *int32) {
 	if replicas == nil {
+		return
+	}
+	if *replicas == 0 && a.cluster {
+		a.stopped = true
 		return
 	}
 	if *replicas < 1 {
@@ -397,7 +419,30 @@ func (i *importer) cronJob(object *Object, c *batchv1.CronJob) {
 	take(&c.Spec.SuccessfulJobsHistoryLimit)
 	take(&c.Spec.FailedJobsHistoryLimit)
 	i.metadata(&c.Spec.JobTemplate.ObjectMeta)
-	job := &c.Spec.JobTemplate.Spec
+	i.jobSpec(a, "spec.jobTemplate.spec", &c.Spec.JobTemplate.Spec)
+	take(&c.Status)
+	take(&c.TypeMeta)
+	a.leftovers = func() { leftovers(c, "", a.on) }
+}
+
+// job is one that runs as soon as it is there, and then never again.
+func (i *importer) job(object *Object, j *batchv1.Job) {
+	a := i.newApp(object, &j.ObjectMeta, &j.Spec.Template, "spec.template")
+	a.job = true
+	a.workload().Schedule = &control.Schedule{Once: true}
+	// The API server fills these in to find the pods of the job.
+	if manual := take(&j.Spec.ManualSelector); manual == nil || !*manual {
+		take(&j.Spec.Selector)
+	}
+	i.jobSpec(a, "spec", &j.Spec)
+	take(&j.Status)
+	take(&j.TypeMeta)
+	a.leftovers = func() { leftovers(j, "", a.on) }
+}
+
+// jobSpec converts what a Job and the ones of a CronJob have in common.
+func (i *importer) jobSpec(a *app, path string, job *batchv1.JobSpec) {
+	schedule := a.workload().Schedule
 	schedule.Retries = 6
 	if limit := take(&job.BackoffLimit); limit != nil {
 		schedule.Retries = int(*limit)
@@ -406,27 +451,24 @@ func (i *importer) cronJob(object *Object, c *batchv1.CronJob) {
 	if limit := take(&job.ActiveDeadlineSeconds); limit != nil {
 		schedule.Deadline = control.Duration(time.Duration(*limit) * time.Second)
 	} else {
-		a.on.change("spec.jobTemplate.spec.activeDeadlineSeconds", "every run has a deadline, and without one here it is %s", defaultJobDeadline)
+		a.on.change(path+".activeDeadlineSeconds", "every run has a deadline, and without one here it is %s", defaultJobDeadline)
 	}
 	if side := take(&job.Parallelism); side != nil && *side != 1 {
-		a.on.refuse("spec.jobTemplate.spec.parallelism", "one container does the work of a run")
+		a.on.refuse(path+".parallelism", "one container does the work of a run")
 	}
 	if needed := take(&job.Completions); needed != nil && *needed != 1 {
-		a.on.refuse("spec.jobTemplate.spec.completions", "one container does the work of a run")
+		a.on.refuse(path+".completions", "one container does the work of a run")
 	}
 	if mode := take(&job.CompletionMode); mode != nil && *mode != batchv1.NonIndexedCompletion {
-		a.on.refuse("spec.jobTemplate.spec.completionMode", "one container does the work of a run")
+		a.on.refuse(path+".completionMode", "one container does the work of a run")
 	}
 	if suspend := take(&job.Suspend); suspend != nil && *suspend {
-		a.on.refuse("spec.jobTemplate.spec.suspend", "a goal is carried out as soon as it is there")
+		a.on.refuse(path+".suspend", "a goal is carried out as soon as it is there")
 	}
 	take(&job.TTLSecondsAfterFinished)
 	if replace := take(&job.PodReplacementPolicy); replace != nil && *replace != batchv1.TerminatingOrFailed {
-		a.on.change("spec.jobTemplate.spec.podReplacementPolicy", "another attempt is made once the last one has failed")
+		a.on.change(path+".podReplacementPolicy", "another attempt is made once the last one has failed")
 	}
-	take(&c.Status)
-	take(&c.TypeMeta)
-	a.leftovers = func() { leftovers(c, "", a.on) }
 }
 
 // unused looks at what is left that no app has taken part of.
@@ -440,6 +482,11 @@ func (i *importer) unused() {
 		case *corev1.ConfigMap, *corev1.Secret, *corev1.PersistentVolumeClaim:
 			on.change("", "no app here uses it, so it is left out")
 		case *corev1.Service, *networkingv1.NetworkPolicy, *networkingv1.Ingress:
+			if i.options.Cluster != nil {
+				// It can come first, and the app after it.
+				on.change("", "it leads to no app here")
+				break
+			}
 			on.refuse("", "it leads to no app here; convert it together with the one it is for")
 		}
 	}
