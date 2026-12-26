@@ -231,6 +231,14 @@ the failed image. Updating the goal to the known-good image ends the rollback.
   right before the first goal with `hsts`. An older node refuses the route, and an older build
   refuses the whole log with `invalid hash` once it holds such a goal.
 
+## Routes with `path` or `max_body_kb`
+
+- Update every node first, then a standby, then the server, and take a [backup](#before-upgrading)
+  right before the first such goal. An older node refuses the route, and an older build refuses
+  the whole log with `invalid hash` once it holds such a goal.
+- Caddy is reloaded once when a node is updated, because the gateway now says who asks in
+  `X-Real-IP`. A workload that got this header from its visitors before gets the real address.
+
 ## Routes with a `login`
 
 - Update every node first, then a standby, then the server, and take a [backup](#before-upgrading)
