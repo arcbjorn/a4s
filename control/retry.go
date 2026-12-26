@@ -100,6 +100,20 @@ func (r *Retries) Forget(goalID string) {
 	}
 }
 
+// failures returns how often an action has failed in a row, and why the last time.
+func (r *Retries) failures(goalID string, action Action) (int, string) {
+	if r == nil {
+		return 0, ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state := r.failing[keyFor(goalID, action)]
+	if state == nil {
+		return 0, ""
+	}
+	return state.Failures, state.reason
+}
+
 // held reports the first of these actions that is not due to be tried again.
 func (r *Retries) held(goalID string, now time.Time, actions ...Action) error {
 	if r == nil {
