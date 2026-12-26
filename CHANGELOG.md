@@ -213,6 +213,11 @@ stable version and no compatibility guarantee, so everything below is under
 - Read [the upgrade notes](docs/upgrading.md#secret-files-and-blocked-requests) before the first
   goal that uses any of this.
 
+### Images that are on the node
+
+- A node does not ask a registry for an image that it has. Before, no new copy could start
+  while the registry was away or had lost the image.
+
 ### A log of requests, and removing an app
 
 - The gateway logs every request, with passwords and cookies masked. It is on by default. Read
