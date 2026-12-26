@@ -153,6 +153,9 @@ type ContainerMount struct {
 	// SubPath is a directory or file inside of a volume, or of scratch on the disk, that is
 	// mounted in place of all of it. One that is not there is made as a directory.
 	SubPath string `json:"sub_path,omitempty"`
+	// Executable is for a script that comes from a secret, because there is one in it. A
+	// config says that for itself.
+	Executable bool `json:"executable,omitempty"`
 	// ReadOnly is for a volume or a host path. A config or a secret is never writable.
 	ReadOnly bool `json:"read_only,omitempty"`
 }
