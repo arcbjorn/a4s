@@ -6,6 +6,32 @@ stable version and no compatibility guarantee, so everything below is under
 
 ## Unreleased
 
+### Containers, init steps, and goal identity
+
+- A workload can have several `containers`, with `init` steps, `configs`, `scratch` memory and
+  `host_paths`. Each container has its own image, command, variables, user, limits, mounts and
+  stop signal. Goals in the short form stay as they are.
+- `ready` asks a container over HTTP, and several failures in a row are needed before a copy that
+  was ready is not.
+- An init step runs once for every copy, or once for a version of the steps. No attempt is made
+  twice, whatever is interrupted. One whose end is not known waits for `a4s approve --scope
+  resolve-init-step`.
+- `--workload-policy` on the server and `--container-ceiling` on a node allow root, capabilities and
+  directories of the node to single workloads. Nothing is allowed without them.
+- `replace_stateful` in that policy lets a workload with a volume be updated without an approval
+  each time.
+- `replace: stop_first` keeps a single copy from being replaced by one that starts beside it.
+- A volume can be made for an `owner` and name its `readers`.
+- `a4s status --goal` shows the generation of a goal and its conditions.
+- **An approval is for one version of its goal.** It no longer holds once the goal has changed, and
+  approvals from before this do not hold at all. Submit first, then approve.
+- Every copy has a uid. A node refuses an action that is about a copy it no longer has.
+- The event log is at schema 5. An older build does not open it.
+- `a4s seal` refuses to replace a sealed version.
+- A service that waits for its next restart is no longer reported by the supervisor as having used
+  up its restarts.
+- Snapshots, restores and backups of volumes are on disk before they are reported as done.
+
 ### Starting real services
 
 - A goal can say how its process starts: `command`, `args`, `env` and `files`.
