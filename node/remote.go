@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -35,6 +36,17 @@ type Transport interface {
 	Send(SignedAction) (DispatchResponse, error)
 	Close() error
 }
+
+// Issuer is a transport on which an action may have to wait before it is sent, and can be
+// given up. It has the action signed when its turn has come, as the node can read it.
+type Issuer interface {
+	Issue(ctx context.Context, action control.Action, sign func(control.Action) (SignedAction, error)) (DispatchResponse, error)
+}
+
+// envelopes numbers every envelope this process issues. A session tells the answers to
+// several requests apart by their envelope, so no two may have the same id, whichever
+// executors they come from.
+var envelopes atomic.Uint64
 
 // RemoteExecutor implements control.Executor by issuing signed envelopes to a
 // node and returning the evidence the node reports.
@@ -69,9 +81,10 @@ type RemoteExecutor struct {
 	// Files holds the encrypted files that nodes are sent with the action that names
 	// them. Nil sends none.
 	Files *secretfile.Store
+	// Epoch is that of this controller. It may be empty.
+	Epoch string
 
-	sequence atomic.Uint64
-	mu       sync.Mutex
+	mu sync.Mutex
 }
 
 func NewRemoteExecutor(nodeID, keyID string, key ed25519.PrivateKey, transport Transport) *RemoteExecutor {
@@ -91,9 +104,26 @@ func (e *RemoteExecutor) Bind(goalID, proposalID string, revision uint64, leaseI
 }
 
 func (e *RemoteExecutor) Execute(action control.Action) (control.Evidence, error) {
+	return e.ExecuteContext(context.Background(), action)
+}
+
+// ExecuteContext carries out an action under the authorization that Bind recorded.
+func (e *RemoteExecutor) ExecuteContext(ctx context.Context, action control.Action) (control.Evidence, error) {
 	e.mu.Lock()
-	goalID, proposalID, revision, leaseID := e.GoalID, e.ProposalID, e.Revision, e.LeaseID
+	by := authorization{e.GoalID, e.ProposalID, e.Revision, e.LeaseID}
 	e.mu.Unlock()
+	return e.execute(ctx, by, action)
+}
+
+// authorization is what an action is carried out on behalf of.
+type authorization struct {
+	goalID, proposalID string
+	revision           uint64
+	leaseID            string
+}
+
+func (e *RemoteExecutor) execute(ctx context.Context, by authorization, action control.Action) (control.Evidence, error) {
+	goalID, proposalID, revision, leaseID := by.goalID, by.proposalID, by.revision, by.leaseID
 	if e.Transport == nil {
 		return control.Evidence{}, fmt.Errorf("remote executor has no transport")
 	}
@@ -108,7 +138,6 @@ func (e *RemoteExecutor) Execute(action control.Action) (control.Evidence, error
 		return control.LocalEvidence(action)
 	}
 
-	now := e.now()
 	ttl := e.TTL
 	if ttl <= 0 {
 		ttl = DefaultEnvelopeTTL
@@ -116,26 +145,42 @@ func (e *RemoteExecutor) Execute(action control.Action) (control.Evidence, error
 	if leaseID == "" {
 		leaseID = proposalID
 	}
-	envelope := ActionEnvelope{
-		Version: EnvelopeVersion,
-		// The envelope ID is unique per issuance; the idempotency key is not.
-		ID:     fmt.Sprintf("%s-%d", proposalID, e.sequence.Add(1)),
-		NodeID: e.NodeID, GoalID: goalID, ProposalID: proposalID,
-		WorldRevision: revision, LeaseID: leaseID,
-		// The idempotency key is derived from the authorization, not the
-		// attempt, so a retried action is recognized as the same work.
-		IdempotencyKey: fmt.Sprintf("%s/%s", proposalID, action.ID),
-		IssuedAt:       now, ExpiresAt: now.Add(ttl),
-		Action: action,
+	sign := func(action control.Action) (SignedAction, error) {
+		now := e.now()
+		signed, err := Sign(ActionEnvelope{
+			Version: EnvelopeVersion,
+			// The envelope ID is unique per issuance; the idempotency key is not.
+			ID:     fmt.Sprintf("%s-%d", proposalID, envelopes.Add(1)),
+			NodeID: e.NodeID, GoalID: goalID, ProposalID: proposalID,
+			WorldRevision: revision, LeaseID: leaseID,
+			// The idempotency key is derived from the authorization, not the
+			// attempt, so a retried action is recognized as the same work. The goal
+			// is part of it: proposals are numbered by revision, and two goals that
+			// are driven side by side make theirs at the same one. So is the epoch: a
+			// controller restored from a backup counts revisions that were used before.
+			IdempotencyKey: e.workKey(goalID, proposalID, action.ID),
+			IssuedAt:       now, ExpiresAt: now.Add(ttl),
+			Action: action,
+		}, e.KeyID, e.PrivateKey)
+		if err != nil {
+			return SignedAction{}, fmt.Errorf("sign action %q: %w", action.ID, err)
+		}
+		if signed.File, err = e.fileFor(action); err != nil {
+			return SignedAction{}, fmt.Errorf("secret file for action %q: %w", action.ID, err)
+		}
+		return signed, nil
 	}
-	signed, err := Sign(envelope, e.KeyID, e.PrivateKey)
-	if err != nil {
-		return control.Evidence{}, fmt.Errorf("sign action %q: %w", action.ID, err)
+	var response DispatchResponse
+	var err error
+	if transport, ok := e.Transport.(Issuer); ok {
+		response, err = transport.Issue(ctx, action, sign)
+	} else {
+		var signed SignedAction
+		if signed, err = sign(action); err != nil {
+			return control.Evidence{}, err
+		}
+		response, err = e.Transport.Send(signed)
 	}
-	if signed.File, err = e.fileFor(action); err != nil {
-		return control.Evidence{}, fmt.Errorf("secret file for action %q: %w", action.ID, err)
-	}
-	response, err := e.Transport.Send(signed)
 	if err != nil {
 		return control.Evidence{}, fmt.Errorf("dispatch action %q: %w", action.ID, err)
 	}
@@ -146,6 +191,13 @@ func (e *RemoteExecutor) Execute(action control.Action) (control.Evidence, error
 		return control.Evidence{}, fmt.Errorf("node returned no result for action %q", action.ID)
 	}
 	return e.trustedEvidence(*response.Result, action)
+}
+
+func (e *RemoteExecutor) workKey(parts ...string) string {
+	if e.Epoch != "" {
+		parts = append([]string{e.Epoch}, parts...)
+	}
+	return strings.Join(parts, "/")
 }
 
 // fileFor returns the encrypted file an action names. The node may have one that is
@@ -327,14 +379,64 @@ func (t *StreamTransport) Close() error {
 	return t.closer.Close()
 }
 
-// Serve reads signed actions from a stream and writes one response per message.
-// It is the node side of the same protocol and never terminates because of a
+// sessionRequest is one message from the server: an action, or the envelope of one
+// that it no longer wants. Taking an action back needs no signature of its own, because
+// it can only undo what came over the same authenticated connection.
+type sessionRequest struct {
+	SignedAction
+	Withdraw string `json:"withdraw,omitempty"`
+}
+
+// maxConcurrentActions bounds what one session has under way. A server that sends more
+// waits for its turn.
+const maxConcurrentActions = 32
+
+// Serve reads signed actions from a stream and writes one response per message, in
+// order. It is the node side of the same protocol and never terminates because of a
 // rejected or failed action.
 func Serve(ctx context.Context, dispatcher *Dispatcher, reader io.Reader, writer io.Writer) error {
+	return serve(ctx, dispatcher, reader, writer, false)
+}
+
+// serve is Serve for a peer that can also take several answers in any order.
+//
+// When the stream ends, what can be given up is, and the rest is finished: a copy that
+// is half started helps nobody, and the ledger has the answer for whoever asks again.
+func serve(ctx context.Context, dispatcher *Dispatcher, reader io.Reader, writer io.Writer, concurrent bool) error {
 	frames := sessionFrames(reader)
+	var (
+		writing sync.Mutex
+		work    sync.WaitGroup
+		mu      sync.Mutex
+		running = make(map[string]context.CancelFunc)
+		slots   = make(chan struct{}, maxConcurrentActions)
+	)
+	defer work.Wait()
+	defer func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, giveUp := range running {
+			giveUp()
+		}
+	}()
+	answer := func(ctx context.Context, signed SignedAction, envelope ActionEnvelope) error {
+		response := DispatchResponse{EnvelopeID: envelope.ID}
+		result, err := dispatcher.Dispatch(ctx, signed)
+		if err != nil {
+			response.Error = err.Error()
+		} else {
+			response.Result = &result
+		}
+		writing.Lock()
+		defer writing.Unlock()
+		if err := writeFrame(writer, response); err != nil {
+			return fmt.Errorf("encode dispatch response: %w", err)
+		}
+		return nil
+	}
 	for {
-		var signed SignedAction
-		if err := readFrame(frames, &signed); err != nil {
+		var request sessionRequest
+		if err := readFrame(frames, &request); err != nil {
 			if err == io.EOF {
 				return nil
 			}
@@ -342,15 +444,39 @@ func Serve(ctx context.Context, dispatcher *Dispatcher, reader io.Reader, writer
 			// know where the next envelope begins.
 			return fmt.Errorf("decode signed action: %w", err)
 		}
-		response := DispatchResponse{EnvelopeID: signed.Envelope().ID}
-		result, err := dispatcher.Dispatch(ctx, signed)
-		if err != nil {
-			response.Error = err.Error()
-		} else {
-			response.Result = &result
+		if request.Withdraw != "" {
+			mu.Lock()
+			if giveUp := running[request.Withdraw]; giveUp != nil {
+				giveUp()
+			}
+			mu.Unlock()
+			continue
 		}
-		if err := writeFrame(writer, response); err != nil {
-			return fmt.Errorf("encode dispatch response: %w", err)
+		envelope := request.Envelope()
+		if !concurrent {
+			if err := answer(ctx, request.SignedAction, envelope); err != nil {
+				return err
+			}
+			continue
 		}
+		actionCtx, done := ctx, context.CancelFunc(func() {})
+		if withdrawable[envelope.Action.Kind] {
+			actionCtx, done = context.WithCancel(ctx)
+			mu.Lock()
+			running[envelope.ID] = done
+			mu.Unlock()
+		}
+		slots <- struct{}{}
+		work.Go(func() {
+			defer func() {
+				done()
+				mu.Lock()
+				delete(running, envelope.ID)
+				mu.Unlock()
+				<-slots
+			}()
+			// A connection that takes no answers is about to end for the reader too.
+			_ = answer(actionCtx, request.SignedAction, envelope)
+		})
 	}
 }
