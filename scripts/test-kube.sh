@@ -47,16 +47,19 @@ if command -v helm >/dev/null; then
 	chart grafana grafana https://grafana.github.io/helm-charts &
 	chart metabase metabase https://pmint93.github.io/helm-charts &
 	chart nextcloud nextcloud https://nextcloud.github.io/helm/ &
-	chart minio minio https://charts.min.io/ --set mode=standalone,replicas=1,resources.requests.memory=512Mi,persistence.size=1Gi &
+	chart blackbox prometheus-blackbox-exporter https://prometheus-community.github.io/helm-charts &
 	chart gitea gitea https://dl.gitea.com/charts/ --set postgresql-ha.enabled=false,valkey-cluster.enabled=false \
 		--set gitea.config.database.DB_TYPE=sqlite3,gitea.config.session.PROVIDER=memory,gitea.config.cache.ADAPTER=memory,gitea.config.queue.TYPE=level &
 fi
 
-kubectl apply -f - <<'Y'
+# It is in no other object and in no command, so wherever it turns up it got out of the Secret.
+phrase=$(head -c 12 /dev/urandom | base64 | tr -d '/+=')
+digest=$(printf %s "$phrase" | md5sum | cut -c1-32)
+kubectl apply -f - <<Y
 apiVersion: v1
 kind: Secret
 metadata: {name: word, namespace: shop}
-stringData: {PHRASE: open sesame}
+stringData: {PHRASE: "$phrase"}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -64,7 +67,7 @@ metadata: {name: scripts, namespace: shop}
 data:
   serve.sh: |
     #!/bin/sh
-    mkdir -p /www && echo "phrase=$PHRASE pod=$POD ip=$IP step=$(cat /shared/step)" > /www/index.html
+    mkdir -p /www && echo "phrase=\$(printf %s "\$PHRASE" | md5sum | cut -c1-32) pod=\$POD ip=\$IP step=\$(cat /shared/step)" > /www/index.html
     date > /data/part && touch /shared/ready
     exec httpd -f -p 8080 -h /www
 ---
@@ -101,7 +104,7 @@ spec:
         - {name: scripts, mountPath: /scripts/serve.sh, subPath: serve.sh}
         - {name: disk, mountPath: /data, subPath: deep/inside}
         # It is only ready if the command gets the variables of the container, secrets included.
-        readinessProbe: {exec: {command: [sh, -c, 'test -e /shared/ready && test "$PHRASE" = "open sesame"']}}
+        readinessProbe: {exec: {command: [sh, -c, 'test -e /shared/ready && test \${#PHRASE} = ${#phrase}']}}
       volumes:
       - {name: shared, emptyDir: {}}
       - {name: scripts, configMap: {name: scripts, defaultMode: 0755}}
@@ -144,8 +147,8 @@ Y
 	cat "/var/log/a4s/allocations/shop-$1-0.a.log" 2>/dev/null
 	return $ended
 }
-check "a service by its short name, on its own port" ask short asks "wget -T 5 -qO- http://hand | grep \"phrase=open sesame pod=shop-hand-0 ip=172.30.42.* step=done\""
-check "a service by its long name" ask long asks "wget -T 5 -qO- http://hand.shop.svc.cluster.local:80/ | grep sesame"
+check "a service by its short name, on its own port" ask short asks "wget -T 5 -qO- http://hand | grep \"phrase=$digest pod=shop-hand-0 ip=172.30.42.* step=done\""
+check "a service by its long name" ask long asks "wget -T 5 -qO- http://hand.shop.svc.cluster.local:80/ | grep $digest"
 check "the internet by its name" ask outside asks "wget -T 10 -qO- http://example.com | grep -i example"
 check "a policy lets a friend in" ask friend friend "wget -T 5 -qO- http://closed:8080/hostname"
 check "a policy keeps others out" ask stranger stranger "wget -T 5 -qO- http://closed:8080/hostname" failed
@@ -157,8 +160,8 @@ check "a part of a volume is on the disk of the node" test -s /var/lib/a4s/volum
 check "a restart" bash -c 'before=$(kubectl get pod shop-hand-0 -n shop -o jsonpath="{.metadata.uid}"); kubectl rollout restart deploy/hand -n shop && sleep 2 &&
 	kubectl rollout status deploy/hand -n shop --timeout=120s && [ "$(kubectl get pod shop-hand-0 -n shop -o jsonpath="{.metadata.uid}")" != "$before" ]'
 check "an image that is not there says so" bash -c 'kubectl create deployment lost --image=ghcr.io/example/not-there:1 -n shop; sleep 5; kubectl describe deploy lost -n shop | grep -q NotAccepted'
-check "secrets are encrypted in the store" bash -c '! grep -a -q "open sesame" /var/lib/a4s-kube/objects.db*'
-check "no secret in the history of a4s" bash -c '! grep -a -q "open sesame" /var/lib/a4s-server/events.log*'
+check "secrets are encrypted in the store" bash -c "! grep -a -q $phrase /var/lib/a4s-kube/objects.db*"
+check "no secret in the history of a4s" bash -c "! grep -a -q $phrase /var/lib/a4s-server/events.log*"
 kubectl get deploy,sts,pods -n shop
 for unit in a4s-server a4s-node a4s-kine a4s-kube-apiserver a4s-kube-controller-manager a4s-kube; do
 	echo "$unit $(($(systemctl show "$unit" -p MemoryCurrent --value) >> 20)) MB"
