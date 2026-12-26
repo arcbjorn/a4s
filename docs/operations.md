@@ -229,11 +229,18 @@ that already runs containers of its own, for example a K3s node. Use it to try a
 machine you know. It is not a production layout: server and node share the host.
 
 ```bash
-# a4s, caddy, runc, containerd.tar.gz and cni.tar.gz, with their checksums verified,
-# and sops, if goals are to use secret files
-sudo ./scripts/install-beside.sh ./parts
-sudo ./scripts/remove-beside.sh --yes      # takes all of it away, with its data
+# The first a4s is checked with the checksums of the release page, or with
+# gh attestation verify a4s --repo arcbjorn/a4s
+curl -fLO https://github.com/arcbjorn/a4s/releases/latest/download/install-beside.sh
+curl -fL -o a4s https://github.com/arcbjorn/a4s/releases/download/v0.2.0/a4s-0.2.0-linux-amd64
+chmod +x a4s install-beside.sh
+
+./a4s update fetch --into parts            # all parts of the newest release, checked
+sudo ./install-beside.sh parts
+sudo ./remove-beside.sh --yes              # takes all of it away, with its data
 ```
+
+From then on it [updates itself](upgrading.md#a4s-updates-itself).
 
 - a4s gets its own containerd, CNI plugins and networks (`SUBNET`, `SERVICE_SUBNET`). It
   refuses to start on a host that already uses those networks, paths or ports.
@@ -814,6 +821,9 @@ address as `METRICS`.
 | `a4s_reconcile_busy_workers{lane}` | Goals that are being driven, as `repair` and as `deployment` |
 | `a4s_deciding_seconds` | How long one goal has kept all others from deciding |
 | `a4s_controller_backup_timestamp_seconds{destination}` | When the newest [archive of the controller](recovery.md) was taken that a destination has confirmed. 0 for never |
+| `a4s_update_checked_timestamp_seconds` | When [the updater](upgrading.md#a4s-updates-itself) could last tell what this host should run |
+| `a4s_update_pending`, `a4s_update_failed` | 1 while the wanted release does not run, and 1 if it went back |
+| `a4s_update_available`, `a4s_update_security` | 1 while there is a later release, and 1 if that closes a known hole |
 | `a4s_controller_epoch`, `a4s_controller_superseded` | How often control was taken over, and 1 if it was taken over from this one |
 | `a4s_controller_memory_bytes` | What the server takes |
 | `a4s_environment{environment}`, `a4s_build_info{version}`, `a4s_node_info{node,version}` | Always 1. What this is for, and which versions run |
