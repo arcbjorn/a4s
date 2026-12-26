@@ -231,6 +231,13 @@ the failed image. Updating the goal to the known-good image ends the rollback.
   right before the first goal with `hsts`. An older node refuses the route, and an older build
   refuses the whole log with `invalid hash` once it holds such a goal.
 
+## The access log
+
+- A node writes one from now on, to wherever Caddy logs. Look at the space that the journal may
+  use, or turn it off with `--gateway-access-log=false`. Caddy is reloaded once for it.
+- It names the addresses of visitors. Whether you may keep those, and for how long, can depend
+  on the law where you are.
+
 ## Routes with `path` or `max_body_kb`
 
 - Update every node first, then a standby, then the server, and take a [backup](#before-upgrading)
