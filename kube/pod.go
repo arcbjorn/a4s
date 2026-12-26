@@ -36,8 +36,13 @@ func (i *importer) podSpec(a *app) {
 		if *grace != control.DefaultTerminationSeconds {
 			w.TerminationSeconds = int(*grace)
 		}
-		if *grace < 1 || *grace > maxTermination {
-			a.on.refuse(at("terminationGracePeriodSeconds"), "a container gets between 1 and %d seconds to end, and not %d", maxTermination, *grace)
+		switch {
+		case *grace > maxTermination:
+			w.TerminationSeconds = maxTermination
+			a.on.change(at("terminationGracePeriodSeconds"), "a container gets at most %d seconds to end, and not %d", maxTermination, *grace)
+		case *grace < 1:
+			w.TerminationSeconds = 1
+			a.on.change(at("terminationGracePeriodSeconds"), "a container gets at least a second to end")
 		}
 	}
 	i.placement(a)
@@ -45,8 +50,14 @@ func (i *importer) podSpec(a *app) {
 		a.on.refuse(at("dnsPolicy"), "containers ask the name server of their node")
 	}
 	if config := take(&pod.DNSConfig); config != nil {
-		if len(config.Nameservers) > 0 || len(config.Searches) > 0 {
-			a.on.refuse(at("dnsConfig"), "containers ask the name server of their node, for whole names")
+		if len(config.Nameservers) > 0 {
+			a.on.refuse(at("dnsConfig.nameservers"), "containers ask the name server of their node")
+		}
+		if len(config.Searches) > 0 {
+			if w.DNS == nil {
+				w.DNS = &control.DNSConfig{}
+			}
+			w.DNS.Search = append(w.DNS.Search, config.Searches...)
 		}
 		if len(config.Options) > 0 {
 			a.on.change(at("dnsConfig.options"), "names are looked up as they are, so the options are not needed")
@@ -71,6 +82,9 @@ func (i *importer) podSpec(a *app) {
 	take(&pod.Tolerations)
 	take(&pod.Hostname)
 	take(&pod.Subdomain)
+	if shared := take(&pod.ShareProcessNamespace); shared != nil && *shared {
+		a.on.refuse(at("shareProcessNamespace"), "%s", why["shareProcessNamespace"])
+	}
 	if system := take(&pod.OS); system != nil && system.Name != corev1.Linux {
 		a.on.refuse(at("os"), "a4s runs Linux containers")
 	}
@@ -97,8 +111,14 @@ func (i *importer) podSpec(a *app) {
 	convert := func(list string, index int, container corev1.Container) control.WorkloadContainer {
 		return i.container(a, fmt.Sprintf("%s[%d]", at(list), index), &container, defaults, volumes, list == "initContainers")
 	}
+	var sidecars []corev1.Container
 	for index, container := range take(&pod.InitContainers) {
 		if policy := take(&container.RestartPolicy); policy != nil {
+			if i.options.Cluster != nil && *policy == corev1.ContainerRestartPolicyAlways {
+				a.on.change(fmt.Sprintf("%s[%d]", at("initContainers"), index), "a sidecar starts together with the others, and not before them")
+				sidecars = append(sidecars, container)
+				continue
+			}
 			a.on.refuse(fmt.Sprintf("%s[%d].restartPolicy", at("initContainers"), index),
 				"a sidecar is a container like the others in a4s; put it among them")
 		}
@@ -108,7 +128,7 @@ func (i *importer) podSpec(a *app) {
 		})
 		a.on.change(at("initContainers"), "a step is tried 10 times and has 10 minutes each time; Kubernetes tries for ever")
 	}
-	containers := take(&pod.Containers)
+	containers := append(take(&pod.Containers), sidecars...)
 	for index, container := range containers {
 		w.Containers = append(w.Containers, convert("containers", index, container))
 	}
@@ -190,23 +210,31 @@ func (i *importer) container(a *app, path string, c *corev1.Container, defaults 
 	made := control.WorkloadContainer{Name: take(&c.Name)}
 	image := take(&c.Image)
 	running := i.ask(a, made.Name, image)
-	made.Image = a.image(at("image"), image, running)
+	facts := i.asked(a, at("image"), image, running)
+	made.Image = a.image(at("image"), image, running, facts)
 	take(&c.ImagePullPolicy)
 	take(&c.TerminationMessagePath)
 	take(&c.TerminationMessagePolicy)
 	if made.WorkDir = take(&c.WorkingDir); made.WorkDir != "" {
 		made.WorkDir = cleanPath(made.WorkDir)
 	}
-	env := i.environment(a, path, take(&c.EnvFrom), take(&c.Env))
+	if i.options.Cluster != nil {
+		i.filled(a, at("resources"), &c.Resources)
+	}
+	env := i.environment(a, path, take(&c.EnvFrom), take(&c.Env), c.Resources)
 	made.Env = env.list()
 	made.Command = env.expandAll(a, at("command"), take(&c.Command))
 	made.Args = env.expandAll(a, at("args"), take(&c.Args))
+	if i.options.Cluster != nil {
+		i.hideInline(a, made.Name, made.Env)
+	}
 	made.Requests, made.Limits = a.resources(at("resources"), take(&c.Resources))
 
 	for index, port := range take(&c.Ports) {
 		where := fmt.Sprintf("%s[%d]", at("ports"), index)
 		if port.Protocol != "" && port.Protocol != corev1.ProtocolTCP {
-			a.on.refuse(where+".protocol", "a4s leads TCP to an app, and not %s", port.Protocol)
+			// Naming a port opens nothing in Kubernetes either.
+			a.on.change(where+".protocol", "a4s leads TCP to an app, and not %s", port.Protocol)
 			continue
 		}
 		if step {
@@ -219,9 +247,16 @@ func (i *importer) container(a *app, path string, c *corev1.Container, defaults 
 		leftovers(&port, where, a.on)
 	}
 
-	i.security(a, at("securityContext"), take(&c.SecurityContext), defaults, running, &made)
+	i.security(a, at("securityContext"), take(&c.SecurityContext), defaults, running, facts, &made)
 	made.Mounts = volumes.mounts(a, path, take(&c.VolumeMounts), &made)
+	if take(&c.TTY) || take(&c.Stdin) {
+		take(&c.StdinOnce)
+		a.on.change(at("tty"), "nobody gets into a running container, so it has no terminal and reads nothing")
+	}
 	ready, live, start := take(&c.ReadinessProbe), take(&c.LivenessProbe), take(&c.StartupProbe)
+	if i.options.Cluster != nil {
+		ready, live, start = softened(a.on, at("readinessProbe"), ready), softened(a.on, at("livenessProbe"), live), softened(a.on, at("startupProbe"), start)
+	}
 	if step && (ready != nil || live != nil || start != nil) {
 		a.on.refuse(path, "a step has no probes: it is over before anybody could ask")
 	} else {
@@ -235,6 +270,8 @@ func (i *importer) container(a *app, path string, c *corev1.Container, defaults 
 		if before := take(&hooks.PreStop); before != nil {
 			if onlySleeps(before) {
 				a.on.change(at("lifecycle.preStop"), "a copy gets no more requests before it is stopped, so there is nothing to wait for")
+			} else if i.options.Cluster != nil {
+				a.on.change(at("lifecycle.preStop"), "a4s runs nothing before it stops a container; it sends the stop signal and waits")
 			} else {
 				a.on.refuse(at("lifecycle.preStop"), "a4s runs no commands in a container; it sends the stop signal and waits")
 			}
@@ -264,7 +301,7 @@ var sleepCommand = regexp.MustCompile(`^((/usr)?/bin/)?((ba|da|a)?sh -c )?((/usr
 
 // image returns the full name of an image, the way every client of a registry reads a
 // short one. A tag next to the digest decides nothing and is kept for whoever reads it.
-func (a *app) image(path, image string, running *seen) string {
+func (a *app) image(path, image string, running *seen, facts ImageFacts) string {
 	named, err := reference.ParseNormalizedNamed(image)
 	if err != nil {
 		a.on.refuse(path, "%q is no image: %v", image, err)
@@ -276,10 +313,32 @@ func (a *app) image(path, image string, running *seen) string {
 			a.on.change(path, "it names no digest, so it is the one that runs now")
 			return exact.String()
 		}
+		if exact, err := reference.ParseNormalizedNamed(reference.TagNameOnly(named).String() + "@" + facts.Digest); err == nil {
+			a.on.change(path, "it names no digest, so it is the one that the registry has for it now")
+			return exact.String()
+		}
 		a.on.refuse(path, "it needs the digest of its image, because a tag can be another one tomorrow; give the running pods as well "+
 			"(kubectl get pods -o yaml), or: kustomize edit set image %s@sha256:...", reference.FamiliarName(named))
 	}
 	return named.String()
+}
+
+// asked finds out about an image what the manifest does not say, where somebody can be asked.
+func (i *importer) asked(a *app, path, image string, running *seen) ImageFacts {
+	if i.options.Cluster == nil || i.options.Cluster.Image == nil || running != nil {
+		return ImageFacts{}
+	}
+	facts, err := i.facts(image)
+	if err != nil {
+		a.on.refuse(path, "%v", err)
+		return ImageFacts{}
+	}
+	return facts
+}
+
+func portValue(port int32) *intstr.IntOrString {
+	value := intstr.FromInt32(port)
+	return &value
 }
 
 const mebibyte = 1 << 20
@@ -332,7 +391,7 @@ func (a *app) resources(path string, r corev1.ResourceRequirements) (requests, l
 	return requests, limits
 }
 
-func (i *importer) security(a *app, path string, s *corev1.SecurityContext, defaults podSecurity, running *seen, made *control.WorkloadContainer) {
+func (i *importer) security(a *app, path string, s *corev1.SecurityContext, defaults podSecurity, running *seen, facts ImageFacts, made *control.WorkloadContainer) {
 	if s == nil {
 		s = &corev1.SecurityContext{}
 	}
@@ -351,6 +410,22 @@ func (i *importer) security(a *app, path string, s *corev1.SecurityContext, defa
 		user, group, others = &running.user.UID, &running.user.GID, running.user.SupplementalGroups
 		a.believe(running)
 		a.on.change(path, "it does not say who the process runs as, so it is who it runs as now, %d:%d", *user, *group)
+	}
+	if facts.Digest != "" && (user == nil || group == nil) {
+		// The group is that of the user in the image, or 0 for one that is only a number.
+		if user == nil {
+			user = &facts.UID
+			if group == nil {
+				group = &facts.GID
+			}
+			a.on.change(path, "it does not say who the process runs as, so it is who the image says, %d:%d", *user, *group)
+		} else {
+			none := int64(0)
+			if *user == facts.UID {
+				none = facts.GID
+			}
+			group = &none
+		}
 	}
 	switch {
 	case user == nil:
@@ -391,10 +466,19 @@ func (i *importer) security(a *app, path string, s *corev1.SecurityContext, defa
 	for _, name := range capabilities.Add {
 		made.AddCapabilities = append(made.AddCapabilities, strings.TrimPrefix(string(name), "CAP_"))
 	}
+	if i.options.Cluster != nil && root && !slices.Contains(capabilities.Drop, "ALL") {
+		for _, name := range usualCapabilities {
+			if !slices.Contains(capabilities.Drop, corev1.Capability(name)) && !slices.Contains(made.AddCapabilities, name) {
+				made.AddCapabilities = append(made.AddCapabilities, name)
+			}
+		}
+		slices.Sort(made.AddCapabilities)
+		a.on.change(path+".capabilities", "root has %s in Kubernetes, and each needs a grant in the workload policy", strings.Join(usualCapabilities, ", "))
+	}
 	if len(capabilities.Add) > 0 {
 		a.on.change(path+".capabilities.add", "each capability needs a grant in the workload policy")
 	}
-	if root && !slices.Contains(capabilities.Drop, "ALL") {
+	if i.options.Cluster == nil && root && !slices.Contains(capabilities.Drop, "ALL") {
 		a.on.change(path+".capabilities", "root has no capabilities in a4s but those that are added; Kubernetes gives it a set such as CHOWN and SETUID")
 	}
 	if mount := take(&s.ProcMount); mount != nil && *mount != corev1.DefaultProcMount {
@@ -504,6 +588,8 @@ func sameQuestion(a, b *corev1.Probe) bool {
 		return a.HTTPGet.Path == b.HTTPGet.Path && a.HTTPGet.Port == b.HTTPGet.Port
 	case a.TCPSocket != nil && b.TCPSocket != nil:
 		return a.TCPSocket.Port == b.TCPSocket.Port
+	case a.Exec != nil && b.Exec != nil:
+		return slices.Equal(a.Exec.Command, b.Exec.Command)
 	}
 	return false
 }
@@ -526,14 +612,19 @@ func (a *app) checkProbe(path string, probe *corev1.Probe) {
 		if take(&get.Host) != "" {
 			a.on.refuse(path+".httpGet.host", "a4s asks the copy itself")
 		}
+		for index := range get.HTTPHeaders {
+			take(&get.HTTPHeaders[index].Name)
+			take(&get.HTTPHeaders[index].Value)
+		}
 		leftovers(get, path+".httpGet", a.on)
 	case probe.TCPSocket != nil:
 		if socket := take(&probe.TCPSocket); socket.Host != "" {
 			a.on.refuse(path+".tcpSocket.host", "a4s asks the copy itself")
 		}
 	case probe.Exec != nil:
-		take(&probe.Exec)
-		a.on.refuse(path+".exec", "a4s runs no commands in a container; use tcpSocket or httpGet (for PostgreSQL there is \"engine\": \"postgres\" in the goal)")
+		if command := take(&probe.Exec); len(command.Command) == 0 {
+			a.on.refuse(path+".exec.command", "it names no command")
+		}
 	default:
 		a.on.refuse(path, "it asks nothing that a4s could ask")
 	}
@@ -556,8 +647,14 @@ func (a *app) question(probe *corev1.Probe, made *control.WorkloadContainer) *co
 		if asked.Path == "" {
 			asked.Path = "/"
 		}
+		for _, header := range probe.HTTPGet.HTTPHeaders {
+			asked.Headers = append(asked.Headers, control.ProbeHeader{Name: header.Name, Value: header.Value})
+		}
 	case probe.TCPSocket != nil:
 		asked.Kind, port = control.ProbeTCP, probe.TCPSocket.Port
+	case probe.Exec != nil:
+		asked.Kind, asked.Command = control.ProbeExec, slices.Clone(probe.Exec.Command)
+		return asked
 	default:
 		return nil
 	}
