@@ -178,13 +178,9 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 		if _, ok := e.world.Allocations[action.Target]; !ok {
 			return Evidence{}, fmt.Errorf("allocation %q does not exist", action.Target)
 		}
-		return Evidence{
-			Kind: EvidenceVolumeAttached, Target: action.Volume.Name,
-			Observed: map[string]string{
-				"allocation": action.Target,
-				"mounted_at": volumeMount(*action.Volume),
-			},
-		}, nil
+		observed := map[string]string{"allocation": action.Target}
+		ObserveVolume(observed, *action.Volume)
+		return Evidence{Kind: EvidenceVolumeAttached, Target: action.Volume.Name, Observed: observed}, nil
 
 	case ActionCordonNode, ActionUncordonNode:
 		// Cordoning changes no host state, so there is nothing for a data-plane
@@ -528,6 +524,10 @@ func simulateAction(world *World, action Action) error {
 		allocation, ok := world.Allocations[action.Target]
 		if !ok {
 			return fmt.Errorf("allocation %q does not exist", action.Target)
+		}
+		if action.Volume.Shared {
+			allocation.mounted(volumeKey(action.Volume.Name), volumeMount(*action.Volume))
+			break
 		}
 		if volume.Owner != action.Target {
 			volume.Owner = action.Target
