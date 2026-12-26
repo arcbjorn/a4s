@@ -216,27 +216,29 @@ schemas. Each a4s adapter exposes a smaller contract.
 - The proof must name the same identity as the opening hello.
 - Refusals are generic on the wire, so an unenrolled peer cannot enumerate valid
   node identities by probing.
-- The node refuses a server that names a signing key the node does not already
-  trust, so a reachable impostor cannot nominate its own key.
+- The server proves first that it holds a signing key the node trusts already. Its
+  signature covers both ephemeral keys and the nonce, so it is good for one
+  connection only, and nobody on the path can read or change what follows.
+- A node offers no other handshake. A server also takes the older one, in which it
+  proves nothing, from nodes that have not been updated.
+- A node that has served a controller of a later epoch refuses an earlier one and
+  tells it so under its own signature. See
+  [controller epochs](control-protocol.md#controller-epochs).
 - Handshakes are deadline-bounded and limited to 16 KiB per direction.
 - Post-enrollment JSON requests and replies are each bounded to 4 MiB across
   transport records, before decoding.
 
-When both peers offer ephemeral X25519 shares, the node signs a challenge
-covering both shares. The server verifies this signature. The node only
-checks the controller key ID during enrollment. A peer can name a trusted
-key without possessing it. Each action still requires a valid controller
-signature. Encrypted sessions use ChaCha20-Poly1305 with directional keys
-and a sequence number per record.
+Both peers offer ephemeral X25519 shares, and each signs both of them. Each
+action carries a controller signature as well. Sessions are encrypted with
+ChaCha20-Poly1305, with directional keys and a sequence number per record.
 
 The shares are ephemeral, so recording a session today and compromising a node
 identity key tomorrow does not reveal what was said. That is deliberately
 different from the sealed-secret path, which uses long-lived identity keys
 because material must survive to be decrypted later.
 
-Without `--require-encryption`, peers can negotiate plaintext. Require
-encryption and protect the path with an authenticated tunnel or trusted
-network until server authentication is implemented.
+Only a node of a very old version connects without encryption, and only to a
+server that was started with `--require-encryption=false`.
 
 ### Evidence and world integrity
 
@@ -612,10 +614,23 @@ mechanisms exercised in isolation from the remaining production checks.
   issued before the server started are refused outright; a restart or a
   promoted standby cannot be fed a captured write. The query string is not
   signed, which affects only reads.
-- Node authentication to the controller, and an encrypted transport. The node
-  proves possession of its identity key during enrollment. The controller does
-  not yet prove its identity to the node during the handshake (see "still
-  required").
+- Mutual authentication of node and controller, and an encrypted transport. Each
+  proves possession of its key during enrollment.
+- Authenticated replication. The primary signs the end of every batch of records
+  with its controller key, together with the nonce of the request. A standby
+  derives the hashes itself and stores nothing that does not end where the
+  signature says.
+- Admission for production. A server has to be told what it is for. With
+  `--environment production` a goal is refused, and no new copy is made of one accepted before, unless it
+  states a network policy, a user other than root, and where it runs. Images have
+  to be signed. Which workloads may start as root is in the server's
+  [workload policy](control-protocol.md#grants-for-single-workloads) and not in the goal.
+- Archives of the controller are encrypted for keys that are kept elsewhere, and
+  signed. The machine that stores them takes files under a forced SSH command that
+  can neither delete nor replace one, so whoever controls the server cannot destroy
+  its backups. See [recovering the controller](recovery.md).
+- The git source refuses a commit that does not follow the last one that was
+  applied, and in production no goal ends because its file is gone.
 - Approval replay. A grant is accepted only if it was issued after the last
   grant and the last revocation recorded under its id, so neither the original
   signed grant of a revoked approval nor the revocation token itself can
@@ -724,29 +739,25 @@ mechanisms exercised in isolation from the remaining production checks.
 
 ### Still required
 
-- Filter workloads that declare no policy, or decide that they may reach the host
-  and the provider's metadata service. Only a declared policy denies anything.
+- Filter workloads that declare no policy outside of production, or decide that they
+  may reach the host and the provider's metadata service. Only a declared policy
+  denies anything.
 - Check what a node says about its callers. The keys prove which node a connection
   comes from, and that node names the calling workload. A compromised node can name
   any workload.
 - Verify restart and recovery after effects that precede ledger writes,
   including a lost reply older than the attestation limit.
-- Server authentication during the node handshake. The server signs nothing
-  while enrolling a node, so a peer able to intercept the connection can
-  complete enrollment, read what the node sends, and hold it captive. It still
-  cannot issue actions, which require a trusted controller signature.
-- Authenticated replication. A standby verifies that records chain, but the
-  responses it pulls over the operator API are not signed by the primary, so on
-  an untrusted network a forged suffix beyond the anchored head can reach a
-  promoted replica.
+- Fencing of a node that only a replaced controller can reach. It has not met the
+  new one, so it obeys the old one.
+- Signed answers of the operator API, other than replicated history.
 - Gateway snapshot authenticity. The node applies whole snapshots, but the
   gateway does not verify their provenance independently.
 - Secret rotation without workload restart.
 - Resource and request limits on the agent runtime surface. Operator API
   decoders are already bounded before authentication.
-- Non-root containers by default. A goal can set `user`, and a node can set one for all of its
-  containers, which wins. The default is still the image's own user, because changing it
-  breaks images not written for it.
+- Non-root containers outside of production. A goal can set `user`, and a node can set one for
+  all of its containers, which wins. The default is still the image's own user, because
+  changing it breaks images not written for it.
 - Penetration and sustained-failure testing beyond the verified round trip.
 
 ## Security-review trigger
