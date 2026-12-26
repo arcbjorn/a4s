@@ -571,7 +571,7 @@ The simulator can treat a running task as ready. The node's
 - Secret rotation without a workload restart, and a Vault-backed broker. The
   broker and staging path exist. Changing a secret version replaces the
   copies that use it.
-- Kubernetes manifest importer.
+- Answering `kubectl`. [`a4s convert`](kubernetes.md) works with files.
 - Distributed tracing. Structured logs and metrics exist; spans do not.
 - IPv6 allocation addressing. The CNI configuration and the policy compiler
   both assume IPv4.
@@ -693,6 +693,19 @@ The simulator can treat a running task as ready. The node's
 - The container is hardened relative to image defaults, but it may still run as
   root inside its namespace. Do not treat the current OCI profile as a complete
   production sandbox.
+
+## Goals and Kubernetes objects
+
+Implemented: [`a4s convert`](kubernetes.md) in both directions, for a fixed set of kinds. Covered by unit
+tests, by a test that sets every field of these kinds, and by random goals and objects that go there
+and back with a change on either side. What it writes was accepted by an API server of Kubernetes 1.36 in a
+dry run. No app has been started from converted files yet.
+
+- A NetworkPolicy or an Ingress that is kept with a goal is not changed from the goal.
+- The value of a secret is not looked into, so names of services in it stay as they are.
+- `lifecycle.stopSignal` is read, and not written: Kubernetes has it behind a feature gate.
+- The libraries are `k8s.io/api` and `k8s.io/apimachinery` v0.37.4. `a4s-convert` is a binary of 23 MB for
+  linux/amd64. `a4s` has none of it: linked in, it would have grown by 17 MB, and every process by 5 MB of memory.
 
 ## Design checks
 
