@@ -790,6 +790,7 @@ address as `METRICS`.
 | `a4s_goals_checked_timestamp_seconds` | When all goals were last driven. The values above are as old as this |
 | `a4s_git_read_timestamp_seconds` | When the repository was last read. Only with `--git-remote` |
 | `a4s_git_rejected_files` | Goal and secret files that were refused in the commit that applies |
+| `a4s_git_commit_info{commit}` | Always 1, for the commit whose goals apply. A pipeline that pushed a change waits for its commit here, and then for `a4s_goal_met` |
 | `a4s_image_checked_timestamp_seconds{goal}` | When a registry last said which image it has, and nothing stood in the way of it. Only for goals with `update` |
 | `a4s_image_update_undone{goal}` | 1 if the image the registry has failed here, and the one from before runs |
 | `a4s_job_success_timestamp_seconds{goal}` | When a run of a job last succeeded. For one that never did, when its goal was accepted. Only for goals with `schedule` |
