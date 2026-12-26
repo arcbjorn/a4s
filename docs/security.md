@@ -635,6 +635,9 @@ mechanisms exercised in isolation from the remaining production checks.
   the replacement needs its own valid attestation before retirement begins.
 - Process, TCP and HTTP readiness observers.
 - CNI adapters.
+- A job may read the volume of any other goal by naming it as `shared`. The kernel authorizes
+  the mount and nothing else on that volume, and the node mounts it read-only. Whoever may
+  submit goals can therefore read every volume whose files the `user` they choose may read.
 - Single-writer stateful ownership: volumes are generation-fenced durably on the
   node, and handoff is gated step by step on evidence.
 - Fuzzing of scenario validation, model output decoding, approval verification,
@@ -681,8 +684,9 @@ mechanisms exercised in isolation from the remaining production checks.
 - Secret rotation without workload restart.
 - Resource and request limits on the agent runtime surface. Operator API
   decoders are already bounded before authentication.
-- Non-root containers by default. The mechanism exists; the default is still the
-  image's own user, because changing it breaks images not written for it.
+- Non-root containers by default. A goal can set `user`, and a node can set one for all of its
+  containers, which wins. The default is still the image's own user, because changing it
+  breaks images not written for it.
 - Penetration and sustained-failure testing beyond the verified round trip.
 
 ## Security-review trigger
