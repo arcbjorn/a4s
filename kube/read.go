@@ -31,6 +31,8 @@ const (
 	// ones are made when a secret or a config is another one. Kubernetes does not do that.
 	versionsAnnotation = "a4s.io/secret-versions"
 	configAnnotation   = "a4s.io/config-digest"
+	// revisionAnnotation is the revision of a goal, in the template of the pods as well.
+	revisionAnnotation = "a4s.io/revision"
 
 	descriptionAnnotation = "kubernetes.io/description"
 
@@ -63,6 +65,7 @@ var newObject = map[string]func() metav1.Object{
 	"apps/v1 Deployment":                 func() metav1.Object { return &appsv1.Deployment{} },
 	"apps/v1 StatefulSet":                func() metav1.Object { return &appsv1.StatefulSet{} },
 	"batch/v1 CronJob":                   func() metav1.Object { return &batchv1.CronJob{} },
+	"batch/v1 Job":                       func() metav1.Object { return &batchv1.Job{} },
 	"v1 ConfigMap":                       func() metav1.Object { return &corev1.ConfigMap{} },
 	"v1 Namespace":                       func() metav1.Object { return &corev1.Namespace{} },
 	"v1 Pod":                             func() metav1.Object { return &corev1.Pod{} },
@@ -77,7 +80,6 @@ var newObject = map[string]func() metav1.Object{
 var instead = map[string]string{
 	"DaemonSet":               "a4s has no app that runs on every node; write a goal for each",
 	"ReplicaSet":              "convert the Deployment it belongs to",
-	"Job":                     "a4s runs jobs by the clock or after another job, and none only once",
 	"HorizontalPodAutoscaler": "a goal says how many copies there are",
 	"PodDisruptionBudget":     "a4s keeps enough copies serving by itself",
 	"ResourceQuota":           "a4s places by what its nodes have left",
