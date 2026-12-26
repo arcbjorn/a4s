@@ -14,7 +14,9 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/containerd/containerd/v2/core/containers"
 	"github.com/containerd/containerd/v2/core/remotes/docker"
+	"github.com/containerd/containerd/v2/pkg/namespaces"
 	"github.com/containerd/containerd/v2/pkg/oci"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 )
@@ -164,4 +166,21 @@ func TestVolumeGoesToTheUserOfTheProcess(t *testing.T) {
 	want("another user", 1000, 1000)
 	give(0, 0, ContainerSpec{UserNamespace: true, HostUIDBase: 100000, UIDMapSize: 65536})
 	want("root of a user namespace", 100000, 100000)
+}
+
+// What an image has in /run is there when it starts, and the mounts that containers do
+// need are not lost with it.
+func TestContainerSeesTheRunDirectoryOfItsImage(t *testing.T) {
+	spec, err := oci.GenerateSpec(namespaces.WithNamespace(t.Context(), "a4s"), nil, &containers.Container{ID: "db-0"},
+		plainOpts(ContainerSpec{ID: "db-0"})...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mounted []string
+	for _, mount := range spec.Mounts {
+		mounted = append(mounted, mount.Destination)
+	}
+	if slices.Contains(mounted, "/run") || !slices.Contains(mounted, "/dev/shm") || !slices.Contains(mounted, "/proc") {
+		t.Fatalf("mounted are %v", mounted)
+	}
 }
