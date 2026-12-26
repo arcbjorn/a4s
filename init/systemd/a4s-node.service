@@ -16,6 +16,7 @@ ExecStart=/usr/local/bin/a4s node \
     --namespace a4s \
     --ledger /var/lib/a4s/node-ledger.jsonl \
     --desired-state /var/lib/a4s/desired-state.jsonl \
+    --controller-state /var/lib/a4s/controller.json \
     --log-dir /var/log/a4s/allocations \
     --cni-bin /opt/cni/bin \
     --subnet 10.42.0.0/24 \
