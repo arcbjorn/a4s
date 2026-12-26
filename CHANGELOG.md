@@ -213,6 +213,13 @@ stable version and no compatibility guarantee, so everything below is under
 - Read [the upgrade notes](docs/upgrading.md#secret-files-and-blocked-requests) before the first
   goal that uses any of this.
 
+### A log of requests, and removing an app
+
+- The gateway logs every request, with passwords and cookies masked. It is on by default. Read
+  [the upgrade notes](docs/upgrading.md#the-access-log).
+- `a4s remove` stops an app and takes its route away. Its volumes stay. `a4s withdraw` leaves
+  everything running, as before.
+
 ### Several apps on one host, upload limits, and who asks
 
 - A route can have a `path`. Other goals serve the rest of the host.
