@@ -209,7 +209,7 @@ func (d *Dispatcher) keepFile(action control.Action, file []byte) error {
 	if len(file) == 0 {
 		return nil
 	}
-	if action.Secret == nil || control.SecretFileVersion(file) != action.Secret.Version {
+	if control.SecretFileVersion(file) != action.SecretFile() {
 		return fmt.Errorf("action %q came with another file than it names", action.ID)
 	}
 	if d.Files == nil {
