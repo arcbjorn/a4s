@@ -6,6 +6,10 @@ stable version and no compatibility guarantee, so everything below is under
 
 ## Unreleased
 
+### Restarts of the host
+
+- The node reports `a4s_node_reboot_required`, since no container can see it.
+
 ### Files beside a goal
 
 - `from` in a config, a file, a secret or a login names a file beside the goal document, in git or
