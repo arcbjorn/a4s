@@ -83,6 +83,10 @@ func RollbackTarget(goal Goal, world World) (string, bool) {
 		if allocation.Phase == AllocationStopped && (allocation.ExitCode != 0 || allocation.Restarts > 0) {
 			return knownGood, true
 		}
+		// So is one that runs, was restarted, and has still not served once.
+		if neverServed(goal, world, allocation) {
+			return knownGood, true
+		}
 	}
 	return "", false
 }
