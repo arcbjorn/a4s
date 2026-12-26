@@ -1,6 +1,6 @@
 # ADR 0003: No Kubernetes API compatibility
 
-- Status: Accepted
+- Status: Superseded by [ADR 0007](0007-convert-goals-and-kubernetes-objects.md)
 - Date: 2026-07-22
 
 ## Context
