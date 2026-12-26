@@ -20,6 +20,8 @@ type remoteFixture struct {
 	url      string
 	keyPath  string
 	instance *server.Server
+	// controller is the public half of the key it signs its history with.
+	controller string
 }
 
 func newRemoteFixture(t *testing.T) remoteFixture {
@@ -43,9 +45,16 @@ func newRemoteFixture(t *testing.T) remoteFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { instance.Close() })
-	api := httptest.NewServer(server.NewAPI(instance, server.APIConfig{}).Handler())
+	controller := generatedKey(t, "control")
+	signing, err := loadPrivateKey(controller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := httptest.NewServer(server.NewAPI(instance, server.APIConfig{
+		Signer: &server.Signer{KeyID: "control-1", Key: signing},
+	}).Handler())
 	t.Cleanup(api.Close)
-	return remoteFixture{url: api.URL, keyPath: keyPath, instance: instance}
+	return remoteFixture{url: api.URL, keyPath: keyPath, instance: instance, controller: controller + ".pub"}
 }
 
 // args returns the connection flags every remote command takes.
@@ -186,7 +195,7 @@ func TestStandbyOnceReplicatesHistory(t *testing.T) {
 	dir := t.TempDir()
 	replica := filepath.Join(dir, "replica.db")
 	anchor := filepath.Join(dir, "primary.anchor")
-	mustRun(t, fixture.args("standby", "--once", "--event-log", replica, "--anchor", anchor,
+	mustRun(t, fixture.args("standby", "--once", "--public-key", fixture.controller, "--event-log", replica, "--anchor", anchor,
 		"--file", example("web-service.json"), "--log-level", "error")...)
 
 	follower, err := eventlog.Open(replica)
@@ -197,6 +206,57 @@ func TestStandbyOnceReplicatesHistory(t *testing.T) {
 	want := fixture.instance.Status().Events
 	if head := follower.Head(); head.Sequence != want {
 		t.Fatalf("replica head is %d, want %d", head.Sequence, want)
+	}
+}
+
+// What answers at the primary's address is not the primary because it answers.
+func TestStandbyTakesNoHistoryFromStrangers(t *testing.T) {
+	fixture := newRemoteFixture(t)
+	mustRun(t, fixture.args("cordon", "--node", "base")...)
+	dir := t.TempDir()
+	replica := filepath.Join(dir, "replica.db")
+	follow := []string{"standby", "--once", "--event-log", replica, "--anchor", filepath.Join(dir, "primary.anchor"),
+		"--file", example("web-service.json"), "--log-level", "error"}
+	if _, _, err := runCLI(t, fixture.args(follow...)...); err == nil || !strings.Contains(err.Error(), "public-key or keyset") {
+		t.Fatalf("a standby follows without knowing whom: %v", err)
+	}
+	stranger := generatedKey(t, "stranger") + ".pub"
+	if _, _, err := runCLI(t, fixture.args(append(follow, "--public-key", stranger)...)...); err == nil ||
+		!strings.Contains(err.Error(), "not signed by a controller key") {
+		t.Fatalf("a standby took history signed by another key: %v", err)
+	}
+	follower, err := eventlog.OpenReader(replica)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer follower.Close()
+	if head := follower.Head(); head.Sequence != 0 {
+		t.Fatalf("%d records were stored before they were known to be the primary's", head.Sequence)
+	}
+}
+
+// A replica is not a server's until somebody has said so, and then in a new epoch.
+func TestReplicaNeedsATakeover(t *testing.T) {
+	fixture := newRemoteFixture(t)
+	mustRun(t, fixture.args("cordon", "--node", "base")...)
+	dir := t.TempDir()
+	replica := filepath.Join(dir, "replica.db")
+	mustRun(t, fixture.args("standby", "--once", "--public-key", fixture.controller, "--event-log", replica,
+		"--anchor", filepath.Join(dir, "primary.anchor"), "--file", example("web-service.json"), "--log-level", "error")...)
+	if err := eventlog.CheckNotReplica(replica); err == nil {
+		t.Fatal("a server would start on the replica of a controller that is still there")
+	}
+	mustRun(t, "takeover", "--event-log", replica, "--reason", "the first one is gone")
+	if err := eventlog.CheckNotReplica(replica); err != nil {
+		t.Fatal(err)
+	}
+	taken, err := eventlog.Open(replica)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	if epoch, err := taken.Epoch(); err != nil || control.EpochNumber(epoch) != 1 {
+		t.Fatalf("epoch %q, %v", epoch, err)
 	}
 }
 
