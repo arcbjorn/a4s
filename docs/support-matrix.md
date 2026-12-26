@@ -7,6 +7,11 @@ run by hand; it does not imply production readiness. See
 
 ## Toolchain
 
+A [release](releasing.md) names one version of each part that a host runs, in
+[`release/parts.json`](../release/parts.json), and that set is what was tested together. The
+table says what else should work. Which versions of a4s go together is in
+[upgrading](upgrading.md#which-versions-go-together).
+
 | Component | Version | Notes |
 | --- | --- | --- |
 | Go | 1.26.12 or later | CI and release builds use the patch level in `.go-version`. |
@@ -18,6 +23,7 @@ run by hand; it does not imply production readiness. See
 | Caddy | 2.7 or later, 2.8 for `--gateway-upstreams` | Only when `--gateway-admin` is set. The node drives the admin API. Weighted upstreams need the `weighted_round_robin` policy. Run by hand with 2.11.9. |
 | git | 2.30 or later | Only when `--git-remote` is set. The server invokes the binary; there is no shell involved and every call is timed out. |
 | SQLite | embedded 3.54.1 | Provided by `modernc.org/sqlite`, a pure-Go implementation. No system SQLite is used and no CGO is required. |
+| sops | 3.12 or later | Only for secret files. |
 | libSQL / Turso | untested | The schema is deliberately restricted to SQL libSQL also implements, so moving should be a driver and DSN change rather than a rewrite. Not exercised against a libSQL server. |
 
 ## Platforms
