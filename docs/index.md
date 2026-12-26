@@ -26,7 +26,8 @@ This directory is the project handbook for a4s.
 14. [Recovering the controller](recovery.md) before relying on one.
 15. [Upgrading and rolling back](upgrading.md) before moving a deployment to a
     new build.
-16. [Goals and Kubernetes objects](kubernetes.md) if you have manifests, or want to be able to
+16. [Releasing](releasing.md) before making a version, or to know why a host trusts one.
+17. [Goals and Kubernetes objects](kubernetes.md) if you have manifests, or want to be able to
     go back to them.
 
 The [glossary](glossary.md) defines project-specific terms. The
@@ -65,7 +66,7 @@ Update these documents with code changes:
 | Trust-boundary change | security and a decision record |
 | Milestone completion | project status, roadmap, README |
 | Go or containerd upgrade | `.go-version`, `go.mod`, getting started, status, `support-matrix.md` |
-| Release mechanics or supported platforms | `support-matrix.md`, `upgrading.md`, development |
+| Release mechanics or supported platforms | `releasing.md`, `support-matrix.md`, `upgrading.md` |
 
 ## License
 
