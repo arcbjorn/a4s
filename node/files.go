@@ -3,6 +3,7 @@ package node
 import (
 	"bufio"
 	"fmt"
+	"io/fs"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -59,6 +60,10 @@ func (r *ContainerRuntime) writeFiles(entry DesiredAllocation) ([]FileMountSpec,
 		for _, server := range r.Nameservers[:min(len(r.Nameservers), maxNameservers)] {
 			resolv.WriteString("nameserver " + server + "\n")
 		}
+		if entry.Group != nil && entry.Group.DNS != nil && len(entry.Group.DNS.Search) > 0 {
+			// As in Kubernetes, so that a name such as shop.svc is tried below these first.
+			resolv.WriteString("search " + strings.Join(entry.Group.DNS.Search, " ") + "\noptions ndots:5\n")
+		}
 		if err := write("resolv.conf", "/etc/resolv.conf", resolv.String()); err != nil {
 			return nil, err
 		}
@@ -95,7 +100,11 @@ func (r *ContainerRuntime) writeConfigs(entry DesiredAllocation) (map[string]str
 	for i, config := range entry.Group.Configs {
 		// By position, for the reason the files above are.
 		path := filepath.Join(directory, fmt.Sprintf("config-%d", i))
-		if err := fsutil.WriteFileAtomic(path, []byte(config.Content), 0o444); err != nil {
+		mode := fs.FileMode(0o444)
+		if config.Executable {
+			mode = 0o555
+		}
+		if err := fsutil.WriteFileAtomic(path, []byte(config.Content), mode); err != nil {
 			return nil, fmt.Errorf("write config %q: %w", config.Name, err)
 		}
 		written[config.Name] = path
