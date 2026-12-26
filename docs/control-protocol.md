@@ -128,8 +128,7 @@ When an image is not tried, what to do with one that failed, and what the trial 
 - Everything the route has counts for all of its names. The workload sees in `Host` which one
   was asked for. a4s does not lead visitors from one name to another.
 - Every name has a certificate of its own, so it has to lead to the gateway's node in DNS. The
-  goal is met once all of them answer. The others are served meanwhile, and an update of the
-  app waits: add a name after it is in DNS.
+  goal is met once all of them answer, and those that do are served meanwhile.
 - A name belongs to one goal, whether it is the `host` there or an alias. With a `path`,
   goals can share it, and only the shared name has to have the same `node`, `port` and
   `exposure`.
