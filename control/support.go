@@ -22,8 +22,11 @@ var unsupported = []struct {
 		"the server decides how often it asks"},
 	{"dns", func(w WorkloadSpec) bool { return w.DNS != nil },
 		"containers ask the name server of their node"},
-	{"schedule", func(w WorkloadSpec) bool { return w.Schedule != nil },
-		"a job is written in the short form, with an image of its own"},
+	{"schedule", func(w WorkloadSpec) bool {
+		return w.Schedule != nil && (len(w.Containers) != 1 || len(w.Init) > 0)
+	}, "a job is one container without init steps; what comes before or after it is a job of its own"},
+	{"ready", func(w WorkloadSpec) bool { return w.Schedule != nil && w.all()[0].Ready != nil },
+		"a job is judged by how it ends"},
 	{"runtime", func(w WorkloadSpec) bool { return w.Runtime != nil },
 		"an agent workload is written in the short form"},
 	{"init.run", func(w WorkloadSpec) bool {
