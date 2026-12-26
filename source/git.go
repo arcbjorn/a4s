@@ -172,6 +172,11 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 		if err == nil {
 			goal, err = DecodeGoal(raw)
 		}
+		if err == nil {
+			goal, err = goal.Inlined(func(name string) ([]byte, error) {
+				return r.readExactly(ctx, commit, path.Join(path.Dir(file), name))
+			})
+		}
 		if err != nil {
 			result.reject(file, err.Error())
 			unreadable = true
