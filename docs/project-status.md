@@ -314,6 +314,7 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   goal asks for is removed.
 - Several goals on one host, each with a path of its own, a limit for what a request may
   send, and the address of the visitor for the workload, behind a trusted proxy too.
+- An access log at the gateway, without passwords, cookies and the node's own checks.
 - A password in front of a route. The gateway asks for it, the node opens it from an
   encrypted file, and the check of the route makes sure that nobody gets by without it.
 - Canary weights are computed from measured readiness and hold time, and reach
@@ -434,7 +435,7 @@ pair.
   reported as met before that.
 - Goals held in durable history. A submission records the whole document and who
   it came from before it takes effect, so a restarted server and a promoted
-  standby drive what the last one did. A goal can be withdrawn, which leaves its
+  standby drive what the last one did. A goal can be removed, or withdrawn, which leaves its
   workloads running. One that no longer validates is suspended and reported
   rather than stopping the server.
 - Lease manager shared across reconciliations, so goals touching the same
