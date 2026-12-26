@@ -10,6 +10,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/arcbjorn/a4s/control"
 )
@@ -61,6 +62,10 @@ const InlineSecret = "a4s-inline"
 // PendingVersion stands for the version of a secret that has none yet.
 const PendingVersion = "pending"
 
+// FromAPI takes an object as a client of a Kubernetes API has it. Its kind has to be filled in,
+// which such a client leaves out. The values of a Secret are not kept.
+func FromAPI(typed metav1.Object) (*Object, error) { return fromTyped(typed) }
+
 // ClusterGoals converts everything a cluster has at once, and says for each workload by
 // itself whether that worked: a mistake in one of them must not stop the others.
 func ClusterGoals(objects []*Object, options Options) []AppGoal {
@@ -70,7 +75,11 @@ func ClusterGoals(objects []*Object, options Options) []AppGoal {
 	apps := make([]AppGoal, 0, len(made.apps))
 	for _, a := range made.apps {
 		app := AppGoal{Object: a.object, Goal: a.goal, Stopped: a.stopped, Inline: a.inline}
-		app.Goal.Kubernetes = &control.KubernetesForm{Namespace: a.namespace()}
+		app.Goal.Kubernetes = &control.KubernetesForm{Namespace: a.namespace(), Live: true}
+		if policy := app.Goal.Workload.Policy; policy != nil {
+			// As the server writes it, so that a goal can be compared with the one it has.
+			policy.Workload = app.Goal.Workload.Name
+		}
 		if len(app.Goal.Constraints.AllowedNodes) == 0 {
 			app.Goal.Constraints.AllowedNodes = slices.Clone(options.Cluster.Nodes)
 		}
