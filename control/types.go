@@ -359,6 +359,9 @@ type SecretRef struct {
 	// file, like an image. See IsSecretFile. Anything else names a secret that was
 	// sealed for the node.
 	Version string `json:"version"`
+	// From names an encrypted file beside the goal instead of its version, see
+	// Goal.Inlined.
+	From string `json:"from,omitempty"`
 	// MountPath is where the node places the decrypted material inside the
 	// container's filesystem.
 	MountPath string `json:"mount_path"`
