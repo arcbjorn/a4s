@@ -376,6 +376,11 @@ type RouteSpec struct {
 	HSTS *HSTS `json:"hsts,omitempty"`
 	// Login is asked for before a request reaches the workload.
 	Login *RouteLogin `json:"login,omitempty"`
+	// Path leaves the rest of the host to other goals. The workload gets it as a part of
+	// every request.
+	Path string `json:"path,omitempty"`
+	// MaxBodyKB is the most a request may send, in KiB. Zero is no limit.
+	MaxBodyKB int `json:"max_body_kb,omitempty"`
 }
 
 type Constraints struct {
@@ -898,6 +903,7 @@ const (
 
 type Route struct {
 	Host     string `json:"host"`
+	Path     string `json:"path,omitempty"`
 	Workload string `json:"workload"`
 	Port     int    `json:"port"`
 	Exposure string `json:"exposure"`
