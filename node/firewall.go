@@ -250,6 +250,51 @@ func (f *Firewall) Protect(ctx context.Context, entry DesiredAllocation) error {
 	return nil
 }
 
+// Lead has an allocation answer on ports that none of its containers listens on, by leading
+// them to one that does. The rules are in its own network namespace, like the others, and
+// say nothing about who may connect: that is judged afterwards, for the port it arrives at.
+func (f *Firewall) Lead(ctx context.Context, allocation string, leads []control.ServicePort) error {
+	if len(leads) == 0 || f.config.DryRun {
+		return nil
+	}
+	if f.config.Absent {
+		return fmt.Errorf("allocation %q has a service on a port of another one, and this node has no nft to lead it there", allocation)
+	}
+	for _, each := range f.config.Allocations() {
+		if each.ID == allocation && each.networked() {
+			script, err := RenderLeads(each.Address, leads)
+			if err != nil {
+				return err
+			}
+			return f.install(ctx, each.Namespace, script)
+		}
+	}
+	return fmt.Errorf("allocation %q has no network to lead ports in", allocation)
+}
+
+// leadTable is a table of its own, so that a policy can come and go beside it.
+const leadTable = "a4s_ports"
+
+// RenderLeads writes the rules that lead one port to another. The second chain is for an
+// allocation that calls itself by its own name.
+func RenderLeads(address string, leads []control.ServicePort) (string, error) {
+	own, err := netip.ParseAddr(address)
+	if err != nil || !own.Is4() {
+		return "", fmt.Errorf("%q is not an IPv4 address", address)
+	}
+	var script strings.Builder
+	fmt.Fprintf(&script, "add table ip %[1]s\ndelete table ip %[1]s\ntable ip %[1]s {\n", leadTable)
+	for _, chain := range []struct{ hook, priority string }{{"prerouting", "-100"}, {"output", "-100"}} {
+		fmt.Fprintf(&script, "\tchain %s {\n\t\ttype nat hook %s priority %s; policy accept;\n", chain.hook, chain.hook, chain.priority)
+		for _, lead := range leads {
+			fmt.Fprintf(&script, "\t\tip daddr %s tcp dport %d redirect to :%d\n", own, lead.Port, lead.To)
+		}
+		script.WriteString("\t}\n")
+	}
+	script.WriteString("}\n")
+	return script.String(), nil
+}
+
 // Sync brings the rules of everything that runs here in line with the policy.
 // It costs next to nothing when they already are.
 func (f *Firewall) Sync(ctx context.Context) error {
