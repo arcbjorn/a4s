@@ -7,7 +7,6 @@ import (
 	"math/rand/v2"
 	"net"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
@@ -49,6 +48,14 @@ func answerLimit(kind control.ActionKind) time.Duration {
 	}
 }
 
+// withdrawable lists the actions that can be given up halfway and leave nothing that
+// anybody would have to know about. The rest are waited for: a server that stopped
+// waiting would not know whether a copy was started.
+var withdrawable = map[control.ActionKind]bool{
+	control.ActionPullImage:   true,
+	control.ActionLookupImage: true,
+}
+
 // configureSession makes a connection notice that its peer's host is gone.
 //
 // A process that exits closes its socket, but a host that loses power or its
@@ -77,15 +84,25 @@ type NodeConnection struct {
 	NodeID string
 	// session is given by the registry; see Registry.Sessions.
 	session uint64
+	// build is what the node says it runs.
+	build string
 
 	conn   net.Conn
 	stream net.Conn
 
-	// exchange admits one request at a time: the protocol is a synchronous
-	// stream, so concurrent requests would mismatch their replies.
-	exchange sync.Mutex
-	awaiting atomic.Bool
-	replies  chan DispatchResponse
+	// concurrent says that the node answers requests as they are done and not one
+	// after another, and that it takes back what is withdrawn.
+	concurrent bool
+	// turn admits one change at a time, and one request of any kind to a node that is not
+	// concurrent. The node carries them out one after another in any case, and only here
+	// can the wait be kept out of the time an answer may take.
+	turn chan struct{}
+	// writing keeps the messages apart.
+	writing sync.Mutex
+	// waiting holds who waits for the answer to each envelope, and nobody for one
+	// that was withdrawn and may be answered still.
+	waitingMu sync.Mutex
+	waiting   map[string]chan DispatchResponse
 
 	once   sync.Once
 	ended  chan struct{}
@@ -99,7 +116,8 @@ func newNodeConnection(nodeID string, conn, stream net.Conn,
 
 	return &NodeConnection{
 		NodeID: nodeID, conn: conn, stream: stream, onEnd: onEnd,
-		replies: make(chan DispatchResponse), ended: make(chan struct{}),
+		waiting: make(map[string]chan DispatchResponse), ended: make(chan struct{}),
+		turn:   make(chan struct{}, 1),
 		limits: answerLimit,
 	}
 }
@@ -113,49 +131,133 @@ func (c *NodeConnection) read() {
 			c.end(fmt.Errorf("read from node: %w", err))
 			return
 		}
-		// A reply nobody asked for would be taken as the answer to whatever is
-		// sent next.
-		if !c.awaiting.Load() {
-			c.end(fmt.Errorf("node sent a response to no request"))
+		c.waitingMu.Lock()
+		waiter, asked := c.waiting[response.EnvelopeID]
+		delete(c.waiting, response.EnvelopeID)
+		c.waitingMu.Unlock()
+		// The two sides no longer agree on what was asked, and nothing that
+		// follows can be trusted to be about what it says.
+		if !asked {
+			c.end(fmt.Errorf("node answered envelope %q, which nobody waits for", response.EnvelopeID))
 			return
 		}
-		select {
-		case c.replies <- response:
-		case <-c.ended:
-			return
+		if waiter != nil {
+			// There is room for the one answer that comes.
+			waiter <- response
 		}
 	}
 }
 
+// await registers a request before it leaves.
+func (c *NodeConnection) await(envelope string) (<-chan DispatchResponse, error) {
+	c.waitingMu.Lock()
+	defer c.waitingMu.Unlock()
+	if _, taken := c.waiting[envelope]; taken {
+		return nil, fmt.Errorf("envelope %q was sent already", envelope)
+	}
+	answer := make(chan DispatchResponse, 1)
+	c.waiting[envelope] = answer
+	return answer, nil
+}
+
+// withdraw tells the node to give a request up, and stops waiting for it. An answer
+// that is on its way already is dropped.
+func (c *NodeConnection) withdraw(envelope string) {
+	c.waitingMu.Lock()
+	if _, open := c.waiting[envelope]; open {
+		c.waiting[envelope] = nil
+	}
+	c.waitingMu.Unlock()
+	frame, err := encodeFrame(sessionRequest{Withdraw: envelope})
+	if err == nil {
+		err = c.write(frame)
+	}
+	if err != nil {
+		c.end(fmt.Errorf("withdraw action: %w", err))
+	}
+}
+
+func (c *NodeConnection) write(frame []byte) error {
+	c.writing.Lock()
+	defer c.writing.Unlock()
+	if err := c.conn.SetWriteDeadline(time.Now().Add(sendLimit)); err != nil {
+		return fmt.Errorf("bound write: %w", err)
+	}
+	return sendFrame(c.stream, frame)
+}
+
 // Send issues one signed action and waits for its result.
-//
-// Any failure after the request has started to leave ends the session. The two
-// sides may no longer agree on which reply belongs to which request, and the
-// node re-enrolls over a new connection.
 func (c *NodeConnection) Send(signed SignedAction) (DispatchResponse, error) {
-	c.exchange.Lock()
-	defer c.exchange.Unlock()
+	return c.Issue(context.Background(), signed.Envelope().Action, func(control.Action) (SignedAction, error) { return signed, nil })
+}
+
+// beside reports whether a node carries an action out while it is at another one.
+func beside(kind control.ActionKind) bool {
+	return apart[kind] || kind == control.ActionProbeReadiness || kind == control.ActionLookupImage
+}
+
+// Issue sends an action once its turn has come and waits for the result. It may be given
+// up before it is sent, and while it is under way if it is one that can be.
+//
+// It is signed only when it leaves. An envelope is valid for a minute, and the action
+// before it on this node may take longer than that.
+//
+// Images and measurements go over the same connection meanwhile, so an image that takes an
+// hour keeps nothing else from this node. What cannot be withdrawn is waited for whatever
+// the context says, and a node that does not answer it in time loses its session: it may be
+// stuck, and re-enrolls over a new connection if it is not.
+func (c *NodeConnection) Issue(ctx context.Context, action control.Action,
+	sign func(control.Action) (SignedAction, error)) (DispatchResponse, error) {
+
+	if !c.concurrent {
+		var err error
+		if action, err = forOldNode(c.NodeID, action); err != nil {
+			return DispatchResponse{}, err
+		}
+	}
+	limit := c.limits(action.Kind)
+	if !c.concurrent || !beside(action.Kind) {
+		// Whoever waits here may keep the other goals from deciding anything, see
+		// control/turn.go, so that ends as well.
+		patience := time.NewTimer(limit)
+		defer patience.Stop()
+		select {
+		case c.turn <- struct{}{}:
+			defer func() { <-c.turn }()
+		case <-patience.C:
+			return DispatchResponse{}, fmt.Errorf("node %q is busy with another action, so %s was not sent", c.NodeID, action.Kind)
+		case <-c.ended:
+			return DispatchResponse{}, c.endedError()
+		case <-ctx.Done():
+			return DispatchResponse{}, fmt.Errorf("gave %s up before it was sent: %w", action.Kind, context.Cause(ctx))
+		}
+	}
 	select {
 	case <-c.ended:
 		return DispatchResponse{}, c.endedError()
 	default:
 	}
 
-	frame, err := encodeFrame(signed)
+	signed, err := sign(action)
+	if err != nil {
+		return DispatchResponse{}, err
+	}
+	frame, err := encodeFrame(sessionRequest{SignedAction: signed})
 	if err != nil {
 		// Nothing was sent, so the session is still in step.
 		return DispatchResponse{}, fmt.Errorf("write signed action: %w", err)
 	}
 	envelope := signed.Envelope()
-	limit := c.limits(envelope.Action.Kind)
-
-	c.awaiting.Store(true)
-	defer c.awaiting.Store(false)
-	if err := c.conn.SetWriteDeadline(time.Now().Add(sendLimit)); err != nil {
-		c.end(fmt.Errorf("bound write: %w", err))
-		return DispatchResponse{}, c.endedError()
+	mayWithdraw := c.concurrent && withdrawable[action.Kind]
+	var givenUp <-chan struct{}
+	if mayWithdraw {
+		givenUp = ctx.Done()
 	}
-	if err := sendFrame(c.stream, frame); err != nil {
+	answer, err := c.await(envelope.ID)
+	if err != nil {
+		return DispatchResponse{}, err
+	}
+	if err := c.write(frame); err != nil {
 		c.end(fmt.Errorf("write signed action: %w", err))
 		return DispatchResponse{}, c.endedError()
 	}
@@ -163,18 +265,37 @@ func (c *NodeConnection) Send(signed SignedAction) (DispatchResponse, error) {
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	select {
-	case response := <-c.replies:
-		if response.EnvelopeID != envelope.ID {
-			c.end(fmt.Errorf("node answered envelope %q, not %q", response.EnvelopeID, envelope.ID))
-			return DispatchResponse{}, c.endedError()
-		}
+	case response := <-answer:
 		return response, nil
+	case <-givenUp:
+		c.withdraw(envelope.ID)
+		return DispatchResponse{}, fmt.Errorf("gave %s up: %w", action.Kind, context.Cause(ctx))
 	case <-c.ended:
 		return DispatchResponse{}, c.endedError()
 	case <-timer.C:
-		c.end(fmt.Errorf("no answer to %s within %s", envelope.Action.Kind, limit))
+		if mayWithdraw {
+			c.withdraw(envelope.ID)
+			return DispatchResponse{}, fmt.Errorf("no answer to %s within %s", action.Kind, limit)
+		}
+		c.end(fmt.Errorf("no answer to %s within %s", action.Kind, limit))
 		return DispatchResponse{}, c.endedError()
 	}
+}
+
+// forOldNode leaves out of an action what a node of the version before cannot read, or says
+// that it has to be upgraded for it. A node refuses a message with a field that it does not
+// know, so without this a server could do nothing on its nodes until all of them are new.
+//
+// A copy that such a node makes has no uid, like all copies from before there was one, and
+// is taken for the one that is meant.
+func forOldNode(nodeID string, action control.Action) (control.Action, error) {
+	probe := action.Probe
+	if action.Kind == control.ActionRestartAllocation || action.Kind == control.ActionStartInit || action.Group != nil ||
+		probe != nil && (probe.Init != nil || probe.TimeoutSeconds != 0 || probe.Failures != 0 || probe.Successes != 0) {
+		return action, fmt.Errorf("node %q runs an older version of a4s, which has no %s like this; upgrade it", nodeID, action.Kind)
+	}
+	action.UID = ""
+	return action, nil
 }
 
 func (c *NodeConnection) endedError() error {
@@ -220,6 +341,10 @@ type SessionConfig struct {
 	// lease records span a reconnect.
 	Dispatcher       *Dispatcher
 	HandshakeTimeout time.Duration
+	// Epochs remembers the latest controller served, see ControllerTrust.
+	Epochs *ControllerEpochs
+	// Build is what this node says it runs.
+	Build string
 	// ReconnectMin and ReconnectMax bound the delay between attempts.
 	ReconnectMin time.Duration
 	ReconnectMax time.Duration
