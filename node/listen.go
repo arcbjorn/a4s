@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"crypto/ed25519"
+	"errors"
 	"fmt"
 	"net"
 	"sync"
@@ -86,6 +87,17 @@ func (r *Registry) Sessions() map[string]uint64 {
 	return sessions
 }
 
+// Builds returns what each connected node runs, as far as it has said so.
+func (r *Registry) Builds() map[string]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	builds := make(map[string]string, len(r.nodes))
+	for id, connection := range r.nodes {
+		builds[id] = connection.build
+	}
+	return builds
+}
+
 func (r *Registry) CloseAll() {
 	r.mu.Lock()
 	connections := make([]*NodeConnection, 0, len(r.nodes))
@@ -106,6 +118,13 @@ type ListenerConfig struct {
 	NodeKeys map[string]ed25519.PublicKey
 	// ServerKeyID names the signing key the server will use for envelopes.
 	ServerKeyID string
+	// ServerKey is that key. The server proves to every node that it holds it.
+	ServerKey ed25519.PrivateKey
+	// Epoch says which controller this is, see ControllerIdentity.
+	Epoch string
+	// OnSuperseded reports that a node has served a later controller. This one must
+	// not act any more, on any node.
+	OnSuperseded func(*SupersededError)
 	// HandshakeTimeout bounds enrollment.
 	HandshakeTimeout time.Duration
 	// OnError reports rejected or failed connections. Enrollment failures are
@@ -139,6 +158,9 @@ type Listener struct {
 func Listen(network, address string, registry *Registry, config ListenerConfig) (*Listener, error) {
 	if config.ServerKeyID == "" {
 		return nil, fmt.Errorf("listener requires a server key id")
+	}
+	if len(config.ServerKey) != ed25519.PrivateKeySize {
+		return nil, fmt.Errorf("listener requires the server's signing key, to prove itself to nodes")
 	}
 	if len(config.NodeKeys) == 0 {
 		return nil, fmt.Errorf("listener requires at least one enrolled node key")
@@ -180,11 +202,16 @@ func (l *Listener) enroll(conn net.Conn) {
 		}
 		return
 	}
-	negotiated, nodeID, err := acceptNode(conn, l.config.NodeKeys,
-		l.config.ServerKeyID, l.config.HandshakeTimeout)
+	negotiated, nodeID, err := acceptNode(conn, l.config.NodeKeys, ControllerIdentity{
+		KeyID: l.config.ServerKeyID, Key: l.config.ServerKey, Epoch: l.config.Epoch,
+	}, l.config.HandshakeTimeout)
 	if err != nil {
 		// A refused connection is closed and reported, never registered.
 		_ = conn.Close()
+		var superseded *SupersededError
+		if errors.As(err, &superseded) && l.config.OnSuperseded != nil {
+			l.config.OnSuperseded(superseded)
+		}
 		if l.config.OnError != nil {
 			l.config.OnError(err)
 		}
@@ -222,6 +249,9 @@ func (l *Listener) enroll(conn net.Conn) {
 			l.config.OnDisconnect(ended.NodeID, cause)
 		}
 	})
+	if negotiated != nil {
+		connection.concurrent, connection.build = negotiated.concurrent, negotiated.build
+	}
 	l.registry.add(connection)
 	if l.config.OnConnect != nil {
 		l.config.OnConnect(nodeID)
@@ -234,9 +264,8 @@ func (l *Listener) enroll(conn net.Conn) {
 // DialServer connects to the server, proves this node's identity, and serves
 // the action stream over the same connection until it closes.
 //
-// The node treats the server key named during enrollment as the only key whose
-// envelopes it will execute, so a server that cannot be authenticated by the
-// node's local trust map cannot direct it.
+// The server proves itself first, with a key from the node's local trust map, so one
+// that cannot be authenticated by that cannot direct it.
 func DialServer(ctx context.Context, network, address string, nodeID string,
 	nodeKey ed25519.PrivateKey, dispatcher *Dispatcher, timeout time.Duration) error {
 	return serveSession(ctx, SessionConfig{
@@ -261,23 +290,14 @@ func serveSession(ctx context.Context, config SessionConfig) error {
 		return err
 	}
 
-	negotiated, serverKeyID, err := connectToServer(conn, config.NodeID, config.NodeKey, timeout)
+	negotiated, serverKeyID, err := connectToServer(conn, config.NodeID, config.NodeKey,
+		ControllerTrust{Keys: dispatcher.Keys, Epochs: config.Epochs, Build: config.Build}, timeout)
 	if err != nil {
 		return err
 	}
-	// The server may only name a key this node already trusts. Otherwise a
-	// reachable impostor could nominate its own key and issue capabilities.
-	if _, trusted := dispatcher.Keys[serverKeyID]; !trusted {
-		return fmt.Errorf("server named untrusted signing key %q", serverKeyID)
-	}
-
-	stream := net.Conn(conn)
-	if negotiated != nil {
-		secure, err := newSecureConn(conn, negotiated.sendKey, negotiated.receiveKey, negotiated.buffered)
-		if err != nil {
-			return err
-		}
-		stream = secure
+	stream, err := newSecureConn(conn, negotiated.sendKey, negotiated.receiveKey, negotiated.buffered)
+	if err != nil {
+		return err
 	}
 	// Serve blocks reading the connection and never sees the context, so the
 	// connection is closed when the context ends. Without this a SIGTERM did
@@ -287,13 +307,16 @@ func serveSession(ctx context.Context, config SessionConfig) error {
 	if config.OnConnect != nil {
 		config.OnConnect(serverKeyID)
 	}
-	if err := Serve(ctx, dispatcher, stream, stream); err != nil && ctx.Err() == nil {
+	if err := serve(ctx, dispatcher, stream, stream, negotiated.concurrent); err != nil && ctx.Err() == nil {
 		return err
 	}
 	return nil
 }
 
-var _ control.ReachabilityChecker = (*RegistryExecutor)(nil)
+var (
+	_ control.ReachabilityChecker = (*RegistryExecutor)(nil)
+	_ control.ContextExecutor     = (*RegistryExecutor)(nil)
+)
 
 // RegistryExecutor issues capabilities to whichever enrolled node an action
 // targets, so one server can drive several nodes.
@@ -312,6 +335,8 @@ type RegistryExecutor struct {
 	AttestationMaxAge  time.Duration
 	// Files is where encrypted files for nodes are, see RemoteExecutor.
 	Files *secretfile.Store
+	// Epoch is that of this controller, see RemoteExecutor.
+	Epoch string
 
 	mu         sync.Mutex
 	goalID     string
@@ -319,6 +344,16 @@ type RegistryExecutor struct {
 	revision   uint64
 	leaseID    string
 	executors  map[string]*RemoteExecutor
+}
+
+// Fork returns an executor for one goal that is driven beside others. What an action
+// was authorized by is bound to an executor, so two goals cannot share one.
+func (e *RegistryExecutor) Fork() *RegistryExecutor {
+	fork := NewRegistryExecutor(e.Registry, e.KeyID, e.Key)
+	fork.TTL, fork.Now = e.TTL, e.Now
+	fork.NodeKeys, fork.RequireAttestation = e.NodeKeys, e.RequireAttestation
+	fork.AttestationMaxAge, fork.Files, fork.Epoch = e.AttestationMaxAge, e.Files, e.Epoch
+	return fork
 }
 
 func NewRegistryExecutor(registry *Registry, keyID string, key ed25519.PrivateKey) *RegistryExecutor {
@@ -353,6 +388,12 @@ func (e *RegistryExecutor) Reachable(action control.Action) error {
 }
 
 func (e *RegistryExecutor) Execute(action control.Action) (control.Evidence, error) {
+	return e.ExecuteContext(context.Background(), action)
+}
+
+// ExecuteContext is Execute for an action that is given up when the context ends, if
+// it is one that can be.
+func (e *RegistryExecutor) ExecuteContext(ctx context.Context, action control.Action) (control.Evidence, error) {
 	// Settled here rather than by a node, and usually about one that has
 	// stopped answering, so it must not depend on finding a session.
 	if action.Kind.ControlPlaneLocal() {
@@ -368,7 +409,7 @@ func (e *RegistryExecutor) Execute(action control.Action) (control.Evidence, err
 	if err != nil {
 		return control.Evidence{}, err
 	}
-	return executor.Execute(action)
+	return executor.ExecuteContext(ctx, action)
 }
 
 // executorFor returns an executor bound to the node's current session.
@@ -394,7 +435,7 @@ func (e *RegistryExecutor) executorFor(nodeID string) (*RemoteExecutor, error) {
 	executor.NodeKeys = e.NodeKeys
 	executor.RequireAttestation = e.RequireAttestation
 	executor.AttestationMaxAge = e.AttestationMaxAge
-	executor.Files = e.Files
+	executor.Files, executor.Epoch = e.Files, e.Epoch
 	executor.Bind(e.goalID, e.proposalID, e.revision, e.leaseID)
 	e.executors[nodeID] = executor
 	return executor, nil
