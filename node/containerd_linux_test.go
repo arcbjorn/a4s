@@ -4,10 +4,14 @@ package node
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/containerd/containerd/v2/core/remotes/docker"
@@ -102,4 +106,62 @@ func TestStarterComesFirst(t *testing.T) {
 		!slices.Contains(mounts[0].Options, "noexec") {
 		t.Fatalf("%+v", mounts)
 	}
+}
+
+// Files somebody else put into a volume keep their owner, and a link is not followed out of
+// it. Needs root, because giving files away does.
+func TestVolumeGoesToTheUserOfTheProcess(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	dir := t.TempDir()
+	outside := filepath.Join(dir, "outside")
+	owned, shared := filepath.Join(dir, "owned"), filepath.Join(dir, "shared")
+	for _, path := range []string{filepath.Join(owned, "deep"), shared} {
+		if err := os.MkdirAll(path, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{outside, filepath.Join(owned, "deep", "file"), filepath.Join(owned, "foreign")} {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(os.Symlink(outside, filepath.Join(owned, "link")),
+		os.Chown(filepath.Join(owned, "foreign"), 77, 77)); err != nil {
+		t.Fatal(err)
+	}
+	give := func(uid, gid uint32, container ContainerSpec) {
+		t.Helper()
+		container.VolumeMounts = []VolumeMountSpec{{Source: owned}, {Source: shared, Shared: true}}
+		spec := &oci.Spec{Process: &specs.Process{User: specs.User{UID: uid, GID: gid}}}
+		if err := giveVolumes(container)(t.Context(), nil, nil, spec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(when string, uid, gid uint32) {
+		t.Helper()
+		for path, id := range map[string][2]uint32{
+			owned: {uid, gid}, filepath.Join(owned, "deep"): {uid, gid}, filepath.Join(owned, "deep", "file"): {uid, gid},
+			filepath.Join(owned, "link"): {uid, gid}, filepath.Join(owned, "foreign"): {77, 77}, outside: {0, 0}, shared: {0, 0},
+		} {
+			info, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stat := info.Sys().(*syscall.Stat_t); stat.Uid != id[0] || stat.Gid != id[1] {
+				t.Errorf("%s: %s belongs to %d:%d, not %v", when, path, stat.Uid, stat.Gid, id)
+			}
+		}
+	}
+	give(999, 998, ContainerSpec{})
+	want("first", 999, 998)
+	// An interrupted change leaves the top for last, and is finished the next time.
+	if err := os.Chown(filepath.Join(owned, "deep"), 1000, 1000); err != nil {
+		t.Fatal(err)
+	}
+	give(1000, 1000, ContainerSpec{})
+	want("another user", 1000, 1000)
+	give(0, 0, ContainerSpec{UserNamespace: true, HostUIDBase: 100000, UIDMapSize: 65536})
+	want("root of a user namespace", 100000, 100000)
 }
