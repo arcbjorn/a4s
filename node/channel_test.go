@@ -22,6 +22,7 @@ func handshakePair(t *testing.T) (*session, *session) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	self, trust := testController(t)
 	serverConn, nodeConn := net.Pipe()
 	t.Cleanup(func() { serverConn.Close(); nodeConn.Close() })
 
@@ -32,10 +33,10 @@ func handshakePair(t *testing.T) (*session, *session) {
 	go func() {
 		defer wait.Done()
 		serverSession, _, serverErr = acceptNode(serverConn,
-			map[string]ed25519.PublicKey{"node-a": public}, "control-1", 5*time.Second)
+			map[string]ed25519.PublicKey{"node-a": public}, self, 5*time.Second)
 	}()
 
-	nodeSession, _, err := connectToServer(nodeConn, "node-a", private, 5*time.Second)
+	nodeSession, _, err := connectToServer(nodeConn, "node-a", private, trust, 5*time.Second)
 	if err != nil {
 		t.Fatalf("node handshake: %v", err)
 	}
@@ -216,6 +217,7 @@ func TestHandshakeRefusesSubstitutedEphemeralKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	self, _ := testController(t)
 	serverConn, nodeConn := net.Pipe()
 	defer serverConn.Close()
 	defer nodeConn.Close()
@@ -226,7 +228,7 @@ func TestHandshakeRefusesSubstitutedEphemeralKey(t *testing.T) {
 	go func() {
 		defer wait.Done()
 		_, _, serverErr = acceptNode(serverConn,
-			map[string]ed25519.PublicKey{"node-a": public}, "control-1", 5*time.Second)
+			map[string]ed25519.PublicKey{"node-a": public}, self, 5*time.Second)
 	}()
 
 	// Act as a node, but sign over a different ephemeral key than the one sent,
@@ -261,7 +263,10 @@ func TestHandshakeRefusesSubstitutedEphemeralKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Sign the honest share while having transmitted the attacker's.
-	payload, err := challengePayload("node-a", nonce, honestPublic, serverEphemeral)
+	payload, err := statement{
+		NodeID: "node-a", Nonce: nonce, NodeEphemeral: honestPublic,
+		ServerEphemeral: serverEphemeral, ServerKeyID: challenge.ServerKey, Epoch: challenge.Epoch,
+	}.bytes(nodePurpose)
 	if err != nil {
 		t.Fatal(err)
 	}
