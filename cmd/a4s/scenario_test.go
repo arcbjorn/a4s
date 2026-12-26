@@ -20,6 +20,9 @@ func TestValidateAcceptsEveryExample(t *testing.T) {
 		t.Fatal("no example scenarios found")
 	}
 	for _, path := range examples {
+		if filepath.Base(path) == "workload-policy.json" {
+			continue // a file of the server and no goal; it has a test of its own
+		}
 		t.Run(filepath.Base(path), func(t *testing.T) {
 			stdout := mustRun(t, "validate", "--file", path)
 			if !strings.HasPrefix(stdout, "valid goal ") {
