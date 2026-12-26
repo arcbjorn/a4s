@@ -240,7 +240,7 @@ func TestTakingALoginAwayNeedsAnApproval(t *testing.T) {
 		t.Fatalf("neither does another password: %v", err)
 	}
 	g.settle(t, "with another password")
-	if err := with(nil); err == nil || !strings.Contains(err.Error(), "without the login it had requires public-route approval") {
+	if err := with(nil); err == nil || !strings.Contains(err.Error(), "without the login it had, or under another name, requires public-route approval") {
 		t.Fatalf("taken away without an approval: %v", err)
 	}
 	approve("again")
