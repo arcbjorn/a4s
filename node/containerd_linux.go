@@ -91,7 +91,12 @@ func defaultContainerdConfig(config ContainerdConfig) ContainerdConfig {
 	return config
 }
 
+// Pull makes sure that this node has an image, and returns its digest. One that is here
+// already is used without asking its registry, which may be away or have lost it.
 func (b *containerdBackend) Pull(ctx context.Context, image string) (string, error) {
+	if digest, ok := b.held(ctx, image); ok {
+		return digest, nil
+	}
 	opts := []containerd.RemoteOpt{
 		containerd.WithPullUnpack,
 		containerd.WithResolver(registryResolver(ctx, b.logins)),
@@ -104,6 +109,24 @@ func (b *containerdBackend) Pull(ctx context.Context, image string) (string, err
 		return "", err
 	}
 	return pulled.Target().Digest.String(), nil
+}
+
+// held returns the digest of an image that a container can be made from as it is.
+//
+// Its name ends in the digest, and containerd stores nothing under a digest that it does
+// not have, so there is no newer or other version to ask for. A name that was put on
+// something else does not count, nor does an image with a part missing: both are fetched.
+func (b *containerdBackend) held(ctx context.Context, name string) (string, bool) {
+	image, err := b.client.GetImage(ctx, name)
+	if err != nil {
+		return "", false
+	}
+	digest := image.Target().Digest.String()
+	if !strings.HasSuffix(name, "@"+digest) {
+		return "", false
+	}
+	unpacked, err := image.IsUnpacked(ctx, b.snapshotter)
+	return digest, err == nil && unpacked
 }
 
 // keep reports whether the container that already has this name is the one asked
