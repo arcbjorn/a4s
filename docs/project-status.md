@@ -711,6 +711,17 @@ dry run. No app has been started from converted files yet.
 - The libraries are `k8s.io/api` and `k8s.io/apimachinery` v0.37.4. `a4s-convert` is a binary of 23 MB for
   linux/amd64. `a4s` has none of it: linked in, it would have grown by 17 MB, and every process by 5 MB of memory.
 
+## The Kubernetes API in front
+
+Implemented: the [add-on](kubernetes-api.md) with an unmodified `kube-apiserver` 1.38. Covered by a test that has the real
+control plane behind a Kubernetes client, and in CI by charts as they are published, with real containers on a machine
+that is thrown away: installing, updating, restarting and deleting them, names and ports of Services,
+network policies, Secrets, volumes, jobs and logs.
+
+- One node. No operators, no DaemonSets, no bare pods, no `exec`.
+- The conformance tests of Kubernetes are not run.
+- A StatefulSet with claims has one replica.
+
 ## Design checks
 
 `go test -race -tags=architecture -count=1 ./verification` checks behavior that spans several
