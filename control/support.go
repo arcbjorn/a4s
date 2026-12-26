@@ -20,7 +20,7 @@ var unsupported = []struct {
 		"a copy gets no more requests before it is stopped"},
 	{"ready.period_seconds", eachContainer(func(c WorkloadContainer) bool { return c.Ready != nil && c.Ready.PeriodSeconds != 0 }),
 		"the server decides how often it asks"},
-	{"dns", func(w WorkloadSpec) bool { return w.DNS != nil },
+	{"dns.servers", func(w WorkloadSpec) bool { return w.DNS != nil && len(w.DNS.Servers) > 0 },
 		"containers ask the name server of their node"},
 	{"schedule", func(w WorkloadSpec) bool {
 		return w.Schedule != nil && (len(w.Containers) != 1 || len(w.Init) > 0)
