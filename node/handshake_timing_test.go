@@ -22,6 +22,7 @@ func TestHandshakeCompletesPromptlyOverTCP(t *testing.T) {
 	}
 	defer listener.Close()
 
+	self, trust := testController(t)
 	var wait sync.WaitGroup
 	wait.Add(1)
 	var serverSession *session
@@ -35,7 +36,7 @@ func TestHandshakeCompletesPromptlyOverTCP(t *testing.T) {
 		}
 		defer conn.Close()
 		serverSession, _, serverErr = acceptNode(conn,
-			map[string]ed25519.PublicKey{"node-a": public}, "control-1", 10*time.Second)
+			map[string]ed25519.PublicKey{"node-a": public}, self, 10*time.Second)
 	}()
 
 	conn, err := net.Dial("tcp", listener.Addr().String())
@@ -45,7 +46,7 @@ func TestHandshakeCompletesPromptlyOverTCP(t *testing.T) {
 	defer conn.Close()
 
 	start := time.Now()
-	nodeSession, keyID, err := connectToServer(conn, "node-a", private, 10*time.Second)
+	nodeSession, keyID, err := connectToServer(conn, "node-a", private, trust, 10*time.Second)
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("handshake: %v", err)
