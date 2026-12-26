@@ -27,6 +27,9 @@ type LaunchSpec struct {
 	Env []EnvVar `json:"env,omitempty"`
 	// Files are configuration files bound read-only into the container.
 	Files []ConfigFile `json:"files,omitempty"`
+	// User is who the process runs as, in place of the image's own: a user id, and a
+	// group id after a colon. A node that sets one for everything has the last word.
+	User string `json:"user,omitempty"`
 }
 
 // EnvVar is one non-secret environment variable.
@@ -43,14 +46,14 @@ type ConfigFile struct {
 
 // IsZero reports whether the image starts exactly as it was built to.
 func (l LaunchSpec) IsZero() bool {
-	return len(l.Command) == 0 && len(l.Args) == 0 && len(l.Env) == 0 && len(l.Files) == 0
+	return len(l.Command) == 0 && len(l.Args) == 0 && len(l.Env) == 0 && len(l.Files) == 0 && l.User == ""
 }
 
 // Equal reports whether two specs start a process identically. An absent list
 // and an empty one mean the same thing.
 func (l LaunchSpec) Equal(other LaunchSpec) bool {
 	return slices.Equal(l.Command, other.Command) && slices.Equal(l.Args, other.Args) &&
-		slices.Equal(l.Env, other.Env) && slices.Equal(l.Files, other.Files)
+		slices.Equal(l.Env, other.Env) && slices.Equal(l.Files, other.Files) && l.User == other.User
 }
 
 // Clone copies the spec, so a caller editing its goal cannot change an action
@@ -58,7 +61,7 @@ func (l LaunchSpec) Equal(other LaunchSpec) bool {
 func (l LaunchSpec) Clone() LaunchSpec {
 	return LaunchSpec{
 		Command: slices.Clone(l.Command), Args: slices.Clone(l.Args),
-		Env: slices.Clone(l.Env), Files: slices.Clone(l.Files),
+		Env: slices.Clone(l.Env), Files: slices.Clone(l.Files), User: l.User,
 	}
 }
 
@@ -105,6 +108,9 @@ const (
 	maxLaunchBytes   = 64 << 10
 )
 
+// userPattern takes numbers only. A name means whatever the image says it does.
+var userPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})(:(0|[1-9][0-9]{0,8}))?$`)
+
 var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 
 // validateLaunch enforces what a goal may say about how its process starts.
@@ -123,6 +129,9 @@ func validateLaunch(l LaunchSpec) error {
 			}
 			size += len(entry)
 		}
+	}
+	if l.User != "" && !userPattern.MatchString(l.User) {
+		return fmt.Errorf("workload user %q must be a user id, or a user id and a group id like 1000:1000", l.User)
 	}
 	if len(l.Command) > 0 && l.Command[0] == "" {
 		return fmt.Errorf("workload command must name a program")
