@@ -378,7 +378,7 @@ empty beside them. [containers.json](../examples/containers.json) and
 | `init` | Up to 8 [steps](#init-steps) that are over before the containers start | none |
 | `volumes` | As below, without `mount_path`. `owner` (`uid`, `gid`, `mode`) counts when the volume is made and never again. `readers` lists up to 8 workloads that may read it | the first container that writes to it owns it |
 | `secrets` | `name` and `version`, and `format`: `raw` for one value, `map` for a JSON object of them. An encrypted file is always a `map` | `raw` |
-| `configs` | Up to 32 text files, 64 KiB each and 192 KiB together | none |
+| `configs` | Up to 128 text files, 64 KiB each and 192 KiB together. `executable` for a script | none |
 | `scratch` | In memory with a `size_mb` of 1 to 1024: it belongs to one container, is empty whenever that starts, and counts toward its memory limit. Or with `on_disk`: all containers and steps of a copy share it, it stays until the copy is replaced, and nothing limits its size | none |
 | `services` | Further names below `cluster.local`, each with `ports`: a connection to `port` arrives at `to`. For apps from Kubernetes. A name belongs to one goal | none |
 | `dns` | `search`: domains that are tried behind a short name | none |
@@ -397,7 +397,7 @@ empty beside them. [containers.json](../examples/containers.json) and
 | `user` | `uid`, `gid` and up to 16 `groups`, in numbers. Uid 0 needs a grant | required |
 | `add_capabilities` | From a closed list, each with a grant. The process has them as any user | none |
 | `writable_root` | Lets it write to the files of its image | read-only |
-| `mounts` | Up to 32. Each names one `volume`, `config`, `secret`, `scratch` or `host_path`, and a `path`. `sub_path` mounts a part of a volume or of scratch on the disk, and makes it as a directory if it is not there. A link on the way to it is refused. `executable` is for a script from a secret | none |
+| `mounts` | Up to 32. Each names one `volume`, `config`, `secret`, `scratch` or `host_path`, and a `path`. `sub_path` mounts a part of a volume or of scratch on the disk, and makes it as a directory if it is not there. A link on the way to it is refused. `executable` is for a script from a secret. With `files` in the place of a source it is a directory with exactly these: each has a `name` below the path, and a `config`, or a `secret` with its `key`. It is laid out like a volume of Kubernetes, where every file is a link | none |
 | `shm_mb`, `stop_signal` | 1 to 4096; `TERM`, `INT` or `QUIT` | 64, `TERM` |
 | `ready` | For the first container: `kind` `http`, `tcp`, `process` or `exec`, `port` by name, `path` and `headers` for http, `command` for exec, `timeout_seconds`, `failures`, `successes` | a connection to the port, or a running process |
 
@@ -738,6 +738,7 @@ goal cannot refer to it.
 | `capabilities` | Those that `add_capabilities` may name |
 | `host_paths` | A `path` and everything below it, to read, or also to `write` to. None that has something of the kernel, of containerd or of a4s in it |
 | `replace_stateful` | Replacing a copy with volumes without a `destroy-stateful` approval each time. Ending the workload still needs one |
+| `end_stateful` | Ending a workload with volumes without that approval, when its goal is removed. The volumes stay |
 
 Each node has a ceiling of its own on top, `--container-ceiling`, with `root`, `capabilities` and
 `host_paths`. Without the file it allows none of them. It never gives away a directory with its own
