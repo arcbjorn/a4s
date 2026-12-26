@@ -27,7 +27,13 @@ var ApprovalScopes = map[string]string{
 	"rollback": "run the last known-good version instead of the version the goal names",
 	// Only a person can find out what a step did whose end nobody saw.
 	ScopeInitStep: "say how an init step ended that was cut short, or let it run again",
+	// In production a file that is gone from the repository may be a mistake, a wrong
+	// path or a bad merge. What it asked for goes on until somebody says otherwise.
+	ScopeRemoveGoal: "take away what a goal runs after its file is gone from the repository",
 }
+
+// ScopeRemoveGoal is the decision to end a goal that the repository no longer has.
+const ScopeRemoveGoal = "remove-goal"
 
 // MaxApprovalLifetime bounds how long a grant may stand.
 //
