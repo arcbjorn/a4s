@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/arcbjorn/a4s/eventlog"
 )
@@ -64,6 +65,12 @@ func (c *cli) restore(args []string) error {
 		return fmt.Errorf("from and event-log are required")
 	}
 
+	// The log that is moved aside may be in a later epoch than the backup.
+	before, err := eventlog.EpochAt(*eventLog)
+	if err != nil {
+		fmt.Fprintf(c.stderr, "warning: cannot tell which epoch the log that was here is in: %v; "+
+			"if a node refuses this controller, stop it and run a4s takeover\n", err)
+	}
 	manifest, err := eventlog.Restore(*from, *eventLog)
 	if err != nil {
 		return err
@@ -75,6 +82,10 @@ func (c *cli) restore(args []string) error {
 		return fmt.Errorf("restored log does not open: %w", err)
 	}
 	defer store.Close()
+	// Whoever wrote this history may still be running somewhere.
+	if _, err := store.TakeOver("operator", "restored from a backup taken at "+manifest.TakenAt.Format(time.RFC3339), time.Now(), before); err != nil {
+		return err
+	}
 
 	return c.reportManifest(manifest, *jsonOutput, "restored")
 }
