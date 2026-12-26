@@ -24,7 +24,7 @@ func (g Goal) Clone() Goal {
 	if err := json.Unmarshal(raw, &clone); err != nil {
 		return g
 	}
-	clone.AcceptedAt = g.AcceptedAt
+	clone.AcceptedAt, clone.Generation = g.AcceptedAt, g.Generation
 	return clone
 }
 
@@ -94,7 +94,17 @@ func canonicalHost(host string) string {
 // The goals are what somebody asked for and not an observation, so they are
 // never part of a projection.
 func (w World) WithGoals(goals []Goal) World {
-	w.goals = goals
+	w.goals = make([]Goal, 0, len(goals))
+	for _, goal := range goals {
+		w.goals = append(w.goals, goal.Effective())
+	}
+	return w
+}
+
+// WithPolicy returns the world with the policy that plans are judged by, so that whoever
+// looks at it sees the same choices as the engine.
+func (w World) WithPolicy(policy Policy) World {
+	w.limits = &policy
 	return w
 }
 
