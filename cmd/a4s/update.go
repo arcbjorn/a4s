@@ -28,7 +28,8 @@ const updateUsage = `usage:
   a4s update plan [VERSION]            what an update would do; it changes nothing
   a4s update apply [VERSION]           update this host, and go back if it does not come through
   a4s update rollback                  go back to the version before the last update
-  a4s update fetch --into DIR [VERSION] get and check all parts of a release, for install-beside.sh
+  a4s update fetch --into DIR [VERSION] get and check all parts of a release, for install-beside.sh;
+                                       with --add-on kube those for install-kube.sh
   a4s update run --wanted FILE         do what the file says, once; for a4s-update.service
   a4s update verify FILE [PROGRAM...]  check a release.dsse, and programs against it
 Without a version it is the newest release. Plan, apply, rollback and run need root.`
@@ -53,6 +54,7 @@ func (c *cli) update(args []string) error {
 	flags.StringVar(&units.Gateway, "gateway-unit", units.Gateway, "the service of the gateway")
 	wanted := flags.String("wanted", "", "file that says which release this host should run")
 	into := flags.String("into", "", "new directory for the parts of a release")
+	addOn := flags.String("add-on", "", "get the parts of an add-on: kube")
 	jsonOutput := flags.Bool("json", false, "emit JSON")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
@@ -70,7 +72,7 @@ func (c *cli) update(args []string) error {
 	case "check":
 		return c.updateCheck(ctx, updater, *jsonOutput)
 	case "fetch":
-		return c.updateFetch(ctx, place, *into, flags)
+		return c.updateFetch(ctx, place, *into, *addOn, flags)
 	}
 	if !slices.Contains([]string{"plan", "apply", "rollback", "run"}, args[0]) {
 		return errors.New(updateUsage)
@@ -114,7 +116,7 @@ func (c *cli) update(args []string) error {
 	return nil
 }
 
-func (c *cli) updateFetch(ctx context.Context, place update.Source, into string, flags *flag.FlagSet) error {
+func (c *cli) updateFetch(ctx context.Context, place update.Source, into, addOn string, flags *flag.FlagSet) error {
 	if into == "" {
 		return errors.New("into is required")
 	}
@@ -125,7 +127,7 @@ func (c *cli) updateFetch(ctx context.Context, place update.Source, into string,
 	if err := os.Mkdir(into, 0o755); err != nil {
 		return err
 	}
-	if err := place.FetchAll(ctx, manifest, into); err != nil {
+	if err := place.FetchAll(ctx, manifest, addOn, into); err != nil {
 		return err
 	}
 	fmt.Fprintf(c.stdout, "%s is in %s, and everything in it is what was signed\n", manifest.Version, into)
