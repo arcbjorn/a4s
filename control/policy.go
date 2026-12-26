@@ -41,6 +41,9 @@ type Policy struct {
 	// in any dimension means no ceiling there.
 	ClusterCeiling Resources
 	MaxAllocations int
+	// Workloads says which workloads may have what others are refused, such as root or a
+	// directory of the node. Nil grants nothing.
+	Workloads *WorkloadPolicy
 	// ClusterBudget bounds the agent spend the cluster may have committed at
 	// once. Per-node budget capacity already stops one machine underwriting
 	// everything; this is the total.
@@ -68,6 +71,9 @@ func DefaultPolicy() Policy {
 				// Installing an agent's tool envelope is part of preparing an
 				// allocation to run, alongside mounting its secrets.
 				ActionGrantTools: true,
+				// So is running the steps that come before it.
+				ActionBeginInit: true,
+				ActionStartInit: true,
 			},
 			"network-agent": {
 				ActionPublishRoute: true,
@@ -158,6 +164,7 @@ func (k Kernel) Authorize(actor AgentDescriptor, goal Goal, world World, proposa
 		return fmt.Errorf("agent %q has no capability grants", proposal.AgentID)
 	}
 
+	goal = goal.Effective()
 	world.limits = &k.Policy
 	sim := cloneWorld(world)
 	completed := make(map[string]bool, len(proposal.Actions))
@@ -217,6 +224,18 @@ func (k Kernel) Authorize(actor AgentDescriptor, goal Goal, world World, proposa
 	if err := k.checkClusterBudget(world, proposal); err != nil {
 		return err
 	}
+	return k.checkGranted(goal, proposal)
+}
+
+// checkGranted refuses to make or to start a copy of a workload that has more than the
+// server's workload policy gives it.
+func (k Kernel) checkGranted(goal Goal, proposal Proposal) error {
+	for _, action := range proposal.Actions {
+		switch action.Kind {
+		case ActionCreateAllocation, ActionStartInit, ActionStartAllocation:
+			return k.Policy.Workloads.Check(goal)
+		}
+	}
 	return nil
 }
 
@@ -241,6 +260,8 @@ func requireEvidenceChecks(goal Goal, proposal Proposal) error {
 			requiredKind = CheckRouteReachable
 		case ActionDrainAllocation:
 			requiredKind = CheckAllocationDrained
+		case ActionStartInit:
+			requiredKind = CheckInitStep
 		default:
 			continue
 		}
@@ -306,6 +327,9 @@ var actionValidators = map[ActionKind]func(Goal, World, Action) error{
 	ActionAbandonAllocation: validateAbandonAllocation,
 	ActionReclaimAllocation: validateReclaimAllocation,
 	ActionRemoveAbandoned:   validateRemoveAbandoned,
+
+	ActionBeginInit: validateBeginInit,
+	ActionStartInit: validateStartInit,
 }
 
 func validateAction(goal Goal, world World, action Action) error {
@@ -332,6 +356,8 @@ var placing = map[ActionKind]bool{
 	ActionGrantTools:       true,
 	ActionAttachNetwork:    true,
 	ActionStartAllocation:  true,
+	ActionBeginInit:        true,
+	ActionStartInit:        true,
 }
 
 // checkInService refuses every step of a placement on a cordoned node.
@@ -360,6 +386,9 @@ var allocationScoped = map[ActionKind]bool{
 	ActionDetachVolume:     true,
 
 	ActionAbandonAllocation: true,
+
+	ActionBeginInit: true,
+	ActionStartInit: true,
 }
 
 // volumeScoped are the actions that read or write one named volume.
@@ -406,6 +435,9 @@ func checkActionScope(goal Goal, world World, action Action) error {
 				return fmt.Errorf("allocation %q is on node %q, but action %q names node %q",
 					action.Target, allocation.Node, action.ID, action.Node)
 			}
+			if err := checkCopy(action, allocation); err != nil {
+				return err
+			}
 		}
 	}
 	if volumeScoped[action.Kind] && action.Volume != nil && !mayTouchVolume(goal, world, action) {
@@ -448,7 +480,7 @@ func validatePullImage(goal Goal, world World, action Action) error {
 	if !ok || !node.Healthy {
 		return fmt.Errorf("node %q is missing or unhealthy", action.Node)
 	}
-	if action.Image != goal.Workload.Image || !strings.Contains(action.Image, "@sha256:") {
+	if !slices.Contains(goal.Workload.images(), action.Image) || !strings.Contains(action.Image, "@sha256:") {
 		return fmt.Errorf("image must match the goal's pinned digest")
 	}
 	return nil
@@ -474,8 +506,18 @@ func validateCreateAllocation(goal Goal, world World, action Action) error {
 	if action.Workload != goal.Workload.Name {
 		return fmt.Errorf("workload differs from goal")
 	}
-	if action.Image != goal.Workload.Image || !node.Images[action.Image] {
-		return fmt.Errorf("pinned image is not present on node %q", action.Node)
+	if action.Image != goal.Workload.Image {
+		return fmt.Errorf("image differs from goal")
+	}
+	for _, image := range goal.Workload.images() {
+		if !node.Images[image] {
+			return fmt.Errorf("pinned image is not present on node %q", action.Node)
+		}
+	}
+	// The containers are compared as they are, and the digest that a copy is recognized
+	// by is computed here and not taken over.
+	if !sameGroup(action.Group, goal.Workload.carried()) || action.Digest != goal.Workload.Digest() {
+		return fmt.Errorf("containers differ from goal")
 	}
 	if action.Resources != goal.Workload.Resources {
 		return fmt.Errorf("resources differ from goal")
@@ -534,6 +576,11 @@ func validateCreateVolume(goal Goal, world World, action Action) error {
 		// two divergent copies of what the operator thinks is one volume.
 		return fmt.Errorf("volume %q already exists on node %q", action.Volume.Name, existing.Node)
 	}
+	for _, ref := range goal.Workload.Volumes {
+		if ref.Name == action.Volume.Name && !reflect.DeepEqual(goal.Workload.newVolume(ref).Owner, action.Volume.Owner) {
+			return fmt.Errorf("volume %q is not for the user that the goal makes it for", action.Volume.Name)
+		}
+	}
 
 	return nil
 }
@@ -558,6 +605,11 @@ func validateAttachVolume(goal Goal, world World, action Action) error {
 	if reads := readsVolume(goal, action.Volume.Name); reads != action.Volume.Shared ||
 		!reads && !workloadDeclaresVolume(goal, action.Volume.Name) {
 		return fmt.Errorf("volume %q is not declared by the goal as the action attaches it", action.Volume.Name)
+	}
+	if action.Volume.Shared {
+		if err := checkReader(goal, world, action.Volume.Name); err != nil {
+			return err
+		}
 	}
 	// The single-writer rule. Attaching a volume that another allocation
 	// still owns is how two processes end up writing one filesystem.
@@ -655,7 +707,7 @@ func validateQuiesceVolume(goal Goal, world World, action Action) error {
 	}
 	// Moving data is irreversible in practice: the origin copy is expected
 	// to be reclaimed. It needs a separately authenticated decision.
-	if !hasApproval(world, goal.ID, "move-volume") {
+	if !hasApproval(world, goal, "move-volume") {
 		return fmt.Errorf("moving volume %q requires move-volume approval", action.Volume.Name)
 	}
 
@@ -674,7 +726,7 @@ func validateRecordedSnapshot(volume *Volume, action Action) error {
 }
 
 func validateHandoffSnapshot(goal Goal, world World, volume *Volume, action Action) error {
-	if !hasApproval(world, goal.ID, "move-volume") {
+	if !hasApproval(world, goal, "move-volume") {
 		return fmt.Errorf("moving volume %q requires move-volume approval", volume.Name)
 	}
 	if action.Snapshot != volume.Handoff.Snapshot || action.Volume.Checksum != volume.Handoff.Checksum {
@@ -897,15 +949,14 @@ func validateCollectImages(goal Goal, world World, action Action) error {
 // it on disk at that instant.
 func (w World) ProtectedImages() []string {
 	protected := make(map[string]bool)
-	for _, allocation := range w.Allocations {
-		if allocation.Image != "" {
-			protected[allocation.Image] = true
-		}
-	}
 	// An abandoned copy may still be running, and may yet be taken back.
-	for _, left := range w.Abandoned {
-		if left.Image != "" {
-			protected[left.Image] = true
+	for _, held := range []map[string]*Allocation{w.Allocations, w.Abandoned} {
+		for _, allocation := range held {
+			for _, image := range append([]string{allocation.Image}, allocation.Images...) {
+				if image != "" {
+					protected[image] = true
+				}
+			}
 		}
 	}
 	// Nor does anything refer to a job's image between two runs.
@@ -965,7 +1016,7 @@ func validateRestoreSnapshot(goal Goal, world World, action Action) error {
 	}
 	// Restore overwrites durable data irreversibly. Like destruction, it
 	// needs a separately authenticated decision rather than an agent's.
-	if !hasApproval(world, goal.ID, "restore-volume") {
+	if !hasApproval(world, goal, "restore-volume") {
 		return fmt.Errorf("restoring volume %q requires restore-volume approval", action.Volume.Name)
 	}
 
@@ -1018,7 +1069,7 @@ func validateGrantTools(goal Goal, world World, action Action) error {
 	// A mutating tool lets an agent change state outside a4s, where no
 	// compensation or event log reaches. That needs a separately
 	// authenticated decision rather than an agent's judgement.
-	if actionGrantsMutatingTool(action) && !hasApproval(world, goal.ID, "agent-mutating-tools") {
+	if actionGrantsMutatingTool(action) && !hasApproval(world, goal, "agent-mutating-tools") {
 		return fmt.Errorf("granting mutating tools to %q requires agent-mutating-tools approval",
 			action.Target)
 	}
@@ -1072,50 +1123,10 @@ func validateStartAllocation(goal Goal, world World, action Action) error {
 			return err
 		}
 	}
-	// Every declared volume must be attached at the current generation. A
-	// stale generation means this allocation was fenced while it was
-	// unreachable and must not resume writing.
-	for _, ref := range goal.Workload.Volumes {
-		volume, ok := world.Volumes[ref.Name]
-		if !ok {
-			return fmt.Errorf("allocation %q needs volume %q, which does not exist", action.Target, ref.Name)
-		}
-		if ref.Shared {
-			if !allocation.hasVolume(ref) {
-				return fmt.Errorf("allocation %q is missing volume %q, which it reads", action.Target, ref.Name)
-			}
-			continue
-		}
-		attached, held := allocation.Volumes[ref.Name]
-		if !held {
-			return fmt.Errorf("allocation %q is missing volume %q", action.Target, ref.Name)
-		}
-		if attached != volume.Generation {
-			return fmt.Errorf("allocation %q holds a fenced generation of volume %q", action.Target, ref.Name)
-		}
-		if volume.Owner != action.Target {
-			return fmt.Errorf("volume %q is no longer owned by allocation %q", ref.Name, action.Target)
-		}
-		if !allocation.hasVolume(ref) {
-			return fmt.Errorf("allocation %q has volume %q at another path than the goal asks for",
-				action.Target, ref.Name)
-		}
+	if err := checkPrepared(goal, world, allocation); err != nil {
+		return err
 	}
-	// Every declared secret must be mounted before the workload starts, or
-	// it would run without credentials it was promised.
-	for _, ref := range goal.Workload.Secrets {
-		if !allocation.hasSecret(ref) {
-			return fmt.Errorf("allocation %q is missing secret %q version %q at %s",
-				action.Target, ref.Name, ref.Version, ref.MountPath)
-		}
-	}
-	// A workload needs its own address before it starts. Starting first would
-	// leave it cut off: it could neither be reached nor reach anything, and one
-	// that serves no port still has to call others.
-	if allocation.Address == "" {
-		return fmt.Errorf("allocation %q has no network address", action.Target)
-	}
-	if err := checkFiltered(goal, world, allocation.Node); err != nil {
+	if err := checkInitDone(goal, world, allocation); err != nil {
 		return err
 	}
 	// An agent workload that declared tools must hold its envelope before it
@@ -1138,6 +1149,59 @@ func validateStartAllocation(goal Goal, world World, action Action) error {
 	return nil
 }
 
+// checkPrepared refuses to run anything in a copy that does not have what the goal gives
+// it: its volumes, its secrets, its address, and its network policy.
+func checkPrepared(goal Goal, world World, allocation *Allocation) error {
+	target := allocation.ID
+	// Every declared volume must be attached at the current generation. A
+	// stale generation means this allocation was fenced while it was
+	// unreachable and must not resume writing.
+	for _, ref := range goal.Workload.Volumes {
+		volume, ok := world.Volumes[ref.Name]
+		if !ok {
+			return fmt.Errorf("allocation %q needs volume %q, which does not exist", target, ref.Name)
+		}
+		if ref.Shared {
+			if !allocation.hasVolume(ref) {
+				return fmt.Errorf("allocation %q is missing volume %q, which it reads", target, ref.Name)
+			}
+			continue
+		}
+		attached, held := allocation.Volumes[ref.Name]
+		if !held {
+			return fmt.Errorf("allocation %q is missing volume %q", target, ref.Name)
+		}
+		if attached != volume.Generation {
+			return fmt.Errorf("allocation %q holds a fenced generation of volume %q", target, ref.Name)
+		}
+		if volume.Owner != target {
+			return fmt.Errorf("volume %q is no longer owned by allocation %q", ref.Name, target)
+		}
+		if !allocation.hasVolume(ref) {
+			return fmt.Errorf("allocation %q has volume %q at another path than the goal asks for",
+				target, ref.Name)
+		}
+	}
+	// Every declared secret must be mounted before the workload starts, or
+	// it would run without credentials it was promised.
+	for _, ref := range goal.Workload.Secrets {
+		if !allocation.hasSecret(ref) {
+			return fmt.Errorf("allocation %q is missing secret %q version %q at %s",
+				target, ref.Name, ref.Version, ref.MountPath)
+		}
+	}
+	// A workload needs its own address before it starts. Starting first would
+	// leave it cut off: it could neither be reached nor reach anything, and one
+	// that serves no port still has to call others.
+	if allocation.Address == "" {
+		return fmt.Errorf("allocation %q has no network address", target)
+	}
+	if err := checkFiltered(goal, world, allocation.Node); err != nil {
+		return err
+	}
+	return nil
+}
+
 func validateStopAllocation(goal Goal, world World, action Action) error {
 	allocation, ok := world.Allocations[action.Target]
 	if !ok {
@@ -1148,6 +1212,9 @@ func validateStopAllocation(goal Goal, world World, action Action) error {
 	}
 	if action.Workload != allocation.Workload {
 		return fmt.Errorf("workload differs from allocation")
+	}
+	if err := checkInitSettled(allocation); err != nil {
+		return err
 	}
 	if allocation.Phase == AllocationCreated {
 		// It has never served and holds no work, so it goes as it would without a stop.
@@ -1206,6 +1273,9 @@ func validateDeleteAllocation(goal Goal, world World, action Action) error {
 	if action.Workload != allocation.Workload {
 		return fmt.Errorf("workload differs from allocation")
 	}
+	if err := checkInitSettled(allocation); err != nil {
+		return err
+	}
 	// Deleting an allocation that still owns a volume would orphan the
 	// storage, leaving data no workload can reach and no operator expects.
 	if len(allocation.Volumes) > 0 {
@@ -1254,6 +1324,7 @@ func cloneWorld(world World) World {
 		Approvals:   make(map[string]*Approval, len(world.Approvals)),
 		KnownGood:   make(map[string]string, len(world.KnownGood)),
 		Backoff:     make(map[string]*Backoff, len(world.Backoff)),
+		Epoch:       world.Epoch,
 		// Never written to, so the kernel's simulation can share them.
 		goals: world.goals, limits: world.limits,
 	}
@@ -1266,6 +1337,22 @@ func cloneWorld(world World) World {
 			copyRun := *run
 			copyRun.Succeeded = slices.Clone(run.Succeeded)
 			clone.Jobs[workload] = &copyRun
+		}
+	}
+	if world.Goals != nil {
+		clone.Goals = make(map[string]*GoalStatus, len(world.Goals))
+		for id, status := range world.Goals {
+			clone.Goals[id] = status.clone()
+		}
+	}
+	if world.InitDone != nil {
+		clone.InitDone = make(map[string][]*InitProgress, len(world.InitDone))
+		for workload, versions := range world.InitDone {
+			for _, known := range versions {
+				clone.InitDone[workload] = append(clone.InitDone[workload], &InitProgress{
+					Digest: known.Digest, Steps: slices.Clone(known.Steps), Asking: slices.Clone(known.Asking),
+				})
+			}
 		}
 	}
 	// The disruption ledger is append-only history, so a copy of the slice is
@@ -1346,6 +1433,14 @@ func cloneAllocation(allocation *Allocation) *Allocation {
 	clone.Secrets = maps.Clone(allocation.Secrets)
 	clone.Mounts = maps.Clone(allocation.Mounts)
 	clone.Tools = slices.Clone(allocation.Tools)
+	clone.Images = slices.Clone(allocation.Images)
+	if allocation.Init != nil {
+		clone.Init = make(map[string]*InitRun, len(allocation.Init))
+		for step, run := range allocation.Init {
+			copyRun := *run
+			clone.Init[step] = &copyRun
+		}
+	}
 	return &clone
 }
 
@@ -1496,6 +1591,29 @@ func workloadDeclaresVolume(goal Goal, name string) bool {
 	return slices.ContainsFunc(goal.Workload.Volumes, func(ref VolumeRef) bool {
 		return ref.Name == name && !ref.Shared
 	})
+}
+
+// checkReader refuses to give a workload a volume of another one that has not said that it
+// may be read. A job of the short form may read what does not say anything, as it always
+// could. Once a volume names its readers, nobody else is one.
+func checkReader(goal Goal, world World, name string) error {
+	for _, other := range world.goals {
+		for _, ref := range other.Workload.Volumes {
+			if ref.Name != name || ref.Shared || other.Workload.Name == goal.Workload.Name {
+				continue
+			}
+			if slices.Contains(ref.Readers, goal.Workload.Name) ||
+				len(ref.Readers) == 0 && goal.Workload.Schedule != nil {
+				return nil
+			}
+			return fmt.Errorf("volume %q belongs to workload %q, which does not name %q among its readers",
+				name, other.Workload.Name, goal.Workload.Name)
+		}
+	}
+	if goal.Workload.Schedule != nil {
+		return nil
+	}
+	return fmt.Errorf("no goal has volume %q, so nobody says that %q may read it", name, goal.Workload.Name)
 }
 
 // readsVolume reports whether the goal reads this volume of another one.
