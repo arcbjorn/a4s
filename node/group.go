@@ -185,6 +185,9 @@ func (r *ContainerRuntime) groupSpec(entry DesiredAllocation, container control.
 			spec.Env = append(spec.Env, variable.Name+"="+variable.Value)
 		}
 	}
+	if entry.Generation != "" {
+		spec.Env = append(spec.Env, control.GenerationVariable+"="+entry.Generation)
+	}
 	if spec.FileMounts, err = r.writeFiles(entry); err != nil {
 		return ContainerSpec{}, err
 	}
