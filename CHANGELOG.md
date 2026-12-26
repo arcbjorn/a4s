@@ -213,6 +213,15 @@ stable version and no compatibility guarantee, so everything below is under
 - Read [the upgrade notes](docs/upgrading.md#secret-files-and-blocked-requests) before the first
   goal that uses any of this.
 
+### Several apps on one host, upload limits, and who asks
+
+- A route can have a `path`. Other goals serve the rest of the host.
+- `max_body_kb` limits what a request may send.
+- Workloads are told the address of the visitor in `X-Real-IP`, and nobody can make one up.
+  `--gateway-trusted-proxies` and `--gateway-client-header` do the same behind a proxy such as
+  Cloudflare.
+- Read [the upgrade notes](docs/upgrading.md#routes-with-path-or-max_body_kb) first.
+
 ### A password in front of a site
 
 - A route can have a `login`: the gateway asks for a user and a password before anything
