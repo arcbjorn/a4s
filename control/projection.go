@@ -2,6 +2,7 @@ package control
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -97,6 +98,16 @@ const (
 	// fact about infrastructure, and a model must not be able to move the world
 	// by explaining it.
 	EvidenceDiagnosisRecorded = "diagnosis.recorded"
+	// EvidenceGoalStatus is a summary of how a goal is, see GoalStatus.
+	EvidenceGoalStatus = "goal.status"
+	// EvidenceInitIntended says that an attempt at an init step is about to be made. It is
+	// the control plane's own. The other two come from the node.
+	EvidenceInitIntended = "init.intended"
+	EvidenceInitStarted  = "init.started"
+	EvidenceInitObserved = "init.observed"
+	// EvidenceAllocationSuperseded says that a node has another copy in a slot than the
+	// one that history has there, which is therefore gone. See Engine.dropReplaced.
+	EvidenceAllocationSuperseded = "allocation.superseded"
 )
 
 // Project applies one piece of evidence to the world and returns the updated
@@ -135,7 +146,7 @@ func Project(world World, evidence Evidence) (World, error) {
 // advancing the revision only when someone decided it observes no fact about
 // infrastructure, which is a judgement, not a property of the payload.
 func observesNothing(kind string) bool {
-	return kind == EvidenceDiagnosisRecorded
+	return kind == EvidenceDiagnosisRecorded || kind == EvidenceGoalStatus
 }
 
 // unknownNodeError reports evidence about a node the world does not hold.
@@ -187,6 +198,8 @@ func projectInto(world *World, evidence Evidence) error {
 			Image: evidence.Observed["image"], Resources: resources,
 			Port: observedInt(evidence, "port"), Launch: evidence.Observed["launch"],
 			Phase: AllocationCreated, Budget: budget, CreatedAt: evidence.ObservedAt,
+			UID: evidence.Observed["uid"], Digest: evidence.Observed["digest"],
+			Images: splitLines(evidence.Observed["images"]),
 		}
 		world.Allocations[evidence.Target] = allocation
 		if !terms.Slot.IsZero() {
@@ -705,6 +718,23 @@ func projectInto(world *World, evidence Evidence) error {
 		// to the budget would stop the cluster from repairing what broke.
 		recordFailure(world, evidence.Target, evidence.ObservedAt)
 
+	case EvidenceAllocationSuperseded:
+		allocation, ok := world.Allocations[evidence.Target]
+		if !ok || allocation.UID == "" || allocation.UID != evidence.Observed["gone"] {
+			return nil
+		}
+		// Nothing was taken away by this, so it is not charged as a disruption.
+		if node, ok := world.Nodes[allocation.Node]; ok {
+			node.Used = node.Used.Subtract(allocation.Resources)
+			node.BudgetUsed = node.BudgetUsed.Subtract(allocation.Budget)
+		}
+		// Whether a job got as far as finishing is not known any more, so it is up to its
+		// retries, as when its node is lost.
+		if !allocation.Slot.IsZero() && allocation.Phase != AllocationStopped {
+			copyEnded(world, allocation, "another copy is in its place on the node", evidence.ObservedAt)
+		}
+		delete(world.Allocations, evidence.Target)
+
 	case EvidenceAllocationDeleted:
 		allocation, ok := world.Allocations[evidence.Target]
 		if !ok {
@@ -882,6 +912,11 @@ func projectInto(world *World, evidence Evidence) error {
 				return fmt.Errorf("rollback must name distinct pinned images and the known-good target for %q", workload)
 			}
 		}
+		if scope == ScopeInitStep {
+			if err := decideInit(world, evidence.Observed["init_workload"], evidence.Observed["subject"], evidence.Observed["decision"]); err != nil {
+				return err
+			}
+		}
 		world.Approvals[evidence.Target] = &Approval{
 			ID: evidence.Target, GoalID: goalID, Scope: scope,
 			IssuedBy: evidence.Observed["issued_by"], Granted: true,
@@ -894,6 +929,9 @@ func projectInto(world *World, evidence Evidence) error {
 			Subject:          evidence.Observed["subject"],
 			Rollback:         evidence.Observed["rollback"],
 			rollbackWorkload: workload,
+			Generation:       observedUint(evidence, "generation"),
+			unbound:          evidence.Observed["generation"] == "",
+			Decision:         evidence.Observed["decision"],
 		}
 
 	case EvidenceApprovalRevoked:
@@ -918,6 +956,12 @@ func projectInto(world *World, evidence Evidence) error {
 		// kernel authorizes actions against, which is exactly the authority a
 		// model must never have. The event is kept for audit and ignored here.
 		return nil
+
+	case EvidenceGoalStatus:
+		return projectGoalStatus(world, evidence)
+
+	case EvidenceInitIntended, EvidenceInitStarted, EvidenceInitObserved:
+		return projectInit(world, evidence)
 
 	case EvidenceQueueObserved:
 		if evidence.Target == "" {
@@ -1018,6 +1062,14 @@ func applyReadiness(world *World, allocation *Allocation, evidence Evidence) {
 func observedInt(evidence Evidence, key string) int {
 	value := 0
 	if _, err := fmt.Sscanf(evidence.Observed[key], "%d", &value); err != nil {
+		return 0
+	}
+	return value
+}
+
+func observedUint(evidence Evidence, key string) uint64 {
+	value, err := strconv.ParseUint(evidence.Observed[key], 10, 64)
+	if err != nil {
 		return 0
 	}
 	return value
