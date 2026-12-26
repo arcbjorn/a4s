@@ -163,6 +163,7 @@ ExecStart=/opt/a4s/bin/kube-apiserver --etcd-servers=unix:///run/a4s-kine/kine.s
     --bind-address=$ADDRESS --advertise-address=$ADDRESS --secure-port=$PORT --endpoint-reconciler-type=none \\
     --tls-cert-file=$pki/apiserver.crt --tls-private-key-file=$pki/apiserver.key --client-ca-file=$pki/ca.crt \\
     --kubelet-certificate-authority=$pki/ca.crt --kubelet-client-certificate=$pki/apiserver-client.crt --kubelet-client-key=$pki/apiserver-client.key \\
+    --kubelet-preferred-address-types=InternalIP \\
     --service-account-issuer=https://kubernetes.default.svc.cluster.local --service-account-key-file=$pki/service-account.key \\
     --service-account-signing-key-file=$pki/service-account.key --service-cluster-ip-range=$SERVICE_RANGE \\
     --authorization-mode=RBAC --anonymous-auth=false --profiling=false --encryption-provider-config=$etc/encryption.yaml \\
