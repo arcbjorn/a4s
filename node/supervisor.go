@@ -185,10 +185,17 @@ func (s *Supervisor) reconcileOne(ctx context.Context, entry DesiredAllocation) 
 		return observations, nil
 	}
 
-	if err := s.resume(ctx, entry); errors.Is(err, errWithdrawn) {
+	started, err := s.resume(ctx, entry)
+	if errors.Is(err, errWithdrawn) {
 		return observations, nil
-	} else if err != nil {
+	}
+	if err != nil {
 		return append(observations, s.failure(entry, state, "restart failed: "+err.Error())), nil
+	}
+	if started.Observed["already_running"] == "true" {
+		// The server was restarting it, and this looked in between. It did not crash.
+		s.takeBack(entry.ID, now)
+		return observations, nil
 	}
 	if err := s.Desired.recordRestart(entry.ID); err != nil {
 		return observations, err
@@ -224,13 +231,26 @@ func (s *Supervisor) settleJob(ctx context.Context, entry DesiredAllocation) ([]
 	return []control.Evidence{evidence}, nil
 }
 
-func (s *Supervisor) resume(ctx context.Context, entry DesiredAllocation) error {
+func (s *Supervisor) resume(ctx context.Context, entry DesiredAllocation) (control.Evidence, error) {
 	if s.Resume != nil {
-		_, err := s.Resume(ctx, entry.ID)
-		return err
+		return s.Resume(ctx, entry.ID)
 	}
-	_, err := s.Runtime.Launch(ctx, entry)
-	return err
+	return s.Runtime.Launch(ctx, entry)
+}
+
+// takeBack forgets a restart that was counted and did not take place.
+func (s *Supervisor) takeBack(id string, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry := s.history[id]
+	if entry == nil {
+		return
+	}
+	if entry.count--; entry.count < 1 {
+		delete(s.history, id)
+		return
+	}
+	entry.nextAttempt = now
 }
 
 // observeQueues measures the depth of every queue this node serves.
