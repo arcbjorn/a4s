@@ -13,15 +13,16 @@ import (
 // Flags a serving run needs are checked before the event log is touched.
 func TestServerValidatesFlagsBeforeOpeningTheLog(t *testing.T) {
 	for name, args := range map[string][]string{
-		"no listen":  {"--file", example("web-service.json")},
-		"no keys":    {"--listen", "127.0.0.1:0"},
-		"git mirror": {"--listen", "127.0.0.1:0", "--signing-key", "k", "--node-keys", "d", "--git-remote", "r"},
+		"environment": {"--listen", "127.0.0.1:0", "--signing-key", "k", "--node-keys", "d"},
+		"listen ":     {"--environment", "test", "--file", example("web-service.json")},
+		"signing-key": {"--environment", "test", "--listen", "127.0.0.1:0"},
+		"git-mirror":  {"--environment", "test", "--listen", "127.0.0.1:0", "--signing-key", "k", "--node-keys", "d", "--git-remote", "r"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			log := filepath.Join(t.TempDir(), "events.db")
 			_, _, err := runCLI(t, append([]string{"server", "--event-log", log}, args...)...)
-			if err == nil {
-				t.Fatal("a serving run with missing flags started")
+			if err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("want something about the missing %s, got %v", name, err)
 			}
 			if _, statErr := os.Stat(log); !os.IsNotExist(statErr) {
 				t.Fatalf("the event log was created before the flags were checked (%v)", err)
@@ -94,7 +95,8 @@ func TestServerFailsWhenTheAPICannotBind(t *testing.T) {
 	_, _, err = runCLI(t, "server", "--event-log", filepath.Join(t.TempDir(), "events.db"),
 		"--file", example("web-service.json"), "--listen", "127.0.0.1:0",
 		"--signing-key", signingKey, "--node-keys", nodeKeys,
-		"--operator-keys", operatorKeys, "--api", occupied.Addr().String(), "--log-level", "error")
+		"--operator-keys", operatorKeys, "--api", occupied.Addr().String(), "--log-level", "error",
+		"--environment", "test")
 	if err == nil || !strings.Contains(err.Error(), "operator API") {
 		t.Fatalf("want the API bind failure reported, got %v", err)
 	}
