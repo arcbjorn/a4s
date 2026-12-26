@@ -312,6 +312,8 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   through the gateway is answered. Tailnet hosts answer the tailnet only. A node
   keeps its routes and gives them back to a gateway that restarted. A route no
   goal asks for is removed.
+- Several goals on one host, each with a path of its own, a limit for what a request may
+  send, and the address of the visitor for the workload, behind a trusted proxy too.
 - A password in front of a route. The gateway asks for it, the node opens it from an
   encrypted file, and the check of the route makes sure that nobody gets by without it.
 - Canary weights are computed from measured readiness and hold time, and reach
