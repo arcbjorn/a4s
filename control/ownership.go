@@ -44,7 +44,7 @@ func (g Goal) Equal(other Goal) bool {
 // named after the workload, so two goals naming the same one would take turns
 // undoing each other's work, both of them converging every time. One volume
 // under two workloads would pass from one writer to the other whenever an
-// update let go of it.
+// update let go of it. A job that only reads the volume of another goal claims nothing.
 //
 // The others are every goal that has not been withdrawn, whether or not it can
 // be driven at the moment. A goal is never in conflict with its own earlier
@@ -52,7 +52,7 @@ func (g Goal) Equal(other Goal) bool {
 func CheckOwnership(goal Goal, others []Goal) error {
 	volumes := make(map[string]bool, len(goal.Workload.Volumes))
 	for _, ref := range goal.Workload.Volumes {
-		volumes[ref.Name] = true
+		volumes[ref.Name] = !ref.Shared
 	}
 	for _, other := range others {
 		if other.ID == goal.ID {
@@ -62,7 +62,7 @@ func CheckOwnership(goal Goal, others []Goal) error {
 			return ownedError("workload", goal.Workload.Name, other.ID)
 		}
 		for _, ref := range other.Workload.Volumes {
-			if volumes[ref.Name] {
+			if volumes[ref.Name] && !ref.Shared {
 				return ownedError("volume", ref.Name, other.ID)
 			}
 		}
