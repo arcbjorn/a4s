@@ -1,6 +1,7 @@
 package control
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"sort"
@@ -26,7 +27,10 @@ type PlacementAgent struct{}
 func (PlacementAgent) Descriptor() AgentDescriptor {
 	return AgentDescriptor{
 		ID: "placement-agent", Role: "place and start workload allocations",
-		Capabilities: []ActionKind{ActionPullImage, ActionCreateAllocation, ActionStartAllocation},
+		Capabilities: []ActionKind{
+			ActionPullImage, ActionCreateAllocation, ActionStartAllocation,
+			ActionBeginInit, ActionStartInit,
+		},
 	}
 }
 
@@ -53,6 +57,7 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 	// its whole batch in one domain and be refused by the kernel afterwards.
 	occupancy := DomainOccupancy(world, goal.Workload.Name)
 	placed := 0
+	var waiting error
 	// A queue-backed agent workload is sized by observed demand rather than by a
 	// fixed replica count, bounded by the queue's own worker ceiling.
 	desiredReplicas := desiredReplicas(goal, world)
@@ -100,7 +105,12 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 			if checkFiltered(goal, world, held.Node) != nil {
 				return proposal, held.Node, nil
 			}
-			prepareAndStart(&proposal, goal, world, allocationID, held.Node, held, nil)
+			if err := prepareAndStart(&proposal, goal, world, allocationID, held.Node, held, nil); err != nil {
+				// It waits for one of its steps, which holds up no other copy.
+				proposal.Actions = proposal.Actions[:first]
+				waiting = cmp.Or(waiting, err)
+				continue
+			}
 			if placed++; trimToLimit(&proposal, first) || placed >= MaxReplicasPerProposal {
 				break
 			}
@@ -145,12 +155,18 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 		if checkFiltered(goal, world, node.ID) != nil {
 			return proposal, node.ID, nil
 		}
-		var pullID string
-		if !node.Images[goal.Workload.Image] {
-			pullID = "pull-" + allocationID
+		var pulls []string
+		for index, image := range goal.Workload.images() {
+			if node.Images[image] {
+				continue
+			}
+			pullID := "pull-" + allocationID
+			if index > 0 {
+				pullID = fmt.Sprintf("pull-%d-%s", index, allocationID)
+			}
+			pulls = append(pulls, pullID)
 			proposal.Actions = append(proposal.Actions, Action{
-				ID: pullID, Kind: ActionPullImage, Target: goal.Workload.Image,
-				Node: node.ID, Image: goal.Workload.Image,
+				ID: pullID, Kind: ActionPullImage, Target: image, Node: node.ID, Image: image,
 			})
 		}
 		createID := "create-" + allocationID
@@ -159,15 +175,18 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 			Workload: goal.Workload.Name, Node: node.ID, Image: goal.Workload.Image,
 			Replica: replica, Resources: goal.Workload.Resources,
 			Port: goal.Workload.Port, Launch: goal.Workload.LaunchSpec.action(), Job: job,
+			Group: goal.Workload.carried(), Digest: goal.Workload.Digest(), DependsOn: pulls,
 		}
 		if runtime := goal.Workload.Runtime; runtime != nil {
 			create.Budget = runtime.Budget
 		}
-		if pullID != "" {
-			create.DependsOn = []string{pullID}
-		}
 		proposal.Actions = append(proposal.Actions, create)
-		prepareAndStart(&proposal, goal, world, allocationID, node.ID, nil, []string{createID})
+		if err := prepareAndStart(&proposal, goal, world, allocationID, node.ID, nil, []string{createID}); err != nil {
+			// An earlier copy may still be at a step that this one would repeat.
+			proposal.Actions = proposal.Actions[:first]
+			waiting = cmp.Or(waiting, err)
+			break
+		}
 		if trimToLimit(&proposal, first) {
 			break
 		}
@@ -185,6 +204,9 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 		if placed >= MaxReplicasPerProposal {
 			break
 		}
+	}
+	if placed == 0 {
+		return proposal, "", waiting
 	}
 	return proposal, "", nil
 }
@@ -219,8 +241,12 @@ func unfinished(goal Goal, world World, allocation *Allocation) bool {
 
 // prepareAndStart appends every step between creating an allocation and it
 // serving, leaving out what a held one already has.
+//
+// A workload with init steps gets the next one of those in place of its start, and is
+// started once they are over. An error says what the copy waits for, and then nothing is
+// to be done for it now.
 func prepareAndStart(proposal *Proposal, goal Goal, world World, allocationID, node string,
-	held *Allocation, created []string) {
+	held *Allocation, created []string) error {
 
 	if held == nil {
 		held = &Allocation{}
@@ -251,9 +277,10 @@ func prepareAndStart(proposal *Proposal, goal Goal, world World, allocationID, n
 		attachDeps := slices.Clone(created)
 		if existing == nil {
 			createVolumeID := "create-volume-" + ref.Name
+			made := goal.Workload.newVolume(ref)
 			proposal.Actions = append(proposal.Actions, Action{
 				ID: createVolumeID, Kind: ActionCreateVolume, Target: ref.Name,
-				Workload: goal.Workload.Name, Node: node, Volume: &volume,
+				Workload: goal.Workload.Name, Node: node, Volume: &made,
 			})
 			attachDeps = append(attachDeps, createVolumeID)
 		}
@@ -292,6 +319,16 @@ func prepareAndStart(proposal *Proposal, goal Goal, world World, allocationID, n
 		})
 		startDeps = append(startDeps, attachID)
 	}
+	steps, err := nextInit(goal, world, allocationID, node, held, startDeps)
+	if err != nil {
+		return err
+	}
+	if len(steps) > 0 {
+		proposal.Actions = append(proposal.Actions, steps...)
+		proposal.ExpectedEvidence = append(proposal.ExpectedEvidence,
+			Check{Kind: CheckInitStep, Target: allocationID, Want: "true"})
+		return nil
+	}
 	proposal.Actions = append(proposal.Actions, Action{
 		ID: "start-" + allocationID, Kind: ActionStartAllocation,
 		Target: allocationID, Workload: goal.Workload.Name, Node: node,
@@ -301,6 +338,7 @@ func prepareAndStart(proposal *Proposal, goal Goal, world World, allocationID, n
 	// reach its provider with budget remaining, and a job only has to have run.
 	proposal.ExpectedEvidence = append(proposal.ExpectedEvidence,
 		Check{Kind: startCheck(goal), Target: allocationID, Want: "true"})
+	return nil
 }
 
 func selectNode(goal Goal, world World, reserved map[string]Resources,
