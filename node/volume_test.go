@@ -258,3 +258,61 @@ func TestAttachRequiresExistingVolume(t *testing.T) {
 		t.Fatalf("attached a nonexistent volume: %v", err)
 	}
 }
+
+// A job reads what a database holds. The database keeps it, whether it is up or not.
+func TestSharedVolumeStaysWithItsHolder(t *testing.T) {
+	volumes, _, _ := volumeFixture(t)
+	ctx := context.Background()
+	read := volumeAction(control.ActionAttachVolume, "backup-0", "app-data")
+	read.Volume.ReadOnly, read.Volume.Shared = true, true
+	if _, err := volumes.Execute(ctx, read); err == nil {
+		t.Fatal("a volume that is not on this node was mounted")
+	}
+	if _, err := volumes.Execute(ctx, createAction("app-data")); err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []string{"", "app-0"} {
+		if owner != "" {
+			if _, err := volumes.Execute(ctx, volumeAction(control.ActionAttachVolume, owner, "app-data")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, before, _ := volumes.Owner("app-data")
+		evidence, err := volumes.Execute(ctx, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := control.AdmitActionEvidence(read, evidence); err != nil {
+			t.Error(err)
+		}
+		if got, after, _ := volumes.Owner("app-data"); got != owner || after != before {
+			t.Errorf("held by %q in generation %d, and before by %q in %d", got, after, owner, before)
+		}
+	}
+	// Whatever the reference says about writing.
+	read.Volume.ReadOnly = false
+	mounts := volumes.Mounts("backup-0", []control.VolumeRef{*read.Volume})
+	if len(mounts) != 1 || !mounts[0].ReadOnly || !mounts[0].Shared {
+		t.Fatalf("mounted as %+v", mounts)
+	}
+	if _, err := volumes.Execute(ctx, volumeAction(control.ActionDetachVolume, "backup-0", "app-data")); err == nil {
+		t.Fatal("a reader took the volume from its holder")
+	}
+}
+
+func TestGoalChoosesTheUserUnlessTheHostDoes(t *testing.T) {
+	for _, test := range []struct{ host, goal, want string }{
+		{"", "", ""}, {"", "999", "999"}, {"1000:1000", "0", "1000:1000"},
+	} {
+		backend := &fakeBackend{}
+		runtime := NewContainerRuntime(backend)
+		runtime.Sandbox.User = test.host
+		createAndStart(t, runtime, control.Action{
+			Kind: control.ActionCreateAllocation, Target: "app-0", Workload: "app", Image: testImage,
+			Resources: control.Resources{CPUMillis: 100, MemoryMB: 128}, Launch: &control.LaunchSpec{User: test.goal},
+		})
+		if backend.created.User != test.want {
+			t.Errorf("the host says %q and the goal %q: it runs as %q", test.host, test.goal, backend.created.User)
+		}
+	}
+}
