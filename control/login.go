@@ -14,7 +14,9 @@ type RouteLogin struct {
 	// encrypted file, or a secret that was sealed for the node with the gateway.
 	Secret  string `json:"secret"`
 	Version string `json:"version"`
-	Key     string `json:"key,omitempty"`
+	// From names an encrypted file beside the goal instead of the version.
+	From string `json:"from,omitempty"`
+	Key  string `json:"key,omitempty"`
 	// Except lists paths that everybody may ask for, such as one that a program calls
 	// with a token of its own. A * at the end stands for whatever follows.
 	Except []string `json:"except,omitempty"`
