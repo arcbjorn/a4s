@@ -21,6 +21,9 @@ import (
 const (
 	probeAnswerLimit = 30 * time.Second
 	quickAnswerLimit = 2 * time.Minute
+	// restartAnswerLimit covers a stop that takes all the time a goal may give it, and
+	// the start after that.
+	restartAnswerLimit = 4 * time.Minute
 	// bulkAnswerLimit covers work whose duration depends on how much data there
 	// is to move. It outlasts the node's own limit on a database backup, so the
 	// node's account of a slow one arrives instead of a closed session.
@@ -37,6 +40,8 @@ func answerLimit(kind control.ActionKind) time.Duration {
 	switch kind {
 	case control.ActionProbeReadiness, control.ActionLookupImage:
 		return probeAnswerLimit
+	case control.ActionRestartAllocation:
+		return restartAnswerLimit
 	case control.ActionPullImage, control.ActionCollectImages,
 		control.ActionSnapshotVolume, control.ActionRestoreSnapshot,
 		control.ActionBackupSnapshot, control.ActionVerifyBackup,
@@ -212,7 +217,7 @@ func (c *NodeConnection) Issue(ctx context.Context, action control.Action,
 	if !c.concurrent {
 		var err error
 		if action, err = forOldNode(c.NodeID, action); err != nil {
-			return DispatchResponse{}, err
+			return DispatchResponse{}, &control.NotSent{Reason: err}
 		}
 	}
 	limit := c.limits(action.Kind)
@@ -225,16 +230,16 @@ func (c *NodeConnection) Issue(ctx context.Context, action control.Action,
 		case c.turn <- struct{}{}:
 			defer func() { <-c.turn }()
 		case <-patience.C:
-			return DispatchResponse{}, fmt.Errorf("node %q is busy with another action, so %s was not sent", c.NodeID, action.Kind)
+			return DispatchResponse{}, &control.NotSent{Reason: fmt.Errorf("node %q is busy with another action, so %s was not sent", c.NodeID, action.Kind)}
 		case <-c.ended:
-			return DispatchResponse{}, c.endedError()
+			return DispatchResponse{}, &control.NotSent{Reason: c.endedError()}
 		case <-ctx.Done():
-			return DispatchResponse{}, fmt.Errorf("gave %s up before it was sent: %w", action.Kind, context.Cause(ctx))
+			return DispatchResponse{}, &control.NotSent{Reason: fmt.Errorf("gave %s up before it was sent: %w", action.Kind, context.Cause(ctx))}
 		}
 	}
 	select {
 	case <-c.ended:
-		return DispatchResponse{}, c.endedError()
+		return DispatchResponse{}, &control.NotSent{Reason: c.endedError()}
 	default:
 	}
 
