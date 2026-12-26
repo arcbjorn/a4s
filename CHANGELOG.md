@@ -6,6 +6,17 @@ stable version and no compatibility guarantee, so everything below is under
 
 ## Unreleased
 
+### Goals and Kubernetes objects
+
+- `a4s convert` makes goals from Kubernetes objects and objects from goals, in both directions
+  and more than once: each side keeps the original of the other, and a change is put back into it. See
+  [goals and Kubernetes objects](docs/kubernetes.md) and
+  [ADR 0007](docs/decisions/0007-convert-goals-and-kubernetes-objects.md), which supersedes 0003.
+- It is a program of its own, `a4s-convert`, and part of every release. Nothing of Kubernetes is
+  linked into `a4s`.
+- A goal can have `kubernetes`, with the objects it was made from. Nothing is decided by it.
+  Older builds do not read such a goal, see [upgrading](docs/upgrading.md).
+
 ### Limits of containers
 
 - A process may raise its open files to 524288. It was held at 1024, which stops a database with
