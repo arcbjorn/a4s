@@ -1037,6 +1037,8 @@ login of the rest of a host, with a real Caddy and without containers.
 | `/echo/deep?x=1`, `/echoes`, `/echo/%2e%2e/` | The first went to the new goal, the other two to the page |
 | `max_body_kb` of 10, with 10240 and with 10241 bytes | 200 and 413 |
 | A visitor with an `X-Real-IP` and an `X-Forwarded-For` of their own | The workload was told the real address |
+| `a4s remove` for the second goal | Its route and its copy were gone after 4 seconds, and the page answered 48 of 48 requests meanwhile |
+| The log of the gateway afterwards | A line for each request with the real address. None of the node's own checks, and a cookie and a password only masked |
 
 ### A password in front of a public page
 
