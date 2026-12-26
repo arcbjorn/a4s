@@ -2,6 +2,7 @@ package control
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 	"sync"
 	"time"
@@ -31,6 +32,8 @@ type Lease struct {
 type LeaseManager struct {
 	mu     sync.Mutex
 	leases map[string]Lease
+	// claims is the room that authorized plans are going to take, see reserve.
+	claims map[claimKey]claim
 	ttl    time.Duration
 	now    func() time.Time
 	// issued numbers leases, so two acquired at the same clock reading still
@@ -130,6 +133,66 @@ func (m *LeaseManager) Release(leaseID string) {
 			delete(m.leases, target)
 		}
 	}
+	maps.DeleteFunc(m.claims, func(key claimKey, _ claim) bool { return key.lease == leaseID })
+}
+
+// claimKey names a copy that a plan is going to make.
+type claimKey struct{ lease, target string }
+
+// claim is the room it is going to take.
+type claim struct {
+	goal, node string
+	resources  Resources
+	budget     Budget
+}
+
+// reserve keeps the room for every copy that a plan makes until it is made, or until the
+// lease is released.
+//
+// A copy takes its room when it is recorded, and before that its image is pulled, during
+// which other goals decide. One of them would find the room that a service has just given
+// up for its own next version, and take it.
+func (m *LeaseManager) reserve(leaseID, goalID string, actions []Action) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.claims == nil {
+		m.claims = make(map[claimKey]claim)
+	}
+	for _, action := range actions {
+		if action.Kind == ActionCreateAllocation {
+			m.claims[claimKey{leaseID, action.Target}] = claim{
+				goal: goalID, node: action.Node, resources: action.Resources, budget: action.Budget,
+			}
+		}
+	}
+}
+
+// taken drops the claim for a copy that is made, because the world counts it now.
+func (m *LeaseManager) taken(leaseID, target string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.claims, claimKey{leaseID, target})
+}
+
+// reserved adds to a world what the plans of other goals are going to take. The world is
+// the caller's own.
+func (m *LeaseManager) reserved(goalID string, world *World) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, held := range m.claims {
+		if held.goal == goalID {
+			continue
+		}
+		world.promised.Allocations++
+		world.promised.Resources = world.promised.Resources.Add(held.resources)
+		world.promised.Budget = world.promised.Budget.Add(held.budget)
+		if node := world.Nodes[held.node]; node != nil {
+			node.Used, node.BudgetUsed = node.Used.Add(held.resources), node.BudgetUsed.Add(held.budget)
+		}
+	}
 }
 
 // Holder reports the live lease on a target, if any.
@@ -158,7 +221,7 @@ func LeaseTargets(proposal Proposal) []string {
 	for _, action := range proposal.Actions {
 		switch action.Kind {
 		case ActionCreateAllocation, ActionStartAllocation,
-			ActionStopAllocation, ActionDeleteAllocation, ActionBeginInit, ActionStartInit,
+			ActionStopAllocation, ActionDeleteAllocation, ActionRestartAllocation, ActionBeginInit, ActionStartInit,
 			ActionPublishRoute, ActionRemoveRoute,
 			ActionAbandonAllocation, ActionReclaimAllocation, ActionRemoveAbandoned:
 		default:
