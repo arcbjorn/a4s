@@ -167,6 +167,17 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 		if snapshot.Exposure == "tailnet" {
 			match["remote_ip"] = map[string]any{"ranges": tailnetSources}
 		}
+		if snapshot.HSTS != nil && snapshot.HSTS.MaxAge != nil {
+			// Ahead of the others and not the end of them, so it is on what they answer.
+			// Deferred, because it takes the place of what the workload says.
+			routes[snapshot.Port] = append(routes[snapshot.Port], map[string]any{
+				"match": []map[string]any{match},
+				"handle": []map[string]any{{"handler": "headers", "response": map[string]any{
+					"set":      map[string]any{"Strict-Transport-Security": []string{snapshot.HSTS.Header()}},
+					"deferred": true,
+				}}},
+			})
+		}
 		routes[snapshot.Port] = append(routes[snapshot.Port], blocked(match, snapshot.Block)...)
 		routes[snapshot.Port] = append(routes[snapshot.Port], map[string]any{
 			"match":  []map[string]any{match},
