@@ -360,6 +360,18 @@ the two entries `username` and `password`, and lies in `--secret-dir` as
 `sha256-<64 digits>.enc`. The file is read on every pull, so a new version needs
 no restart. A host that is not in the file is pulled from anonymously.
 
+## Images that are on the node already
+
+A node asks a registry only for an image that it does not have. A new copy of a service
+starts from the one that is there, also while the registry is away, no longer has it, or
+refuses the login. To bring an image without a registry, put it in containerd's namespace
+`a4s` under the name that the goal uses, with its digest:
+
+```bash
+ctr -n a4s images import --platform linux/amd64 app.tar
+ctr -n a4s images ls -q | grep app      # ghcr.io/team/app@sha256:...
+```
+
 ## Logs
 
 One file per allocation in `--log-dir`. At `--log-max-bytes` (10 MiB) it is copied
