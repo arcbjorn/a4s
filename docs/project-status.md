@@ -1039,6 +1039,9 @@ login of the rest of a host, with a real Caddy and without containers.
 | A visitor with an `X-Real-IP` and an `X-Forwarded-For` of their own | The workload was told the real address |
 | `a4s remove` for the second goal | Its route and its copy were gone after 4 seconds, and the page answered 48 of 48 requests meanwhile |
 | The log of the gateway afterwards | A line for each request with the real address. None of the node's own checks, and a cookie and a password only masked |
+| A Next.js application with 12 secrets as environment variables, beside the original on Kubernetes | The same answers on 25 paths. No secret in the event log, the journal or containerd's store |
+| The same image printing a page with its Chromium | 5 seconds, within 232 MB, with seccomp on and no capabilities |
+| Its image, of which the registry has only the index left | Started, because the layers had been imported on the node. A node asks the registry before every new copy even so |
 
 ### A password in front of a public page
 
