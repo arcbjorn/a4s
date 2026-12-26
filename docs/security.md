@@ -362,6 +362,17 @@ the repository, and policy, grants, approvals and the ceiling of the node decide
 On the way to Kubernetes, whatever keeps somebody out is never left out quietly: a route with a
 login or with blocked requests is refused, and one for the tailnet becomes no Ingress.
 
+### The Kubernetes API in front
+
+The [add-on](kubernetes-api.md) is a second way for goals to arrive, with an operator key of its own that can be
+revoked by itself. The kernel judges these goals like all others. What changes is who asks: everybody whom that
+API lets write a workload. Its admins are operators of a4s in effect, within the grants of the workload
+policy, and grants for `*` leave nothing for that policy to decide. They cannot sign approvals.
+
+`a4s-kube` sees the values of Secrets, encrypts them for the node, and keeps a digest of each to know when one
+has changed. It answers the API for logs, on loopback, and only a client with a certificate of that API. It
+runs no commands in containers and has no way to.
+
 ## Approval security
 
 An approval is a separate control object because the entity requesting an
