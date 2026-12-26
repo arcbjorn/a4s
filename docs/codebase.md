@@ -60,6 +60,7 @@ containerd, networking implementations, model SDKs, and transport libraries.
 | `schedule.go` | Schedules and cron parsing |
 | `job.go` | Runs of scheduled workloads: when one is due, what it needs, how it ended |
 | `route.go` | What a gateway is given for a route, and whether the route is served |
+| `route_names.go` | The names of a route: which ones are allowed, who has them, and when a new one needs an approval |
 | `route_path.go` | Routes that begin at a path, and what goals on one host have to agree on |
 | `standing.go` | Checking the rest of a plan again before each step |
 | `canary.go` | Canary steps, what a hold keeps back, and endpoint traffic weights |
