@@ -82,7 +82,7 @@ func (r *gitRig) rollsOut(from *registry) {
 	for range 5 {
 		r.passes(from, "")
 		if goal, held := r.Goals()[0], r.World().Allocations["web-0"]; len(r.World().Allocations) == 1 &&
-			held != nil && held.Image == goal.Workload.Image {
+			held != nil && held.Image == goal.RunsImage() {
 			return
 		}
 	}
@@ -354,5 +354,98 @@ func TestFileStandsAfterAnUpdate(t *testing.T) {
 	}
 	if got := drivenImage(r.Server); got != newerImage {
 		t.Fatalf("driving %s", got)
+	}
+}
+
+// inContainers turns a goal into the long form, with a step before it and a helper beside it.
+func inContainers(goal control.Goal) control.Goal {
+	w, uid := goal.Workload, 1000
+	user := &control.ContainerUser{UID: &uid, GID: &uid}
+	one := func(name string) control.WorkloadContainer {
+		return control.WorkloadContainer{Name: name, Image: w.Image, User: user, Requests: control.Resources{CPUMillis: 50, MemoryMB: 32}}
+	}
+	first := one("main")
+	first.Ports = []control.ContainerPort{{Name: "http", Port: w.Port}}
+	goal.Workload.Image, goal.Workload.Port, goal.Workload.Resources = "", 0, control.Resources{}
+	goal.Workload.Containers = []control.WorkloadContainer{first, one("helper")}
+	return goal
+}
+
+func imagesOf(goal control.Goal) string {
+	images := map[string]bool{}
+	for _, container := range goal.Workload.Containers {
+		images[container.Image] = true
+	}
+	for _, step := range goal.Workload.Init {
+		images[step.Image] = true
+	}
+	return fmt.Sprint(len(images), " ", goal.RunsImage())
+}
+
+// A workload with containers follows a registry like any other, with all of them at once.
+func TestContainersFollowARegistryTogether(t *testing.T) {
+	r := newGitRig(t)
+	from := &registry{has: map[string]string{"web": newerImage}, tag: "latest"}
+	r.commit(inContainers(following()))
+	r.pass()
+	r.passes(from, ImageUpdated)
+	r.commit(inContainers(following()))
+	r.rollsOut(from)
+	if got := imagesOf(r.Goals()[0]); got != "1 "+newerImage {
+		t.Fatalf("driving %s", got)
+	}
+	r.passes(from, ImageKept)
+	r.broken[otherImage] = true
+	from.has["web"] = otherImage
+	r.passes(from, ImageUpdated)
+	r.passes(from, "")
+	r.passes(from, ImageUndone)
+	r.restart()
+	r.commit(inContainers(following()))
+	if got := imagesOf(r.Goals()[0]); got != "1 "+newerImage {
+		t.Fatalf("after going back it drives %s", got)
+	}
+	r.passes(from, "")
+	r.runs(newerImage)
+}
+
+// An image that may change the data has no trial, and stays even if it does not serve.
+func TestImageWithDataHasNoWayBack(t *testing.T) {
+	r := newGitRig(t)
+	r.grants = &control.WorkloadPolicy{Grants: []control.WorkloadGrant{{Goal: "web-public", Workload: "web", ReplaceStateful: true}}}
+	r.restart()
+	keeps := func() control.Goal {
+		goal := inContainers(following())
+		goal.Update = &control.ImageUpdate{Tag: "latest", WithData: true}
+		goal.Workload.Stateful = true
+		goal.Workload.Volumes = []control.VolumeRef{{Name: "web-data"}}
+		goal.Workload.Containers[0].Mounts = []control.ContainerMount{{Volume: "web-data", Path: "/data"}}
+		return goal
+	}
+	from := &registry{has: map[string]string{"web": testImage}, tag: "latest"}
+	r.commit(keeps())
+	for range 3 {
+		r.passes(from, "")
+	}
+	r.broken[newerImage] = true
+	from.has["web"] = newerImage
+	r.passes(from, ImageUpdated)
+	if last := r.lastOf(control.EventGoalSubmitted); !strings.Contains(last.Message, "for good because it may change the data") {
+		t.Fatalf("recorded %q", last.Message)
+	}
+	for range 5 {
+		r.passes(from, "")
+	}
+	if goal := r.Goals()[0]; goal.OnTrial() || goal.RunsImage() != newerImage {
+		t.Fatalf("it went back to the old image over the new data: %+v", goal.Updated)
+	}
+	r.commit(keeps())
+	from.has["web"] = otherImage
+	r.passes(from, ImageUpdated)
+	for range 3 {
+		r.passes(from, "")
+	}
+	if held := r.World().Allocations["web-0"]; held == nil || held.Image != otherImage {
+		t.Fatalf("a newer image did not repair it: %s", r.copies())
 	}
 }
