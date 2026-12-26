@@ -199,6 +199,14 @@ func (v *Volumes) attach(action control.Action) (control.Evidence, error) {
 	if !ok {
 		return control.Evidence{}, fmt.Errorf("volume %q does not exist on this node", name)
 	}
+	if action.Volume.Shared {
+		// It is mounted for reading and stays with whoever holds it.
+		observed := map[string]string{
+			"allocation": action.Target, "path": record.Path, "mount_path": action.Volume.MountPath,
+		}
+		control.ObserveVolume(observed, *action.Volume)
+		return volumeEvidence(control.EvidenceVolumeAttached, name, observed), nil
+	}
 	// The node's own single-writer check. The kernel enforces this too, but a
 	// node that trusted the controller alone would hand a volume to a second
 	// writer whenever the controller's view was stale.
@@ -334,11 +342,11 @@ func (v *Volumes) Mounts(allocation string, refs []control.VolumeRef) []VolumeMo
 	mounts := make([]VolumeMountSpec, 0, len(refs))
 	for _, ref := range refs {
 		record, ok := v.volumes[ref.Name]
-		if !ok || record.Owner != allocation {
+		if !ok || record.Owner != allocation && !ref.Shared {
 			continue
 		}
 		mounts = append(mounts, VolumeMountSpec{
-			Source: record.Path, Destination: ref.MountPath, ReadOnly: ref.ReadOnly,
+			Source: record.Path, Destination: ref.MountPath, ReadOnly: ref.ReadOnly || ref.Shared, Shared: ref.Shared,
 		})
 	}
 	return mounts
