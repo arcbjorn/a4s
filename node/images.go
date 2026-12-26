@@ -104,23 +104,30 @@ func (r *RegistryImages) Lookup(ctx context.Context, image string, update contro
 // checkRunnable fetches the manifest a machine would run, through the index if there is
 // one, and checks that it lists something to run.
 func checkRunnable(ctx context.Context, fetcher remotes.Fetcher, root ocispec.Descriptor, machine platforms.MatchComparer) error {
+	_, err := runnableManifest(ctx, fetcher, root, machine)
+	return err
+}
+
+// runnableManifest is the manifest that checkRunnable has looked at.
+func runnableManifest(ctx context.Context, fetcher remotes.Fetcher, root ocispec.Descriptor, machine platforms.MatchComparer) (ocispec.Manifest, error) {
+	var manifest ocispec.Manifest
 	if !images.IsIndexType(root.MediaType) && !images.IsManifestType(root.MediaType) {
-		return fmt.Errorf("%q is not an image", root.MediaType)
+		return manifest, fmt.Errorf("%q is not an image", root.MediaType)
 	}
 	raw, err := fetchManifest(ctx, fetcher, root)
 	if err != nil {
-		return err
+		return manifest, err
 	}
 	if images.IsIndexType(root.MediaType) {
 		var index ocispec.Index
 		if err := json.Unmarshal(raw, &index); err != nil {
-			return fmt.Errorf("decode the image index: %w", err)
+			return manifest, fmt.Errorf("decode the image index: %w", err)
 		}
 		fitting := slices.DeleteFunc(index.Manifests, func(entry ocispec.Descriptor) bool {
 			return entry.Platform == nil || !machine.Match(*entry.Platform) || !images.IsManifestType(entry.MediaType)
 		})
 		if len(fitting) == 0 {
-			return errors.New("it has no image for this kind of machine")
+			return manifest, errors.New("it has no image for this kind of machine")
 		}
 		best := slices.MinFunc(fitting, func(a, b ocispec.Descriptor) int {
 			switch {
@@ -132,17 +139,16 @@ func checkRunnable(ctx context.Context, fetcher remotes.Fetcher, root ocispec.De
 			return 0
 		})
 		if raw, err = fetchManifest(ctx, fetcher, best); err != nil {
-			return fmt.Errorf("the part for this kind of machine: %w", err)
+			return manifest, fmt.Errorf("the part for this kind of machine: %w", err)
 		}
 	}
-	var manifest ocispec.Manifest
 	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return fmt.Errorf("decode the image manifest: %w", err)
+		return manifest, fmt.Errorf("decode the image manifest: %w", err)
 	}
 	if manifest.Config.Digest == "" || len(manifest.Layers) == 0 {
-		return errors.New("its manifest lists nothing to run")
+		return manifest, errors.New("its manifest lists nothing to run")
 	}
-	return nil
+	return manifest, nil
 }
 
 // fetchManifest reads a small document of a registry and checks that it is the one asked
