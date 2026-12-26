@@ -27,12 +27,12 @@ the data plane: containerd, runc, CNI plugins, nftables, Caddy and the file syst
 - Moving data from node to node without a shared backup store.
 - IPv6 inside the network of the containers.
 - Automatic failover of the controller, once recovering a single one is routine.
-- Answering `kubectl` for the kinds that [`a4s convert`](kubernetes.md) knows, from a program outside of
-  the server, see [ADR 0007](decisions/0007-convert-goals-and-kubernetes-objects.md).
+- Operators behind the [Kubernetes API](kubernetes-api.md), which means pods that somebody else asks for and
+  tokens in containers, see [ADR 0008](decisions/0008-original-kubernetes-api-in-front.md).
 
 ## What a4s will not become
 
-- A Kubernetes distribution, or compatible with its API.
+- A Kubernetes distribution. The API can be put in front, and a4s stays behind it.
 - A replacement for container runtimes, file systems, VPNs or TLS libraries.
 - A way to run any command on a host.
 - Something that needs a language model to start, converge or recover.
