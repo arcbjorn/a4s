@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -43,6 +44,26 @@ type Submitter interface {
 	AddSecretFile([]byte) (string, error)
 }
 
+// Historian is a submitter that remembers which commit it was given goals from, across
+// restarts. With one, the repository may only move forward.
+//
+// A branch that is pushed over, or a mirror that is pointed at an older copy, would bring
+// back goals that were changed since, with images that were given up for a reason. Every
+// file in it is a valid goal, so nothing else would notice.
+type Historian interface {
+	AppliedCommit() string
+	// AcceptsCommit reports whether an operator agreed to a commit that does not follow.
+	AcceptsCommit(commit string) bool
+	RecordCommit(commit string) error
+}
+
+// Holder is a submitter that does not end every goal whose file is gone. Held returns
+// those that wait for somebody to say so.
+type Holder interface{ Held() []string }
+
+// ErrMovedBack says that the repository does not go on from where it was.
+var ErrMovedBack = errors.New("the repository does not go on from the commit that was applied last")
+
 // Repository is a git-backed source of goal documents.
 type Repository struct {
 	// Source is the underlying mirror and blob reader.
@@ -57,6 +78,8 @@ type Repository struct {
 
 	// applied is the last commit whose goals were submitted successfully.
 	applied string
+	// waiting are the goals that were held then, and present every goal that it had.
+	waiting, present []string
 }
 
 // Result reports what one sync did.
@@ -69,6 +92,8 @@ type Result struct {
 	Goals []string
 	// Leaving names the goals whose file is gone and that are being taken away.
 	Leaving []string
+	// Held names the goals whose file is gone and that go on until that is approved.
+	Held []string
 	// Changed is false when the ref had not moved since the last sync.
 	Changed bool
 	// Rejected maps a file path to why its goal was refused. A bad file does not
@@ -100,7 +125,11 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 		return Result{}, err
 	}
 	if commit == r.applied {
-		return Result{Commit: commit, Changed: false}, nil
+		return r.askHeld(commit)
+	}
+
+	if err := r.checkForward(ctx, commit); err != nil {
+		return Result{Commit: commit}, err
 	}
 
 	files, err := r.Source.ListFiles(ctx, commit, r.Path)
@@ -132,13 +161,13 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 		}
 	}
 	for _, file := range files {
-		if !isGoalDocument(file) {
+		if !IsGoalDocument(file) {
 			continue
 		}
 		raw, err := r.Source.ReadFile(ctx, commit, file)
 		var goal control.Goal
 		if err == nil {
-			goal, err = decodeGoal(raw)
+			goal, err = DecodeGoal(raw)
 		}
 		if err != nil {
 			result.reject(file, err.Error())
@@ -178,6 +207,9 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 			result.reject(cmp.Or(r.Path, "."), err.Error())
 			return result, err
 		}
+		if holder, ok := r.Submitter.(Holder); ok {
+			result.Held = holder.Held()
+		}
 	}
 
 	if len(result.Goals) == 0 && len(result.Rejected) > 0 {
@@ -190,7 +222,54 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 	if len(result.Leaving) == 0 || len(result.Rejected) == 0 {
 		r.applied = commit
 	}
+	r.waiting, r.present = result.Held, present
+	if historian, ok := r.Submitter.(Historian); ok {
+		if err := historian.RecordCommit(commit); err != nil {
+			return result, fmt.Errorf("remember commit %s: %w", shortCommit(commit), err)
+		}
+	}
 	return result, nil
+}
+
+// askHeld looks again at the goals that are held for an approval, after a commit that was
+// applied before. Nothing else of that commit is submitted again: what an operator has
+// changed or withdrawn since then stays so until the next one.
+func (r *Repository) askHeld(commit string) (Result, error) {
+	result := Result{Commit: commit}
+	holder, ok := r.Submitter.(Holder)
+	if !ok || len(r.waiting) == 0 {
+		return result, nil
+	}
+	var err error
+	if result.Leaving, err = r.Submitter.Keep(r.present); err != nil {
+		return result, err
+	}
+	result.Held = holder.Held()
+	r.waiting = result.Held
+	return result, nil
+}
+
+// checkForward refuses a commit that does not have the one before it among its ancestors.
+func (r *Repository) checkForward(ctx context.Context, commit string) error {
+	historian, ok := r.Submitter.(Historian)
+	if !ok {
+		return nil
+	}
+	last := historian.AppliedCommit()
+	if last == "" || last == commit || historian.AcceptsCommit(commit) {
+		return nil
+	}
+	runner := new(gitcmd.Runner)
+	// It fails as well where the last commit is not there any more, which is what a
+	// rewritten history looks like in a new mirror.
+	if _, err := runner.Run(ctx, r.Source.Dir, "merge-base", "--is-ancestor", last, commit); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("%w: %s does not follow %s; nothing of it is applied until an operator agrees with a4s accept-commit --commit %s",
+			ErrMovedBack, shortCommit(commit), shortCommit(last), commit)
+	}
+	return nil
 }
 
 // Applied reports the last commit whose goals were submitted.
@@ -237,10 +316,10 @@ func (result *Result) reject(file, reason string) {
 	result.Rejected[file] = reason
 }
 
-// isGoalDocument reports whether a path looks like a goal file. Anything else in
+// IsGoalDocument reports whether a path looks like a goal file. Anything else in
 // the directory — a README, a CI config — is ignored rather than rejected, so a
 // repository can hold more than goals.
-func isGoalDocument(file string) bool {
+func IsGoalDocument(file string) bool {
 	return strings.EqualFold(path.Ext(file), ".json") && !isSecretFile(file)
 }
 
@@ -260,12 +339,12 @@ func (r *Repository) readExactly(ctx context.Context, commit, file string) ([]by
 	return content.Bytes(), err
 }
 
-// decodeGoal strictly decodes one goal document.
+// DecodeGoal strictly decodes one goal document.
 //
 // Unknown fields are refused: a goal written against a newer schema may mean
 // something this build would silently ignore, and silently ignoring part of a
 // deployment request is worse than refusing it.
-func decodeGoal(raw []byte) (control.Goal, error) {
+func DecodeGoal(raw []byte) (control.Goal, error) {
 	decoder := json.NewDecoder(strings.NewReader(string(raw)))
 	decoder.DisallowUnknownFields()
 	var goal control.Goal
