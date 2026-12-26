@@ -68,6 +68,8 @@ var ErrMovedBack = errors.New("the repository does not go on from the commit tha
 type Repository struct {
 	// Source is the underlying mirror and blob reader.
 	Source *gitcmd.Source
+	// Git runs git with the identity that the remote knows.
+	Git *gitcmd.Runner
 	// Path is the directory inside the repository holding goal documents. Empty
 	// means the repository root.
 	Path string
@@ -102,9 +104,10 @@ type Result struct {
 	Rejected map[string]string
 }
 
-// NewRepository builds an adapter over a prepared git source.
-func NewRepository(source *gitcmd.Source, dir string, submitter Submitter) *Repository {
-	return &Repository{Source: source, Path: dir, Submitter: submitter, Now: time.Now}
+// NewRepository builds an adapter over a prepared git source. The runner is the one that
+// the source was made with.
+func NewRepository(git *gitcmd.Runner, source *gitcmd.Source, dir string, submitter Submitter) *Repository {
+	return &Repository{Git: git, Source: source, Path: dir, Submitter: submitter, Now: time.Now}
 }
 
 // Sync fetches the tracked ref and submits every goal it finds.
@@ -259,10 +262,21 @@ func (r *Repository) checkForward(ctx context.Context, commit string) error {
 	if last == "" || last == commit || historian.AcceptsCommit(commit) {
 		return nil
 	}
-	runner := new(gitcmd.Runner)
+	// The mirror is fetched without history, so what a commit goes on from is not there.
+	// All of it is fetched before a new commit is judged, and only then: asking whether
+	// there is one stays as cheap as it was.
+	shallow, err := r.Git.Run(ctx, r.Source.Dir, "rev-parse", "--is-shallow-repository")
+	if err != nil {
+		return fmt.Errorf("look at the history of the repository: %w", err)
+	}
+	if strings.TrimSpace(shallow.Stdout) == "true" {
+		if _, err := r.Git.Run(ctx, r.Source.Dir, "fetch", "--quiet", "--no-tags", "--unshallow", r.Source.Remote, commit); err != nil {
+			return fmt.Errorf("fetch the history of the repository: %w", err)
+		}
+	}
 	// It fails as well where the last commit is not there any more, which is what a
 	// rewritten history looks like in a new mirror.
-	if _, err := runner.Run(ctx, r.Source.Dir, "merge-base", "--is-ancestor", last, commit); err != nil {
+	if _, err := r.Git.Run(ctx, r.Source.Dir, "merge-base", "--is-ancestor", last, commit); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
