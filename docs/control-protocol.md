@@ -85,6 +85,7 @@ submits the file goal on first use and when that goal changes. With
 | `tag` | Follow this tag to whatever image it points at, such as `latest` |
 | `versions` | Follow the highest release among the tags like `v1.4.2` or `1.4.2`: `"*"` for all, `"1"` for 1.x.y, `"1.4"` for 1.4.x. A tag with anything after the numbers is none. It never goes back to a lower one |
 | `trial` | How long a new image has to get any further, and then to serve, before it is kept. Between `1m` and `24h`, `10m` unless set |
+| `with_data` | `true` for a workload that keeps data. Then there is no trial and **no way back**, see below |
 
 A goal names one of `tag` and `versions`. `image` stays required and names a digest: it is what
 runs until the registry has something else, and the repository it names is the only one that
@@ -95,8 +96,17 @@ named, the one before a trial, and the images that failed. A submitted goal with
 refused. Every image that runs is a digest in history, as without `update`, and the kernel
 authorizes each step to it.
 
-Refused with `update`: a workload with durable data, since an older version may not read what a
-newer one has written; a schedule, since nothing shows whether the image works until the next
+A workload with `containers` follows its registry with all of them at once, its init steps
+included, and they all have to run the same image.
+
+**A workload that keeps data** needs `with_data`. The new image may change the data, and an
+older one could not read it any more. So the new image replaces the old one for good, once the
+goal is met with that. If it does not work, the app is down until the registry has a newer one
+or somebody changes the goal. Put a copy of the data before it with an
+[init step](#init-steps) that runs `per_change`, and let the workload policy grant
+`replace_stateful`, or every update waits for a `destroy-stateful` approval.
+
+Refused with `update`: a workload with durable data that does not say so; several images; a schedule, since nothing shows whether the image works until the next
 run; an agent, since it would be taken from its task; an attestation, since that names one
 digest; and any goal on a server with `--require-signed-images`.
 
@@ -361,9 +371,12 @@ node's own program at the last moment, as in the short form, and are in nothing 
 stores.
 
 **Refused by name, because nothing carries them out yet:** `startup`, `live`,
-`pre_stop_seconds`, `ready.period_seconds`, `dns`, `schedule` and `runtime` together with
-`containers`, and a step for every change in a workload with several replicas. A probe that
+`pre_stop_seconds`, `ready.period_seconds`, `dns` and `runtime` together with `containers`, and
+a step for every change in a workload with several replicas. A probe that
 runs a command is refused for good. The table is in `control/support.go`.
+
+A `schedule` goes with exactly one container, without init steps and without `ready`: a job is
+judged by how it ends. That is the way to give a job a directory of the node or a capability.
 
 Everything in the group, the versions of its secrets and the way its volumes are mounted make
 up its digest (`v1:` and a SHA-256). A copy whose digest is not that of the goal is replaced.
