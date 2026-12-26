@@ -3,6 +3,7 @@ package control
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -562,10 +563,17 @@ func validateSchedule(w WorkloadSpec) error {
 	if w.Schedule.After == w.Name {
 		return fmt.Errorf("job %q cannot follow itself", w.Name)
 	}
+	named := make([]string, 0, len(w.Env))
 	for _, variable := range w.Env {
-		if variable.Name == GenerationVariable {
-			return fmt.Errorf("env %q is set by a4s for every run", GenerationVariable)
+		named = append(named, variable.Name)
+	}
+	for _, container := range w.Containers {
+		for _, variable := range container.Env {
+			named = append(named, variable.Name)
 		}
+	}
+	if slices.Contains(named, GenerationVariable) {
+		return fmt.Errorf("env %q is set by a4s for every run", GenerationVariable)
 	}
 	if err := w.Schedule.Validate(); err != nil {
 		return err
