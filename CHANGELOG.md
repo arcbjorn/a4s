@@ -6,6 +6,15 @@ stable version and no compatibility guarantee, so everything below is under
 
 ## Unreleased
 
+### Updates of apps with containers, jobs in containers, and of a4s itself
+
+- A workload with `containers` can follow its registry if they all run one image. One that keeps
+  data can too, with `with_data`, and then there is no way back.
+- A `schedule` can have a container, and with it directories of the node and capabilities.
+- `scripts/upgrade.sh` replaces a4s on a host and goes back, history included, if the new build
+  does not bring everything back.
+- Tags are built, tested and published as releases with checksums and provenance.
+
 ### Recovery, isolation and admission
 
 See [upgrading](docs/upgrading.md) first: the server goes before the nodes this time, and it
