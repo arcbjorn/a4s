@@ -164,3 +164,59 @@ func TestGrantsForManyGoals(t *testing.T) {
 		}
 	}
 }
+
+func TestWhoMayEndAnAppWithData(t *testing.T) {
+	goal := Goal{ID: "shop-db", Workload: WorkloadSpec{Name: "shop-db", Replicas: 1}}
+	copied := &Allocation{ID: "shop-db-0", Workload: "shop-db", Stateful: true}
+	with := func(grant WorkloadGrant) World {
+		grant.Goal, grant.Workload = "shop-*", "shop-*"
+		return World{}.WithPolicy(Policy{Workloads: &WorkloadPolicy{Grants: []WorkloadGrant{grant}}})
+	}
+	for name, test := range map[string]struct {
+		grant       WorkloadGrant
+		update, end bool
+	}{
+		"neither": {WorkloadGrant{}, false, false},
+		"update":  {WorkloadGrant{ReplaceStateful: true}, true, false},
+		"end":     {WorkloadGrant{EndStateful: true}, false, true},
+		"both":    {WorkloadGrant{ReplaceStateful: true, EndStateful: true}, true, true},
+	} {
+		if err := checkMayDelete(goal, with(test.grant), copied); (err == nil) != test.update {
+			t.Errorf("%s: an update: %v", name, err)
+		}
+		if err := checkMayDelete(goal.Leaving(), with(test.grant), copied); (err == nil) != test.end {
+			t.Errorf("%s: the end: %v", name, err)
+		}
+	}
+}
+
+func TestDirectoriesOfFiles(t *testing.T) {
+	with := func(files ...MountedFile) error {
+		goal := fieldsGoal()
+		w := &goal.Workload
+		w.Configs = []Config{{Name: "conf", Content: "x"}}
+		w.Secrets = []SecretRef{{Name: "login", Version: "v1", Format: SecretMap}}
+		w.Containers[0].Env = append(w.Containers[0].Env, ContainerEnv{Name: "USED", Secret: &SecretKey{Name: "login", Key: "a"}})
+		w.Containers[0].Mounts = append(w.Containers[0].Mounts, ContainerMount{Path: "/etc/app", Files: files})
+		return validateGroup(*w)
+	}
+	if err := with(MountedFile{Name: "app.conf", Config: "conf"}, MountedFile{Name: "deep/key", Secret: "login", Key: "key", Executable: true}); err != nil {
+		t.Error(err)
+	}
+	for name, files := range map[string][]MountedFile{
+		"above":             {{Name: "../x", Config: "conf"}},
+		"absolute":          {{Name: "/x", Config: "conf"}},
+		"the link itself":   {{Name: "..data", Config: "conf"}},
+		"twice":             {{Name: "x", Config: "conf"}, {Name: "x", Config: "conf"}},
+		"a file and below":  {{Name: "x", Config: "conf"}, {Name: "x/y", Config: "conf"}},
+		"nothing":           {{Name: "x"}},
+		"two sources":       {{Name: "x", Config: "conf", Secret: "login", Key: "a"}},
+		"an unknown config": {{Name: "x", Config: "other"}},
+		"an unknown secret": {{Name: "x", Secret: "other", Key: "a"}},
+		"a key of a config": {{Name: "x", Config: "conf", Key: "a"}},
+	} {
+		if err := with(files...); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
