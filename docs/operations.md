@@ -822,7 +822,7 @@ address as `METRICS`.
 
 | Metric | Says |
 | --- | --- |
-| `a4s_allocation_memory_bytes{allocation}`, `a4s_allocation_memory_limit_bytes{allocation}` | What a copy takes and what it may. One with several containers has a series for each, as `copy.container` |
+| `a4s_allocation_memory_bytes{allocation}`, `a4s_allocation_memory_limit_bytes{allocation}` | What a copy takes and what it may. Files in the cache that nobody asked for again do not count: the kernel drops them when it needs the room. One with several containers has a series for each, as `copy.container` |
 | `a4s_allocation_oom_kills{allocation}` | How many processes the kernel ended because of that limit |
 | `a4s_allocation_restarts{allocation}` | How often the node has started it again by itself |
 | `a4s_node_build_info{version}` | Always 1 |
