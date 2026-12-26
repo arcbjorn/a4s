@@ -34,6 +34,8 @@ type ImageChange struct {
 	Kind          string
 	Image, Before control.ImageVersion
 	Reason        string
+	// Final says that there is no trial and no way back, see ImageUpdate.WithData.
+	Final bool
 }
 
 const (
@@ -51,6 +53,9 @@ func (c ImageChange) String() string {
 	}
 	switch c.Kind {
 	case ImageUpdated:
+		if c.Final {
+			return fmt.Sprintf("the registry has %s now; it takes the place of %s, for good because it may change the data", name(c.Image), name(c.Before))
+		}
 		return fmt.Sprintf("the registry has %s now; it is on trial in place of %s", name(c.Image), name(c.Before))
 	case ImageUndone:
 		return fmt.Sprintf("went back to %s, because %s failed: %s", name(c.Image), name(c.Before), c.Reason)
@@ -138,14 +143,14 @@ func (s *Server) FollowImage(outcomes map[string]error, lookup ImageLookup, ever
 	if err != nil {
 		return goal.ID, nil, err
 	}
-	state.offered = control.ImageRepository(goal.Workload.Image) + "@" + found.Digest
+	state.offered = control.ImageRepository(goal.RunsImage()) + "@" + found.Digest
 	// A goal is not changed under its feet: first it has to have what it asks for now.
 	// If nothing of it serves, there is nothing to spoil, and the new image may be the
 	// one that repairs it.
 	outcome, driven := outcomes[goal.ID]
-	may := driven && goal.MayUpdate(world, outcome)
+	may := driven && goal.Effective().MayUpdate(world, outcome)
 	if next != nil && may {
-		if err := goal.RoomToTry(world); err != nil {
+		if err := goal.Effective().RoomToTry(world); err != nil {
 			return goal.ID, nil, err
 		}
 	}
@@ -157,15 +162,15 @@ func (s *Server) FollowImage(outcomes map[string]error, lookup ImageLookup, ever
 		state.next = now.Add(min(every, soon))
 		return goal.ID, nil, nil
 	}
-	change, err := s.changeImage(goal, *next, &ImageChange{GoalID: goal.ID, Kind: ImageUpdated})
+	change, err := s.changeImage(goal, *next, &ImageChange{GoalID: goal.ID, Kind: ImageUpdated, Final: goal.Update.WithData})
 	return goal.ID, change, err
 }
 
 // changeImage makes the server's own version of a goal the one that is driven, unless
 // somebody has changed the goal in the meantime.
 func (s *Server) changeImage(goal, next control.Goal, change *ImageChange) (*ImageChange, error) {
-	change.Image = control.ImageVersion{Image: next.Workload.Image, Version: next.Updated.Version}
-	change.Before = control.ImageVersion{Image: goal.Workload.Image}
+	change.Image = control.ImageVersion{Image: next.RunsImage(), Version: next.Updated.Version}
+	change.Before = control.ImageVersion{Image: goal.RunsImage()}
 	if goal.Updated != nil {
 		change.Before.Version = goal.Updated.Version
 	}
@@ -202,8 +207,8 @@ func (s *Server) ImageStates() map[string]ImageState {
 	for _, candidate := range s.Goals() {
 		if goal, state, ok := s.followedGoal(candidate.ID); ok {
 			states[goal.ID] = ImageState{
-				Checked: state.checked, Trying: goal.TriesInPeace(world),
-				Undone: goal.Updated != nil && goal.Updated.Undone && state.offered != goal.Workload.Image,
+				Checked: state.checked, Trying: goal.Effective().TriesInPeace(world),
+				Undone: goal.Updated != nil && goal.Updated.Undone && state.offered != goal.RunsImage(),
 			}
 		}
 	}
