@@ -216,6 +216,36 @@ func TestGatewayKnowsWhichCertificatesItLacks(t *testing.T) {
 	}
 }
 
+// Each name has a certificate of its own, so one can lack it while the others have theirs.
+func TestEveryNameNeedsItsCertificate(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.NotFoundHandler())
+	server.Config.ErrorLog = log.New(io.Discard, "", 0)
+	server.TLS = &tls.Config{GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+		if hello.ServerName != "lost.example.com" {
+			return nil, nil
+		}
+		return &tls.Config{GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			return nil, errors.New("no certificate available")
+		}}, nil
+	}}
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	gateway, err := NewCaddyGateway(CaddyConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := control.RouteSnapshot{Host: "example.com", Port: server.Listener.Addr().(*net.TCPAddr).Port, Exposure: "public"}
+	for _, test := range []struct {
+		aliases []string
+		has     bool
+	}{{nil, true}, {[]string{"www.example.com"}, true}, {[]string{"www.example.com", "lost.example.com"}, false}} {
+		route.Aliases = test.aliases
+		if has, err := gateway.HasCertificate(t.Context(), route); has != test.has || err != nil {
+			t.Errorf("with %q: %v, %v", test.aliases, has, err)
+		}
+	}
+}
+
 func TestOnlyStartingOverForcesAReload(t *testing.T) {
 	var forced []string
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
