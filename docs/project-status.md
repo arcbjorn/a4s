@@ -715,8 +715,8 @@ privileged host operations.
 
 **None of this has been run.** It was written on 2026-12-26 against `8b34d68`. It compiles, its
 tests are type-checked with `go vet`, and neither they nor the tests from before have been run
-with it. Nothing of it was tried with a real containerd. Before it is merged, these need a look
-on a disposable Linux machine:
+with it. Nothing of it was tried with a real containerd. Before a server or a node runs it for
+real, these need a look on a disposable Linux machine:
 
 - capabilities for a process that is not root, `NET_BIND_SERVICE` first
 - scratch and `/dev/shm` sizes against the memory limit
