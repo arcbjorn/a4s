@@ -1018,6 +1018,25 @@ the server wanted to delete a copy that was running. That one is older than upda
 Not tried: a registry that is slow or away for long, and more than one copy while the image
 dies again and again. `TestFlappingImageIsUndone` covers the second one without containers.
 
+### A backup and a restore on one machine
+
+An app that adds rows to a SQLite database all the time, a job that copies the database every
+minute, and a job that sends the copy to a restic repository and restores it again. All three
+ran as user 10001, from public images of Python and restic, on the emulated machine.
+
+| What happened | Result |
+| --- | --- |
+| Volumes made for the three | Each belonged to user 10001 before its container started |
+| The copy job tried to write into the app's volume | Refused by the kernel: the file system is read-only |
+| Copy taken while the app wrote | 1006 rows, complete, and the app ran on |
+| Backup and restore in the same job | The restored file is identical |
+| Copy job before the app had made its database | Failed, and the next run worked |
+| The app's goal changed to a job that restores | The app ran on until the approval was given |
+| After the approval | The app stopped, the job replaced its data, and the app came back with the 1006 rows |
+| `a4s_job_success_timestamp_seconds` | Moved with each good run and not with a failed one |
+
+The repository was on the same machine. PostgreSQL was not tried.
+
 ### Beside K3s on a real server
 
 A small server that already ran a K3s node, set up with `scripts/install-beside.sh`. One
