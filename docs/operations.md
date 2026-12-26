@@ -133,10 +133,21 @@ by itself leaves a fresh server with zero schedulable nodes.
   --node-keys /etc/a4s/nodes \
   --api 127.0.0.1:8080 \
   --operator-keys /etc/a4s/operators \
-  --require-encryption \
+  --environment production \
+  --image-signers /etc/a4s/image-signers \
   --require-attestation \
   --log-format json
 ```
+
+`--environment` says what the control plane is for, and a server does not start without it.
+`production` refuses what a goal leaves open: a goal has to state its network policy, a user other than
+root, the nodes it may run on and the node of its route, and its image has to be
+[signed](security.md#supply-chain-requirements). A policy may be empty, which lets nobody in
+and nothing out. A grant with `root` in the
+[workload policy](control-protocol.md#grants-for-single-workloads) lets a workload start as root, and
+`--require-signed-images=false` lifts the last rule, which goals with `update` need. A goal
+that was accepted before goes on as it runs, and gets no new copies until it says what is
+missing. With `test` none of this applies.
 
 Recovery is the normal startup path: the world projection is rebuilt from the
 event log every time. Check what a build recovered without starting the
@@ -146,13 +157,12 @@ listeners:
 a4s server --event-log /var/lib/a4s/events.log --file /etc/a4s/scenario.json --status
 ```
 
-`--require-encryption` refuses a node that will not negotiate an encrypted
-channel. Leave it on. The operator API has no TLS of its own, so bind it to
-localhost or a trusted interface and reach it over an authenticated tunnel;
-request authenticity does not depend on the transport, but confidentiality does,
-and so does the integrity of what the server sends back: responses are not
-signed. That matters most for a standby, which replicates history from those
-responses, so run replication only over a tunnel you trust.
+Nodes always connect through an encrypted channel. Only ones of a very old version
+do not, and `--require-encryption=false` would let them. The operator API has no TLS
+of its own, so bind it to localhost or a trusted interface and reach it over an
+authenticated tunnel: request authenticity does not depend on the transport, but
+confidentiality does, and so does the integrity of most of what the server sends back.
+The history a standby gets is signed.
 
 A replication response carries at most 500 records and 1 MiB of JSON. Poll
 again after the last received sequence until the server returns no records.
@@ -306,6 +316,30 @@ volume is stopped only with a `destroy-stateful` approval, as in an update.
 - Another `id` is another goal. The old one is taken away first and the new one starts when
   that is done, so the app is gone for a moment.
 - Deleting the file of a job ends the run that is going on.
+- **In production a goal does not end because its file is gone.** It goes on, and
+  `a4s_goal_held{goal}` is 1, until an operator approves its end:
+  `a4s approve --goal shop --scope remove-goal ...`. The file may also come back.
+- **The repository only moves forward.** A commit that does not have the last applied one among
+  its ancestors is refused as a whole, since a branch that was pushed over would bring back old
+  goals. `a4s_git_history_refused` is 1 then. If it was meant,
+  `a4s accept-commit --commit <whole id> --reason TEXT` lets that one commit in.
+
+Check goals before they are merged, in the pipeline of their repository:
+
+```bash
+a4s check --goals goals/ --inventory inventory.json --against ../before/goals/
+```
+
+It judges them the way the server would, and all together: names, hosts and volumes that two
+goals claim, room on the nodes, jobs that follow nothing, workloads with data that no job
+protects. A workload whose data is itself a copy, such as a backup store, is named under
+`--copies`, and `--workload-policy` takes the file that the server has. With `--against` it says what a change takes away: a goal that is gone, another `id`
+for the same workload, a host that is no longer served, a volume that is dropped, init steps
+that will run again. Such a change
+fails the check unless `--allow-disruptive` is given.
+
+Which image of a goal with `update` was accepted is in the event log and not in git.
+`a4s releases` lists it, and `--release-manifest FILE` has the server keep it in a file.
 
 ### Giving a service its secrets
 
@@ -622,14 +656,18 @@ approve. Any tool that comes as an image will do; this uses [restic](https://res
     {"name": "shop-scratch", "mount_path": "/scratch"},
     {"name": "shop-copies", "mount_path": "/copies", "read_only": true, "shared": true}
   ],
-  "schedule": {"cron": "0 2 * * *", "deadline": "1h", "retries": 2}
+  "schedule": {"after": "shop-copy", "deadline": "1h", "retries": 2, "protects": ["shop"]}
 }
 ```
 
 - **Copy a database with its own tool first.** Files that are being written make a backup
-  that may not open. So this is two jobs. The first one, at 01:30, has the image of the app
+  that may not open. So this is two jobs. The first one, `shop-copy` at 01:30, has the image of the app
   or of the database, reads the app's volume and writes a finished copy into a volume of its
-  own, `shop-copies`. The second one sends that away.
+  own, `shop-copies`. The second one follows it with `after` and sends that away.
+- **Name the copy after its run.** Both jobs have the same `A4S_JOB_GENERATION`. Let the first
+  write its file under that name and the second ask for exactly that one, and it can never send
+  the one from the day before. See
+  [jobs that follow each other](control-protocol.md#jobs-that-follow-each-other).
 - **PostgreSQL** and other servers are asked for a dump. The simplest way is their socket: give
   the server a second volume for it, mounted at `/run/postgresql`, and let the job share that
   one instead of the data. This needs no password, no name and no network, because the job
@@ -640,9 +678,10 @@ approve. Any tool that comes as an image will do; this uses [restic](https://res
 - **Set `user` to the one the app runs as.** Nobody else can read its volume.
 - **The store has to be on another machine.** A volume on the same node is not a backup.
 - **Read it back in the same job**, as above. A backup that was never restored is a guess.
-- **Watch it.** A failed run leaves the goal unmet. `a4s_job_success_timestamp_seconds` says
-  when a run last succeeded, which also covers a job that never starts. See
-  [monitoring](#monitoring).
+- **Watch it.** A failed run leaves the goal unmet. `a4s_backup_verified_timestamp_seconds`
+  says how old the newest copy is that was restored and looked at, for each workload under
+  `protects`. It is the one number to watch: it also covers a job that never starts, and a
+  check that goes on succeeding with an old copy. See [monitoring](#monitoring).
 
 Encrypt the store's password for the node that runs the job, and keep a copy of it
 somewhere else. It is of no use if it is lost together with the machine.
@@ -758,6 +797,32 @@ address as `METRICS`.
 | `a4s_image_update_undone{goal}` | 1 if the image the registry has failed here, and the one from before runs |
 | `a4s_job_success_timestamp_seconds{goal}` | When a run of a job last succeeded. For one that never did, when its goal was accepted. Only for goals with `schedule` |
 
+| `a4s_job_generation_timestamp_seconds{goal}` | The scheduled time of the first job of the chain, for the last run that succeeded |
+| `a4s_backup_verified_timestamp_seconds{workload}` | The same for the jobs that name a workload under `protects`: when the data was copied that has been restored since |
+| `a4s_goal_escalated{goal}` | 1 once everything that is done automatically was done and a copy still does not serve |
+| `a4s_goal_image_current{goal}` | Whether every copy runs the image of the goal |
+| `a4s_goal_held{goal}` | 1 for a goal whose file is gone and whose end waits for an approval |
+| `a4s_git_history_refused` | 1 while the repository does not follow the commit that was applied last |
+| `a4s_route_verified{route}` | Whether the route answers what the goal expects |
+| `a4s_reconcile_oldest_pending_seconds` | How long the goal that waits longest has been waiting for a worker |
+| `a4s_reconcile_running_seconds{goal}` | How long each goal that is being driven has been |
+| `a4s_reconcile_duration_milliseconds{goal}` | How long that took the last time |
+| `a4s_reconcile_busy_workers{lane}` | Goals that are being driven, as `repair` and as `deployment` |
+| `a4s_deciding_seconds` | How long one goal has kept all others from deciding |
+| `a4s_controller_backup_timestamp_seconds{destination}` | When the newest [archive of the controller](recovery.md) was taken that a destination has confirmed. 0 for never |
+| `a4s_controller_epoch`, `a4s_controller_superseded` | How often control was taken over, and 1 if it was taken over from this one |
+| `a4s_controller_memory_bytes` | What the server takes |
+| `a4s_environment{environment}`, `a4s_build_info{version}`, `a4s_node_info{node,version}` | Always 1. What this is for, and which versions run |
+
+`a4s node --metrics 100.64.0.7:7482` serves what only the node knows, on the same terms:
+
+| Metric | Says |
+| --- | --- |
+| `a4s_allocation_memory_bytes{allocation}`, `a4s_allocation_memory_limit_bytes{allocation}` | What a copy takes and what it may. One with several containers has a series for each, as `copy.container` |
+| `a4s_allocation_oom_kills{allocation}` | How many processes the kernel ended because of that limit |
+| `a4s_allocation_restarts{allocation}` | How often the node has started it again by itself |
+| `a4s_node_build_info{version}` | Always 1 |
+
 The counts of `a4s status` are there too. The reason why a goal is not met is not: it can name
 things that a reader of metrics should not see. `a4s diagnose --event-log PATH --goal ID` gives it.
 
@@ -828,6 +893,10 @@ the supervisor restarts it within the crash-loop budget.
 | Volume state JSONL | Single-writer volume ownership and generation | Replay prevents a second writer |
 | Volume root | Durable workload data | Snapshot, off-host backup, verified restore |
 | Allocation logs | Workload diagnostics | Not control authority |
+
+[Recovering the controller](recovery.md) describes one archive with all of the control-plane
+files, encrypted and taken to another machine every ten minutes. What follows is the event log
+by itself.
 
 The event log is the only authoritative controller state; everything else is
 derived from it. Back it up with `a4s backup`, which uses `VACUUM INTO` and is
@@ -969,8 +1038,12 @@ decision a person or a supervisor makes.
 a4s standby --event-log /var/lib/a4s/replica.db \
   --anchor /shared/a4s/primary.anchor \
   --file /etc/a4s/scenario.json \
-  --server http://primary:8443 --key-id ID --operator-key /path
+  --server http://primary:8443 --key-id ID --operator-key /path \
+  --public-key /etc/a4s/control-1.pub --public-key-id control-1
 ```
+
+The primary signs the end of every batch of records together with the nonce of the request.
+The follower stores nothing that is not signed by the key it was given.
 
 Two parts of that command are easy to get wrong and both fail quietly:
 
@@ -996,15 +1069,22 @@ that is the case a standby exists for.
 
 ### Promoting a standby
 
-Stop the primary, and make sure it stays stopped. Then start an ordinary server
-on the replica's log and the same anchor:
+Stop the primary, and make sure it stays stopped. Stop the standby. Take control over,
+and then start an ordinary server on the replica's log and the same anchor:
 
 ```bash
+a4s takeover --event-log /var/lib/a4s/replica.db \
+  --anchor /shared/a4s/primary.anchor --reason "primary lost"
 a4s server --event-log /var/lib/a4s/replica.db \
   --anchor /shared/a4s/primary.anchor --file /etc/a4s/scenario.json ...
 ```
 
-Promotion is deliberately not a mode of `a4s standby`. Starting a server runs
+If the primary is lost and the replica lacks the end of its history, `takeover` refuses, and
+`--accept-loss` goes on without that. It moves the anchor aside, which stands for what is lost,
+and begins another one.
+
+`takeover` starts a new [epoch](control-protocol.md#controller-epochs). Until it has
+been run, a server refuses to start on a replica. Promotion is deliberately not a mode of `a4s standby`. Starting a server runs
 the same recovery, chain verification, and anchor check as any other start, so
 there is no promotion-only path that nothing else exercises. A replica that is
 behind is refused there:
@@ -1026,9 +1106,10 @@ another server is writing to this anchor: it witnessed sequence 41, and this
 server last witnessed 38; stop one of them
 ```
 
-This is a safeguard and not a fence. It works once the new server has recorded
-something, and only if the old one can still reach the shared anchor, so until
-then both can act.
+The nodes are the other safeguard, and need no shared storage. One that has served
+the new server refuses the old one, and tells it so. The old one then stops acting
+altogether, and `a4s_controller_superseded` is 1. Until one of the two has happened,
+an old primary still acts on the nodes that only it can reach.
 
 ### Controller unavailable
 
