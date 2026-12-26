@@ -1,0 +1,189 @@
+{
+  "api_version": "a4s.io/v1alpha1",
+  "id": "shop-receipts",
+  "objective": "Run receipts on its schedule.",
+  "workload": {
+    "name": "shop-receipts",
+    "replicas": 1,
+    "policy": {
+      "egress": [
+        {
+          "to_workload": "shop-store",
+          "port": 5432
+        }
+      ]
+    },
+    "schedule": {
+      "cron": "15 2 * * 1-5",
+      "deadline": "30m0s",
+      "concurrency": "forbid",
+      "retries": 2
+    },
+    "containers": [
+      {
+        "name": "receipts",
+        "image": "registry.example.com/shop/web:1.4.0@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "command": [
+          "/app/send-receipts"
+        ],
+        "user": {
+          "uid": 1000,
+          "gid": 1000
+        },
+        "requests": {
+          "cpu_millis": 100,
+          "memory_mb": 64
+        },
+        "limits": {
+          "cpu_millis": 500,
+          "memory_mb": 128
+        },
+        "writable_root": true
+      }
+    ]
+  },
+  "constraints": {},
+  "kubernetes": {
+    "namespace": "shop",
+    "objects": [
+      {
+        "apiVersion": "batch/v1",
+        "kind": "CronJob",
+        "metadata": {
+          "name": "receipts",
+          "namespace": "shop"
+        },
+        "spec": {
+          "concurrencyPolicy": "Forbid",
+          "jobTemplate": {
+            "spec": {
+              "activeDeadlineSeconds": 1800,
+              "backoffLimit": 2,
+              "template": {
+                "metadata": {
+                  "labels": {
+                    "app.kubernetes.io/name": "receipts"
+                  }
+                },
+                "spec": {
+                  "containers": [
+                    {
+                      "command": [
+                        "/app/send-receipts"
+                      ],
+                      "image": "registry.example.com/shop/web:1.4.0@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                      "name": "receipts",
+                      "resources": {
+                        "limits": {
+                          "cpu": "500m",
+                          "memory": "128Mi"
+                        },
+                        "requests": {
+                          "cpu": "100m",
+                          "memory": "64Mi"
+                        }
+                      }
+                    }
+                  ],
+                  "restartPolicy": "Never",
+                  "securityContext": {
+                    "runAsGroup": 1000,
+                    "runAsUser": 1000
+                  }
+                }
+              }
+            }
+          },
+          "schedule": "15 2 * * MON-FRI",
+          "timeZone": "Etc/UTC"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Namespace",
+        "metadata": {
+          "name": "shop"
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {
+          "name": "deny-all",
+          "namespace": "shop"
+        },
+        "spec": {
+          "podSelector": {},
+          "policyTypes": [
+            "Ingress",
+            "Egress"
+          ]
+        }
+      },
+      {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {
+          "name": "to-the-store",
+          "namespace": "shop"
+        },
+        "spec": {
+          "egress": [
+            {
+              "ports": [
+                {
+                  "port": "store"
+                }
+              ],
+              "to": [
+                {
+                  "podSelector": {
+                    "matchLabels": {
+                      "app.kubernetes.io/name": "store"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "ports": [
+                {
+                  "port": 53,
+                  "protocol": "UDP"
+                },
+                {
+                  "port": 53,
+                  "protocol": "TCP"
+                }
+              ],
+              "to": [
+                {
+                  "namespaceSelector": {
+                    "matchLabels": {
+                      "kubernetes.io/metadata.name": "kube-system"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "podSelector": {
+            "matchExpressions": [
+              {
+                "key": "app.kubernetes.io/name",
+                "operator": "In",
+                "values": [
+                  "web",
+                  "receipts"
+                ]
+              }
+            ]
+          },
+          "policyTypes": [
+            "Egress"
+          ]
+        }
+      }
+    ]
+  }
+}
