@@ -168,3 +168,21 @@ func TestMetricsWaitForTheirAddress(t *testing.T) {
 		t.Fatalf("warned %d times:\n%s", warned, log.String())
 	}
 }
+
+func TestLastGoodRunsAreReported(t *testing.T) {
+	metrics := obs.NewMetrics()
+	job := func(id string) control.Goal {
+		return control.Goal{ID: id, AcceptedAt: time.Unix(100, 0),
+			Workload: control.WorkloadSpec{Name: id + "-job", Schedule: &control.Schedule{Cron: "0 1 * * *"}}}
+	}
+	world := control.World{Jobs: map[string]*control.JobRun{
+		// The last run failed, and the one before did not.
+		"backup-job": {Failed: 1, LastExit: time.Unix(300, 0), Completed: time.Unix(200, 0)},
+		"broken-job": {Failed: 1, LastExit: time.Unix(300, 0)},
+	}}
+	recordJobs(metrics, []control.Goal{job("backup"), job("broken"), job("new"), {ID: "web"}}, world)
+	reports(t, metrics, `a4s_job_success_timestamp_seconds{goal="backup"} 200`, `a4s_job_success_timestamp_seconds{goal="broken"} 100`,
+		`a4s_job_success_timestamp_seconds{goal="new"} 100`, `!goal="web"`)
+	recordJobs(metrics, []control.Goal{job("new")}, world)
+	reports(t, metrics, `!goal="backup"`)
+}
