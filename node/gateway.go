@@ -524,6 +524,8 @@ func (g *CaddyGateway) InSync(ctx context.Context, snapshots []control.RouteSnap
 // workload is well is what its readiness says. The three statuses with which
 // the gateway reports that it got no answer will not. Neither will a gateway that lets
 // somebody in without the password of the route.
+//
+// After that it is asked for whatever its goal expects, by its first name.
 func (g *CaddyGateway) Check(ctx context.Context, route control.RouteSnapshot) string {
 	var login *account
 	if route.Login != nil {
@@ -572,7 +574,7 @@ func (g *CaddyGateway) checkName(ctx context.Context, route control.RouteSnapsho
 	// Right after a reload the certificate may not be there yet, so a request
 	// that gets no answer at all is made again for a moment.
 	for giveUp := time.Now().Add(routeCheckLimit / 2); ; time.Sleep(checkInterval) {
-		status, err := probe(ctx, client, scheme+"://"+net.JoinHostPort(host, strconv.Itoa(route.Port))+cmp.Or(route.Path, "/"), name, login)
+		status, err := probe(ctx, client, scheme+"://"+net.JoinHostPort(host, strconv.Itoa(route.Port))+cmp.Or(route.Path, "/"), route.Host, login)
 		switch {
 		case err != nil:
 			var wrong *tls.CertificateVerificationError
@@ -584,6 +586,8 @@ func (g *CaddyGateway) checkName(ctx context.Context, route control.RouteSnapsho
 		case status == http.StatusBadGateway || status == http.StatusServiceUnavailable ||
 			status == http.StatusGatewayTimeout:
 			return fmt.Sprintf("the gateway answers %d", status)
+		case name == route.Host:
+			return expected(ctx, client, scheme+"://"+net.JoinHostPort(host, strconv.Itoa(route.Port)), route, login)
 		default:
 			return ""
 		}
