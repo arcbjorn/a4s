@@ -91,6 +91,10 @@ type RouteSnapshot struct {
 	HSTS *HSTS `json:"hsts,omitempty"`
 	// Login is what the gateway asks every visitor for, if anything.
 	Login *RouteLogin `json:"login,omitempty"`
+	// Path is where below the host the route begins. Empty is all of it.
+	Path string `json:"path,omitempty"`
+	// MaxBodyKB is the most a request may send. Zero is no limit.
+	MaxBodyKB int `json:"max_body_kb,omitempty"`
 }
 
 // BuildRouteSnapshots resolves every route to the endpoints that serve it now and
@@ -135,11 +139,12 @@ func BuildWeightedRouteSnapshots(world World, ports map[string]int,
 // there is one, supplies the canary, and tells which copies are on their way out.
 func snapshotRoute(world World, ports map[string]int, goal *Goal, route Route) RouteSnapshot {
 	snapshot := RouteSnapshot{
-		Host: route.Host, Workload: route.Workload,
+		Host: route.Host, Path: route.Path, Workload: route.Workload,
 		Port: route.Port, Exposure: route.Exposure,
 	}
 	serving := world
-	if goal != nil && goal.Route != nil && goal.Route.Host == route.Host {
+	if goal != nil && goal.Route != nil && goal.Route.Key() == route.Key() {
+		snapshot.MaxBodyKB = goal.Route.MaxBodyKB
 		snapshot.Block, snapshot.HSTS, snapshot.Login = goal.Route.Block, goal.Route.HSTS, goal.Route.Login
 	}
 	if goal != nil {
@@ -211,7 +216,7 @@ func StaleAfter(world World, ports map[string]int, at time.Time) []string {
 	var stale []string
 	for _, route := range world.Routes {
 		if len(live[route.Workload].Endpoints) == 0 {
-			stale = append(stale, route.Host)
+			stale = append(stale, route.Key())
 		}
 	}
 	sort.Strings(stale)
