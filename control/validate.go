@@ -115,6 +115,11 @@ func (s *Scenario) NormalizeAndValidate() error {
 				return err
 			}
 		}
+		if login := s.Goal.Route.Login; login != nil {
+			if err := login.validate(s.Goal.Route.Port); err != nil {
+				return err
+			}
+		}
 	}
 	return s.World.validate()
 }
@@ -229,18 +234,8 @@ func validateSecrets(refs []SecretRef) error {
 	seenNames := make(map[string]bool, len(refs))
 	seenPaths := make(map[string]bool, len(refs))
 	for _, ref := range refs {
-		if !secretNamePattern.MatchString(ref.Name) {
-			return fmt.Errorf("secret name %q must be a short lowercase handle", ref.Name)
-		}
-		if err := validateSecretFile(ref); err != nil {
+		if err := validateSecretRef(ref); err != nil {
 			return err
-		}
-		if ref.Version == "" || len(ref.Version) > maxSecretVersionLength && !IsSecretFile(ref.Version) {
-			return fmt.Errorf("secret %q needs a version of at most %d characters",
-				ref.Name, maxSecretVersionLength)
-		}
-		if strings.ContainsAny(ref.Version, "\n\r\t ") {
-			return fmt.Errorf("secret %q version must not contain whitespace", ref.Name)
 		}
 		if seenNames[ref.Name] {
 			return fmt.Errorf("secret %q is referenced twice", ref.Name)
@@ -261,6 +256,24 @@ func validateSecrets(refs []SecretRef) error {
 			return fmt.Errorf("two secrets share mount path %q", ref.MountPath)
 		}
 		seenPaths[ref.MountPath] = true
+	}
+	return nil
+}
+
+// validateSecretRef enforces what a reference says about the material, wherever that goes.
+func validateSecretRef(ref SecretRef) error {
+	if !secretNamePattern.MatchString(ref.Name) {
+		return fmt.Errorf("secret name %q must be a short lowercase handle", ref.Name)
+	}
+	if err := validateSecretFile(ref); err != nil {
+		return err
+	}
+	if ref.Version == "" || len(ref.Version) > maxSecretVersionLength && !IsSecretFile(ref.Version) {
+		return fmt.Errorf("secret %q needs a version of at most %d characters",
+			ref.Name, maxSecretVersionLength)
+	}
+	if strings.ContainsAny(ref.Version, "\n\r\t ") {
+		return fmt.Errorf("secret %q version must not contain whitespace", ref.Name)
 	}
 	return nil
 }
