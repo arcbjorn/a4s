@@ -1,9 +1,11 @@
 package control
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
+	"sync"
 	"time"
 )
 
@@ -83,6 +85,13 @@ type Engine struct {
 	Epoch string
 	// RecordStatus has every run leave behind how the goal is, see GoalStatus.
 	RecordStatus bool
+	// Turn, when set, is held while the goal decides and acts, and shared with the
+	// goals that are driven beside it. See turn.go.
+	Turn sync.Locker
+	// Context, when set, ends the run early.
+	Context context.Context
+	// driving is the goal of the current run.
+	driving string
 	// held is what the current run has said so far, while nothing it did has
 	// needed recording. It is nil once events are being written directly.
 	held    []Event
@@ -118,6 +127,7 @@ func (e *Engine) observedWorld() World {
 		world.ObservedAt = now
 	}
 	world.retries, world.limits = e.Retries, &e.Kernel.Policy
+	e.Leases.reserved(e.driving, &world)
 	if e.Epoch != "" {
 		world.Epoch = e.Epoch
 	}
@@ -238,6 +248,11 @@ func (e *Engine) WithProbers(probers ...Prober) *Engine {
 //
 // How the goal is afterwards is worked out at the end, once every agent was asked.
 func (e *Engine) Run(goal Goal, maxRounds int) error {
+	if e.Turn != nil {
+		e.Turn.Lock()
+		defer e.Turn.Unlock()
+	}
+	e.driving = goal.ID
 	err := e.drive(goal, maxRounds)
 	if statusErr := e.noteStatus(goal, err); statusErr != nil {
 		return errors.Join(err, statusErr)
@@ -274,6 +289,9 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 	for round := 0; round < maxRounds; round++ {
 		if err := e.standing(); err != nil {
 			return err
+		}
+		if err := e.interrupted(goal.ID); err != nil {
+			return errors.Join(err, e.record(Event{Type: EventGoalBlocked, Actor: "coordinator", GoalID: goal.ID, Message: err.Error()}))
 		}
 		// An operator-approved rollback changes which image the goal means. It
 		// is resolved once per round, before anything reads the goal, so every
@@ -462,6 +480,7 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 // one the plan was made for, which an approved rollback can make differ.
 func (e *Engine) executeProposal(accepted, goal Goal, proposal Proposal, leaseID string) (bool, error) {
 	defer e.Leases.Release(leaseID)
+	e.Leases.reserve(leaseID, goal.ID, proposal.Actions)
 
 	progress := false
 	for _, action := range proposal.Actions {
@@ -488,7 +507,7 @@ func (e *Engine) executeProposal(accepted, goal Goal, proposal Proposal, leaseID
 		if err := e.record(Event{Type: EventActionDispatched, Actor: "coordinator", GoalID: goal.ID, ProposalID: proposal.ID, ActionID: action.ID, Target: action.Target, Kind: string(action.Kind), Message: string(action.Kind)}); err != nil {
 			return progress, err
 		}
-		evidence, err := e.Executor.Execute(action)
+		evidence, err := e.execute(action)
 		if err != nil {
 			e.Retries.failed(goal.ID, action, e.now(), err)
 			if recordErr := e.record(Event{Type: EventGoalBlocked, Actor: "node-executor", GoalID: goal.ID, ProposalID: proposal.ID, ActionID: action.ID, Target: action.Target, Kind: string(action.Kind), Message: err.Error()}); recordErr != nil {
@@ -524,6 +543,9 @@ func (e *Engine) executeProposal(accepted, goal Goal, proposal Proposal, leaseID
 				return progress, recordErr
 			}
 			return progress, fmt.Errorf("project evidence for action %q: %w", action.ID, projectErr)
+		}
+		if action.Kind == ActionCreateAllocation {
+			e.Leases.taken(leaseID, action.Target)
 		}
 		// Declare what readiness means for a new allocation before any probe
 		// runs, so readiness is measured rather than assumed. It has to follow
@@ -665,10 +687,10 @@ func (e *Engine) refreshReadiness(goal Goal) error {
 	for _, id := range ids {
 		e.ensureProbeTarget(goal, id)
 		for _, prober := range e.Probers {
-			before := e.observedWorld()
+			asked := e.observedWorld()
 			probe := Check{Kind: check.Kind, Target: id, Want: check.Want}
-			evidence, ok := prober.Probe(before, probe)
-			if !ok {
+			evidence, ok, before := e.probe(prober, asked, probe)
+			if !ok || !sameCopy(asked.Allocations[id], before.Allocations[id]) {
 				continue
 			}
 			if gone, err := e.dropReplaced(goal, before, probe, evidence); err != nil {
@@ -696,7 +718,9 @@ func (e *Engine) refreshReadiness(goal Goal) error {
 			// One that serves no longer is news also when what was known had run
 			// out, or it would be waited for as one nobody has measured.
 			lost := current.Ready && !willBe
-			if was == willBe && !renew && !lost && check.Kind != CheckJobStarted {
+			// And that one still does not is news once something is done about it.
+			confirm := !willBe && check.Kind == CheckAllocationReady && confirmRepair(goal, before, current)
+			if was == willBe && !renew && !lost && !confirm && check.Kind != CheckJobStarted {
 				continue
 			}
 			if renew && !rolling(goal, before) {
@@ -729,14 +753,19 @@ func (e *Engine) refreshRoute(goal Goal) error {
 	}
 	check := Check{Kind: CheckRouteReachable, Target: goal.Route.Key(), Want: "true"}
 	for _, prober := range e.Probers {
-		before := e.observedWorld()
-		route := before.Routes[check.Target]
+		asked := e.observedWorld()
+		route := asked.Routes[check.Target]
 		if route == nil || route.Workload != goal.Workload.Name {
 			return nil
 		}
-		evidence, ok := prober.Probe(before, check)
+		evidence, ok, before := e.probe(prober, asked, check)
 		if !ok {
 			continue
+		}
+		given := route.Fingerprint
+		// The route may have been given to its gateway anew while it was measured.
+		if route = before.Routes[check.Target]; route == nil || route.Fingerprint != given {
+			return nil
 		}
 		if err := admitProbe(before, check, evidence); err != nil {
 			return fmt.Errorf("refuse measurement of route %q: %w", check.Target, err)
@@ -769,6 +798,11 @@ func (e *Engine) refreshRoute(goal Goal) error {
 // else. A starting server uses it to learn what is serving before any goal acts
 // on the difference between that and what it remembers.
 func (e *Engine) MeasureReadiness(goal Goal) error {
+	if e.Turn != nil {
+		e.Turn.Lock()
+		defer e.Turn.Unlock()
+	}
+	e.driving = goal.ID
 	effective, _, _ := CompensatedGoal(goal, e.observedWorld())
 	return e.refreshReadiness(effective)
 }
@@ -790,11 +824,11 @@ func rolling(goal Goal, world World) bool {
 func (e *Engine) observe(goal Goal, proposal Proposal) error {
 	for _, check := range proposal.ExpectedEvidence {
 		for _, prober := range e.Probers {
-			evidence, ok := prober.Probe(e.observedWorld(), check)
+			evidence, ok, world := e.probe(prober, e.observedWorld(), check)
 			if !ok {
 				continue
 			}
-			if err := admitProbe(e.observedWorld(), check, evidence); err != nil {
+			if err := admitProbe(world, check, evidence); err != nil {
 				return fmt.Errorf("refuse probe evidence for %q: %w", check.Target, err)
 			}
 			projectErr, recordErr := e.accept(Event{
