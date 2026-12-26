@@ -1,0 +1,34 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a vulnerability use the Security tab instead. Please remove hostnames, addresses and secrets.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      description: The smallest goal that shows it helps the most.
+    validations:
+      required: true
+  - type: textarea
+    id: said
+    attributes:
+      label: What a4s says
+      description: "`a4s diagnose` for the goal, and the lines of the server and the node around that time."
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "`a4s version --json`, the distribution, and the versions of containerd and Caddy"
+    validations:
+      required: true
