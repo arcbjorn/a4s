@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -210,6 +211,22 @@ func (o *RuntimeObserver) ask(target control.ProbeTarget) (bool, map[string]stri
 	case control.ProbeProcess, "":
 		return true, observed, nil
 
+	case control.ProbeExec:
+		code, err := o.Runtime.answers(ctx, target.Allocation)
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			observed["reason"] = fmt.Sprintf("the command did not end within %s", timeout)
+			return false, observed, nil
+		case err != nil:
+			return false, observed, err
+		}
+		// Not what it printed: that can be anything, and evidence is kept for good.
+		observed["exit_code"] = strconv.FormatUint(uint64(code), 10)
+		if code != 0 {
+			observed["reason"] = "the command says that it does not serve"
+		}
+		return code == 0, observed, nil
+
 	case control.ProbeTCP:
 		address, err := o.endpoint(target)
 		if err != nil {
@@ -247,6 +264,13 @@ func (o *RuntimeObserver) ask(target control.ProbeTarget) (bool, map[string]stri
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, probeURL.String(), nil)
 		if err != nil {
 			return false, observed, err
+		}
+		for _, header := range target.Headers {
+			if strings.EqualFold(header.Name, "Host") {
+				request.Host = header.Value
+			} else {
+				request.Header.Set(header.Name, header.Value)
+			}
 		}
 		// A redirect is the workload's answer, not an instruction to measure
 		// somewhere else. Following it would let a workload aim the node's
