@@ -1035,7 +1035,24 @@ ran as user 10001, from public images of Python and restic, on the emulated mach
 | After the approval | The app stopped, the job replaced its data, and the app came back with the 1006 rows |
 | `a4s_job_success_timestamp_seconds` | Moved with each good run and not with a failed one |
 
-The repository was on the same machine. PostgreSQL was not tried.
+The repository was on the same machine.
+
+The same with PostgreSQL 16 on the server of the next section, as user 999 and with its
+password and the key of the repository in a file that sops encrypted. Four jobs: a dump, restic,
+a trial restore into an empty server, and later the restore.
+
+| What happened | Result |
+| --- | --- |
+| The official image, first attempt | Did not start: an empty `/run` hid its socket directory. A volume at `/run/postgresql` got around it, and the image's `/run` stays since |
+| A dump over the network | Impossible: the firewall of that server drops what one container sends another |
+| A dump through the shared socket | Worked, without a password or a network |
+| A dump job that was killed | Repeated, with the settings the goal had by then |
+| restic: backup, check of all data, restore | The restored file is identical |
+| Trial restore into an empty server | 2 of 2 tables, 20000 rows |
+| A table dropped, and restored by two jobs while the server ran | The same 20000 rows by checksum. No approval was needed |
+| The container of the database replaced | The old one ran on until the approval. The new one had the same rows |
+
+A repository on another machine was not tried.
 
 ### Beside K3s on a real server
 
