@@ -217,7 +217,8 @@ The node package owns the host mutation trust boundary.
 | `containerd_other.go` | Explicit unsupported-platform behavior |
 | `cni_linux.go` / `cni_check_linux.go` / `network.go` | Allocation addressing through CNI, called with `libcni` |
 | `netns_linux.go` | Creating, finding and removing network namespaces |
-| `dns.go` | Node-local resolver serving only the a4s zone, never forwarding |
+| `dns.go` / `dns_linux.go` | The name server of this node's containers, which answers for the a4s zone |
+| `dns_forward.go` | Passing all other names on to the name servers of the host |
 | `services.go` / `services_linux.go` | Addresses for services on other nodes, and the mutual TLS connections that carry callers there |
 | `forward.go` | A socket for each copy on another node, through which the gateway of this one reaches it |
 | `gateway_upstreams.go` | The addresses of copies in files that Caddy reads for each request, so that replacing one does not reload it |
