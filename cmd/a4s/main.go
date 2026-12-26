@@ -119,6 +119,8 @@ func (c *cli) run(args []string) error {
 		return c.cordon(args[1:])
 	case "standby":
 		return c.standby(args[1:])
+	case "update":
+		return c.update(args[1:])
 	case "version":
 		return c.showVersion(args[1:])
 	case "help", "-h", "--help":
@@ -138,7 +140,7 @@ func signalContext() (context.Context, context.CancelFunc) {
 }
 
 func (c *cli) usage() {
-	fmt.Fprintln(c.stderr, `a4s - agentic infrastructure control-plane spike
+	fmt.Fprintln(c.stderr, `a4s - control plane for containers, with agents that propose and a kernel that decides
 
 Usage:
   a4s validate --file scenario.json
