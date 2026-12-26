@@ -206,15 +206,11 @@ Release mechanics are in place:
   local.
 - Version, commit, and build date are injected at link time. A plain
   `go build` still self-identifies from the toolchain's VCS stamps.
-- `scripts/build-release.sh <version>` produces stamped binaries for
-  linux/darwin on amd64/arm64 with a `SHA256SUMS` file, and refuses to build
-  from a modified working tree.
+- `scripts/build-release.sh <version>` builds for linux/darwin on amd64/arm64 from a clean
+  tree, the same bytes wherever it runs. `scripts/release.sh` signs that and pushes the tag,
+  and the workflow of the tag publishes it. See [releasing](releasing.md).
 - Supported versions and platforms: [support matrix](support-matrix.md).
 - Upgrade and rollback procedure: [upgrading](upgrading.md).
-
-Signing the checksums is still a manual step; the release script prints the
-`gpg` command rather than running it, because the signing key belongs to a
-person rather than to the build.
 
 ## Keeping the project self-contained
 
