@@ -6,6 +6,11 @@ stable version and no compatibility guarantee, so everything below is under
 
 ## Unreleased
 
+### Files beside a goal
+
+- `from` in a config, a file, a secret or a login names a file beside the goal document, in git or
+  on disk. Long configurations are reviewed as files, and nobody copies digests of secret files.
+
 ### Updates of apps with containers, jobs in containers, and of a4s itself
 
 - A workload with `containers` can follow its registry if they all run one image. One that keeps
