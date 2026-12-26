@@ -260,21 +260,29 @@ validation but identifies no registry object.
 
 The server records the goal and keeps driving it across restarts. To change it,
 submit the new version under the same id. A second goal for the same workload,
-volume, or route host is refused and the answer names the goal that has it. To
-stop:
+volume, or route host is refused and the answer names the goal that has it.
+
+There are two ways to end one:
 
 ```bash
+a4s remove --goal homepage-public --reason "nobody uses it" \
+  --server http://127.0.0.1:8080 --key-id ops --operator-key ~/.a4s/ops
 a4s withdraw --goal homepage-public --reason "moved to another cluster" \
   --server http://127.0.0.1:8080 --key-id ops --operator-key ~/.a4s/ops
 ```
 
-Withdrawing removes nothing. The workloads keep running under their nodes'
+**`remove` stops the app:** its route goes first, then its copies. Its volumes stay, and a
+copy that has one is stopped only with a `destroy-stateful` approval. `a4s diagnose` says what
+it waits for. Submitting the goal again brings the app back.
+
+**`withdraw` removes nothing.** The workloads keep running under their nodes'
 supervision, but the server no longer replaces or updates them. While other
 goals are being driven, a withdrawn workload that still answers keeps its
 service name, and its network policy stays in force. Its route
 stays as it was last published, so remove the route from the goal first if the
-host should no longer be served. No further run of a job is started. Withdrawal does not tear down resources. Submitting
-the goal again resumes it, and another goal may take the workload over.
+host should no longer be served. No further run of a job is started. Submitting
+the goal again resumes it, and another goal may take the workload over. To remove one that was
+withdrawn, submit it again first.
 
 ### Goals from a git repository
 
@@ -287,12 +295,14 @@ volume is stopped only with a `destroy-stateful` approval, as in an update.
 - The goal is driven until nothing is left of it. If a node with a copy is away, that is once
   it is back. `a4s diagnose` says what it waits for.
 - To let an app run on without a4s, withdraw its goal first and delete the file then.
+- `a4s remove` ends such an app at once. Delete the file as well: while it is there, the next
+  commit brings the app back.
 - Bringing the file back brings the app back, also while it is being taken away.
 - Only goals that came from the repository end like this. One that an operator submitted as
   well, or changed since, is the repository's too.
 - Nothing ends while a goal file in the commit cannot be read, since it could be the one that
   is missing. Nor does anything if the repository has no goal at all: that is taken for a wrong
-  path or branch. Both show as `a4s_git_rejected_files`. To stop the last app, withdraw it.
+  path or branch. Both show as `a4s_git_rejected_files`. To stop the last app, use `a4s remove`.
 - Another `id` is another goal. The old one is taken away first and the new one starts when
   that is done, so the app is gone for a moment.
 - Deleting the file of a job ends the run that is going on.
@@ -489,6 +499,25 @@ route, so give it one that serves nothing else.
   gateway.
 - If the gateway answers with an error or not at all, the goal is unmet and
   `a4s diagnose` says what the request found.
+
+### Who asked for what
+
+The gateway writes a line of JSON for every request, where Caddy logs everything else. With
+`scripts/install-beside.sh` that is the journal:
+
+```bash
+journalctl -u a4s-caddy -o cat --since -1h | grep '"http.log.access' |
+  jq -r '[.ts, .request.client_ip, .status, .request.method, .request.host + .request.uri] | @tsv'
+```
+
+- It has the visitor's address, the headers, the size and the time taken. Caddy masks
+  `Authorization` and cookies. **The rest of the address is written as it was sent**, with
+  whatever secret an app puts into its links.
+- The requests with which the node checks its routes are left out, from Caddy 2.8 on.
+- How long it is kept is for the journal to say, `SystemMaxUse=` in `journald.conf`. The
+  journal also drops lines of a service that writes more than 10000 in 30 seconds, unless
+  `LogRateLimitBurst=` of its unit says otherwise.
+- `--gateway-access-log=false` turns it off.
 
 ### A password in front of a site
 
