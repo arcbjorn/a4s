@@ -375,7 +375,7 @@ const encryptedFile = "web: ENC[AES256_GCM,data:eA==]\nsops:\n    mac: ENC[AES25
 type needsFile struct{ *recordingSubmitter }
 
 func (s needsFile) Submit(goal control.Goal) error {
-	for _, version := range goal.Workload.SecretFiles() {
+	for _, version := range goal.SecretFiles() {
 		if !slices.Contains(s.files, version) {
 			return errRefused{}
 		}
