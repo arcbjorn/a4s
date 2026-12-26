@@ -23,7 +23,7 @@ func enrolledPeer(t *testing.T, fixture *enrollFixture) net.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	negotiated, _, err := connectToServer(conn, "base", fixture.nodeKey, 2*time.Second)
+	negotiated, _, err := connectToServer(conn, "base", fixture.nodeKey, ControllerTrust{Keys: fixture.dispatcher.Keys}, 2*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestAnswerLimitAllowsForDataMovement(t *testing.T) {
 
 // listenAt starts a server for the fixture's node on a chosen address, which is
 // what a restarted control plane looks like to the node.
-func listenAt(t *testing.T, address string, keys map[string]ed25519.PublicKey) (*Registry, *Listener, func()) {
+func listenAt(t *testing.T, address string, serverKey ed25519.PrivateKey, keys map[string]ed25519.PublicKey) (*Registry, *Listener, func()) {
 	t.Helper()
 	registry := NewRegistry()
 	var listener *Listener
@@ -202,7 +202,7 @@ func listenAt(t *testing.T, address string, keys map[string]ed25519.PublicKey) (
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		listener, err = Listen("tcp", address, registry, ListenerConfig{
-			NodeKeys: keys, ServerKeyID: "control-1", HandshakeTimeout: 2 * time.Second,
+			NodeKeys: keys, ServerKeyID: "control-1", ServerKey: serverKey, HandshakeTimeout: 2 * time.Second,
 		})
 		if err == nil {
 			break
@@ -255,7 +255,7 @@ func TestNodeReturnsAfterServerRestart(t *testing.T) {
 	nodePublic, nodeKey := keyPair(t)
 	serverPublic, serverKey := keyPair(t)
 	keys := map[string]ed25519.PublicKey{"base": nodePublic}
-	first, listener, stopFirst := listenAt(t, "127.0.0.1:0", keys)
+	first, listener, stopFirst := listenAt(t, "127.0.0.1:0", serverKey, keys)
 	address := listener.Addr().String()
 	dispatcher, _ := sessionDispatcher(t, serverPublic)
 
@@ -283,7 +283,7 @@ func TestNodeReturnsAfterServerRestart(t *testing.T) {
 	before := run(first)
 	stopFirst()
 
-	second, _, stopSecond := listenAt(t, address, keys)
+	second, _, stopSecond := listenAt(t, address, serverKey, keys)
 	defer stopSecond()
 	waitForNode(t, second, "base")
 	// The dispatcher and its ledger outlived the connection, so work repeated by
@@ -310,8 +310,8 @@ func TestNodeReturnsAfterServerRestart(t *testing.T) {
 func TestRefusedNodeKeepsTrying(t *testing.T) {
 	nodePublic, nodeKey := keyPair(t)
 	strangerPublic, _ := keyPair(t)
-	serverPublic, _ := keyPair(t)
-	_, listener, stopFirst := listenAt(t, "127.0.0.1:0",
+	serverPublic, serverKey := keyPair(t)
+	_, listener, stopFirst := listenAt(t, "127.0.0.1:0", serverKey,
 		map[string]ed25519.PublicKey{"base": strangerPublic})
 	address := listener.Addr().String()
 	dispatcher, _ := sessionDispatcher(t, serverPublic)
@@ -342,7 +342,7 @@ func TestRefusedNodeKeepsTrying(t *testing.T) {
 		}
 	}
 	stopFirst()
-	corrected, _, stopSecond := listenAt(t, address, map[string]ed25519.PublicKey{"base": nodePublic})
+	corrected, _, stopSecond := listenAt(t, address, serverKey, map[string]ed25519.PublicKey{"base": nodePublic})
 	defer stopSecond()
 	waitForNode(t, corrected, "base")
 }
