@@ -118,6 +118,34 @@ When an image is not tried, what to do with one that failed, and what the trial 
 | `path` | no | Where below the host the route begins. See [several goals on one host](#several-goals-on-one-host) |
 | `max_body_kb` | no | The most a request may send, in KiB. A larger one is answered with 413. Without it there is no limit |
 | `login` | no | A user and a password that every visitor is asked for. See [a login in front](#a-login-in-front) |
+| `expect` | no | What the route has to answer to count as one that does. See [expected answers](#expected-answers) |
+
+### Expected answers
+
+Without `expect` a route counts as answered as soon as the workload answers anything. A new
+image that serves an error on every page would pass its trial. So a goal can say what somebody
+who opens the site has to see, up to eight times:
+
+```json
+{"expect": [
+  {"contains": "Welcome", "headers": {"X-Frame-Options": "DENY"}, "certificate_days": 10},
+  {"path": "/api/health", "status": 200, "within_ms": 1500}
+]}
+```
+
+| Field | Rule |
+|---|---|
+| `path` | A plain path below that of the route. Empty is where the route begins |
+| `status` | 200 unless set. A redirect is an answer and is not followed |
+| `contains` | Text in the first 256 KiB of the answer |
+| `headers` | Each with its exact value, or `*` for any |
+| `within_ms` | At most 5000, until the whole answer is there |
+| `certificate_days` | For how long the certificate still has to be valid. Only for a public route: the gateway issues the others itself, for hours |
+
+The gateway's node asks for each of them whenever it measures the route, by name, through the
+gateway and with the password of the login. If one is not met, the route does not answer: the
+goal is not met, says which one it was, and an image on trial is undone in the end. The
+gateway goes on serving the route all the same.
 
 ### Several names
 
@@ -196,12 +224,19 @@ their operators use:
 | `secret` | yes | What the secret is called |
 | `version` | yes | The digest of an [encrypted file](#secrets), or the version of a secret sealed for the node with the gateway |
 | `key` | for a file | The entry of the file whose value is the password |
+| `except` | no | Up to 16 paths that everybody may ask for. A `*` at the end stands for whatever follows |
 
 - The password is stored itself and not as a hash. It has 12 to 72 characters, all of them
   plain letters, digits and signs. Nothing but its length slows down whoever guesses.
 - Every path asks for it, and every answer that is not a [blocked request](#blocked-requests)
   comes after it. The workload never sees the password: the gateway takes the `Authorization`
-  header away. A program that has to send one of its own to the workload cannot use the route.
+  header away. A program that has to send one of its own to the workload cannot use the route,
+  except under a path in `except`: there only the password itself is taken out.
+- `except` cannot name the place where the route begins, because that is where the node finds
+  out whether anybody is turned away. Another exception on a public route needs the
+  `public-route` approval.
+- A path that can be read in two ways is not open, such as `/admin/../open/x`, one with `//` or a
+  backslash, or one that is encoded twice. It needs the password.
 - A route on port 80 cannot have a login.
 - The route counts as answered when the gateway turns away a request without the password
   and gets an answer from the workload with it.
@@ -247,6 +282,7 @@ for that page to see whether the route answers. Changing the rules replaces no c
 | `volumes` | Optional. See [volumes](#volumes) |
 | `privileged` | Must be false in v1alpha1 |
 | `stateful` | Requires a declared volume and exactly one replica |
+| `health` | Optional. When a copy that runs and does not serve is repaired. See [copies that run and do not serve](#copies-that-run-and-do-not-serve) |
 | `node_loss` | `replace` or `wait`. Empty means `replace` for a workload without durable data. A workload with durable data always waits and refuses `replace`. `wait` also means that two copies never run at once during an update |
 | `replace` | `stop_first` for a workload that must never run twice at once, not even for an update. Empty or `start_first`: a single copy without volumes is replaced by one that starts beside it, where there is room |
 | `containers` and what goes with them | Optional. The long form, see [several containers](#several-containers) |
@@ -451,7 +487,9 @@ counts is how it ends: exit code 0 is a success and anything else is not.
 
 | Field | Meaning |
 |---|---|
-| `cron` | When a run is due, in UTC |
+| `cron` | When a run is due, in UTC. Either this or `after` |
+| `after` | The workload of another job. This one runs once for each run of that one that succeeds. See [jobs that follow each other](#jobs-that-follow-each-other) |
+| `protects` | The workloads whose data a success of this job proves to be restorable, for [monitoring](operations.md#monitoring) and `a4s check` |
 | `deadline` | How long one run may take, retries included. One hour unless set |
 | `retries` | How many failed copies one run may replace. None unless set |
 | `completions` | How many copies have to succeed. One unless set, and equal to `replicas`: every copy has its own share of the work |
@@ -485,6 +523,24 @@ an agent runtime.
 A job may have [volumes](#volumes), which also keeps it to one copy. When a copy has
 ended it lets go of them and is removed, without the approval that a service with a
 volume needs: the next run finds the data where it was.
+
+#### Jobs that follow each other
+
+A backup takes several steps: write a copy, take it to another machine, restore it from there
+and look at it. By the clock alone, a copy that takes longer than usual would have the others
+work on the one from the day before, and all of them would succeed.
+
+With `after` the second job starts when the first has succeeded, and the third after the
+second. Every copy of a job has the environment variable `A4S_JOB_GENERATION`, and every job
+of a chain has the same value in it: the scheduled time of the first, like
+`20260702T000000Z`. Put it into the name of what is written, and ask for exactly that name.
+
+- If a job fails, nothing after it runs. What the last one reported stays about the generation
+  it was about.
+- Runs that succeed while the next job is busy are skipped, but for the latest.
+- A job does not follow a run from before its own goal was accepted.
+- A job that follows one that does not exist never runs, and neither does a circle. `a4s check`
+  finds both.
 
 If the day of month or day of week begins with `*`, both must match, including
 any step. Otherwise either day field can match. For example, `0 0 */2 * 1` runs
@@ -620,7 +676,7 @@ goal cannot refer to it.
 | Field | Allows |
 |---|---|
 | `goal`, `workload` | Who it is for |
-| `root` | Uid 0 |
+| `root` | Uid 0. In [production](operations.md#start-the-server) a workload in the short form needs it too, if its `user` is root or left out |
 | `capabilities` | Those that `add_capabilities` may name |
 | `host_paths` | A `path` and everything below it, to read, or also to `write` to. None that has something of the kernel, of containerd or of a4s in it |
 | `replace_stateful` | Replacing a copy with volumes without a `destroy-stateful` approval each time. Ending the workload still needs one |
@@ -629,7 +685,7 @@ Each node has a ceiling of its own on top, `--container-ceiling`, with `root`, `
 `host_paths`. Without the file it allows none of them. It never gives away a directory with its own
 keys, secrets or records in it, wherever they are configured to be.
 
-`a4s plan` and `a4s simulate` take the server's file with `--workload-policy` too. Without it they
+`a4s plan`, `a4s simulate` and `a4s check` take the server's file with `--workload-policy` too. Without it they
 judge a goal as if nothing were granted.
 
 ### How a goal is
@@ -643,7 +699,7 @@ has changed, as `goal.status`. `generation` says which version of the goal it is
 | `current` | Every copy is what this version asks for | `UpToDate`, `Updating`, `Incomplete` |
 | `available` | Enough copies serve, of whichever version | `EnoughCopies`, `TooFewCopies`, `RunSucceeded`, `RunFailed` |
 | `routed` | A request through the gateway is answered. Only for a goal with a route | `Answers`, `DoesNotAnswer` |
-| `blocked` | Nothing more happens until somebody does something | `Met`, `Working`, `Paced`, `RollbackNeeded`, `InitStepUnresolved`, `PolicyUnenforced`, `RunFailed`, `NotMet` |
+| `blocked` | Nothing more happens until somebody does something | `Met`, `Working`, `Paced`, `RollbackNeeded`, `InitStepUnresolved`, `PolicyUnenforced`, `RunFailed`, `RepairsExhausted`, `TookTooLong`, `NotMet` |
 
 `last_transition` moves only when the condition changes. The message is from when the reason
 became this one. Nothing is authorized by a condition, and it does not advance the revision.
@@ -668,7 +724,8 @@ for a copy as if there were none, and the node looks at what runs there:
 | A copy that is what the action asks for | It is taken over as it runs, with its new uid |
 | Another copy, without volumes | It is removed first, so the goal that was restored counts |
 | Another copy, with volumes | The node refuses. Submit the goal it was made from, and it is taken over |
-| The copy of a job | It is never taken over. It makes room once it has ended |
+| The copy of a job, for the same run | It is taken over with how it ended, so nothing runs twice |
+| The copy of a job, for another run | It makes room once it has ended |
 
 ## Agent and proposal
 
@@ -1246,6 +1303,53 @@ goes to the node. Both need the copy to have everything that a start needs. The 
 attempt before it starts the process and answers `init.started`, also when it is asked again. How
 the attempt goes is asked with a readiness probe of the kind `init`.
 
+### `restart_allocation`
+
+Stops the process of a copy that runs and does not serve, and starts it again in the same
+place, with the same network, address, volumes and secrets.
+
+Kernel rules:
+
+- The allocation exists, runs, belongs to a service and is what the goal asks for now.
+- It has been measured not to serve for longer than its goal allows, and the last such
+  measurement is less than 30 seconds old.
+- Its node answers, and something else on that node serves, if there is anything else.
+- It was restarted fewer than two times since it last served for ten minutes.
+- No failure backoff is active, and the disruption budget has room.
+- The goal is not being taken away, and the action names the copy that is there by its
+  [uid](#copies).
+
+The evidence is `allocation.restarted`. After three times that the node could not carry it out,
+it is not tried any more, and the goal says why. It counts as a repair and as a disruption, and takes
+back what was known about the readiness of the process before. If the node stops the process and
+cannot start it, its supervisor does so with the next pass.
+
+### Copies that run and do not serve
+
+A process that ends is started again by its node. One that hangs is not, because it runs. The
+remediation agent goes through these steps, each after the one before had time to work:
+
+1. The gateway leaves the copy out, as soon as it is measured not to serve.
+2. The copy is restarted in place, two times at most.
+3. A copy without data of its own is stopped and deleted, and placement starts another.
+4. Nothing more is tried. The goal says what was measured, and `a4s_goal_escalated` is 1.
+
+| `health` field | Rule |
+|---|---|
+| `startup` | How long a copy may take after its start. 3 minutes unless set |
+| `unhealthy` | How long one that has served may go without. 1 minute unless set |
+| `restart` | `never` for a workload that must not be restarted for this |
+
+The time starts when the copy counts as not ready. With `failures` under the `ready` of a
+container that is after so many probes in a row, and the wait comes on top of that. All
+containers of a copy are restarted together. After a node was away it starts again, because
+everything there may have been started again.
+
+A workload with volumes or a database engine has 10 minutes for both, because one that crashed
+reads its journal before it answers. An image that has never served here is restarted once.
+After that its rollout has failed, which asks for a [rollback](operations.md#approving-rollback)
+or ends its trial.
+
 ## Current capability grants
 
 | Agent ID | Granted actions |
@@ -1253,7 +1357,7 @@ the attempt goes is asked with a readiness probe of the kind `init`.
 | `placement-agent` | `pull_image`, `create_allocation`, `create_volume`, `attach_volume`, `mount_secret`, `attach_network`, `grant_tools`, `begin_init_step`, `start_init_step`, `start_allocation` |
 | `network-agent` | `publish_route`, `remove_route`, `apply_policy`, `publish_zone` |
 | `rollout-agent` | `stop_allocation`, `delete_allocation`, `detach_volume`, `drain_allocation` |
-| `remediation-agent` | `cordon_node`, `uncordon_node`, `abandon_allocation`, `reclaim_allocation`, `stop_allocation`, `delete_allocation` |
+| `remediation-agent` | `cordon_node`, `uncordon_node`, `abandon_allocation`, `reclaim_allocation`, `restart_allocation`, `stop_allocation`, `delete_allocation` |
 | `cleanup-agent` | `remove_abandoned` |
 | `storage-agent` | `snapshot_volume`, `database_backup`, `backup_snapshot`, `restore_snapshot`, `quiesce_volume`, `transfer_volume`, `adopt_volume`, `prune_snapshots`, `verify_backup`, `collect_images` |
 
@@ -1329,6 +1433,24 @@ retired the same way.
 An action that a node refuses or does not answer is held back for 15 seconds, and
 for twice as long after each failure in a row, up to ten minutes. This is kept in
 memory. A restart, or submitting a changed goal, tries again at once.
+
+### Several goals at a time
+
+Goals are driven beside each other, by two sets of workers. One takes what cannot wait: copies
+that are missing, jobs that are due, and measuring what runs. The other takes changes that
+somebody asked for, which may begin with an image that takes an hour to arrive. Images that hang
+occupy places in the second set only.
+
+Only one goal decides at a time. Whether there is room, and how many copies may be stopped,
+depends on the other goals, so a goal holds the turn while it proposes, is authorized and
+changes something. It gives the turn away while it pulls an image, starts a copy, moves data or
+measures. The room for a copy whose image is still on its way is kept for it. Creating, stopping
+and deleting a copy, and everything about routes, names and rules,
+keep the turn, for as long as the node takes to answer. What was found in the meantime counts
+afterwards: each further action is checked against the world as it is by then.
+
+A goal may be driven for `--goal-deadline`. Then it makes room and starts over. An image pull is
+given up at that point, and goes on from what is there already.
 
 The remediation and cleanup agents do upkeep: they are asked even when the goal
 is met, because draining a node or removing an abandoned copy is not something a
@@ -1481,6 +1603,9 @@ Implemented event types:
 | `goal.leaving` | A goal's file is gone from the repository, or an operator removed the goal. Its route and copies are being taken away |
 | `goal.withdrawn` | An operator stopped a goal being driven. With the kind `removed`, nothing is left of one that was leaving |
 | `goal.accepted` | Evaluation began for an accepted goal |
+| `epoch.started` | Another controller goes on with this history. See [controller epochs](#controller-epochs) |
+| `source.applied` | The commit of the repository whose goals were applied |
+| `source.accepted` | An operator agreed to a commit that does not follow the last one |
 | `proposal.created` | An agent produced a nonempty proposal |
 | `proposal.approved` | The kernel authorized the whole proposal |
 | `proposal.denied` | Agent error or deterministic authorization denial |
@@ -1635,16 +1760,20 @@ A node connects to the server and proves its identity before receiving any
 capability:
 
 ```text
-node  -> hello      { version, node_id }
-server -> challenge { version, nonce, server_key_id }
-node  -> proof      { version, node_id, signature }
+node  -> hello      { version, node_id, ephemeral_key }
+server -> challenge { version, nonce, server_key_id, ephemeral_key, epoch, signature }
+node  -> proof      { version, node_id, signature, superseded_by, build }
 server -> enrolled  { version, accepted, server_key_id }
 ```
 
-The node signs a canonical encoding of the protocol version, its node ID, and
-the server's random 32-byte nonce. Binding the proof to a fresh nonce is what
-makes enrollment replay-resistant: a captured proof authenticates only the one
-connection it was produced for.
+This is version 2. The server goes first: its signature covers the node ID, the nonce, both
+ephemeral keys, the name of its key and its epoch. The node's ephemeral key is new for every
+connection, so a recorded challenge proves nothing for another one. The node signs the same
+and what it adds. Each signature says which side it is from.
+
+A server also takes version 1, in which it proves nothing, so that it can be upgraded before
+its nodes. A node offers version 2 only. It never falls back, because whoever sits on the path
+could ask for that.
 
 Rules:
 
@@ -1656,26 +1785,48 @@ Rules:
 - Refusals are generic on the wire. An unenrolled prober cannot distinguish
   "unknown node" from "bad signature" and so cannot enumerate node identities.
   The server log records the specific cause.
-- The node checks the announced key ID against its trusted keys. The
-  handshake provides no proof that the server holds that private key.
-  Individual actions still require a trusted signature. Use an authenticated
-  network path as described in [security](security.md).
+- The node goes on only with a server that has signed this connection with a
+  key the node trusts already. Individual actions carry a signature as well.
 - A reconnecting node replaces its prior session, and the stale connection is
   closed rather than left able to receive capabilities.
-- A session carries one exchange at a time. It ends if the node does not answer
-  within the limit for that kind of action (30 seconds for a probe, 35 minutes
-  for operations that move data, 2 minutes otherwise), if a reply names another
-  envelope, or if a reply arrives that nothing asked for. An action whose answer
-  was lost is retried under the same idempotency key.
+- A session of version 2 carries several exchanges at a time, told apart by
+  their envelope. The node measures and pulls images beside everything else, and
+  changes copies one after another. The server sends one change at a time, and signs
+  it when its turn has come. It can take an image pull back.
+- To a node of version 1 the server sends one action at a time, without the fields
+  that such a node does not know. What needs one of them is refused.
+- A session ends if the node does not answer within the limit for that kind of
+  action (30 seconds for a probe, 35 minutes for operations that move data, 2
+  minutes otherwise), or if a reply arrives that nothing asked for. An image
+  that does not arrive in time is given up, and the session stays. An action
+  whose answer was lost is retried under the same idempotency key, which names
+  the epoch, the goal, the proposal and the action.
 - The node reconnects after its session ends or enrollment is refused, waiting
   up to 1 second at first and never more than 30.
 
-Enrollment establishes *who* the node is, and when both sides offer ephemeral
-keys it also agrees the keys for an encrypted channel. It does not yet
-authenticate the server to the node: the server signs nothing during the
-handshake, so a node trusts only that the server names a key it already trusts.
-Actions still require a valid controller signature. Each side reads at most
-16 KiB during the handshake.
+Enrollment establishes who both sides are and agrees the keys for an encrypted
+channel. Each side reads at most 16 KiB during the handshake.
+
+### Controller epochs
+
+A backup that is restored elsewhere, or a standby that is promoted, has the same
+history, the same key and the same nodes as the controller it replaces. That one
+may only have been cut off, and come back.
+
+So whoever takes control over starts a new epoch, as an event in the history:
+`a4s recovery restore`, `a4s restore`, `a4s takeover` and the promotion in the
+server package do. An epoch is a number and 128 random bits. The server names it
+in the handshake. A node keeps the latest one it has served in
+`--controller-state`, before it carries out anything for it, and refuses
+
+- every epoch with a lower number, and
+- another one with the same number, which is what a second restore of the same
+  backup looks like.
+
+The node tells such a server which epoch it serves, and signs that. The server then
+stops acting, on every node, and says so. **One thing remains:** a controller learns
+of its successor only from a node that has met both. A node that only the old one
+can reach still obeys the old one. Stop it if you can.
 
 ## Operator introspection
 
