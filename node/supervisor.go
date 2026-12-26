@@ -42,6 +42,8 @@ type Supervisor struct {
 	// Jobs records how copies that run once have ended, while the runtime still
 	// knows. The supervisor never restarts one.
 	Jobs *Jobs
+	// Init ends init steps that take too long, and writes down how the others ended.
+	Init *InitSteps
 	// Providers measures egress to model providers. The scheduler refuses to
 	// place an agent on a node that cannot reach its provider, so a node that
 	// never reports reachability attracts no agent workloads at all.
@@ -108,6 +110,9 @@ func (s *Supervisor) Reconcile(ctx context.Context) ([]control.Evidence, error) 
 	// after a single broken container record unsupervised indefinitely: a
 	// crashed workload behind it would never be restarted.
 	var failures []error
+	if err := s.Init.Settle(ctx); err != nil {
+		failures = append(failures, err)
+	}
 	for _, entry := range s.Desired.List() {
 		evidence, err := s.reconcileOne(ctx, entry)
 		observations = append(observations, evidence...)
@@ -172,10 +177,12 @@ func (s *Supervisor) reconcileOne(ctx context.Context, entry DesiredAllocation) 
 	if s.Agents != nil && s.Agents.Exhausted(entry.ID) {
 		return append(observations, s.failure(entry, state, "agent budget exhausted")), nil
 	}
-	if !s.allowRestart(entry.ID, now) {
+	if allowed, spent := s.allowRestart(entry.ID, now); spent {
 		// Crash-loop budget exhausted. Report and stop trying so the control
 		// plane can decide, instead of hiding a broken workload behind restarts.
 		return append(observations, s.failure(entry, state, "restart budget exhausted")), nil
+	} else if !allowed {
+		return observations, nil
 	}
 
 	if err := s.resume(ctx, entry); errors.Is(err, errWithdrawn) {
@@ -293,7 +300,10 @@ func (s *Supervisor) emit(evidence control.Evidence) {
 }
 
 // allowRestart applies the crash-loop budget and backoff.
-func (s *Supervisor) allowRestart(id string, now time.Time) bool {
+//
+// It says yes or no, and for a no whether the budget is spent. Waiting for the next attempt
+// is no failure: the workload has restarts left and gets one of them.
+func (s *Supervisor) allowRestart(id string, now time.Time) (allowed, spent bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	window := s.RestartWindow
@@ -308,7 +318,7 @@ func (s *Supervisor) allowRestart(id string, now time.Time) bool {
 	entry, ok := s.history[id]
 	if !ok {
 		s.history[id] = &restartHistory{count: 1, windowStart: now, nextAttempt: now.Add(s.backoff(1))}
-		return true
+		return true, false
 	}
 	// A workload that has been stable for a full window earns a fresh budget.
 	if now.Sub(entry.windowStart) > window {
@@ -316,20 +326,20 @@ func (s *Supervisor) allowRestart(id string, now time.Time) bool {
 		entry.windowStart = now
 		entry.trippedAt = time.Time{}
 		entry.nextAttempt = now.Add(s.backoff(1))
-		return true
+		return true, false
 	}
 	if entry.count >= maxRestarts {
 		if entry.trippedAt.IsZero() {
 			entry.trippedAt = now
 		}
-		return false
+		return false, true
 	}
 	if now.Before(entry.nextAttempt) {
-		return false
+		return false, false
 	}
 	entry.count++
 	entry.nextAttempt = now.Add(s.backoff(entry.count))
-	return true
+	return true, false
 }
 
 // backoff grows exponentially so a crashing workload is retried with
