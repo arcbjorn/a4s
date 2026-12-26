@@ -26,6 +26,9 @@ func (s *Scenario) NormalizeAndValidate() error {
 	if !namePattern.MatchString(s.Goal.Workload.Name) {
 		return fmt.Errorf("workload name must be lowercase DNS-style text")
 	}
+	if s.Goal.namesFiles() {
+		return fmt.Errorf("the goal names a file beside it (from), and only a git source or a4s submit can read that")
+	}
 	if err := validateForms(s.Goal.Workload); err != nil {
 		return err
 	}
