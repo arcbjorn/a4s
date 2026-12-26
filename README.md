@@ -64,7 +64,10 @@ go run ./cmd/a4s simulate --file examples/web-service.json
 
 To run containers, take a Linux machine that you can lose, with cgroup v2 and
 containerd 2.x, and follow [getting started](docs/getting-started.md).
-`scripts/install-beside.sh` puts a4s next to something that is already there.
+Or install a [release](https://github.com/arcbjorn/a4s/releases) with everything it needs,
+[in four commands](docs/operations.md#install-beside-something-else). It
+[updates itself](docs/upgrading.md#a4s-updates-itself), and goes back if something that worked
+before does not work after.
 
 A goal looks like this:
 
@@ -109,6 +112,7 @@ than a handful of servers.
 - [Control protocol](docs/control-protocol.md): every field of a goal
 - [Architecture](docs/architecture.md) and [decision records](docs/decisions/README.md)
 - [Security model](docs/security.md) and [recovery](docs/recovery.md)
+- [Upgrading](docs/upgrading.md) and [releasing](docs/releasing.md)
 - [Project status](docs/project-status.md), [roadmap](docs/roadmap.md) and
   [support matrix](docs/support-matrix.md)
 - [All documents](docs/index.md)
