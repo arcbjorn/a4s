@@ -1,0 +1,8 @@
+[Unit]
+Description=Update a4s as soon as another release is wanted
+
+[Path]
+PathChanged=/var/lib/a4s/wanted-release.json
+
+[Install]
+WantedBy=multi-user.target
