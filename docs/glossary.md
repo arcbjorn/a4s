@@ -61,6 +61,11 @@ gateways, and probes. a4s intends to orchestrate these tools, not replace them.
 The node's successful response containing the envelope digest and action
 evidence. It is stored under the action's idempotency key.
 
+## Epoch
+
+Which controller writes a history. A restored backup and a promoted standby begin the next one,
+and a node that has served it refuses the one before.
+
 ## Evidence
 
 Structured observations produced by an executor or independent probe. Evidence
@@ -71,6 +76,9 @@ evidence.
 
 The version of a goal, counted by the server. Every change of the document is a
 new one. An approval is for one generation.
+
+The generation of a job run is something else: the scheduled time of the first job of its chain,
+which every copy finds in `A4S_JOB_GENERATION`.
 
 ## Goal
 
