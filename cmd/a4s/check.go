@@ -128,6 +128,9 @@ func readGoals(directory string) ([]goalFile, []finding, error) {
 			return err
 		}
 		goal, err := source.DecodeGoal(raw)
+		if err == nil {
+			goal, err = goal.Inlined(beside(path))
+		}
 		if err != nil {
 			findings = append(findings, finding{Kind: "error", File: name, Message: err.Error()})
 			return nil
