@@ -9,7 +9,10 @@ it happens.
 
 It covers the ground of a small Kubernetes installation: placement, rollouts,
 networking, HTTPS, secrets, volumes, scheduled jobs and recovery. It is one binary
-beside containerd and Caddy, and it is not compatible with the Kubernetes API.
+beside containerd and Caddy.
+
+**`kubectl` and Helm work with it**, if you want them to: an add-on puts an
+[original Kubernetes API in front](docs/kubernetes-api.md). Without it,
 [`a4s convert`](docs/kubernetes.md) turns manifests into goals and goals into manifests.
 
 > **Status: alpha.** The API is `v1alpha1` and can change. Read
@@ -101,10 +104,10 @@ More are in [examples](examples).
 | Dangerous changes | Role-based access | A signed approval for this version of this goal |
 | History | Events that expire | A hash-chained log that can be replayed |
 | Size | Any | A few servers, with one controller and no consensus |
-| Ecosystem | Vast | None. No Helm charts, no operators |
+| Ecosystem | Vast | [Helm charts and `kubectl`](docs/kubernetes-api.md), for apps that do not need Kubernetes itself. No operators |
 
-Choose Kubernetes if you need its ecosystem, a highly available control plane or more
-than a handful of servers.
+Choose Kubernetes if you need operators, a highly available control plane or more than a
+handful of servers.
 
 ## Documentation
 
@@ -113,6 +116,7 @@ than a handful of servers.
 - [Architecture](docs/architecture.md) and [decision records](docs/decisions/README.md)
 - [Security model](docs/security.md) and [recovery](docs/recovery.md)
 - [Upgrading](docs/upgrading.md) and [releasing](docs/releasing.md)
+- [Kubernetes API](docs/kubernetes-api.md) and [converting manifests](docs/kubernetes.md)
 - [Project status](docs/project-status.md), [roadmap](docs/roadmap.md) and
   [support matrix](docs/support-matrix.md)
 - [All documents](docs/index.md)
