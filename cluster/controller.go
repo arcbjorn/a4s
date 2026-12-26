@@ -54,8 +54,13 @@ type Controller struct {
 	Log         *slog.Logger
 	Now         func() time.Time
 
+	// Keep takes no goal away, because the API may have lost its objects, see SameStore.
+	Keep bool
+
 	// apps is what the objects came to the last time that one of them had changed.
 	apps []*app
+	// missing is since when an app has been waiting for something that is not there.
+	missing map[string]time.Time
 	// told is what was last said about each object, so that it is said once.
 	told map[string]string
 	pods podIndex
@@ -67,6 +72,8 @@ type app struct {
 	typed metav1.Object
 	// problem is why there is no goal for this version of the object. The one before goes on.
 	problem string
+	// waits says that the problem may go away by itself.
+	waits bool
 	// state is how its goal is.
 	state server.GoalState
 }
@@ -81,7 +88,11 @@ func (c *Controller) Run(ctx context.Context, watcher *Watcher) error {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	c.told = make(map[string]string)
+	c.told, c.missing = make(map[string]string), make(map[string]time.Time)
+	if c.Keep {
+		c.Log.Error("this Kubernetes API is not the one that the goals came from, or it has lost its objects. " +
+			"No goal is taken away; if that is meant, start once with --new-store")
+	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	convert := true
@@ -107,7 +118,7 @@ func (c *Controller) Run(ctx context.Context, watcher *Watcher) error {
 			convert = true
 		case <-ticker.C:
 			// An image or a secret that could not be had may be there by now.
-			convert = slices.ContainsFunc(c.apps, func(a *app) bool { return a.problem != "" }) && c.Now().Second()%30 < int(interval.Seconds())
+			convert = slices.ContainsFunc(c.apps, func(a *app) bool { return a.waits || a.problem != "" && c.Now().Second()%30 < int(interval.Seconds()) })
 		}
 	}
 }
@@ -137,10 +148,19 @@ func (c *Controller) convert(objects []metav1.Object) {
 	for _, made := range kube.ClusterGoals(given, kube.Options{Cluster: &options, RouteNode: c.Node}) {
 		a := &app{AppGoal: made}
 		a.typed = typed[a.key()]
-		if a.problem = refusals(made.Findings); a.problem == "" && !a.Stopped {
+		if a.problem, a.waits = refusals(made.Findings), made.Waiting; a.problem == "" && !a.Stopped {
 			if err := c.sealed(a, secrets); err != nil {
-				a.problem = err.Error()
+				a.problem, a.waits = err.Error(), errors.Is(err, kube.ErrWaiting)
 			}
+		}
+		// What is missing is waited for, and not for ever: whoever waits for the app should
+		// hear of it.
+		if !a.waits {
+			delete(c.missing, a.key())
+		} else if since, known := c.missing[a.key()]; !known {
+			c.missing[a.key()] = c.Now()
+		} else if c.Now().Sub(since) > patience {
+			a.waits = false
 		}
 		c.apps = append(c.apps, a)
 	}
@@ -174,7 +194,7 @@ func (c *Controller) sealed(a *app, secrets map[string]*corev1.Secret) error {
 		if refs[index].Name != kube.InlineSecret {
 			secret := secrets[name]
 			if secret == nil {
-				return fmt.Errorf("the Secret %s is not there yet", refs[index].Name)
+				return fmt.Errorf("%w: the Secret %s is not there yet", kube.ErrWaiting, refs[index].Name)
 			}
 			values = make(map[string]string, len(secret.Data))
 			for key, value := range secret.Data {
@@ -229,7 +249,7 @@ func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(goals)) {
-		if goal := goals[id]; !wanted[id] && goal.Kubernetes != nil && goal.Kubernetes.Live {
+		if goal := goals[id]; !c.Keep && !wanted[id] && goal.Kubernetes != nil && goal.Kubernetes.Live {
 			if state, err := c.Server.State(id); err == nil && state.Leaving {
 				continue
 			}
