@@ -1,10 +1,9 @@
-# a4s: an agentic replacement for K3s
+# Architecture
 
-This document describes the target architecture. The
-[architecture verification](architecture-verification.md) evaluates each
-invariant against the running paths and records what still blocks migration.
+This document describes the target architecture. What exists today is in
+[project status](project-status.md).
 
-## Scope correction
+## Scope
 
 a4s is not an orchestrator specialized for AI-agent workloads. It is a general
 infrastructure orchestrator whose control plane is composed of agents.
@@ -365,9 +364,9 @@ can explain or improve ranking but cannot place onto an infeasible node.
 | Bad rollout | Availability policy stops blast radius; rollout agent proposes rollback to prior digest. |
 | Secret backend unavailable | Existing mounted version continues until policy expiry; no secret is exposed to an agent. |
 
-## K3s replacement map
+## Where Kubernetes concepts went
 
-| K3s/Kubernetes responsibility | a4s replacement |
+| Kubernetes | a4s |
 |---|---|
 | Kubernetes API objects | Goals, policies, observations, events, materialized world |
 | kube-apiserver | Small goal/event API on a4s server |
@@ -391,11 +390,8 @@ can explain or improve ranking but cannot place onto an infeasible node.
 
 Do not implement the Kubernetes API. That path ends with recreating Kubernetes.
 
-Build a one-way importer that converts the required subset of Kubernetes
-manifests into native goals.
-cannot remain the native package format; important infrastructure components
-need a4s recipes or direct OCI/service definitions. The importer is a migration
-tool, not a permanent compatibility promise.
+A one-way importer could turn a subset of Kubernetes manifests into goals. It would be a
+migration tool and no promise of compatibility.
 
 ## What not to build yet
 
@@ -406,7 +402,3 @@ tool, not a permanent compatibility promise.
 - Automatic relocation of stateful workloads.
 - A model dependency in bootstrap or steady-state health repair.
 - A general plugin marketplace before the trusted action vocabulary settles.
-
-The immediate engineering target is deliberately narrower: make the typed
-control loop real against containerd on one disposable Linux node. Everything
-else should earn its place from that experiment.
