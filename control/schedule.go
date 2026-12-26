@@ -26,7 +26,7 @@ type Schedule struct {
 	// ranges, steps, and a wildcard. Named months and weekdays are deliberately
 	// absent, because "JAN" and "1" meaning the same thing is a second parser for
 	// no additional expressiveness.
-	Cron string `json:"cron"`
+	Cron string `json:"cron,omitempty"`
 	// After names the workload of another job, in place of Cron. This one then runs once
 	// for every run of that one that succeeded, as soon as it has.
 	//
@@ -35,6 +35,9 @@ type Schedule struct {
 	// longer than usual would have the others send and check the one from the day before,
 	// and report that all is well.
 	After string `json:"after,omitempty"`
+	// Once has the job run one time, as soon as the goal is there, in place of Cron. It runs
+	// again when the workload changes, and not because the server or a node was restarted.
+	Once bool `json:"once,omitempty"`
 	// Protects lists the workloads whose data a success of this job proves to be
 	// restorable. It belongs on the job that has restored a copy and looked at it, not on
 	// the one that has written it.
@@ -112,6 +115,9 @@ func (s *Schedule) Validate() error {
 		return nil
 	}
 	switch {
+	case s.Once && (s.After != "" || s.Cron != ""):
+		return fmt.Errorf("a job that runs once follows neither the clock nor another job")
+	case s.Once:
 	case s.After != "" && s.Cron != "":
 		return fmt.Errorf("a schedule follows either the clock or another job, and names both")
 	case s.After != "" && !namePattern.MatchString(s.After):
