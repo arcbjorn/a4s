@@ -19,6 +19,14 @@ func jobGoal() Goal {
 	return goal
 }
 
+// inOneContainer turns a job into the long form.
+func inOneContainer(goal *Goal) {
+	uid := 1000
+	goal.Workload.Containers = []WorkloadContainer{{Name: "work", Image: goal.Workload.Image,
+		User: &ContainerUser{UID: &uid, GID: &uid}, Requests: goal.Workload.Resources}}
+	goal.Workload.Image, goal.Workload.Resources = "", Resources{}
+}
+
 // jobHarness runs a job on a fleet whose copies end only when a test says so.
 type jobHarness struct {
 	*lossHarness
@@ -498,6 +506,26 @@ func TestCreatedJobMustNameItsRun(t *testing.T) {
 	}
 }
 
+// A job in a container runs when it is due, is repeated, and is judged by its end.
+func TestJobInAContainer(t *testing.T) {
+	goal := jobGoal()
+	inOneContainer(&goal)
+	h := newJobHarness(t, goal)
+	h.once["export-0"], h.exits["export-0"] = 1, 0
+	h.must(t, h.until(t, "13:10"))
+	run := h.latest()
+	if run == nil || run.Failed != 1 || !slices.Equal(run.Succeeded, []int{0}) || h.fleet.starts != 2 {
+		t.Fatalf("%d starts, and the run is %+v", h.fleet.starts, run)
+	}
+	h.must(t, h.until(t, "14:05"))
+	if run := h.latest(); run.Slot.Hour() != 14 || run.Failed != 0 || h.fleet.starts != 3 {
+		t.Fatalf("%d starts, and the next run is %+v", h.fleet.starts, run)
+	}
+	if len(h.world().Allocations) != 0 {
+		t.Fatalf("a copy stayed behind: %s", h.describe())
+	}
+}
+
 func TestJobValidation(t *testing.T) {
 	for _, test := range []struct {
 		name, want string
@@ -507,6 +535,27 @@ func TestJobValidation(t *testing.T) {
 		{"with a route", "cannot have a route", func(g *Goal) { g.Route = &RouteSpec{Host: "a.example", Port: 80, Exposure: "tailnet"} }},
 		{"with idle replicas", "must be equal", func(g *Goal) { g.Workload.Replicas = 3 }},
 		{"with too few replicas", "must be equal", func(g *Goal) { g.Workload.Schedule.Completions = 3 }},
+		{"in a container", "", func(g *Goal) { inOneContainer(g) }},
+		{"in two containers", "one container", func(g *Goal) {
+			inOneContainer(g)
+			second := g.Workload.Containers[0]
+			second.Name = "second"
+			g.Workload.Containers = append(g.Workload.Containers, second)
+		}},
+		{"with a step before it", "one container", func(g *Goal) {
+			inOneContainer(g)
+			step := g.Workload.Containers[0]
+			step.Name = "before"
+			g.Workload.Init = []InitStep{{WorkloadContainer: step}}
+		}},
+		{"that is asked how it is", "how it ends", func(g *Goal) {
+			inOneContainer(g)
+			g.Workload.Containers[0].Ready = &ProbeSpec{Kind: ProbeProcess}
+		}},
+		{"with the run's name", "is set by a4s", func(g *Goal) {
+			inOneContainer(g)
+			g.Workload.Containers[0].Env = []ContainerEnv{{Name: GenerationVariable, Value: "x"}}
+		}},
 		{"that overlaps itself", "not supported", func(g *Goal) { g.Workload.Schedule.Concurrency = ConcurrencyAllow }},
 	} {
 		scenario := Scenario{Goal: jobGoal(), World: lossWorld()}
