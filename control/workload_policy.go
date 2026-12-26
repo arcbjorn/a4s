@@ -34,8 +34,11 @@ type WorkloadGrant struct {
 	HostPaths []HostPathGrant `json:"host_paths,omitempty"`
 	// ReplaceStateful lets an update replace a copy that holds durable data without an
 	// approval for each one. The data stays: a copy lets go of its volumes before it is
-	// deleted. Ending the workload still needs the approval.
+	// deleted. Ending the workload is another matter, see EndStateful.
 	ReplaceStateful bool `json:"replace_stateful,omitempty"`
+	// EndStateful lets the workload end without an approval although it holds durable data,
+	// when its goal is removed. The volumes stay on their node, and nothing here deletes them.
+	EndStateful bool `json:"end_stateful,omitempty"`
 }
 
 // HostPathGrant is one directory of the node.
