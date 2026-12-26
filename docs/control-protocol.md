@@ -154,7 +154,7 @@ With `path`, a goal takes a part of a host and leaves the rest to others:
 - `path` is made of plain letters, digits and any of `. _ ~ -`, with no slash at its end.
 - All goals of a host name the same `node`, `port` and `exposure`, and each public one needs
   its own `public-route` approval. To change one of the three, withdraw the goals with a
-  `path` first.
+  `path` first, and submit them again after it.
 - `block`, `hsts`, `login` and `max_body_kb` count for the goal they are in and for no other. A
   login for the host does not protect a path that another goal has. A `block` path has to
   be below the `path` of its route.
@@ -1043,7 +1043,7 @@ Required semantic fields: `id`, `kind`, `target`, `workload`, and `node`.
 It is proposed when a goal no longer asks for the host, and for a node that still
 serves a route which has moved to another one. The kernel refuses it for a route
 the goal still asks for and for a host of another workload. Withdrawing a goal
-does not remove its route.
+does not remove its route, and removing one does.
 
 ## Current capability grants
 
@@ -1271,7 +1271,7 @@ Implemented event types:
 | Event | Meaning |
 |---|---|
 | `goal.submitted` | A goal was accepted; carries the document and its source. From `updater`, with the kind `image.updated`, `image.kept` or `image.undone`, it is the server's own step for a goal with `update` |
-| `goal.leaving` | A goal's file is gone from the repository, and its route and copies are being taken away |
+| `goal.leaving` | A goal's file is gone from the repository, or an operator removed the goal. Its route and copies are being taken away |
 | `goal.withdrawn` | An operator stopped a goal being driven. With the kind `removed`, nothing is left of one that was leaving |
 | `goal.accepted` | Evaluation began for an accepted goal |
 | `proposal.created` | An agent produced a nonempty proposal |
