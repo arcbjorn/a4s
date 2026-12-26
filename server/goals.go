@@ -133,6 +133,11 @@ func (s *Server) admitGoal(goal *control.Goal) ([]byte, error) {
 	if err := s.policy.Workloads.Check(*goal); err != nil {
 		return nil, fmt.Errorf("reject goal %q: %w", goal.ID, err)
 	}
+	if s.policy.Environment == control.Production {
+		if err := control.CheckProduction(*goal, s.policy.Workloads); err != nil {
+			return nil, fmt.Errorf("reject goal %q: not fit for production: %w", goal.ID, err)
+		}
+	}
 	// Only a goal that is new is refused for this. One that was accepted goes on being
 	// driven without its node, for the sake of everything but the route.
 	if route := goal.Route; route != nil && route.Node != "" {
@@ -273,6 +278,7 @@ func (s *Server) stand(event control.Event, goal control.Goal) error {
 	delete(s.leaving, goal.ID)
 	if event.Actor == SourceGit {
 		s.fromGit[goal.ID] = true
+		delete(s.held, goal.ID)
 	}
 	s.runs.Forget(goal.ID)
 	s.retries.Forget(goal.ID)
@@ -335,6 +341,7 @@ func (s *Server) forget(goalID string) {
 	delete(s.suspended, goalID)
 	delete(s.leaving, goalID)
 	delete(s.fromGit, goalID)
+	delete(s.held, goalID)
 	s.runs.Forget(goalID)
 	s.retries.Forget(goalID)
 }
@@ -365,12 +372,8 @@ func (s *Server) appendDecision(event control.Event) error {
 	if _, err := s.log.AppendNext(event); err != nil {
 		return fmt.Errorf("record %s: %w", event.Type, err)
 	}
-	if s.anchor != nil {
-		if head := s.log.Head(); head.Hash != "" {
-			if err := s.anchor.Witness(head.Sequence, head.Hash); err != nil {
-				return &witnessError{err}
-			}
-		}
+	if err := s.witness(); err != nil {
+		return &witnessError{err}
 	}
 	return nil
 }
@@ -430,6 +433,11 @@ func (s *Server) recoverGoals(events []control.Event) {
 			delete(current, event.GoalID)
 			delete(s.leaving, event.GoalID)
 			delete(s.fromGit, event.GoalID)
+		case control.EventSourceApplied:
+			s.commit = event.Target
+			delete(s.accepted, event.Target)
+		case control.EventSourceAccepted:
+			s.accepted[event.Target] = true
 		}
 	}
 	order := slices.SortedFunc(maps.Keys(current), func(a, b string) int {
