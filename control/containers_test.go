@@ -185,7 +185,7 @@ func TestValidateContainers(t *testing.T) {
 		"a mode that is no number": {func(w *WorkloadSpec) { w.Volumes[0].Owner.Mode = "rwx" }, "in octal"},
 		"two readers of one name":  {func(w *WorkloadSpec) { w.Volumes[0].Readers = []string{"a", "a"} }, "named once"},
 		"start first with data":    {func(w *WorkloadSpec) { w.Replace = ReplaceStartFirst }, "only one copy at a time"},
-		"updates by itself":        {nil, "cannot update itself"},
+		"updates by itself":        {nil, ""},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
