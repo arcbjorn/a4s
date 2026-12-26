@@ -462,7 +462,8 @@ route, so give it one that serves nothing else.
   name a lifetime of five minutes or less in time.
 - An update of the workload waits until such a move is over.
 - Caddy is still reloaded when a route appears, disappears or changes its host, port,
-  exposure, [`hsts`](control-protocol.md#https-only) or [blocked requests](control-protocol.md#blocked-requests), when it gets more copies than it ever had, when its last copy goes or its
+  exposure, [`hsts`](control-protocol.md#https-only), [login](#a-password-in-front-of-a-site) or
+  [blocked requests](control-protocol.md#blocked-requests), when it gets more copies than it ever had, when its last copy goes or its
   first one comes, and at every step of a canary.
 - Published routes are kept in `--route-state`. A node or a Caddy that restarts
   has them back within about ten seconds, without the server.
@@ -481,6 +482,32 @@ route, so give it one that serves nothing else.
   gateway.
 - If the gateway answers with an error or not at all, the goal is unmet and
   `a4s diagnose` says what the request found.
+
+### A password in front of a site
+
+For a site that only operators use. The node with the gateway needs `--gateway-upstreams`,
+and sops as in [giving a service its secrets](#giving-a-service-its-secrets).
+
+1. Make a password that nobody can guess, and encrypt it for that node and the recovery key.
+   sops opens an editor, so the password is in no command line:
+
+   ```bash
+   openssl rand -base64 24
+   sops edit grafana-login.enc.yaml                 # password: "..."
+   a4s secret --file grafana-login.enc.yaml $API    # prints sha256:...
+   ```
+
+2. Name it in the goal's `route` and submit the goal:
+
+   ```json
+   "login": {"user": "admin", "secret": "grafana-login", "version": "sha256:...", "key": "password"}
+   ```
+
+To change the password, encrypt the file again and put its new digest in the goal. The old one
+stops working within seconds. Whoever is asked can be asked by a program too: `curl -u admin`.
+
+[What the fields mean](control-protocol.md#a-login-in-front) is in the protocol. There is no
+limit on how often somebody may guess, so do not choose a password that is a word.
 
 ### Running jobs
 
