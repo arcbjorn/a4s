@@ -136,6 +136,10 @@ func recordGitSync(metrics *obs.Metrics, now time.Time, result source.Result, er
 	// A commit in which every goal is refused is an error too, and yet it was read.
 	if err == nil || result.Changed {
 		metrics.SetGauge("a4s_git_read_timestamp_seconds", now.Unix())
+		// With the goals it is in, so that whoever pushed a change can wait for it.
+		if result.Commit != "" {
+			metrics.SetGauges("a4s_git_commit_info", "commit", map[string]int64{result.Commit: 1})
+		}
 	}
 }
 
