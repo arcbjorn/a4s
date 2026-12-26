@@ -23,7 +23,7 @@ check() { # what, command...
 grants='"root": true, "capabilities": ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_BIND_SERVICE", "SETGID", "SETUID"]'
 export NODE_ID=one ENVIRONMENT=production CPU_MILLIS=${CPU_MILLIS:-3500} MEMORY_MB=${MEMORY_MB:-12000}
 bash scripts/install-beside.sh "$parts" || exit 1
-echo "{\"grants\": [{\"goal\": \"*\", \"workload\": \"*\", $grants, \"replace_stateful\": true}]}" >/etc/a4s-server/workload-policy.json
+echo "{\"grants\": [{\"goal\": \"*\", \"workload\": \"*\", $grants, \"replace_stateful\": true, \"end_stateful\": true}]}" >/etc/a4s-server/workload-policy.json
 echo "{$grants}" >/etc/a4s/container-ceiling.json
 bash scripts/install-beside.sh "$parts" && bash scripts/install-kube.sh "$parts" || { journalctl -u 'a4s*' --no-pager | tail -40; exit 1; }
 check "the node is ready" kubectl wait --for=condition=ready node/one --timeout=60s
@@ -31,7 +31,7 @@ check "the node is ready" kubectl wait --for=condition=ready node/one --timeout=
 kubectl create namespace shop
 chart() { # name, chart, repository, more...
 	local name=$1 chart=$2 repository=$3 begin=$SECONDS out; shift 3
-	if out=$(helm install "$name" "$chart" --repo "$repository" -n shop --wait --timeout 8m "$@" 2>&1); then
+	if out=$(helm install "$name" "$chart" --repo "$repository" -n shop --wait --timeout 5m "$@" 2>&1); then
 		good "chart $chart ($((SECONDS - begin)) s)"
 	else
 		out="$out
@@ -103,12 +103,14 @@ spec:
         - {name: shared, mountPath: /shared}
         - {name: scripts, mountPath: /scripts/serve.sh, subPath: serve.sh}
         - {name: disk, mountPath: /data, subPath: deep/inside}
+        - {name: together, mountPath: /together}
         # It is only ready if the command gets the variables of the container, secrets included.
-        readinessProbe: {exec: {command: [sh, -c, 'test -e /shared/ready && test \${#PHRASE} = ${#phrase}']}}
+        readinessProbe: {exec: {command: [sh, -c, 'test -e /shared/ready && test \${#PHRASE} = ${#phrase} && test -L /together/PHRASE && test -s /together/sub/serve']}}
       volumes:
       - {name: shared, emptyDir: {}}
       - {name: scripts, configMap: {name: scripts, defaultMode: 0755}}
       - {name: disk, persistentVolumeClaim: {claimName: disk}}
+      - {name: together, projected: {sources: [{secret: {name: word}}, {configMap: {name: scripts, items: [{key: serve.sh, path: sub/serve}]}}]}}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -150,8 +152,8 @@ Y
 check "a service by its short name, on its own port" ask short asks "wget -T 5 -qO- http://hand | grep \"phrase=$digest pod=shop-hand-0 ip=172.30.42.* step=done\""
 check "a service by its long name" ask long asks "wget -T 5 -qO- http://hand.shop.svc.cluster.local:80/ | grep $digest"
 check "the internet by its name" ask outside asks "wget -T 10 -qO- http://example.com | grep -i example"
-check "a policy lets a friend in" ask friend friend "wget -T 5 -qO- http://closed:8080/hostname"
-check "a policy keeps others out" ask stranger stranger "wget -T 5 -qO- http://closed:8080/hostname" failed
+check "a policy lets a friend in" ask friend friend "wget -T 5 -qO- http://closed:8080/passwd"
+check "a policy keeps others out" ask stranger stranger "wget -T 5 -qO- http://closed:8080/passwd" failed
 wait
 check "a chart answers behind its service" ask chart asks "wget -T 5 -qO- http://podinfo:9898/healthz | grep -i ok"
 check "logs" bash -c 'kubectl logs deploy/podinfo -n shop --tail=5 | grep -q .'
