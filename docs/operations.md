@@ -562,7 +562,8 @@ happens under the app's own goal, so nobody else can get at the volume in betwee
    it wrote is in its log on the node.
 5. Submit the app's own goal again.
 
-If goals come from git, both changes are commits to the app's file.
+If goals come from git, both changes are commits to the app's file. A backup that is due in
+the meantime fails or copies what is there at that moment. The ones from before stay.
 
 ## Smoke-test sequence
 
