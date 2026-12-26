@@ -27,7 +27,8 @@ This directory is the project handbook for a4s.
 15. [Upgrading and rolling back](upgrading.md) before moving a deployment to a
     new build.
 16. [Releasing](releasing.md) before making a version, or to know why a host trusts one.
-17. [Goals and Kubernetes objects](kubernetes.md) if you have manifests, or want to be able to
+17. [A Kubernetes API in front](kubernetes-api.md) to use `kubectl` and Helm.
+18. [Goals and Kubernetes objects](kubernetes.md) if you have manifests, or want to be able to
     go back to them.
 
 The [glossary](glossary.md) defines project-specific terms. The
@@ -57,7 +58,7 @@ Update these documents with code changes:
 | Change | Documents to review |
 |---|---|
 | Goal, proposal, action, evidence, or event field | `control-protocol.md`, examples, status |
-| Goal field that says how something runs | `kubernetes.md`, `kube`, and the random goals of its tests |
+| Goal field that says how something runs | `kubernetes.md`, `kubernetes-api.md`, `kube`, and the random goals of its tests |
 | New action kind | protocol, security, codebase, tests, roadmap |
 | New control agent | architecture, protocol capability table, codebase |
 | Agent-workload runtime, budget, tool, or queue behavior | `agent-workloads.md`, protocol, security |
