@@ -58,6 +58,7 @@ func TestEveryWorkloadChangeIsNoticed(t *testing.T) {
 		"RollbackAttestation": "a statement about an image, which is compared itself",
 		"ContainerGroup":      "compared by its digest, see TestEveryContainerChangeIsNoticed",
 		"Replace":             "decides how the copies are replaced",
+		"Health":              "decides when a copy is repaired, and is not sent to it",
 	}
 	fields := reflect.TypeFor[WorkloadSpec]()
 	for i := range fields.NumField() {
