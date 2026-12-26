@@ -7,6 +7,24 @@ requires.
 The operator API serves plain HTTP. Requests are signed, but responses and
 query strings are unsigned. Use localhost or an authenticated tunnel.
 
+## With the script
+
+On a host from `scripts/install-beside.sh`, or one with the same units:
+
+```bash
+sudo ./scripts/upgrade.sh --check ./a4s          # does the new build read this history?
+sudo ./scripts/upgrade.sh --release v0.3.0       # download, compare, replace
+```
+
+It tries the new build with a copy of the event log, keeps what the old one needs to come back,
+replaces the server and then the node, and waits until the node is connected and every goal
+that was met is met again. If that does not happen within `PATIENCE`, 90 seconds, it restores
+the old build together with its history. The last five ways back are kept in `upgrades` next
+to the event log.
+
+Read the notes for each version below first. New options belong into the units before it is run.
+What follows is the same by hand, and what a control plane on more than one host needs.
+
 ## Before upgrading
 
 Save the base inventory, goal documents, keys and external anchor separately.
