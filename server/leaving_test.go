@@ -361,3 +361,78 @@ func TestPlanOfAGoalThatLeaves(t *testing.T) {
 	}
 	r.want("after planning", "api, web-public (leaving)", "api-0, web-0")
 }
+
+func TestOperatorRemovesAGoal(t *testing.T) {
+	r := newGitRig(t)
+	for _, goal := range []control.Goal{testGoal(), api()} {
+		if err := r.SubmitAs("operator:arc", goal); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.pass()
+	for name, test := range map[string]struct{ goal, reason, operator, want string }{
+		"nobody":         {"web-public", "", "", "an operator is required"},
+		"nothing":        {"", "", "arc", "a goal is required"},
+		"a long story":   {"web-public", strings.Repeat("x", maxReason+1), "arc", "keep it under"},
+		"an unknown one": {"nope", "", "arc", "is not being driven"},
+	} {
+		if _, err := r.Remove(test.goal, test.reason, test.operator); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: got %v, want %q", name, err, test.want)
+		}
+	}
+	r.want("before", "api, web-public", "api-0, web-0")
+	if returns, err := r.Remove("web-public", "the trial is over", "arc"); err != nil || returns {
+		t.Fatalf("%t, %v", returns, err)
+	}
+	if _, err := r.Remove("web-public", "", "arc"); err == nil || !strings.Contains(err.Error(), "already") {
+		t.Errorf("a second time: %v", err)
+	}
+	// It goes on after a restart, and the repository has no part in it.
+	r.restart()
+	r.want("decided", "api, web-public (leaving)", "api-0, web-0")
+	r.pass()
+	r.want("removed", "api", "api-0")
+	if len(r.World().Routes) != 1 {
+		t.Errorf("routes %+v", r.World().Routes)
+	}
+	var said []string
+	for _, event := range r.Events() {
+		if event.GoalID == "web-public" && (event.Type == control.EventGoalLeaving || event.Type == control.EventGoalWithdrawn) {
+			said = append(said, event.Actor+" "+event.Kind+": "+event.Message)
+		}
+	}
+	if want := []string{
+		"operator:arc : an operator removed it (the trial is over), so its route and its copies are taken away",
+		"operator " + control.GoalRemoved + ": its route and its copies are gone; volumes are kept",
+	}; !slices.Equal(said, want) {
+		t.Errorf("history says %q", said)
+	}
+	r.restart()
+	r.want("after another restart", "api", "api-0")
+	if err := r.SubmitAs("operator:arc", testGoal()); err != nil {
+		t.Fatal(err)
+	}
+	r.pass()
+	r.want("submitted again", "api, web-public", "api-0, web-0")
+	// What was only let go of is taken up again first.
+	if err := r.Withdraw("web-public", "", "arc"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Remove("web-public", "", "arc"); err == nil || !strings.Contains(err.Error(), "submit it again") {
+		t.Errorf("one that was withdrawn: %v", err)
+	}
+}
+
+func TestOperatorRemovesAGoalOfTheRepository(t *testing.T) {
+	r := newGitRig(t)
+	r.commit(testGoal(), api())
+	r.pass()
+	if returns, err := r.Remove("web-public", "", "arc"); err != nil || !returns {
+		t.Fatalf("nobody hears that it comes back: %t, %v", returns, err)
+	}
+	r.pass()
+	r.want("removed", "api", "api-0")
+	r.commit(testGoal(), api())
+	r.pass()
+	r.want("with the next commit", "api, web-public", "api-0, web-0")
+}
