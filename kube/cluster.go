@@ -182,14 +182,14 @@ func (i *importer) filled(a *app, path string, r *corev1.ResourceRequirements) {
 		r.Limits = corev1.ResourceList{}
 	}
 	_, requests := r.Requests[corev1.ResourceMemory]
-	limit, limits := r.Limits[corev1.ResourceMemory]
+	_, limits := r.Limits[corev1.ResourceMemory]
 	if !requests && !limits {
 		r.Requests[corev1.ResourceMemory] = mebibytes(defaults.Requests.MemoryMB)
 	}
 	if !limits {
 		// Twice what it asks for is more often enough than what it asks for.
 		asked := r.Requests[corev1.ResourceMemory]
-		limit = mebibytes(max(defaults.Limits.MemoryMB, 2*megabytes(asked)))
+		limit := mebibytes(max(defaults.Limits.MemoryMB, 2*megabytes(asked)))
 		r.Limits[corev1.ResourceMemory] = limit
 		a.on.change(path+".limits.memory", "it names none, and every container of a4s has a limit, so it is %d MiB", megabytes(limit))
 	}
