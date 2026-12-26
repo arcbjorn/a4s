@@ -25,7 +25,8 @@ This directory is the project handbook for a4s.
 11. [Operations](operations.md) before touching a Linux host or containerd.
 12. [Roadmap](roadmap.md) for milestone order and exit criteria.
 13. [Support matrix](support-matrix.md) for supported versions and platforms.
-14. [Upgrading and rolling back](upgrading.md) before moving a deployment to a
+14. [Recovering the controller](recovery.md) before relying on one.
+15. [Upgrading and rolling back](upgrading.md) before moving a deployment to a
     new build.
 
 The [glossary](glossary.md) defines project-specific terms. The
