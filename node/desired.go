@@ -48,6 +48,8 @@ type DesiredAllocation struct {
 	// Job marks a copy that runs once. Its exit is its result, so nothing here
 	// ever starts it a second time.
 	Job bool `json:"job,omitempty"`
+	// Generation names the run a job belongs to, see control.JobTerms.
+	Generation string `json:"generation,omitempty"`
 	// Launched says that the process of a job was started, or may have been. It
 	// is recorded before the start, because afterwards can be too late.
 	Launched bool `json:"launched,omitempty"`
