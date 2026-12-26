@@ -3,13 +3,16 @@
 What changed in each version. There is no version 1 yet: a new minor number may change the form
 of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
-## Unreleased
+## v0.3.0 (2026-12-26)
 
 **`kubectl` and Helm work with a4s.** An add-on puts an original, unmodified Kubernetes API in front.
 `a4s-kube` makes goals from Deployments, StatefulSets, Jobs and CronJobs and what belongs to them, and
 writes back status, pods, events and logs. The kernel decides about these goals as about any
-other. CI installs charts as they are published, with real containers. See
-[the Kubernetes API](docs/kubernetes-api.md) and what does not work with it.
+other. CI installs charts as they are published, with real containers: Gitea, Grafana, Metabase, Nextcloud, podinfo,
+Uptime Kuma, Vaultwarden and the blackbox exporter. See [the Kubernetes API](docs/kubernetes-api.md) and what does not
+work with it.
+
+**From v0.2.0 there is nothing to do.** An update replaces no copy of a running app, and does not install the add-on.
 
 New in goals, for apps from Kubernetes and for others:
 
