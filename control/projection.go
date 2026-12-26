@@ -731,8 +731,9 @@ func projectInto(world *World, evidence Evidence) error {
 		}
 		// In history from before the two were told apart, a published route is
 		// called reachable. It has no fingerprint, so it is published again.
+		host, path := splitRouteKey(evidence.Target)
 		publishRoute(world, Route{
-			Host: evidence.Target, Workload: evidence.Observed["workload"],
+			Host: host, Path: path, Workload: evidence.Observed["workload"],
 			Port: observedInt(evidence, "port"), Exposure: evidence.Observed["exposure"],
 			Node: evidence.Observed["node"], Fingerprint: evidence.Observed["fingerprint"],
 			Rules: evidence.Observed["rules"], Login: evidence.Observed["login"],
