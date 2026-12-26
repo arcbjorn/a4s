@@ -27,6 +27,12 @@ type Units struct{ Server, Node, Containerd, Gateway string }
 // DefaultUnits are their names there.
 var DefaultUnits = Units{Server: "a4s-server", Node: "a4s-node", Containerd: "a4s-containerd", Gateway: "a4s-caddy"}
 
+// addOns are the services that run a program of an add-on, in the order they start in.
+var addOns = []struct{ file, unit string }{
+	{"bin/kine", "a4s-kine"}, {"bin/kube-apiserver", "a4s-kube-apiserver"},
+	{"bin/kube-controller-manager", "a4s-kube-controller-manager"}, {"bin/a4s-kube", "a4s-kube"},
+}
+
 const (
 	// settle is how long the new version runs before it is judged. Goals are still counted
 	// as they were in the first moments.
@@ -195,6 +201,11 @@ func (u Updater) plan(ctx context.Context, manifest release.Manifest) (Plan, err
 	if plan.setup.node {
 		plan.Restarts = append(plan.Restarts, u.Units.Node)
 	}
+	for _, addOn := range addOns {
+		if touched[addOn.file] && runs(addOn.unit) {
+			plan.Restarts = append(plan.Restarts, addOn.unit)
+		}
+	}
 	if now, err := u.health(ctx, plan.setup); err == nil {
 		plan.Unmet = slices.Sorted(maps.Keys(now.unmet))
 	}
@@ -264,7 +275,11 @@ func (u Updater) readSetup(ctx context.Context) (setup, error) {
 		found.gatewayAdmin = option(command, "gateway-admin")
 		found.controllerState = cmp.Or(option(command, "controller-state"), found.controllerState)
 	}
-	for _, unit := range []string{u.Units.Containerd, u.Units.Gateway, u.Units.Server, u.Units.Node} {
+	units := []string{u.Units.Containerd, u.Units.Gateway, u.Units.Server, u.Units.Node}
+	for _, addOn := range addOns {
+		units = append(units, addOn.unit)
+	}
+	for _, unit := range units {
 		if u.System.Active(ctx, unit) {
 			found.active = append(found.active, unit)
 		}
@@ -412,7 +427,17 @@ func (u Updater) replace(ctx context.Context, plan Plan, back *wayBack) error {
 			return err
 		}
 	}
-	return u.start(ctx, plan.setup.node)
+	if err := u.start(ctx, plan.setup.node); err != nil {
+		return err
+	}
+	for _, addOn := range addOns {
+		if slices.Contains(plan.Restarts, addOn.unit) {
+			if err := u.System.Systemctl(ctx, "restart", addOn.unit); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (u Updater) start(ctx context.Context, node bool) error {
