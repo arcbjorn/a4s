@@ -36,6 +36,13 @@ type ContextExecutor interface {
 	ExecuteContext(context.Context, Action) (Evidence, error)
 }
 
+// NotSent says that an action never left for its node. It is tried again like one that
+// failed, and says nothing about whether the node could carry it out.
+type NotSent struct{ Reason error }
+
+func (e *NotSent) Error() string { return e.Reason.Error() }
+func (e *NotSent) Unwrap() error { return e.Reason }
+
 // ReachabilityChecker is implemented by executors that know, before sending
 // anything, whether an action's node can be reached.
 type ReachabilityChecker interface {
