@@ -185,8 +185,8 @@ never the host. The host's own rules are left alone too, unless you say otherwis
 ```
 
 Two options are worth adding on most nodes. `--dns 10.42.0.1:53`, the bridge's
-address, makes service names work inside containers, and lets services on
-[other nodes](node-runtime.md#services-on-other-nodes) be reached. For that, give each
+address, makes the node their name server. Service names work then, and services on
+[other nodes](node-runtime.md#services-on-other-nodes) can be reached. For that, give each
 node its tailnet `address` and a free `gateway_port` in the server's inventory. Where
 the host has a firewall that denies by default, open that port to the tailnet only:
 
@@ -997,5 +997,5 @@ as root, and systemd gives the directory to whichever starts last. On a host tha
 runs both, give the server another `StateDirectory` and matching paths.
 
 Both stop with SIGTERM and are given 30 seconds to unwind. Stopping either is not
-an outage: containers keep running, because the node holds no workload process as
-a child.
+an outage: containers keep running, though with `--dns` they cannot look up names while the
+node is stopped. The node holds no workload process as a child.
