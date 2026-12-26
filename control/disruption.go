@@ -286,7 +286,7 @@ func (k Kernel) Paced(goal Goal, world World) (Pacing, bool) {
 		}
 	}
 	pacing.Chosen = chosen && servingAllocations(goal, world) >= desiredReplicas(goal, world) &&
-		(goal.Route == nil || world.Routes[goal.Route.Host].ReachableAt(now))
+		(goal.Route == nil || world.Routes[goal.Route.Key()].ReachableAt(now))
 	return pacing, !pacing.Until.IsZero()
 }
 
