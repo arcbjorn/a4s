@@ -44,6 +44,7 @@ func newEnrollFixture(t *testing.T) *enrollFixture {
 	listener, err := Listen("tcp", "127.0.0.1:0", registry, ListenerConfig{
 		NodeKeys:         map[string]ed25519.PublicKey{"base": nodePublic},
 		ServerKeyID:      "control-1",
+		ServerKey:        serverPrivate,
 		HandshakeTimeout: 2 * time.Second,
 		OnError:          func(err error) { errs <- err },
 	})
@@ -145,7 +146,7 @@ func TestUnenrolledNodeIsRefused(t *testing.T) {
 	defer conn.Close()
 
 	// The impostor claims an enrolled identity but holds the wrong key.
-	_, err = ConnectToServer(conn, "base", impostorKey, 2*time.Second)
+	_, err = ConnectToServer(conn, "base", impostorKey, ControllerTrust{Keys: fixture.dispatcher.Keys}, 2*time.Second)
 	if err == nil {
 		t.Fatal("an impostor completed enrollment")
 	}
@@ -169,7 +170,7 @@ func TestUnknownNodeIdentityIsRefusedGenerically(t *testing.T) {
 	}
 	defer conn.Close()
 
-	_, err = ConnectToServer(conn, "does-not-exist", fixture.nodeKey, 2*time.Second)
+	_, err = ConnectToServer(conn, "does-not-exist", fixture.nodeKey, ControllerTrust{Keys: fixture.dispatcher.Keys}, 2*time.Second)
 	if err == nil {
 		t.Fatal("an unknown node completed enrollment")
 	}
@@ -187,10 +188,12 @@ func TestNodeRefusesUntrustedServerKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	registry := NewRegistry()
+	rogue, _ := testController(t)
 	listener, err := Listen("tcp", "127.0.0.1:0", registry, ListenerConfig{
 		NodeKeys: map[string]ed25519.PublicKey{"base": nodePublic},
 		// The server names a key the node's trust map does not contain.
 		ServerKeyID:      "rogue-key",
+		ServerKey:        rogue.Key,
 		HandshakeTimeout: 2 * time.Second,
 	})
 	if err != nil {
@@ -302,8 +305,9 @@ func TestHandshakeBoundsHelloSize(t *testing.T) {
 	defer serverConn.Close()
 	defer nodeConn.Close()
 	result := make(chan error, 1)
+	self, _ := testController(t)
 	go func() {
-		_, _, err := acceptNode(serverConn, map[string]ed25519.PublicKey{"base": public}, "control-1", 5*time.Second)
+		_, _, err := acceptNode(serverConn, map[string]ed25519.PublicKey{"base": public}, self, 5*time.Second)
 		result <- err
 	}()
 	go func() {
@@ -346,6 +350,7 @@ func TestHandshakeCarriesCoalescedFirstRecord(t *testing.T) {
 	}
 	defer listener.Close()
 	payload := bytes.Repeat([]byte("x"), 3000)
+	self, trust := testController(t)
 	release := make(chan struct{})
 	defer close(release)
 	go func() {
@@ -354,7 +359,7 @@ func TestHandshakeCarriesCoalescedFirstRecord(t *testing.T) {
 			return
 		}
 		defer conn.Close()
-		negotiated, _, err := acceptNode(conn, map[string]ed25519.PublicKey{"node-a": public}, "control-1", 5*time.Second)
+		negotiated, _, err := acceptNode(conn, map[string]ed25519.PublicKey{"node-a": public}, self, 5*time.Second)
 		if err != nil {
 			t.Error(err)
 			return
@@ -373,7 +378,7 @@ func TestHandshakeCarriesCoalescedFirstRecord(t *testing.T) {
 	}
 	defer raw.Close()
 	conn := slowConn{Conn: raw, delay: 100 * time.Millisecond}
-	negotiated, _, err := connectToServer(conn, "node-a", private, 5*time.Second)
+	negotiated, _, err := connectToServer(conn, "node-a", private, trust, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
