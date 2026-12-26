@@ -20,7 +20,8 @@ type gitRig struct {
 	path     string
 	executor *control.MemoryExecutor
 	broken   map[string]bool // images that never serve
-	ahead    time.Duration   // how far the server's clock is
+	grants   *control.WorkloadPolicy
+	ahead    time.Duration // how far the server's clock is
 }
 
 func newGitRig(t *testing.T) *gitRig {
@@ -34,7 +35,7 @@ func newGitRig(t *testing.T) *gitRig {
 
 func (r *gitRig) open() {
 	r.t.Helper()
-	server, err := Open(Config{EventLog: r.path, Base: baseWorld()}, control.RemediationAgent{},
+	server, err := Open(Config{EventLog: r.path, Base: baseWorld(), Workloads: r.grants}, control.RemediationAgent{},
 		control.RolloutAgent{}, control.PlacementAgent{}, control.NetworkAgent{}, control.CleanupAgent{})
 	if err != nil {
 		r.t.Fatal(err)
