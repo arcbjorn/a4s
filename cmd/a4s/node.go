@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,7 +38,7 @@ func (c *cli) runNode(args []string) error {
 	logBytes := flags.Int64("log-max-bytes", a4snode.DefaultLogBytes, "size at which an allocation log is rotated (0 disables)")
 	logKeep := flags.Int("log-keep", a4snode.DefaultLogKeep, "rotated logs kept for each allocation")
 	fileRoot := flags.String("file-root", "/run/a4s/files", "directory for files bound into containers")
-	nameservers := flags.String("nameservers", "", "comma-separated resolvers for containers (empty uses the host's)")
+	nameservers := flags.String("nameservers", "", "comma-separated name servers for names outside a4s (empty uses the host's)")
 	registryLogins := flags.String("registry-logins", "", "file naming the sealed login for each private registry")
 	seccomp := flags.Bool("seccomp", true, "apply the runtime's default seccomp profile")
 	apparmor := flags.String("apparmor", "", "AppArmor profile to confine containers with")
@@ -141,7 +142,7 @@ func (c *cli) runNode(args []string) error {
 	} else if *registryLogins != "" {
 		return fmt.Errorf("registry-logins needs identity-key, which opens the sealed logins")
 	}
-	containerNameservers, err := nameserversFor(*nameservers, *dnsListen, a4snode.HostNameservers)
+	names, err := nameserversFor(*nameservers, *dnsListen, a4snode.HostNameservers)
 	if err != nil {
 		return err
 	}
@@ -161,9 +162,9 @@ func (c *cli) runNode(args []string) error {
 	if runtime.Starter, err = a4snode.FindStarter(); err != nil {
 		logger.Warn("containers cannot get secrets as environment variables", slog.Any("error", err))
 	}
-	runtime.Nameservers = containerNameservers
-	if len(containerNameservers) == 0 {
-		logger.Warn("containers get no resolver: the host has none they can reach")
+	runtime.Nameservers = names.containers
+	if len(names.upstream) == 0 {
+		logger.Warn("containers cannot look up names outside a4s: the host has no name server for them")
 	}
 
 	// Confinement is host configuration, not workload configuration: an
@@ -298,7 +299,7 @@ func (c *cli) runNode(args []string) error {
 	}
 	filter := a4snode.FirewallConfig{
 		Command: nft, DryRun: *nftDryRun, Absent: nft == "",
-		StatePath: *policyState, Resolvers: containerNameservers, Allocations: allocations,
+		StatePath: *policyState, Resolvers: names.reachable(), Allocations: allocations,
 	}
 	// The firewall opens the way to services on other nodes, and they ask it
 	// about callers. Each needs the other, so one is told about it afterwards.
@@ -319,12 +320,16 @@ func (c *cli) runNode(args []string) error {
 	}
 
 	// The resolver is what makes a service name mean the same thing from this
-	// node as from any other. It serves only the a4s zone and never forwards,
-	// so a name it does not know fails rather than escaping to public DNS.
+	// node as from any other. A name in the a4s zone that it does not know fails
+	// rather than escaping to public DNS. All others it passes on.
 	var resolver *a4snode.Resolver
 	if *dnsListen != "" {
 		resolver = a4snode.NewResolver(*nodeID)
-		resolver.StatePath = *dnsState
+		resolver.StatePath, resolver.Logger = *dnsState, logger
+		resolver.Upstreams = names.upstreams()
+		if resolver.Clients, err = netip.ParsePrefix(*allocationSubnet); err != nil {
+			return fmt.Errorf("subnet: %w", err)
+		}
 		if err := resolver.Restore(); err != nil {
 			// The server sends the current names once it is connected.
 			logger.Warn("starting without service names", slog.Any("error", err))
@@ -354,7 +359,7 @@ func (c *cli) runNode(args []string) error {
 	}
 
 	hostFirewall := a4snode.HostFirewallConfig{
-		Open: *openHostFirewall, Bridge: *cniNetwork, Nameservers: containerNameservers,
+		Open: *openHostFirewall, Bridge: *cniNetwork, Nameservers: names.reachable(),
 	}
 	if hostFirewall.Subnet, err = netip.ParsePrefix(*allocationSubnet); err != nil {
 		return fmt.Errorf("subnet: %w", err)
@@ -518,34 +523,71 @@ func findNft(command string) (string, error) {
 	return exec.LookPath(command)
 }
 
-// nameserversFor decides what containers use to look up names. This node's own
-// resolver comes first where it has an address a container can reach. It refuses
-// every name outside the service zone, and the caller then asks the next one.
-func nameserversFor(configured, dnsListen string, host func() []string) ([]string, error) {
-	var servers []string
-	if own, err := netip.ParseAddrPort(dnsListen); err == nil && own.Port() == a4snode.DNSPort &&
-		!own.Addr().IsUnspecified() && !own.Addr().IsLoopback() {
-		servers = append(servers, own.Addr().String())
-	}
-	if configured == "" {
-		return append(servers, host()...), nil
-	}
-	for _, entry := range strings.Split(configured, ",") {
-		address, err := netip.ParseAddr(strings.TrimSpace(entry))
-		if err != nil {
-			return nil, fmt.Errorf("nameservers: %w", err)
-		}
-		if address.IsLoopback() || address.IsUnspecified() {
-			return nil, fmt.Errorf("nameservers: %s means the container itself, not this host", address)
-		}
-		servers = append(servers, address.String())
-	}
-	return servers, nil
+// nameservers is who looks names up for whom.
+type nameservers struct {
+	// containers is what containers are given.
+	containers []string
+	// upstream is who knows the names outside a4s.
+	upstream []string
 }
 
-// serveNames keeps the resolver listening. It is usually given the address of
-// the allocation bridge, which does not exist until the first allocation is
-// attached, so on a fresh boot the first attempts are expected to fail.
+// reachable are the servers a container has to get through to. Those of the host stay
+// among them, because a container that was built before this node had a resolver of its
+// own goes on asking them.
+func (n nameservers) reachable() []string {
+	servers := slices.Clone(n.containers)
+	for _, server := range n.upstream {
+		if address, err := netip.ParseAddr(server); err == nil && !address.IsLoopback() && !slices.Contains(servers, server) {
+			servers = append(servers, server)
+		}
+	}
+	return servers
+}
+
+func (n nameservers) upstreams() []netip.AddrPort {
+	var servers []netip.AddrPort
+	for _, server := range n.upstream {
+		if address, err := netip.ParseAddr(server); err == nil {
+			servers = append(servers, netip.AddrPortFrom(address, a4snode.DNSPort))
+		}
+	}
+	return servers
+}
+
+// nameserversFor decides what containers use to look up names. That is this node's own
+// resolver and nothing beside it, where it has an address a container can reach. It asks
+// the others itself.
+func nameserversFor(configured, dnsListen string, host func() []string) (nameservers, error) {
+	var found nameservers
+	own, err := netip.ParseAddrPort(dnsListen)
+	serves := err == nil && own.Port() == a4snode.DNSPort && !own.Addr().IsUnspecified() && !own.Addr().IsLoopback()
+	if configured == "" {
+		found.upstream = host()
+	} else {
+		for _, entry := range strings.Split(configured, ",") {
+			address, err := netip.ParseAddr(strings.TrimSpace(entry))
+			if err != nil {
+				return nameservers{}, fmt.Errorf("nameservers: %w", err)
+			}
+			if address.IsUnspecified() || address.IsLoopback() && !serves {
+				return nameservers{}, fmt.Errorf("nameservers: %s means the container itself, not this host", address)
+			}
+			found.upstream = append(found.upstream, address.String())
+		}
+	}
+	// A resolver that passes names on to itself never ends.
+	found.upstream = slices.DeleteFunc(found.upstream, func(server string) bool {
+		return serves && server == own.Addr().String()
+	})
+	found.containers = found.upstream
+	if serves {
+		found.containers = []string{own.Addr().String()}
+	}
+	return found, nil
+}
+
+// serveNames keeps the resolver listening. Containers have no other one, so what keeps it
+// from listening is said at once, and it is tried again soon.
 func serveNames(ctx context.Context, logger *slog.Logger, resolver *a4snode.Resolver, address string) {
 	logger.Info("serving service names", slog.String("addr", address))
 	var reported string
@@ -555,13 +597,13 @@ func serveNames(ctx context.Context, logger *slog.Logger, resolver *a4snode.Reso
 			return
 		}
 		if message := err.Error(); message != reported {
-			logger.Warn("not serving service names, will keep trying", slog.Any("error", err))
+			logger.Warn("not looking up names for containers, will keep trying", slog.Any("error", err))
 			reported = message
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(5 * time.Second):
+		case <-time.After(time.Second):
 		}
 	}
 }
