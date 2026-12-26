@@ -9,7 +9,8 @@
 #
 # Nothing here is shared with the neighbour. a4s has its own containerd with its
 # own socket and state, its own CNI plugins and its own networks. No package is
-# installed and nothing is opened in the firewall. The bridge plugin adds an
+# installed. The host's firewall is opened for the containers of a4s, to each other,
+# to names and to the internet, and for nothing else. The bridge plugin adds an
 # outbound NAT rule per container and turns on IPv4 forwarding, as K3s does too.
 # remove-beside.sh takes everything but the forwarding away again.
 #
@@ -204,7 +205,7 @@ ExecStart=/opt/a4s/bin/a4s node --node-id $NODE_ID \\
     --ledger /var/lib/a4s/node-ledger.jsonl --desired-state /var/lib/a4s/desired-state.jsonl \\
     --log-dir /var/log/a4s/allocations --cni-bin /opt/a4s/cni --cni-conf /etc/a4s/cni \\
     --subnet $SUBNET --service-subnet $SERVICE_SUBNET --dns $DNS \\
-    --gateway-admin 127.0.0.1:2019 --gateway-upstreams /run/a4s-gateway --seccomp --log-format json
+    --open-host-firewall --gateway-admin 127.0.0.1:2019 --gateway-upstreams /run/a4s-gateway --seccomp --log-format json
 StateDirectory=a4s
 StateDirectoryMode=0700
 LogsDirectory=a4s/allocations
