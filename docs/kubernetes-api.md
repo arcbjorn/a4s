@@ -61,13 +61,16 @@ $ kubectl describe deploy web
 
   ```json
   {"grants": [{"goal": "shop-*", "workload": "shop-*", "root": true,
-    "capabilities": ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_BIND_SERVICE", "SETGID", "SETUID"]}]}
+    "capabilities": ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_BIND_SERVICE", "SETGID", "SETUID"],
+    "replace_stateful": true, "end_stateful": true}]}
   ```
 
   These are what root has in a container of Kubernetes, as far as a4s has them. The
   `--container-ceiling` of the node has to allow them too.
 - **An Ingress** is a public route, and waits for `a4s approve --scope public-route`.
-- **Replacing data** needs `replace_stateful` in the grant, or an approval each time.
+- **An app with volumes** is only replaced or ended with an approval each time. With `replace_stateful` an update
+  needs none, and with `end_stateful` neither does deleting it. Without the second one, an app that was deleted here
+  goes on running until somebody approves its end with `--scope destroy-stateful`. Its volumes stay in any case.
 
 Goals that came from here have `"live": true` under `kubernetes`. `a4s-kube` touches no others, so goals from git
 and apps from Kubernetes go side by side.
@@ -82,6 +85,7 @@ different, because nobody reads what comes out:
 | Names of Services | They stay: `store`, `store.shop` and `store.shop.svc.cluster.local` lead to the app, and so does the port of the Service. They have no address of their own |
 | A tag | What it stood for when it was first seen. It means another image once the manifest names another tag |
 | No user | Who the image says |
+| A volume from a ConfigMap, a Secret, or `projected` | The same directory, links included |
 | No requests or limits | 50 millicores and 128 MiB; at most 512 MiB, or twice what is requested. `--default-*` of `a4s-kube` changes that |
 | No NetworkPolicy | The other apps and the internet can be reached, but nothing else of the host or its networks |
 | Secrets | Encrypted for the node, in memory there. In the store of the API they are encrypted as well |
