@@ -61,8 +61,9 @@ disposable privileged container. A namespace creation failure stops the check.
 
 ## What is not supported
 
-- Kubernetes API compatibility. a4s is not a Kubernetes distribution and
-  serves no Kubernetes API.
+- The Kubernetes API. a4s is not a Kubernetes distribution and serves none.
+  [`a4s convert`](kubernetes.md) turns a fixed set of Kubernetes objects into goals
+  and back. Custom resources and operators are not among them.
 - Multi-server control planes. One server owns the event log; there is no
   consensus or failover.
 - IPv6 allocation addressing. The CNI configuration and policy compiler both
