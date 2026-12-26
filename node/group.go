@@ -359,12 +359,15 @@ func (s *Secrets) Deal(entry DesiredAllocation, container string, uses SecretUse
 		return nil, fmt.Errorf("create secret directory: %w", err)
 	}
 	var mounts []SecretMountSpec
-	write := func(name, destination string, content []byte) error {
-		path := filepath.Join(directory, name)
-		if err := fsutil.WriteFileAtomic(path, content, 0o444); err != nil {
+	write := func(name, destination string, content []byte, executable bool) error {
+		path, mode := filepath.Join(directory, name), os.FileMode(0o444)
+		if executable {
+			mode = 0o555
+		}
+		if err := fsutil.WriteFileAtomic(path, content, mode); err != nil {
 			return fmt.Errorf("write a secret for container %q: %w", container, err)
 		}
-		mounts = append(mounts, SecretMountSpec{Source: path, Destination: destination})
+		mounts = append(mounts, SecretMountSpec{Source: path, Destination: destination, Executable: executable})
 		return nil
 	}
 	variables := make(map[string]string, len(uses.env))
@@ -383,7 +386,7 @@ func (s *Secrets) Deal(entry DesiredAllocation, container string, uses SecretUse
 		if err != nil {
 			return nil, errors.New("the secrets for the env variables are not text")
 		}
-		if err := write("env", secretEnvDir+"/env", document); err != nil {
+		if err := write("env", secretEnvDir+"/env", document, false); err != nil {
 			return nil, err
 		}
 	}
@@ -392,7 +395,7 @@ func (s *Secrets) Deal(entry DesiredAllocation, container string, uses SecretUse
 		if err != nil {
 			return nil, err
 		}
-		if err := write(fmt.Sprintf("file-%d", index), mount.Path, value); err != nil {
+		if err := write(fmt.Sprintf("file-%d", index), mount.Path, value, mount.Executable); err != nil {
 			return nil, err
 		}
 	}
