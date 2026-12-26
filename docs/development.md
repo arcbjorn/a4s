@@ -143,6 +143,24 @@ For any direct dependency change:
 
 Do not use `go get -u ./...` as an unreviewed bulk upgrade.
 
+### The Kubernetes libraries
+
+`k8s.io/api` and `k8s.io/apimachinery` follow the releases of Kubernetes. Keep both at the same version
+and update them together. `TestEveryFieldIsReadOrRefused` then fails for a new field that passes
+without a word: translate it, or list it there with the reason why it does not matter. Fuzz the round
+trips after that, and after every change in `kube`:
+
+```bash
+go test ./kube -run XXX -fuzz FuzzGoalsComeBack -fuzztime 60s
+go test ./kube -run XXX -fuzz FuzzObjectsComeBack -fuzztime 60s
+```
+
+A real API server finds what the types do not say. With access to one, this changes nothing there:
+
+```bash
+a4s convert --to kubernetes --file goals/ | kubectl apply --server-side --dry-run=server -f -
+```
+
 ## Documentation expectations
 
 Documentation is part of the protocol. Update it in the same change when
