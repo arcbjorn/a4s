@@ -51,6 +51,10 @@ build() {
   # the one that runs on the nodes.
   GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 \
     go build -trimpath -buildvcs=false -ldflags "$ldflags" -o "$out/a4s-convert-$version-$goos-$goarch" ./cmd/a4s-convert
+  # The add-on that has a Kubernetes API in front only runs next to a node.
+  [ "$goos" = linux ] || return 0
+  GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 \
+    go build -trimpath -buildvcs=false -ldflags "$ldflags" -o "$out/a4s-kube-$version-$goos-$goarch" ./cmd/a4s-kube
 }
 
 build linux amd64
