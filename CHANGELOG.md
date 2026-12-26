@@ -8,8 +8,8 @@ stable version and no compatibility guarantee, so everything below is under
 
 ### Recovery, isolation and admission
 
-None of this has been tested yet. See [upgrading](docs/upgrading.md) before using it: the
-server goes first, and it does not start without `--environment`.
+See [upgrading](docs/upgrading.md) first: the server goes before the nodes this time, and it
+does not start without `--environment`.
 
 - `a4s recovery` packs the event log, its anchor, keys, inventory, encrypted secrets and what
   the node remembers into one encrypted and signed archive, sends it to other machines over an
