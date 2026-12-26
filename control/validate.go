@@ -99,6 +99,9 @@ func (s *Scenario) NormalizeAndValidate() error {
 		if err := s.Goal.Route.validatePath(); err != nil {
 			return err
 		}
+		if err := s.Goal.Route.validateAliases(); err != nil {
+			return err
+		}
 		if s.Goal.Route.MaxBodyKB < 0 || s.Goal.Route.MaxBodyKB > maxBodyKB {
 			return fmt.Errorf("route max_body_kb must be between 1 and %d", maxBodyKB)
 		}
