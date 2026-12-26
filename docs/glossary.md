@@ -21,7 +21,8 @@ does not mean the platform only schedules AI-agent workloads.
 ## Allocation
 
 One placed replica of a workload on a node. In the current runtime, it maps to
-a containerd container and potentially a live task.
+one containerd container, or to several that share an address and volumes. Its
+id is that of a slot; see [copy](#copy).
 
 ## Approval
 
@@ -45,6 +46,11 @@ The small deterministic trusted core that authenticates agent identity, checks
 grants and policy, rejects stale state, simulates complete proposals, and
 authorizes action issuance.
 
+## Copy
+
+What is in the slot of an allocation now. Each has a `uid` of its own, while the
+allocation id passes on to the copy that replaces it.
+
 ## Data plane
 
 The mechanisms that perform work: containerd, runc, CNI, nftables, volumes,
@@ -60,6 +66,11 @@ evidence. It is stored under the action's idempotency key.
 Structured observations produced by an executor or independent probe. Evidence
 is used to decide whether an action or goal succeeded. Agent reasoning is not
 evidence.
+
+## Generation
+
+The version of a goal, counted by the server. Every change of the document is a
+new one. An approval is for one generation.
 
 ## Goal
 
