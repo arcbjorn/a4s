@@ -26,9 +26,9 @@ These instructions apply to the entire a4s repository.
 - Every proposal is bound to an exact observed world revision.
 - Every mutating action has explicit idempotency and crash-recovery semantics.
 - The `control` package should remain standard-library-only.
-- Do not implement Kubernetes API compatibility as a native interface. The conversion of
-  goals and Kubernetes objects is in `kube`, and only `cmd/a4s-convert` may import it: nothing
-  from `k8s.io` is linked into `a4s`, which runs as root on every node.
+- Do not implement the Kubernetes API. The original one can stand in front of a4s, and `cluster`
+  is a client between the two. Only `cmd/a4s-convert` and `cmd/a4s-kube` may import `kube` or
+  `cluster`: nothing from `k8s.io` is linked into `a4s`, which runs as root on every node.
 - Do not add model availability as a bootstrap or steady-state dependency.
 
 Read `docs/security.md` and `docs/control-protocol.md` before changing action,
