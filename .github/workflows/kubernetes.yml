@@ -1,0 +1,39 @@
+# The Kubernetes API in front of a4s, with real containers and charts as they are published. A
+# machine of GitHub is thrown away afterwards, so a4s can be installed on it as on any host.
+name: kubernetes
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["**.md"]
+  schedule:
+    # Charts and images change without anybody changing anything here.
+    - cron: "20 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kubernetes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  charts:
+    name: charts on a4s
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: .go-version
+      - name: build, and get the parts of others
+        run: |
+          mkdir -p parts/bin
+          (go run ./scripts/release parts --into parts && go run ./scripts/release parts --add-on kube --into parts) & fetch=$!
+          for program in a4s a4s-kube; do CGO_ENABLED=0 go build -trimpath -o "parts/bin/$program" "./cmd/$program"; done
+          wait $fetch
+          ls -la parts/bin parts/cni
+      - name: charts and apps
+        run: sudo env "PATH=$PATH" ./scripts/test-kube.sh parts
