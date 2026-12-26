@@ -737,6 +737,7 @@ func projectInto(world *World, evidence Evidence) error {
 			Port: observedInt(evidence, "port"), Exposure: evidence.Observed["exposure"],
 			Node: evidence.Observed["node"], Fingerprint: evidence.Observed["fingerprint"],
 			Rules: evidence.Observed["rules"], Login: evidence.Observed["login"],
+			Aliases: splitAliases(evidence.Observed["aliases"]),
 		})
 
 	case EvidenceRouteRemoved:
