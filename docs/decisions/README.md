@@ -7,10 +7,11 @@ explain why a decision exists, its cost, and when it should be revisited.
 |---|---|---|
 | [0001](0001-agents-propose-kernel-authorizes.md) | Accepted | Agents propose; deterministic kernel authorizes |
 | [0002](0002-retain-containerd-and-runc.md) | Accepted | Retain containerd and runc as the container data plane |
-| [0003](0003-no-kubernetes-api-compatibility.md) | Accepted | Do not implement Kubernetes API compatibility |
+| [0003](0003-no-kubernetes-api-compatibility.md) | Superseded by 0007 | Do not implement Kubernetes API compatibility |
 | [0004](0004-transport-after-action-contract.md) | Accepted | Stabilize signed action semantics before transport |
 | [0005](0005-single-server-event-log-first.md) | Accepted | Prove single-server event recovery before consensus |
 | [0006](0006-replace-stateless-work-of-a-lost-node.md) | Accepted | Replace the stateless work of a lost node after five minutes |
+| [0007](0007-convert-goals-and-kubernetes-objects.md) | Accepted | Convert between goals and Kubernetes objects, in both directions |
 
 ## Status values
 
