@@ -174,7 +174,7 @@ func (c *Controller) sealed(a *app, secrets map[string]*corev1.Secret) error {
 		if refs[index].Name != kube.InlineSecret {
 			secret := secrets[name]
 			if secret == nil {
-				return fmt.Errorf("Secret %s is not there yet", refs[index].Name)
+				return fmt.Errorf("the Secret %s is not there yet", refs[index].Name)
 			}
 			values = make(map[string]string, len(secret.Data))
 			for key, value := range secret.Data {
@@ -185,7 +185,7 @@ func (c *Controller) sealed(a *app, secrets map[string]*corev1.Secret) error {
 		}
 		version, err := c.Seal.Version(name, values, c.Server.AddSecret)
 		if err != nil {
-			return fmt.Errorf("Secret %s: %w", refs[index].Name, err)
+			return fmt.Errorf("the Secret %s: %w", refs[index].Name, err)
 		}
 		refs[index].Version = version
 	}
