@@ -31,6 +31,7 @@ func (c *cli) simulate(args []string) error {
 	jsonOutput := flags.Bool("json", false, "emit JSON events")
 	maxRounds := flags.Int("max-rounds", 10, "maximum reconciliation rounds")
 	eventLog := flags.String("event-log", "", "absolute path for durable event records")
+	workloadPolicy := flags.String("workload-policy", "", "file with what the server grants to single workloads")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -38,9 +39,14 @@ func (c *cli) simulate(args []string) error {
 	if err != nil {
 		return err
 	}
+	workloads, err := loadWorkloadPolicy(*workloadPolicy)
+	if err != nil {
+		return err
+	}
 	executor := control.NewMemoryExecutor(scenario.World)
 	engine := control.NewEngine(executor,
 		control.RolloutAgent{}, control.PlacementAgent{}, control.NetworkAgent{})
+	engine.Kernel.Policy.Workloads = workloads
 	// A world that says when it was observed is simulated from that moment on,
 	// so a schedule can be tried without waiting for it.
 	if observed := scenario.World.ObservedAt; !observed.IsZero() {
