@@ -1,0 +1,99 @@
+{
+  "goal": {
+    "api_version": "a4s.io/v1alpha1",
+    "id": "app",
+    "objective": "Run the app and its worker on one database file, migrated before they start.",
+    "workload": {
+      "name": "app",
+      "image": "",
+      "replicas": 1,
+      "port": 0,
+      "resources": { "cpu_millis": 0, "memory_mb": 0 },
+      "stateful": true,
+      "volumes": [
+        {
+          "name": "app-data",
+          "mount_path": "",
+          "owner": { "uid": 1000, "gid": 1000, "mode": "2770" },
+          "readers": ["viewer"]
+        }
+      ],
+      "secrets": [
+        { "name": "app-env", "version": "v7", "mount_path": "", "format": "map" }
+      ],
+      "configs": [
+        { "name": "app-config", "content": "log_level: info\n" }
+      ],
+      "scratch": [{ "name": "tmp", "size_mb": 64 }],
+      "init": [
+        {
+          "name": "backup",
+          "image": "registry.example.com/app@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "command": ["/app/backup"],
+          "user": { "uid": 1000, "gid": 1000 },
+          "requests": { "cpu_millis": 100, "memory_mb": 256 },
+          "mounts": [{ "volume": "app-data", "path": "/data" }],
+          "run": "per_change",
+          "rerun": "allowed",
+          "max_attempts": 3
+        },
+        {
+          "name": "migrate",
+          "image": "registry.example.com/app@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "command": ["/app/migrate"],
+          "user": { "uid": 1000, "gid": 1000 },
+          "requests": { "cpu_millis": 100, "memory_mb": 256 },
+          "env": [
+            { "name": "DATABASE_URL", "secret": { "name": "app-env", "key": "database_url" } }
+          ],
+          "mounts": [{ "volume": "app-data", "path": "/data" }],
+          "run": "per_change",
+          "rerun": "ask",
+          "timeout_seconds": 1800
+        }
+      ],
+      "containers": [
+        {
+          "name": "api",
+          "image": "registry.example.com/app@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "args": ["api"],
+          "user": { "uid": 1000, "gid": 1000 },
+          "ports": [{ "name": "http", "port": 8080 }],
+          "requests": { "cpu_millis": 200, "memory_mb": 512 },
+          "env": [
+            { "name": "DATABASE_URL", "secret": { "name": "app-env", "key": "database_url" } }
+          ],
+          "mounts": [
+            { "volume": "app-data", "path": "/data" },
+            { "config": "app-config", "path": "/etc/app/config.yaml" },
+            { "scratch": "tmp", "path": "/tmp" }
+          ],
+          "ready": { "kind": "http", "port": "http", "path": "/healthz" }
+        },
+        {
+          "name": "worker",
+          "image": "registry.example.com/app@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "args": ["worker"],
+          "user": { "uid": 1000, "gid": 1000 },
+          "requests": { "cpu_millis": 200, "memory_mb": 512 },
+          "env": [
+            { "name": "DATABASE_URL", "secret": { "name": "app-env", "key": "database_url" } }
+          ],
+          "mounts": [{ "volume": "app-data", "path": "/data" }]
+        }
+      ]
+    },
+    "constraints": { "allowed_nodes": ["main"] }
+  },
+  "world": {
+    "revision": 0,
+    "nodes": {
+      "main": {
+        "id": "main",
+        "capacity": { "cpu_millis": 4000, "memory_mb": 8192 },
+        "used": { "cpu_millis": 0, "memory_mb": 0 },
+        "healthy": true
+      }
+    }
+  }
+}
