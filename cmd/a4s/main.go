@@ -91,6 +91,16 @@ func (c *cli) run(args []string) error {
 		return c.backup(args[1:])
 	case "restore":
 		return c.restore(args[1:])
+	case "recovery":
+		return c.recovery(args[1:])
+	case "takeover":
+		return c.takeover(args[1:])
+	case "check":
+		return c.check(args[1:])
+	case "releases":
+		return c.releases(args[1:])
+	case "accept-commit":
+		return c.acceptCommit(args[1:])
 	case "submit":
 		return c.submit(args[1:])
 	case "withdraw":
@@ -137,6 +147,8 @@ Usage:
            [--nft /usr/sbin/nft] [--nft-dry-run] [--policy-state FILE]
            [--gateway-admin 127.0.0.1:2019 --acme-email you@example.com]
            [--sops /usr/local/bin/sops] [--age-key FILE]
+           [--controller-state FILE] [--metrics 100.64.0.7:7482]
+           [--init-journal FILE] [--container-ceiling FILE]
   a4s server --event-log /path [--file scenario.json] [--status]
              [--listen host:port --signing-key /path --node-keys /dir]
              [--api host:port --operator-keys /dir] [--require-encryption]
@@ -144,6 +156,12 @@ Usage:
              [--git-remote URL --git-mirror /path [--git-ref main]
               [--git-path goals] [--git-interval 30s] [--git-ssh-key /path]]
              [--metrics 100.64.0.7:7481] [--secret-files /dir] [--log-level info] [--log-format text|json]
+             --environment production|test [--workload-policy FILE]
+             [--repair-workers 4] [--deploy-workers 2] [--goal-deadline 15m]
+             [--recovery-status FILE] [--release-manifest FILE]
+  a4s check --goals DIR --inventory FILE [--environment production]
+            [--against DIR] [--workload-policy FILE] [--copies NAME,NAME]
+            [--allow-disruptive] [--json]
   a4s keygen --out /path
   a4s keys init --keyset /path/keyset.json --key-id control-1 --out /path/key
   a4s keys rotate --keyset /path/keyset.json --key-id control-2 --out /path/key2
@@ -160,12 +178,24 @@ Usage:
               --goal ID --scope SCOPE --key /path --key-id ID [--operator NAME]
               [--reason TEXT] [--lifetime 1h] [--revoke]
               [--scope rollback --workload NAME [--from IMAGE] [--to IMAGE]]
+              [--scope resolve-init-step --subject COPY/STEP/ATTEMPT --decision succeeded|retry]
   a4s approve --scopes
   a4s history --event-log /path [--goal ID] [--target ID] [--kind KIND]
               [--since 1h] [--until 10m] [--limit N] [--json]
   a4s backup --event-log /path --out /path/backup.log [--json]
   a4s backup --verify /path/backup.log [--json]
   a4s restore --from /path/backup.log --event-log /path [--json]
+  a4s takeover --event-log /path --anchor /path --reason TEXT [--accept-loss]
+  a4s recovery create [--config /etc/a4s/recovery.json] [--send] [--json]
+  a4s recovery send [--config /etc/a4s/recovery.json]
+  a4s recovery receive --dir /path [--keep 144] [--keep-days 30]
+             [--max-file-mb 1024] [--max-total-mb 20480]
+  a4s recovery fetch --host HOST --user USER --identity-file KEY
+             --known-hosts FILE [--port 22] [--name NAME] [--out DIR]
+  a4s recovery verify --from ARCHIVE --identity AGEKEY --public-key FILE [--json]
+  a4s recovery restore --from ARCHIVE --identity AGEKEY --public-key FILE
+             [--root /] [--only PATH,PATH] [--binaries DIR] [--replace]
+             [--reason TEXT] [--json]
 
 Remote commands speak to a running server's operator API. Each request is
 signed with the operator key, so authority originates with a person rather
@@ -175,11 +205,14 @@ than with possession of the network path:
              --key-id ID --operator-key /path [--operator NAME]
   a4s secret --file web.enc.yaml --server http://host:8443
              --key-id ID --operator-key /path [--operator NAME]
+  a4s releases --server http://host:8443 --key-id ID --operator-key /path [--json]
+  a4s accept-commit --commit ID --reason TEXT --server http://host:8443
+               --key-id ID --operator-key /path
   a4s withdraw --goal ID --server http://host:8443 --key-id ID
                --operator-key /path [--reason TEXT]
   a4s remove --goal ID --server http://host:8443 --key-id ID
              --operator-key /path [--reason TEXT]
-  a4s status --server http://host:8443 --key-id ID --operator-key /path [--json]
+  a4s status --server http://host:8443 --key-id ID --operator-key /path [--goal ID] [--json]
   a4s events --server http://host:8443 --key-id ID --operator-key /path
              [--goal ID] [--target ID] [--kind KIND] [--since 1h]
              [--until 10m] [--limit N]
@@ -187,6 +220,7 @@ than with possession of the network path:
              --operator-key /path [--reason TEXT] [--undo] [--json]
   a4s standby --event-log /path --anchor /path --file scenario.json
               --server http://host:8443 --key-id ID --operator-key /path
+              --public-key FILE [--public-key-id control-1] | --keyset FILE
               [--interval 5s] [--once]
 
   a4s version [--json] [--short]`)
