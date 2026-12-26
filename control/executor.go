@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -26,6 +27,13 @@ type WorldSource interface {
 // carries that provenance and cannot be reused for unrelated work.
 type BoundExecutor interface {
 	Bind(goalID, proposalID string, revision uint64, leaseID string)
+}
+
+// ContextExecutor is implemented by executors that can give up an action which takes
+// too long, if it is one that leaves nothing half done. The others are finished whatever
+// the context says.
+type ContextExecutor interface {
+	ExecuteContext(context.Context, Action) (Evidence, error)
 }
 
 // ReachabilityChecker is implemented by executors that know, before sending
@@ -443,6 +451,12 @@ func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 			Observed: map[string]string{"phase": string(AllocationStopped)},
 		}, nil
 
+	case ActionRestartAllocation:
+		if _, ok := e.world.Allocations[action.Target]; !ok {
+			return Evidence{}, fmt.Errorf("allocation %q does not exist", action.Target)
+		}
+		return Evidence{Kind: EvidenceAllocationRestarted, Target: action.Target}, nil
+
 	case ActionDeleteAllocation:
 		if _, ok := e.world.Allocations[action.Target]; !ok {
 			return Evidence{}, fmt.Errorf("allocation %q does not exist", action.Target)
@@ -740,6 +754,13 @@ func simulateAction(world *World, action Action) error {
 			return fmt.Errorf("allocation %q does not exist", action.Target)
 		}
 		allocation.Phase = AllocationStopped
+		allocation.Ready = false
+
+	case ActionRestartAllocation:
+		allocation, ok := world.Allocations[action.Target]
+		if !ok {
+			return fmt.Errorf("allocation %q does not exist", action.Target)
+		}
 		allocation.Ready = false
 
 	case ActionDeleteAllocation:
