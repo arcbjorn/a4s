@@ -19,6 +19,8 @@ stable version and no compatibility guarantee, so everything below is under
 
 ### Limits of containers
 
+- `a4s_allocation_memory_bytes` leaves out files in the cache that nobody asked for again. A copy
+  that had read a large file looked as if it was at its limit.
 - A process may raise its open files to 524288. It was held at 1024, which stops a database with
   many files.
 - `configs` hold up to 192 KiB together.
