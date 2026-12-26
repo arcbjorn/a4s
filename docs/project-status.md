@@ -312,6 +312,8 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   through the gateway is answered. Tailnet hosts answer the tailnet only. A node
   keeps its routes and gives them back to a gateway that restarted. A route no
   goal asks for is removed.
+- A password in front of a route. The gateway asks for it, the node opens it from an
+  encrypted file, and the check of the route makes sure that nobody gets by without it.
 - Canary weights are computed from measured readiness and hold time, and reach
   the gateway. The rollout waits for every hold as well, and the kernel stops no old copy
   before.
