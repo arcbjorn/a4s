@@ -81,6 +81,24 @@ func recordImages(metrics *obs.Metrics, states map[string]server.ImageState) {
 	metrics.SetGauges("a4s_image_update_undone", "goal", undone)
 }
 
+// recordJobs notes for every goal with a schedule when a run of it last succeeded. One that
+// never did counts from when it was accepted, so that a backup which has not worked once
+// grows as old as one that stopped working.
+func recordJobs(metrics *obs.Metrics, goals []control.Goal, world control.World) {
+	succeeded := map[string]int64{}
+	for _, goal := range goals {
+		if goal.Workload.Schedule == nil {
+			continue
+		}
+		last := goal.AcceptedAt
+		if run := world.Jobs[goal.Workload.Name]; run != nil && !run.Completed.IsZero() {
+			last = run.Completed
+		}
+		succeeded[goal.ID] = last.Unix()
+	}
+	metrics.SetGauges("a4s_job_success_timestamp_seconds", "goal", succeeded)
+}
+
 // nodeStates says for each node of the inventory whether it is connected. A node that
 // only history knows is gone, and nobody expects it back.
 func nodeStates(inventory control.World, connected []string) map[string]int64 {
