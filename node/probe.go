@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
@@ -31,6 +32,8 @@ type CompositeObserver struct {
 	Databases *DatabaseManager
 	// Agents measures provider reachability and remaining budget.
 	Agents *Agents
+	// Init says how the steps before a start are doing.
+	Init *InitSteps
 	// Routes measures whether the gateway answers for a host.
 	Routes *Router
 	// Jobs finds out whether a copy of a job has finished.
@@ -49,6 +52,11 @@ func (c *CompositeObserver) ObserveReadiness(target control.ProbeTarget) (bool, 
 			return false, nil, fmt.Errorf("node cannot run jobs, and was asked about %q", target.Allocation)
 		}
 		return c.Jobs.ObserveReadiness(target)
+	case control.ProbeInit:
+		if c.Init == nil {
+			return false, nil, fmt.Errorf("node cannot run init steps, and was asked about %q", target.Allocation)
+		}
+		return c.Init.ObserveReadiness(target)
 	case control.ProbeDatabase:
 		if c.Databases == nil {
 			return false, nil, fmt.Errorf("node has no database capability for probe %q", target.Allocation)
@@ -97,6 +105,54 @@ type RuntimeObserver struct {
 	Network *Network
 	Timeout time.Duration
 	Client  *http.Client
+
+	// streaks counts the probes in a row that ended the same way, for the allocations
+	// whose goal wants more than one before it believes them.
+	mu      sync.Mutex
+	streaks map[string]probeStreak
+}
+
+// probeStreak is what the last probes of an allocation found.
+type probeStreak struct {
+	// process is the one that was asked. Another one starts from nothing.
+	process          string
+	ready            bool
+	failed, answered int
+}
+
+// judge turns what one probe found into whether the allocation is ready.
+//
+// A copy that was ready goes on being so until enough probes in a row have failed. A busy
+// machine misses one now and then, and taking a copy out of service for that would leave a
+// workload with one copy without any. A process that is not there is another matter, and
+// needs no second look.
+func (o *RuntimeObserver) judge(target control.ProbeTarget, answered bool, observed map[string]string) bool {
+	if target.Failures <= 1 && target.Successes <= 1 {
+		return answered
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.streaks == nil {
+		o.streaks = make(map[string]probeStreak)
+	}
+	streak := o.streaks[target.Allocation]
+	if streak.process != observed["pid"] || observed["running"] != "true" {
+		streak = probeStreak{process: observed["pid"]}
+	}
+	if answered {
+		streak.failed, streak.answered = 0, streak.answered+1
+		streak.ready = streak.ready || streak.answered >= target.Successes
+	} else {
+		streak.failed, streak.answered = streak.failed+1, 0
+		streak.ready = streak.ready && streak.failed < target.Failures
+		observed["failed_in_a_row"] = strconv.Itoa(streak.failed)
+	}
+	if observed["running"] != "true" {
+		delete(o.streaks, target.Allocation)
+		return false
+	}
+	o.streaks[target.Allocation] = streak
+	return streak.ready
 }
 
 func NewRuntimeObserver(runtime *ContainerRuntime) *RuntimeObserver {
@@ -111,9 +167,22 @@ func (o *RuntimeObserver) ObserveReadiness(target control.ProbeTarget) (bool, ma
 	if o == nil || o.Runtime == nil {
 		return false, nil, fmt.Errorf("runtime observer is not initialized")
 	}
+	answered, observed, err := o.ask(target)
+	if err != nil {
+		// Nothing was found out, which counts neither way.
+		return false, observed, err
+	}
+	return o.judge(target, answered, observed), observed, nil
+}
+
+// ask makes one probe.
+func (o *RuntimeObserver) ask(target control.ProbeTarget) (bool, map[string]string, error) {
 	timeout := o.Timeout
 	if timeout <= 0 {
 		timeout = DefaultProbeTimeout
+	}
+	if target.TimeoutSeconds > 0 {
+		timeout = time.Duration(target.TimeoutSeconds) * time.Second
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -184,6 +253,7 @@ func (o *RuntimeObserver) ObserveReadiness(target control.ProbeTarget) (bool, ma
 		// requests at any address the host can reach, and report a dead
 		// workload ready because the redirect target answered.
 		client := *o.client()
+		client.Timeout = timeout
 		client.CheckRedirect = func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}
