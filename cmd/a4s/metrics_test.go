@@ -122,7 +122,7 @@ func TestMetricsAddress(t *testing.T) {
 		}
 	}
 	_, _, err := runCLI(t, "server", "--event-log", t.TempDir()+"/events.db", "--listen", "127.0.0.1:0",
-		"--signing-key", "none", "--node-keys", t.TempDir(), "--metrics", "0.0.0.0:7481")
+		"--environment", "test", "--signing-key", "none", "--node-keys", t.TempDir(), "--metrics", "0.0.0.0:7481")
 	if err == nil || !strings.Contains(err.Error(), "without a signature") {
 		t.Fatalf("a public address: %v", err)
 	}
