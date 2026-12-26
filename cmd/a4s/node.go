@@ -65,6 +65,8 @@ func (c *cli) runNode(args []string) error {
 	routeState := flags.String("route-state", "/var/lib/a4s/routes.json", "published routes kept across a restart")
 	gatewayUpstreams := flags.String("gateway-upstreams", "", "directory for the addresses of copies, readable by Caddy 2.8 or later, so that replacing a copy does not reload it (empty keeps them in its configuration)")
 	gatewayConfig := flags.String("gateway-config", "/var/lib/a4s/gateway.json", "path for the applied gateway config")
+	trustedProxies := flags.String("gateway-trusted-proxies", "", "address ranges of a proxy in front of the gateway, separated by commas, whose word is taken for a visitor's address")
+	clientHeader := flags.String("gateway-client-header", "X-Forwarded-For", "header in which that proxy names the visitor, such as CF-Connecting-IP")
 	acmeEmail := flags.String("acme-email", "", "contact address for certificate issuance")
 	tlsInternal := flags.Bool("tls-internal", false, "issue internal certificates instead of using ACME")
 	serverAddress := flags.String("server", "", "server address to connect to (empty reads stdin)")
@@ -246,9 +248,13 @@ func (c *cli) runNode(args []string) error {
 	var router *a4snode.Router
 	gatewaySockets := cmp.Or(*gatewayUpstreams, a4snode.DefaultGatewaySockets)
 	if *gatewayAdmin != "" {
+		proxies, err := addressRanges(*trustedProxies)
+		if err != nil {
+			return fmt.Errorf("--gateway-trusted-proxies: %w", err)
+		}
 		gateway, err := a4snode.NewCaddyGateway(a4snode.CaddyConfig{
 			AdminAddress: *gatewayAdmin, ConfigPath: *gatewayConfig, UpstreamDir: *gatewayUpstreams,
-			ACMEEmail: *acmeEmail, TLSInternal: *tlsInternal,
+			ACMEEmail: *acmeEmail, TLSInternal: *tlsInternal, TrustedProxies: proxies, ClientHeader: *clientHeader,
 			NodeID: *nodeID, SocketDir: gatewaySockets, Secrets: broker,
 		})
 		if err != nil {
@@ -753,4 +759,20 @@ func superviseLoop(ctx context.Context, logger *slog.Logger, composite *a4snode.
 		case <-ticker.C:
 		}
 	}
+}
+
+// addressRanges reads a list with commas between its parts. Empty is none.
+func addressRanges(list string) ([]netip.Prefix, error) {
+	var ranges []netip.Prefix
+	for part := range strings.SplitSeq(list, ",") {
+		if part = strings.TrimSpace(part); part == "" {
+			continue
+		}
+		one, err := netip.ParsePrefix(part)
+		if err != nil {
+			return nil, err
+		}
+		ranges = append(ranges, one.Masked())
+	}
+	return ranges, nil
 }
