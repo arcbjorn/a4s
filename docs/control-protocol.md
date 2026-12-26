@@ -365,7 +365,7 @@ empty beside them. [containers.json](../examples/containers.json) and
 | `init` | Up to 8 [steps](#init-steps) that are over before the containers start | none |
 | `volumes` | As below, without `mount_path`. `owner` (`uid`, `gid`, `mode`) counts when the volume is made and never again. `readers` lists up to 8 workloads that may read it | the first container that writes to it owns it |
 | `secrets` | `name` and `version`, and `format`: `raw` for one value, `map` for a JSON object of them. An encrypted file is always a `map` | `raw` |
-| `configs` | Up to 32 text files, 64 KiB each and 128 KiB together | none |
+| `configs` | Up to 32 text files, 64 KiB each and 192 KiB together | none |
 | `scratch` | Directories in memory, 1 to 1024 MB. Each belongs to one container, is empty whenever that starts, and counts toward its memory limit | none |
 | `host_paths` | Directories of the node. Each needs a [grant](#grants-for-single-workloads) | none |
 | `termination_seconds` | 1 to 110, for all containers together | 30 |
