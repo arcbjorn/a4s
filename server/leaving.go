@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/arcbjorn/a4s/control"
 )
@@ -18,12 +20,16 @@ import (
 // so what it no longer describes should not.
 //
 // A repository without any goal is taken for a wrong path or branch and ends nothing.
+//
+// In production no goal ends for this alone. It is held: it goes on being driven, and is
+// taken away once an operator has approved that with the scope remove-goal.
 func (s *Server) KeepFromGit(present []string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	missing := slices.DeleteFunc(slices.Sorted(maps.Keys(s.fromGit)), func(id string) bool {
 		return slices.Contains(present, id)
 	})
+	clear(s.held)
 	if len(missing) == 0 {
 		return nil, nil
 	}
@@ -32,8 +38,17 @@ func (s *Server) KeepFromGit(present []string) ([]string, error) {
 			"nothing is stopped, withdraw them if that is meant", strings.Join(missing, ", "))
 	}
 	var left []string
+	world := s.projector.World().At(time.Now())
 	for _, id := range missing {
 		if !s.leaving[id] {
+			goal, driven := s.goals[id]
+			if !driven {
+				goal = s.suspended[id].goal
+			}
+			if s.policy.Environment == control.Production && !control.MayRemove(goal, world) {
+				s.held[id] = true
+				continue
+			}
 			leaves, err := s.leave(id, SourceGit, "its file was deleted from the repository")
 			if err != nil {
 				return left, err
@@ -45,6 +60,78 @@ func (s *Server) KeepFromGit(present []string) ([]string, error) {
 		left = append(left, id)
 	}
 	return left, nil
+}
+
+// Held returns the goals that the repository has no more and that wait for an approval.
+func (s *Server) Held() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Sorted(maps.Keys(s.held))
+}
+
+// AppliedCommit returns the last commit whose goals were applied, or nothing.
+func (s *Server) AppliedCommit() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.commit
+}
+
+// AcceptsCommit reports whether an operator agreed to a commit that does not follow the
+// last one.
+func (s *Server) AcceptsCommit(commit string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.accepted[commit]
+}
+
+// RecordCommit notes the commit whose goals are applied now. It is kept in history, so a
+// server that starts again still knows what must not be gone back behind.
+func (s *Server) RecordCommit(commit string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if commit == s.commit {
+		return nil
+	}
+	err := s.appendDecision(control.Event{
+		Type: control.EventSourceApplied, Actor: SourceGit, Target: commit,
+		Message: "applied the goals of commit " + commit,
+	})
+	var unwitnessed *witnessError
+	if err != nil && !errors.As(err, &unwitnessed) {
+		return err
+	}
+	s.commit = commit
+	delete(s.accepted, commit)
+	return err
+}
+
+// commitPattern takes whole object ids only. A short one may come to mean another commit.
+var commitPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// AcceptCommit lets the repository move to one commit that does not follow the last one
+// that was applied, such as after its history was rewritten on purpose.
+func (s *Server) AcceptCommit(commit, reason, operator string) error {
+	if !commitPattern.MatchString(commit) {
+		return fmt.Errorf("a commit is named by its whole id")
+	}
+	if err := checkDecision(commit, reason, operator); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	message := "agreed to commit " + commit + ", which need not follow the last one"
+	if reason != "" {
+		message += ": " + reason
+	}
+	err := s.appendDecision(control.Event{
+		Type: control.EventSourceAccepted, Actor: "operator:" + operator, Target: commit, Message: message,
+	})
+	var unwitnessed *witnessError
+	if err != nil && !errors.As(err, &unwitnessed) {
+		return err
+	}
+	s.accepted[commit] = true
+	return err
 }
 
 // Remove ends a goal for an operator the way a deleted file does. It reports whether the
