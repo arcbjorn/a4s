@@ -1,10 +1,35 @@
 # Changelog
 
-Notable changes per release. The project has not been released yet: there is no
-stable version and no compatibility guarantee, so everything below is under
-`Unreleased` and may still change shape.
+What changed in each version. There is no version 1 yet: a new minor number may change the form
+of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
-## Unreleased
+## v0.2.0 (2026-12-26)
+
+The first release. a4s runs containers on your own servers from goals in git, with TLS, health
+checks, network policy, secrets, scheduled jobs, backups and updates of the apps.
+
+- **a4s updates itself.** `a4s update` brings a host to a signed release and goes back by itself,
+  history included, if anything that worked before does not work after. The wanted version can
+  be a file in the repository with the goals: one version, or the channel `stable`, with a window.
+  See [upgrading](docs/upgrading.md).
+- **A release is one tested set** of a4s, containerd, runc, the CNI plugins, Caddy and sops, with
+  one signature. The key is not on GitHub: a release is built twice, by the maintainer and by
+  GitHub, and only published if both are the same byte for byte. See
+  [releasing](docs/releasing.md).
+- `a4s update fetch` gets and checks everything that `install-beside.sh` needs on a new host.
+- `a4s_update_*` metrics say whether a host runs what it should, and whether there is a later
+  release that closes a security hole.
+
+**From a build before this one:** install it with `scripts/upgrade.sh`, add `--update-status` and,
+for the version in git, `--git-release` to the server, and set up the three `a4s-update` units as
+in `install-beside.sh`.
+
+What a4s can do is in the [README](README.md), and what it cannot in the
+[project status](docs/project-status.md).
+
+## Before v0.2.0
+
+What was built until the first release, in the order it was built, latest first.
 
 ### Goals and Kubernetes objects
 
@@ -43,7 +68,6 @@ stable version and no compatibility guarantee, so everything below is under
 - A `schedule` can have a container, and with it directories of the node and capabilities.
 - `scripts/upgrade.sh` replaces a4s on a host and goes back, history included, if the new build
   does not bring everything back.
-- Tags are built, tested and published as releases with checksums and provenance.
 
 ### Recovery, isolation and admission
 
