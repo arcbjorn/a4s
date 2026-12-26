@@ -249,7 +249,7 @@ func (c *cli) runNode(args []string) error {
 		gateway, err := a4snode.NewCaddyGateway(a4snode.CaddyConfig{
 			AdminAddress: *gatewayAdmin, ConfigPath: *gatewayConfig, UpstreamDir: *gatewayUpstreams,
 			ACMEEmail: *acmeEmail, TLSInternal: *tlsInternal,
-			NodeID: *nodeID, SocketDir: gatewaySockets,
+			NodeID: *nodeID, SocketDir: gatewaySockets, Secrets: broker,
 		})
 		if err != nil {
 			return err
