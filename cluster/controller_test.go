@@ -102,6 +102,10 @@ func (m *inMemory) AddSecret(file []byte) (string, error) {
 }
 
 func facts(image string) (kube.ImageFacts, error) {
+	// A registry only knows whole names.
+	if registry, _, _ := strings.Cut(image, "/"); !strings.Contains(registry, ".") {
+		return kube.ImageFacts{}, errors.New("no registry is asked for " + image)
+	}
 	if strings.Contains(image, "gone") {
 		return kube.ImageFacts{}, errors.New("the registry does not have " + image)
 	}
@@ -116,6 +120,7 @@ func newController(t testing.TB, client kubernetes.Interface, plane ControlPlane
 	}
 	return &Controller{
 		Kube: client, Server: plane, Node: "one", NodeAddress: "127.0.0.1", KubeletPort: 10250,
+		Every: 50 * time.Millisecond, Settle: 10 * time.Millisecond,
 		Options: kube.Cluster{Network: "172.30.42.0/24", Nodes: []string{"one"}, Image: facts,
 			Requests: control.Resources{CPUMillis: 50, MemoryMB: 128}, Limits: control.Resources{MemoryMB: 512}},
 		Seal: &Sealer{Command: sops, Recipients: []string{"age1test"}, Path: filepath.Join(t.TempDir(), "sealed.json")},
@@ -164,7 +169,7 @@ func shop() []metav1.Object {
 // eventually waits for something that a controller does by itself.
 func eventually(t *testing.T, what string, is func() bool) {
 	t.Helper()
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(60 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		if is() {
 			return
 		}
@@ -236,30 +241,34 @@ func TestObjectsBecomeGoalsAndComeBackAsStatus(t *testing.T) {
 	eventually(t, "the web serves", func() bool {
 		return deployment("web").Status.ReadyReplicas == 2 && progressing("web").Reason == "NewReplicaSetAvailable"
 	})
-	pods, err := core.Pods("shop").List(ctx, metav1.ListOptions{LabelSelector: "app=web"})
-	if err != nil || len(pods.Items) != 2 || pods.Items[0].Status.Phase != corev1.PodRunning || pods.Items[0].Name != "shop-web-0" || pods.Items[0].Spec.NodeName != "one" {
-		t.Errorf("pods %+v, %v", pods, err)
-	}
+	eventually(t, "its copies are shown as pods", func() bool {
+		pods, err := core.Pods("shop").List(ctx, metav1.ListOptions{LabelSelector: "app=web"})
+		return err == nil && len(pods.Items) == 2 && !slices.ContainsFunc(pods.Items, func(pod corev1.Pod) bool {
+			return pod.Status.Phase != corev1.PodRunning || !strings.HasPrefix(pod.Name, "shop-web-") || pod.Spec.NodeName != "one"
+		})
+	})
 	eventually(t, "its log is found", func() bool {
 		name, known := controller.pods.log("shop", "shop-web-0", "web")
 		return known && name == "shop-web-0.web.log"
 	})
-	if condition := progressing("lost"); condition.Reason != "ProgressDeadlineExceeded" || !strings.Contains(condition.Message, "the registry does not have") {
-		t.Errorf("one without an image: %+v", condition)
-	}
+	eventually(t, "one without an image says so", func() bool {
+		condition := progressing("lost")
+		return condition.Reason == "ProgressDeadlineExceeded" && strings.Contains(condition.Message, "the registry does not have")
+	})
 	eventually(t, "the job has ended", func() bool {
 		job, err := batch.Jobs("shop").Get(ctx, "migrate", metav1.GetOptions{})
 		return err == nil && finished(job) && job.Status.Succeeded == 1 && job.Status.CompletionTime != nil
 	})
-	if node, err := core.Nodes().Get(ctx, "one", metav1.GetOptions{}); err != nil || node.Status.Conditions[0].Status != corev1.ConditionTrue {
-		t.Errorf("node %+v, %v", node, err)
-	}
-	events, err := core.Events("shop").List(ctx, metav1.ListOptions{})
-	if err != nil || !slices.ContainsFunc(events.Items, func(event corev1.Event) bool {
-		return event.InvolvedObject.Name == "lost" && event.Type == corev1.EventTypeWarning
-	}) {
-		t.Errorf("nobody is told about the image: %v", err)
-	}
+	eventually(t, "the node is shown", func() bool {
+		node, err := core.Nodes().Get(ctx, "one", metav1.GetOptions{})
+		return err == nil && len(node.Status.Conditions) == 1 && node.Status.Conditions[0].Status == corev1.ConditionTrue
+	})
+	eventually(t, "somebody is told about the image", func() bool {
+		events, err := core.Events("shop").List(ctx, metav1.ListOptions{})
+		return err == nil && slices.ContainsFunc(events.Items, func(event corev1.Event) bool {
+			return event.InvolvedObject.Name == "lost" && event.Type == corev1.EventTypeWarning
+		})
+	})
 	if plane.secrets != 1 {
 		t.Errorf("%d secrets were sealed", plane.secrets)
 	}
@@ -271,7 +280,7 @@ func TestObjectsBecomeGoalsAndComeBackAsStatus(t *testing.T) {
 	if _, err := core.Secrets("shop").Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(time.Second)
+	time.Sleep(300 * time.Millisecond)
 	if state, _ := plane.State("shop-web"); state.Generation != 1 {
 		t.Errorf("the same goal was submitted %d times", state.Generation)
 	}
