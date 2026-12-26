@@ -64,6 +64,11 @@ func (e *RollbackRequired) Error() string {
 func RollbackTarget(goal Goal, world World) (string, bool) {
 	knownGood, recorded := world.KnownGood[goal.Workload.Name]
 	// What a job last served as, before it was one, is nothing to return to.
+	goal = goal.Effective()
+	if len(goal.Workload.images()) > 1 {
+		// Nobody knows which one failed. The old goal can be submitted again.
+		return "", false
+	}
 	if !recorded || knownGood == goal.Workload.Image || goal.Workload.Schedule != nil || goal.leaving() {
 		// Nothing better to return to, or the goal already names the version
 		// that was last observed serving.
@@ -98,6 +103,9 @@ func RollbackTarget(goal Goal, world World) (string, bool) {
 // The second return value is the image being rolled back from, which the
 // rollout agent needs in order to know what to retire.
 func CompensatedGoal(goal Goal, world World) (Goal, string, bool) {
+	// Everything after this asks a workload for its image, port, and size, whichever
+	// form it was written in.
+	goal = goal.Effective()
 	if goal.Updated != nil && goal.Updated.Undone && goal.Canary != nil {
 		// The way back is not held here either.
 		goal.Canary = &Canary{Steps: []int{100}}
@@ -123,8 +131,11 @@ func CompensatedGoal(goal Goal, world World) (Goal, string, bool) {
 	}
 
 	failedImage := goal.Workload.Image
-	goal.Workload.Image = target
-	goal.Workload.Attestation = goal.Workload.RollbackAttestation
+	rolledBack, possible := goal.Workload.withImage(failedImage, target)
+	if !possible {
+		return goal, "", false
+	}
+	goal.Workload = rolledBack
 	if goal.Canary != nil {
 		// The way back is not held: the version that failed gets no more requests
 		// than the copies of the other one cannot carry.
@@ -147,7 +158,7 @@ func rollbackApproval(world World, goal Goal) *Approval {
 	now := world.Now()
 	var chosen *Approval
 	for _, approval := range world.Approvals {
-		if approval.GoalID != goal.ID || approval.Scope != "rollback" || !approval.Valid(now) {
+		if !approval.covers(goal) || approval.Scope != "rollback" || !approval.Valid(now) {
 			continue
 		}
 		if approval.Subject == "" || approval.Subject != goal.Workload.Image {
