@@ -55,6 +55,12 @@ type DesiredAllocation struct {
 	Exit *JobExit `json:"exit,omitempty"`
 	// UpdatedAt records when intent last changed, for operator diagnosis.
 	UpdatedAt time.Time `json:"updated_at"`
+	// UID says which copy this is. The ID passes to the one that replaces it. It is
+	// empty for a copy from before copies had one.
+	UID string `json:"uid,omitempty"`
+	// Digest and Group describe a copy with several containers.
+	Digest string                  `json:"digest,omitempty"`
+	Group  *control.ContainerGroup `json:"group,omitempty"`
 }
 
 // DesiredState is the node's durable record of server-authorized intent.
@@ -176,6 +182,7 @@ func (d DesiredAllocation) clone() DesiredAllocation {
 		exit := *d.Exit
 		d.Exit = &exit
 	}
+	d.Group = d.Group.Clone()
 	return d
 }
 
