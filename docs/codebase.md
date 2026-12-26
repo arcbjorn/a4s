@@ -226,6 +226,7 @@ The node package owns the host mutation trust boundary.
 | `firewall.go` | nftables rules in each container's network namespace, before its process starts |
 | `hostfirewall.go` | iptables rules that let containers through a host firewall which denies by default |
 | `volume.go` / `snapshot.go` / `backup.go` / `handoff.go` | Fenced volumes, checksummed snapshots, off-host backup, ownership moves |
+| `gateway_login.go` | The password in front of a route: opening it, its hash for Caddy, and the check that it is asked for |
 | `secret.go` | Secret material, tmpfs mounts, and the older sealed format |
 | `sops.go` / `sops_linux.go` | Opening files that sops encrypted, without a network, and the node's age key |
 | `secret_env.go` | Secrets as environment variables: the program a container starts with |
