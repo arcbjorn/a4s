@@ -213,6 +213,15 @@ stable version and no compatibility guarantee, so everything below is under
 - Read [the upgrade notes](docs/upgrading.md#secret-files-and-blocked-requests) before the first
   goal that uses any of this.
 
+### A password in front of a site
+
+- A route can have a `login`: the gateway asks for a user and a password before anything
+  reaches the workload. The password is an entry of an encrypted file, like other secrets.
+- The route counts as answered only if the gateway turns away whoever has no password.
+  Taking the login away from a public route needs the `public-route` approval.
+- Read [the upgrade notes](docs/upgrading.md#routes-with-a-login) before the first goal that
+  uses it.
+
 ### Names
 
 - A node with `--dns` is the only name server of its containers. It answers for the services
