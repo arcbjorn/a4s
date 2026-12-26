@@ -245,6 +245,16 @@ the failed image. Updating the goal to the known-good image ends the rollback.
   replaced. On a node with `--read-only-root` nothing can be written there: give such an app a
   volume at the path it needs.
 
+## Nodes behind a firewall that denies by default
+
+- Nothing changes without `--open-host-firewall`. Before you add it, look at the goals
+  without a network `policy`: with it, their containers get out to the internet.
+- It works for the containers that run already. `--dns` is different: a container knows the
+  resolver of its node only if it was built with that option, so replace the copies after
+  adding it.
+- To take the rules away, start the node once without the option, and before you go back to
+  an older build, which does not know them. A reboot removes them too.
+
 ## Rolling back a4s itself
 
 If a new a4s build misbehaves:
