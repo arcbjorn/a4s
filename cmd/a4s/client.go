@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -258,7 +259,7 @@ func loadGoal(path string) (control.Goal, error) {
 		Goal *control.Goal `json:"goal"`
 	}
 	if err := json.Unmarshal(raw, &scenario); err == nil && scenario.Goal != nil {
-		return *scenario.Goal, nil
+		return scenario.Goal.Inlined(beside(path))
 	}
 	var goal control.Goal
 	if err := json.Unmarshal(raw, &goal); err != nil {
@@ -267,7 +268,14 @@ func loadGoal(path string) (control.Goal, error) {
 	if goal.ID == "" {
 		return control.Goal{}, fmt.Errorf("document contains neither a goal nor a scenario")
 	}
-	return goal, nil
+	return goal.Inlined(beside(path))
+}
+
+// beside reads the files that a goal document names, see control.Goal.Inlined.
+func beside(document string) func(string) ([]byte, error) {
+	return func(name string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(filepath.Dir(document), filepath.FromSlash(name)))
+	}
 }
 
 // status reports what a running control plane currently holds.
