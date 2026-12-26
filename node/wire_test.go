@@ -50,7 +50,7 @@ func TestWireCarriesNoPlaintextAction(t *testing.T) {
 		defer raw.Close()
 		conn := recordingConn{Conn: raw, seen: seen}
 
-		negotiated, serverKeyID, err := connectToServer(conn, "base", fixture.nodeKey, 2*time.Second)
+		negotiated, serverKeyID, err := connectToServer(conn, "base", fixture.nodeKey, ControllerTrust{Keys: fixture.dispatcher.Keys}, 2*time.Second)
 		if err != nil {
 			return
 		}
