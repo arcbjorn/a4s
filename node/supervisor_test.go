@@ -73,6 +73,27 @@ func newSupervisorFixture(t *testing.T) (*Supervisor, *supervisedBackend, *Desir
 	return supervisor, backend, desired
 }
 
+// The server restarts a copy while the supervisor looks: it finds no process, waits, and
+// then finds it running. That is no crash.
+func TestRestartByTheServerIsNoCrash(t *testing.T) {
+	supervisor, _, desired := newSupervisorFixture(t)
+	if err := desired.Record(DesiredAllocation{ID: "web-0", Workload: "web", Running: true}); err != nil {
+		t.Fatal(err)
+	}
+	supervisor.Resume = func(context.Context, string) (control.Evidence, error) {
+		return control.Evidence{Observed: map[string]string{"already_running": "true"}}, nil
+	}
+	for range 2 * DefaultMaxRestarts {
+		observations, err := supervisor.Reconcile(context.Background())
+		if err != nil || len(observations) != 0 {
+			t.Fatalf("%v, %v", observations, err)
+		}
+	}
+	if entry, _ := desired.Get("web-0"); entry.Restarts != 0 {
+		t.Fatalf("%d restarts are counted", entry.Restarts)
+	}
+}
+
 // The reason the node holds desired state at all: a workload that dies while
 // the server is unreachable must come back without the server's help.
 func TestSupervisorRestartsCrashedAllocation(t *testing.T) {
