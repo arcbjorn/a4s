@@ -114,6 +114,7 @@ is still only a goal: grants, approvals and the ceiling of the node count as alw
 | PersistentVolumeClaim | A volume of the goal that writes to it. Others read it with `shared` |
 | `emptyDir` | `scratch` with `on_disk`. With `medium: Memory` it is in memory, belongs to one container and needs a size: `--scratch-size 64Mi` for all that name none. At `/dev/shm` it is `shm_mb` |
 | `subPath` | `sub_path` |
+| A `projected` volume | A mount with `files` |
 | `fieldRef` | `from`, or the value where it is known |
 | Job | A `schedule` with `once` |
 | `hostPath`, `capabilities.add`, user 0 | The same, and each needs a [grant](control-protocol.md#grants-for-single-workloads) |
