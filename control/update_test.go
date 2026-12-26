@@ -102,7 +102,17 @@ func TestImageUpdateRules(t *testing.T) {
 func TestWhatCannotUpdateItself(t *testing.T) {
 	for want, change := range map[string]func(*Goal){
 		"durable data": func(g *Goal) { g.Workload.Stateful = true },
-		"written":      func(g *Goal) { g.Workload.Engine = "postgres" },
+		"a way back":   func(g *Goal) { g.Update.WithData = true },
+		"has no trial": func(g *Goal) {
+			g.Workload.Stateful, g.Update.WithData, g.Update.Trial = true, true, Duration(time.Hour)
+		},
+		"several images": func(g *Goal) {
+			g.Workload.Containers = []WorkloadContainer{{Name: "a", Image: g.Workload.Image}, {Name: "b", Image: "registry.example/other@sha256:" + strings.Repeat("9", 64)}}
+		},
+		"an attested": func(g *Goal) {
+			g.Workload.Containers = []WorkloadContainer{{Name: "a", Image: g.Workload.Image, Attestation: &SignedAttestation{}}}
+		},
+		"written": func(g *Goal) { g.Workload.Engine = "postgres" },
 		"next run": func(g *Goal) {
 			g.Route = nil
 			g.Workload.Schedule = &Schedule{Cron: "0 * * * *", Deadline: Duration(time.Minute)}
