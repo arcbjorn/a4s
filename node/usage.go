@@ -19,8 +19,10 @@ import (
 type Usage struct {
 	// Measured says that the copy runs and that the kernel was asked about it.
 	Measured bool
-	// MemoryBytes is what its processes and its files in the cache take, and LimitBytes
-	// what they may. Zero is no limit.
+	// MemoryBytes is what its processes take and the files they keep using, and LimitBytes
+	// what they may. Zero is no limit. Files in the cache that nobody has asked for again
+	// are left out: the kernel drops them when it needs the room, so a copy that reads a
+	// large file once would look as if it was about to be ended.
 	MemoryBytes, LimitBytes int64
 	// OOMKills counts the processes the kernel ended because of that limit, since the
 	// copy was started.
@@ -98,20 +100,17 @@ func (u *UsageReader) measure(pid uint32, into *Usage) error {
 	if into.MemoryBytes, err = readNumber(filepath.Join(directory, "memory.current")); err != nil {
 		return err
 	}
-	if into.LimitBytes, err = readNumber(filepath.Join(directory, "memory.max")); err != nil {
-		return err
-	}
-	events, err := os.ReadFile(filepath.Join(directory, "memory.events"))
+	idle, err := readField(filepath.Join(directory, "memory.stat"), "inactive_file")
 	if err != nil {
 		return err
 	}
-	scanner := bufio.NewScanner(bytes.NewReader(events))
-	for scanner.Scan() {
-		if name, value, found := strings.Cut(scanner.Text(), " "); found && name == "oom_kill" {
-			if into.OOMKills, err = strconv.ParseInt(value, 10, 64); err != nil {
-				return fmt.Errorf("read memory events: %w", err)
-			}
-		}
+	// The two are read one after the other, so the cache can have grown in between.
+	into.MemoryBytes = max(0, into.MemoryBytes-idle)
+	if into.LimitBytes, err = readNumber(filepath.Join(directory, "memory.max")); err != nil {
+		return err
+	}
+	if into.OOMKills, err = readField(filepath.Join(directory, "memory.events"), "oom_kill"); err != nil {
+		return err
 	}
 	into.Measured = true
 	return nil
@@ -143,4 +142,24 @@ func readNumber(name string) (int64, error) {
 		return 0, fmt.Errorf("read %s: %w", name, err)
 	}
 	return number, nil
+}
+
+// readField reads one number of a file that has a name and a number on each line. A name
+// that is not there is zero: which ones there are depends on the kernel.
+func readField(file, field string) (int64, error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return 0, err
+	}
+	scanner := bufio.NewScanner(bytes.NewReader(raw))
+	for scanner.Scan() {
+		if name, value, found := strings.Cut(scanner.Text(), " "); found && name == field {
+			number, err := strconv.ParseInt(value, 10, 64)
+			if err != nil {
+				return 0, fmt.Errorf("read %s of %s: %w", field, file, err)
+			}
+			return number, nil
+		}
+	}
+	return 0, scanner.Err()
 }
