@@ -435,8 +435,8 @@ pair.
   reported as met before that.
 - Goals held in durable history. A submission records the whole document and who
   it came from before it takes effect, so a restarted server and a promoted
-  standby drive what the last one did. A goal can be removed, or withdrawn, which leaves its
-  workloads running. One that no longer validates is suspended and reported
+  standby drive what the last one did. A goal can be removed, which
+  stops its copies, or withdrawn, which leaves them running. One that no longer validates is suspended and reported
   rather than stopping the server.
 - Lease manager shared across reconciliations, so goals touching the same
   allocation cannot interleave.
