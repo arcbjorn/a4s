@@ -15,13 +15,14 @@ New in goals, for apps from Kubernetes and for others:
 
 - `ready` can run a command (`exec`) and send headers.
 - `scratch` with `on_disk` is shared by all containers and steps of a copy.
-- A mount can have a `sub_path`.
+- A mount can have a `sub_path`, or `files`: a directory made of configs and secrets.
 - A `schedule` with `once` runs one time.
 - `env` with `from` tells a container its name, address and node, or sets an empty text.
 - `configs` can be `executable`. `dns` can have a `search`. `revision` replaces the copies.
 - `services` gives a workload further names below `cluster.local`, and ports that lead to others.
 - An `egress` rule can say `any_port` for the internet.
-- A name in a grant of the workload policy can end in `*`.
+- A name in a grant of the workload policy can end in `*`. `end_stateful` lets an app with volumes end without an
+  approval; the volumes stay.
 
 `a4s convert` knows all of these and Job objects, and refuses less: an `emptyDir` is on the disk as in
 Kubernetes, and a longer `terminationGracePeriodSeconds` becomes 110 seconds with a warning.
