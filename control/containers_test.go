@@ -113,7 +113,7 @@ func TestValidateContainers(t *testing.T) {
 		"live":     {func(w *WorkloadSpec) { w.Containers[1].Live = &ProbeSpec{Kind: ProbeProcess} }, "live is not supported yet"},
 		"pre stop": {func(w *WorkloadSpec) { w.Containers[0].PreStopSeconds = 5 }, "pre_stop_seconds is not supported yet"},
 		"period":   {func(w *WorkloadSpec) { w.Containers[0].Ready.PeriodSeconds = 5 }, "ready.period_seconds is not supported yet"},
-		"dns":      {func(w *WorkloadSpec) { w.DNS = &DNSConfig{} }, "dns is not supported yet"},
+		"dns":      {func(w *WorkloadSpec) { w.DNS = &DNSConfig{Servers: []string{"192.0.2.1"}} }, "dns.servers is not supported yet"},
 		"schedule": {func(w *WorkloadSpec) { w.Schedule = &Schedule{Cron: "0 1 * * *"} }, "schedule is not supported yet"},
 		"runtime":  {func(w *WorkloadSpec) { w.Runtime = &AgentRuntime{} }, "runtime is not supported yet"},
 		"a step for every change with two replicas": {func(w *WorkloadSpec) { w.Replicas = 2 }, "init.run is not supported yet"},
@@ -145,8 +145,8 @@ func TestValidateContainers(t *testing.T) {
 		"a minute too long to end": {func(w *WorkloadSpec) { w.TerminationSeconds = 170 }, "termination_seconds"},
 
 		// Variables.
-		"a value and a secret": {func(w *WorkloadSpec) { w.Containers[0].Env[0].Value = "x" }, "either a value or a secret"},
-		"neither":              {func(w *WorkloadSpec) { w.Containers[0].Env[0].Secret = nil }, "either a value or a secret"},
+		"a value and a secret": {func(w *WorkloadSpec) { w.Containers[0].Env[0].Value = "x" }, "either a value, or a secret"},
+		"neither":              {func(w *WorkloadSpec) { w.Containers[0].Env[0].Secret = nil }, "either a value, or a secret"},
 		"a password as a value": {func(w *WorkloadSpec) {
 			w.Containers[0].Env = append(w.Containers[0].Env, ContainerEnv{Name: "DB_PASSWORD", Value: "hunter2"})
 		}, "looks like a credential"},
@@ -176,7 +176,7 @@ func TestValidateContainers(t *testing.T) {
 		// Steps and probes.
 		"attempts that may not be made":   {func(w *WorkloadSpec) { w.Init[1].MaxAttempts = 3 }, "max_attempts is for a step"},
 		"a step with a port":              {func(w *WorkloadSpec) { w.Init[0].Ports = []ContainerPort{{Port: 1}} }, "no ports and no probe"},
-		"a command as a probe":            {func(w *WorkloadSpec) { w.Containers[0].Ready.Kind = "exec" }, "runs no commands"},
+		"a command as a probe":            {func(w *WorkloadSpec) { w.Containers[0].Ready.Kind = "script" }, "kind must be"},
 		"a probe of no port":              {func(w *WorkloadSpec) { w.Containers[0].Ready.Port = "admin" }, `no port "admin"`},
 		"a probe of the second container": {func(w *WorkloadSpec) { w.Containers[1].Ready = &ProbeSpec{Kind: ProbeProcess} }, "ready is for the first container"},
 		"one port twice":                  {func(w *WorkloadSpec) { w.Containers[1].Ports = []ContainerPort{{Port: 8080}} }, "both listen on port 8080"},
