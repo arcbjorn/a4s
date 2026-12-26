@@ -369,6 +369,8 @@ type RouteSpec struct {
 	Node string `json:"node,omitempty"`
 	// Block lists requests that never reach the workload.
 	Block []RouteRule `json:"block,omitempty"`
+	// HSTS is sent with every answer, in place of what the workload says about it.
+	HSTS *HSTS `json:"hsts,omitempty"`
 }
 
 type Constraints struct {
