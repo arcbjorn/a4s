@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -563,12 +564,26 @@ func recordUsage(ctx context.Context, logger *slog.Logger, metrics *obs.Metrics,
 		metrics.SetGauges("a4s_allocation_memory_limit_bytes", "allocation", limits)
 		metrics.SetGauges("a4s_allocation_oom_kills", "allocation", kills)
 		metrics.SetGauges("a4s_allocation_restarts", "allocation", restarts)
+		metrics.SetGauge("a4s_node_reboot_required", rebootRequired(rebootRequiredFile))
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
 	}
+}
+
+// rebootRequiredFile is what Debian and Ubuntu leave when an update, of the kernel as a
+// rule, takes effect only after a restart. It is gone with that restart.
+const rebootRequiredFile = "/run/reboot-required"
+
+// rebootRequired is 1 while the host waits for a restart. A container cannot see that, and a
+// host that nobody restarts keeps running what its updates were meant to replace.
+func rebootRequired(file string) int64 {
+	if _, err := os.Stat(file); err != nil {
+		return 0
+	}
+	return 1
 }
 
 // usageInterval is shorter than a scraper's as a rule.
