@@ -125,7 +125,11 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 				"volume %q for workload %q is being moved; wait for the handoff to finish",
 				moving, goal.Workload.Name)
 		}
-		if home := volumeHome(goal, world); home != "" {
+		home, err := volumeHome(goal, world)
+		if err != nil {
+			return proposal, "", err
+		}
+		if home != "" {
 			pinned, ok := world.Nodes[home]
 			if !ok || !pinned.Schedulable() {
 				// A cordoned home node is reported the same way an unhealthy
@@ -239,8 +243,8 @@ func prepareAndStart(proposal *Proposal, goal Goal, world World, allocationID, n
 	// comes up and writes to an empty directory that is not its volume.
 	for _, ref := range goal.Workload.Volumes {
 		existing := world.Volumes[ref.Name]
-		if held.hasVolume(ref) && existing != nil && existing.Owner == allocationID &&
-			existing.Generation == held.Volumes[ref.Name] {
+		if held.hasVolume(ref) && existing != nil && (ref.Shared || existing.Owner == allocationID &&
+			existing.Generation == held.Volumes[ref.Name]) {
 			continue
 		}
 		volume := ref
@@ -627,13 +631,25 @@ func workloadQueue(goal Goal, world World) *Queue {
 //
 // Local storage stays local, so an existing volume determines placement rather
 // than the other way around. A workload with no volumes yet is placed freely.
-func volumeHome(goal Goal, world World) string {
+//
+// A volume that is only read has to be there already: made here, it would be an empty one
+// under the name of somebody else's data.
+func volumeHome(goal Goal, world World) (string, error) {
+	home, first := "", ""
 	for _, ref := range goal.Workload.Volumes {
-		if volume, ok := world.Volumes[ref.Name]; ok {
-			return volume.Node
+		volume, ok := world.Volumes[ref.Name]
+		switch {
+		case !ok && ref.Shared:
+			return "", fmt.Errorf("volume %q, which workload %q reads, does not exist yet", ref.Name, goal.Workload.Name)
+		case !ok:
+		case home == "":
+			home, first = volume.Node, ref.Name
+		case volume.Node != home:
+			return "", fmt.Errorf("workload %q needs volume %q on node %q and volume %q on node %q",
+				goal.Workload.Name, first, home, ref.Name, volume.Node)
 		}
 	}
-	return ""
+	return home, nil
 }
 
 // volumeInFlight reports a volume the workload needs that is mid-move.
