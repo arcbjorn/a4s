@@ -92,6 +92,7 @@ func (a *API) Handler() http.Handler {
 	// Writes.
 	mux.HandleFunc("POST /v1/goals", a.authenticated(a.submitGoal))
 	mux.HandleFunc("POST /v1/goals/{goal}/withdraw", a.authenticated(a.withdrawGoal))
+	mux.HandleFunc("POST /v1/goals/{goal}/remove", a.authenticated(a.removeGoal))
 	mux.HandleFunc("POST /v1/secrets", a.authenticated(a.addSecretFile))
 	mux.HandleFunc("POST /v1/approvals", a.authenticated(a.approve))
 	mux.HandleFunc("POST /v1/approvals/revoke", a.authenticated(a.revoke))
@@ -437,6 +438,31 @@ func (a *API) withdrawGoal(writer http.ResponseWriter, request *http.Request, en
 	a.config.Logger.Info("goal withdrawn", slog.String("goal", goal),
 		slog.String("operator", envelope.IssuedBy), slog.String("reason", reason))
 	writeJSON(writer, http.StatusOK, map[string]string{"goal": goal, "status": "withdrawn"})
+}
+
+// removeGoal has the server take away what a goal has running, and then forget it.
+func (a *API) removeGoal(writer http.ResponseWriter, request *http.Request, envelope RequestEnvelope) {
+	goal := request.PathValue("goal")
+	reason, err := decodeReason(request)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusBadRequest)
+		return
+	}
+	returns, err := a.server.Remove(goal, reason, envelope.IssuedBy)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	a.config.Logger.Info("goal is to be removed", slog.String("goal", goal),
+		slog.String("operator", envelope.IssuedBy), slog.String("reason", reason))
+	writeJSON(writer, http.StatusOK, RemovedGoal{Goal: goal, InRepository: returns})
+}
+
+// RemovedGoal is the answer to an operator who removes a goal.
+type RemovedGoal struct {
+	Goal string `json:"goal"`
+	// InRepository says that its file is still there and brings it back.
+	InRepository bool `json:"in_repository,omitempty"`
 }
 
 // decodeReason reads the optional reason an operator gave for a decision. A
