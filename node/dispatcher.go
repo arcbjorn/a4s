@@ -30,6 +30,12 @@ type InitLauncher interface {
 	LaunchInit(context.Context, DesiredAllocation, control.InitAttempt) (control.Evidence, error)
 }
 
+// Restarter is a runtime that can start the process of an allocation again from the
+// node's record of it.
+type Restarter interface {
+	Restart(context.Context, DesiredAllocation) (control.Evidence, error)
+}
+
 type DispatchResult struct {
 	EnvelopeDigest string           `json:"envelope_digest"`
 	Evidence       control.Evidence `json:"evidence"`
@@ -108,10 +114,14 @@ type Dispatcher struct {
 	// Files keeps the encrypted files that come along with actions, so that the node can
 	// open them again without the server. Nil means this node takes none.
 	Files *secretfile.Store
-	mu    sync.Mutex
+	// turn admits one change at a time.
+	turn sync.Mutex
+	mu   sync.Mutex
 	// leases records the last accepted lease per target so the node can refuse
 	// an envelope that contradicts a live claim. Guarded by mu.
 	leases map[string]heldLease
+	// working holds the idempotency keys of what is under way. Guarded by mu.
+	working map[string]chan struct{}
 }
 
 type heldLease struct {
@@ -121,11 +131,45 @@ type heldLease struct {
 	expiresAt time.Time
 }
 
+// apart lists what is carried out beside everything else. An image is pulled into the
+// content store, which takes several at a time, and changes no copy. The rest are changes
+// to copies, their networks and their data, and those go one after another.
+var apart = map[control.ActionKind]bool{
+	control.ActionPullImage: true,
+}
+
+// begin waits until nobody else works under the same key, so that a repeated action
+// finds the result of the first one in the ledger and does not run beside it.
+func (d *Dispatcher) begin(ctx context.Context, key string) (end func(), err error) {
+	for {
+		d.mu.Lock()
+		under, busy := d.working[key]
+		if !busy {
+			if d.working == nil {
+				d.working = make(map[string]chan struct{})
+			}
+			done := make(chan struct{})
+			d.working[key] = done
+			d.mu.Unlock()
+			return func() {
+				d.mu.Lock()
+				defer d.mu.Unlock()
+				delete(d.working, key)
+				close(done)
+			}, nil
+		}
+		d.mu.Unlock()
+		select {
+		case <-under:
+		case <-ctx.Done():
+			return nil, fmt.Errorf("the same action is under way: %w", context.Cause(ctx))
+		}
+	}
+}
+
+// Dispatch carries out one signed action. It may be called for several at a time:
+// measurements and image pulls run beside a change, and changes wait for each other.
 func (d *Dispatcher) Dispatch(ctx context.Context, signed SignedAction) (DispatchResult, error) {
-	// Serialize the first implementation so a duplicate cannot race the ledger
-	// check. Later, use per-target leases while retaining this guarantee.
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	if d.Runtime == nil || d.Ledger == nil || d.Now == nil {
 		return DispatchResult{}, fmt.Errorf("dispatcher is not initialized")
 	}
@@ -156,11 +200,25 @@ func (d *Dispatcher) Dispatch(ctx context.Context, signed SignedAction) (Dispatc
 		return DispatchResult{}, err
 	}
 	key := envelope.IdempotencyKey
+	end, err := d.begin(ctx, key)
+	if err != nil {
+		return DispatchResult{}, err
+	}
+	defer end()
+	if !apart[envelope.Action.Kind] {
+		d.turn.Lock()
+		defer d.turn.Unlock()
+	}
 	if previous, ok := d.Ledger.Get(key); ok {
 		if previous.EnvelopeDigest != digest {
 			return DispatchResult{}, fmt.Errorf("idempotency key %q was reused for a different envelope", key)
 		}
 		return previous, nil
+	}
+	// The action before this one may have been sent over a session that has ended since, so
+	// it was not waited for there. Whoever sent this one has given it up by now.
+	if now := d.Now().UTC(); !now.Before(envelope.ExpiresAt) {
+		return DispatchResult{}, fmt.Errorf("envelope expired at %s, while it waited for another action", envelope.ExpiresAt.UTC().Format(time.RFC3339))
 	}
 	// A node cannot see the controller's lease table, but it can refuse an
 	// envelope that contradicts one it already accepted for the same target.
@@ -258,6 +316,9 @@ func (d *Dispatcher) execute(ctx context.Context, action control.Action) (contro
 	if action.Group != nil && d.Desired == nil {
 		return control.Evidence{}, fmt.Errorf("this node keeps no record that several containers could be started from")
 	}
+	if action.Kind == control.ActionRestartAllocation {
+		return d.restart(ctx, action)
+	}
 	if action.Kind != control.ActionStartAllocation || d.Desired == nil || !ok {
 		return d.Runtime.Execute(ctx, action)
 	}
@@ -315,7 +376,8 @@ func (d *Dispatcher) gone(action control.Action) (control.Evidence, bool) {
 // lost and restored from a backup: it does not know that copy. If it asks for the same thing
 // that runs, the copy is taken over as it is. Otherwise it makes room, unless it holds data:
 // then somebody has to look first, because nobody can say what it has written. The copy of a
-// job is never taken over, and makes room once it has ended.
+// job is taken over only for the run that it was made for, which it must not do twice. For
+// any other it makes room once it has ended.
 func (d *Dispatcher) checkCopy(ctx context.Context, action control.Action) error {
 	if d.Desired == nil || action.UID == "" {
 		return nil
@@ -328,6 +390,8 @@ func (d *Dispatcher) checkCopy(ctx context.Context, action control.Action) error
 		return fmt.Errorf("%s is about copy %s of %q, and this node has copy %s", action.Kind, action.UID, action.Target, entry.UID)
 	}
 	switch {
+	case entry.ranFor(action):
+		return nil
 	case entry.Job && entry.Launched && entry.Exit == nil:
 		return fmt.Errorf("copy %s of job %q may still be running here, and the server does not know it; it is left to end", entry.UID, action.Target)
 	case entry.Job:
@@ -350,6 +414,13 @@ func (d *Dispatcher) checkCopy(ctx context.Context, action control.Action) error
 	return d.Desired.Forget(action.Target)
 }
 
+// ranFor reports whether this copy of a job was started already for the run that a create
+// action is about.
+func (d DesiredAllocation) ranFor(action control.Action) bool {
+	return d.Job && d.Launched && action.Job != nil && d.Generation != "" &&
+		d.Generation == action.Job.Generation() && d.asksFor(action)
+}
+
 // asksFor reports whether a create action describes what this record already is.
 func (d DesiredAllocation) asksFor(action control.Action) bool {
 	wanted := reservation(action)
@@ -362,6 +433,21 @@ func (d DesiredAllocation) asksFor(action control.Action) bool {
 	}
 	return d.Workload == wanted.Workload && d.Image == wanted.Image && d.Resources == wanted.Resources &&
 		d.Digest == wanted.Digest && launch.Equal(other) && d.Probe.Port == wanted.Probe.Port
+}
+
+// restart starts an allocation again that the server wants to run and that does not serve.
+// The node's record stays as it is, so if this node goes down halfway, it is started like
+// everything else once the node is back.
+func (d *Dispatcher) restart(ctx context.Context, action control.Action) (control.Evidence, error) {
+	restarter, ok := d.Runtime.(Restarter)
+	if !ok || d.Desired == nil {
+		return control.Evidence{}, fmt.Errorf("this node cannot restart an allocation")
+	}
+	entry, known := d.Desired.Get(action.Target)
+	if !known || !entry.Running || entry.Job {
+		return control.Evidence{}, fmt.Errorf("allocation %q is no service that is meant to run here", action.Target)
+	}
+	return restarter.Restart(ctx, entry)
 }
 
 // probe measures readiness for one allocation and returns attested evidence.
@@ -467,7 +553,7 @@ func (d *Dispatcher) attest(evidence control.Evidence) (*control.AttestedEvidenc
 // catches a controller that contradicts itself within a lease's lifetime.
 //
 // The next plan of the same goal is not a contradiction. The controller drives
-// one goal at a time, so a plan built on a newer revision was made after the
+// each goal by one plan at a time, so one built on a newer revision was made after the
 // one before it had ended, with its results in view. Without this exception
 // every update of a single replica stood still between its delete and its
 // create until the first plan's envelope expired.
@@ -478,10 +564,13 @@ func (d *Dispatcher) attest(evidence control.Evidence) (*control.AttestedEvidenc
 // or an older revision, is still refused.
 func (d *Dispatcher) checkLease(envelope ActionEnvelope) error {
 	target := envelope.Action.Target
-	if target == "" || envelope.LeaseID == "" {
+	// An image is nobody's: two goals may want the same one at the same time.
+	if target == "" || envelope.LeaseID == "" || apart[envelope.Action.Kind] {
 		return nil
 	}
+	d.mu.Lock()
 	held, ok := d.leases[target]
+	d.mu.Unlock()
 	if !ok || !d.Now().UTC().Before(held.expiresAt) {
 		return nil
 	}
@@ -501,9 +590,11 @@ func (d *Dispatcher) checkLease(envelope ActionEnvelope) error {
 // envelope, so a stale claim cannot block a target indefinitely.
 func (d *Dispatcher) noteLease(envelope ActionEnvelope) {
 	target := envelope.Action.Target
-	if target == "" || envelope.LeaseID == "" {
+	if target == "" || envelope.LeaseID == "" || apart[envelope.Action.Kind] {
 		return
 	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.leases == nil {
 		d.leases = make(map[string]heldLease)
 	}
@@ -586,8 +677,9 @@ func (d *Dispatcher) widenDesired(action control.Action, evidence control.Eviden
 	case control.ActionCreateAllocation:
 		entry := reservation(action)
 		entry.UpdatedAt = d.Now().UTC()
-		if held, known := d.Desired.Get(action.Target); known && held.Running && !held.Job && held.asksFor(action) {
-			// The copy that runs was taken over, with everything it has.
+		if held, known := d.Desired.Get(action.Target); known && (held.Running && !held.Job && held.asksFor(action) || held.ranFor(action)) {
+			// The copy that runs was taken over, with everything it has, or the one of a
+			// job with how it ended.
 			held.UID, held.UpdatedAt = action.UID, entry.UpdatedAt
 			entry = held
 		}
