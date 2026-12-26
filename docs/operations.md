@@ -449,6 +449,13 @@ route, so give it one that serves nothing else.
 - [Copies on other nodes](node-runtime.md#copies-on-other-nodes) are reached as well, if
   both nodes have `--dns`, and an `address` and a `gateway_port` in the inventory. A
   name in public DNS can then stay on one node, wherever the copies run.
+- The workload is told who asks in `X-Real-IP` and `X-Forwarded-For`. Whatever a visitor
+  writes there is replaced. **With a proxy such as Cloudflare in front, every request seems to
+  come from that proxy**, until the node is told to believe it:
+  `--gateway-trusted-proxies 173.245.48.0/20,...` with all of its
+  [address ranges](https://www.cloudflare.com/ips/), and `--gateway-client-header
+  CF-Connecting-IP`. The header counts only on connections from these ranges. Do not list a
+  range that visitors can come from: they could claim any address.
 - If the name in DNS leads to one node, say so with `"node"` in the goal's `route`. Without
   it a4s takes the first node by name that has a copy, and does not come back to a node
   that was lost.
@@ -462,7 +469,7 @@ route, so give it one that serves nothing else.
   name a lifetime of five minutes or less in time.
 - An update of the workload waits until such a move is over.
 - Caddy is still reloaded when a route appears, disappears or changes its host, port,
-  exposure, [`hsts`](control-protocol.md#https-only), [login](#a-password-in-front-of-a-site) or
+  exposure, [`hsts`](control-protocol.md#https-only), [login](#a-password-in-front-of-a-site), `max_body_kb` or
   [blocked requests](control-protocol.md#blocked-requests), when it gets more copies than it ever had, when its last copy goes or its
   first one comes, and at every step of a canary.
 - Published routes are kept in `--route-state`. A node or a Caddy that restarts
