@@ -191,8 +191,10 @@ func seal(manifestFile, signaturesFile string, out io.Writer) error {
 	return err
 }
 
-// notes prints what the changelog says about one version.
+// notes prints what the changelog says about one version. A preview has the notes of the
+// version that it comes before.
 func notes(changelog, version string, out io.Writer) error {
+	version, _, _ = strings.Cut(version, "-")
 	raw, err := os.ReadFile(changelog)
 	if err != nil {
 		return err
