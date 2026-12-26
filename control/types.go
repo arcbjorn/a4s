@@ -264,6 +264,9 @@ type VolumeRef struct {
 	MountPath string `json:"mount_path"`
 	// ReadOnly mounts without write access, which is safe to share.
 	ReadOnly bool `json:"read_only,omitempty"`
+	// Shared names a volume of another goal, which a job reads while its owner goes on
+	// writing. It is never created, held or written through this reference.
+	Shared bool `json:"shared,omitempty"`
 	// Checksum is the recorded checksum a restore must verify against. The
 	// controller supplies it from the world; the node refuses a mismatch rather
 	// than writing unverified content over live data.
@@ -714,7 +717,7 @@ func (a *Allocation) holds(w WorkloadSpec) bool {
 		}
 	}
 	for _, ref := range w.Volumes {
-		volumes[ref.Name] = true
+		volumes[ref.Name] = !ref.Shared
 		if a.Phase != AllocationCreated && !a.hasVolume(ref) {
 			return false
 		}
@@ -729,6 +732,13 @@ func (a *Allocation) holds(w WorkloadSpec) bool {
 			return false
 		}
 	}
+	// What it only reads is no more than a mount.
+	for key := range a.Mounts {
+		name, isVolume := strings.CutPrefix(key, volumeKey(""))
+		if _, asked := volumes[name]; isVolume && !asked {
+			return false
+		}
+	}
 	return true
 }
 
@@ -739,6 +749,9 @@ func (a *Allocation) hasSecret(ref SecretRef) bool {
 }
 
 func (a *Allocation) hasVolume(ref VolumeRef) bool {
+	if ref.Shared {
+		return a.Mounts[volumeKey(ref.Name)] == volumeMount(ref)
+	}
 	_, held := a.Volumes[ref.Name]
 	return held && a.mountedAt(volumeKey(ref.Name), volumeMount(ref))
 }
@@ -773,6 +786,9 @@ func secretMount(ref SecretRef) string {
 }
 
 func volumeMount(ref VolumeRef) string {
+	if ref.Shared {
+		return ref.MountPath + " (shared)"
+	}
 	if ref.ReadOnly {
 		return ref.MountPath + " (read-only)"
 	}
@@ -787,6 +803,9 @@ func ObserveSecret(observed map[string]string, ref SecretRef) {
 
 func ObserveVolume(observed map[string]string, ref VolumeRef) {
 	observed["mounted_at"] = volumeMount(ref)
+	if ref.Shared {
+		observed["shared"] = "true"
+	}
 }
 
 // mounted records where evidence says an attachment sits.
