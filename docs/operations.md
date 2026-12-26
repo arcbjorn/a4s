@@ -502,8 +502,8 @@ route, so give it one that serves nothing else.
 
 ### Who asked for what
 
-The gateway writes a line of JSON for every request, where Caddy logs everything else. With
-`scripts/install-beside.sh` that is the journal:
+The gateway writes a line of JSON for every request, where Caddy logs everything else. Under
+systemd that is the journal:
 
 ```bash
 journalctl -u a4s-caddy -o cat --since -1h | grep '"http.log.access' |
@@ -518,6 +518,20 @@ journalctl -u a4s-caddy -o cat --since -1h | grep '"http.log.access' |
   journal also drops lines of a service that writes more than 10000 in 30 seconds, unless
   `LogRateLimitBurst=` of its unit says otherwise.
 - `--gateway-access-log=false` turns it off.
+
+**For a collector that reads files**, give the node `--gateway-access-log-file`, as
+`install-beside.sh` does with `/var/log/a4s/gateway/access.log`. The lines go there instead of
+the journal. Caddy starts a new file every 20 MB and keeps five old ones. Only Caddy's user and
+root can read them. The directory has to be there and belong to Caddy's user: Caddy refuses
+every configuration with a file that it cannot open, and goes on with the one it has.
+
+What the containers print is in `/var/log/a4s/allocations`. A collector such as VictoriaLogs'
+`vlagent` can send both:
+
+```bash
+vlagent -remoteWrite.url=http://logs.example.net:9428/insert/native -tmpDataPath=/var/lib/vlagent \
+  -fileCollector.glob=/var/log/a4s/gateway/access.log -fileCollector.glob='/var/log/a4s/allocations/*.log'
+```
 
 ### A password in front of a site
 
