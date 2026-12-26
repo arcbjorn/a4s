@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -64,6 +65,11 @@ func CheckOwnership(goal Goal, others []Goal) error {
 		for _, ref := range other.Workload.Volumes {
 			if volumes[ref.Name] && !ref.Shared {
 				return ownedError("volume", ref.Name, other.ID)
+			}
+		}
+		for _, service := range other.Workload.Services {
+			if slices.ContainsFunc(goal.Workload.Services, func(own ServiceAlias) bool { return own.Name == service.Name }) {
+				return ownedError("service", service.Name, other.ID)
 			}
 		}
 		if goal.Route != nil && other.Route != nil {
