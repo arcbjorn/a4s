@@ -3,6 +3,8 @@ package node
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,6 +51,9 @@ type StepRecord struct {
 	At         time.Time `json:"at"`
 	ExitCode   int       `json:"exit_code,omitempty"`
 	Reason     string    `json:"reason,omitempty"`
+	// Spec identifies the step as it was then. A goal can change its steps and keep their
+	// names.
+	Spec string `json:"spec,omitempty"`
 }
 
 func (r StepRecord) key() string { return control.InitSubject(r.UID, r.Step, r.Attempt) }
@@ -142,6 +147,37 @@ func (j *StepJournal) Get(uid, step string, attempt int) (StepRecord, bool) {
 	return record, known
 }
 
+// Before returns the last attempt at a step that a copy made which had this slot before.
+//
+// A copy that is deleted takes its attempts along, so there is one only where the server
+// does not know of that copy: its history was restored from before it was made.
+func (j *StepJournal) Before(uid, allocation, step string) (StepRecord, bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	var last StepRecord
+	found := false
+	for _, record := range j.records {
+		if record.Allocation == allocation && record.Step == step && record.UID != uid &&
+			(!found || record.At.After(last.At) || record.At.Equal(last.At) && record.Attempt > last.Attempt) {
+			last, found = record, true
+		}
+	}
+	return last, found
+}
+
+// Adopt writes an attempt down for the copy that has the slot now, and drops what the one
+// before had for that step.
+func (j *StepJournal) Adopt(record StepRecord) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	records := maps.Clone(j.records)
+	maps.DeleteFunc(records, func(_ string, held StepRecord) bool {
+		return held.Allocation == record.Allocation && held.Step == record.Step && held.UID != record.UID
+	})
+	records[record.key()] = record
+	return j.save(records)
+}
+
 // Forget drops the attempts of a copy that is gone. The server does not have a copy deleted
 // while the end of an attempt is open, so nothing is lost with them.
 func (j *StepJournal) Forget(allocation string) error {
@@ -204,6 +240,24 @@ func (s *InitSteps) Start(ctx context.Context, entry DesiredAllocation, attempt 
 		evidence.Observed["already_started"] = "true"
 		return evidence, nil
 	}
+	spec, err := stepSpec(step)
+	if err != nil {
+		return control.Evidence{}, err
+	}
+	if before, made := s.Journal.Before(entry.UID, entry.ID, step.Name); made && !entry.Running {
+		switch {
+		case before.Spec == spec:
+			// The same step was made for the copy before, which the server does not know
+			// about. How that went, or goes, is how it is for this one. Making it again
+			// would be the second time.
+			before.UID, before.Attempt = entry.UID, attempt.Attempt
+			evidence.Observed["already_started"] = "true"
+			return evidence, s.Journal.Adopt(before)
+		case before.State == stepStarting || before.State == stepStarted:
+			return control.Evidence{}, fmt.Errorf("init step %q of %q is still at work for copy %s, which the server does not know; it is left to end",
+				step.Name, entry.ID, before.UID)
+		}
+	}
 	if entry.Running {
 		// Its containers were started, so its steps were over by then. A server asks for
 		// them that was restored from an older backup and has just taken this copy over.
@@ -214,26 +268,26 @@ func (s *InitSteps) Start(ctx context.Context, entry DesiredAllocation, attempt 
 			Reason: "the containers were started before, so this step was over",
 		})
 	}
-	spec, err := s.Runtime.groupSpec(entry, step.WorkloadContainer)
+	container, err := s.Runtime.groupSpec(entry, step.WorkloadContainer)
 	if err != nil {
 		return control.Evidence{}, fmt.Errorf("init step %q of %q: %w", step.Name, entry.ID, err)
 	}
 	// What an earlier attempt left has an exit code of its own, which must not be taken
 	// for the one of this attempt.
-	if _, err := s.Runtime.backend.Delete(ctx, spec.ID); err != nil {
+	if _, err := s.Runtime.backend.Delete(ctx, container.ID); err != nil {
 		return control.Evidence{}, fmt.Errorf("init step %q of %q: clear the attempt before: %w", step.Name, entry.ID, err)
 	}
 	record := StepRecord{
 		UID: entry.UID, Allocation: entry.ID, Step: step.Name, Attempt: attempt.Attempt,
-		State: stepStarting, At: s.now(),
+		State: stepStarting, At: s.now(), Spec: spec,
 	}
 	if err := s.Journal.Put(record); err != nil {
 		return control.Evidence{}, err
 	}
-	if err := s.run(ctx, spec); err != nil {
+	if err := s.run(ctx, container); err != nil {
 		// Most starts fail before there is a process, and those may be tried again. If
 		// it cannot be told, the attempt counts as made.
-		if state, inspectErr := s.Runtime.backend.Inspect(ctx, spec.ID); inspectErr == nil && !state.Running && !state.Exited {
+		if state, inspectErr := s.Runtime.backend.Inspect(ctx, container.ID); inspectErr == nil && !state.Running && !state.Exited {
 			return control.Evidence{}, errors.Join(
 				fmt.Errorf("init step %q of %q: %w", step.Name, entry.ID, err), s.Journal.Drop(record))
 		}
@@ -241,6 +295,17 @@ func (s *InitSteps) Start(ctx context.Context, entry DesiredAllocation, attempt 
 	}
 	record.State = stepStarted
 	return evidence, s.Journal.Put(record)
+}
+
+// stepSpec identifies what a step does. What vouches for its image is no part of that.
+func stepSpec(step control.InitStep) (string, error) {
+	step.Attestation, step.RollbackAttestation = nil, nil
+	raw, err := json.Marshal(step)
+	if err != nil {
+		return "", fmt.Errorf("identify init step %q: %w", step.Name, err)
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 func (s *InitSteps) run(ctx context.Context, spec ContainerSpec) error {
