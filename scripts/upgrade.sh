@@ -116,7 +116,9 @@ systemctl restart "$NODE"
 
 came_through() {
 	systemctl is-active -q "$SERVER" "$NODE" || return 1
-	journalctl -u "$SERVER" --since "@$since" -o cat | grep -q 'node connected' || return 1
+	# Read to the end: grep -q stops at the first match, journalctl then fails on the closed
+	# pipe, and with pipefail that looks as if no node had connected.
+	journalctl -u "$SERVER" --since "@$since" -o cat | grep 'node connected' >/dev/null || return 1
 	local after; after=$(unmet) || return 1
 	[ -z "$(comm -13 <(echo "$before") <(echo "$after"))" ]
 }
