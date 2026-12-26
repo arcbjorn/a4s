@@ -213,6 +213,13 @@ stable version and no compatibility guarantee, so everything below is under
 - Read [the upgrade notes](docs/upgrading.md#secret-files-and-blocked-requests) before the first
   goal that uses any of this.
 
+### Several names for one app, and the request log in a file
+
+- A route can have `aliases`: more names for the same app, each with its own certificate.
+  Read [the upgrade notes](docs/upgrading.md#routes-with-aliases) first.
+- `--gateway-access-log-file` writes the log of requests to a file that rotates, where a
+  collector can read it.
+
 ### Images that are on the node
 
 - A node does not ask a registry for an image that it has. Before, no new copy could start
