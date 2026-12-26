@@ -98,6 +98,8 @@ type ContainerSpec struct {
 	// KeepOwners leaves the files on the volumes to whoever they belong to. Several
 	// containers with different users share them, and a volume has an owner of its own.
 	KeepOwners bool `json:",omitempty"`
+	// Parts are bound before the container starts, see parts.go.
+	Parts []PartSpec `json:",omitempty"`
 }
 
 // Fingerprint identifies a spec. The backend records it on the container it
@@ -159,6 +161,8 @@ type SecretMountSpec struct {
 type FileMountSpec struct {
 	Source      string
 	Destination string
+	// Executable lets the container start the file as a program.
+	Executable bool `json:",omitempty"`
 }
 
 type BackendTask struct {
@@ -231,6 +235,11 @@ type ContainerRuntime struct {
 	// FileRoot is where the node writes the files it binds into containers.
 	// Without it a workload that declares files is refused.
 	FileRoot string
+	// ScratchRoot is where copies have their scratch directories on the disk. Without it a
+	// workload that wants one is refused.
+	ScratchRoot string
+	// NodeID is what this node is called, for a container that wants to know.
+	NodeID string
 	// Nameservers are the resolvers every allocation is given, in order.
 	Nameservers []string
 	// Ceiling is the most that this node lets a container have, see Ceiling.
@@ -378,7 +387,7 @@ func (r *ContainerRuntime) Execute(ctx context.Context, action control.Action) (
 		if err != nil {
 			return control.Evidence{}, fmt.Errorf("delete allocation %q: %w", action.Target, err)
 		}
-		if err := r.removeFiles(action.Target); err != nil {
+		if err := errors.Join(r.removeFiles(action.Target), r.removeScratch(action.Target)); err != nil {
 			return control.Evidence{}, err
 		}
 		r.mu.Lock()
