@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"crypto/ed25519"
 	"fmt"
 	"sync"
@@ -83,10 +84,8 @@ func (o *RegistryObserver) ObserveReadiness(target control.ProbeTarget) (bool, m
 	o.sequence++
 	probeID := fmt.Sprintf("probe-%s-%d", target.Subject(), o.sequence)
 	o.mu.Unlock()
-	executor.Bind("readiness", probeID, 0, probeID)
-
 	probe := target
-	evidence, err := executor.Execute(control.Action{
+	evidence, err := executor.execute(context.Background(), authorization{"readiness", probeID, 0, probeID}, control.Action{
 		ID: probeID, Kind: control.ActionProbeReadiness,
 		Target: target.Subject(), Node: target.Node, Probe: &probe,
 	})
@@ -106,8 +105,7 @@ func (o *RegistryObserver) LookupImage(nodeID string, goal control.Goal) (contro
 	o.sequence++
 	id := fmt.Sprintf("lookup-%s-%d", goal.Workload.Name, o.sequence)
 	o.mu.Unlock()
-	executor.Bind(goal.ID, id, 0, id)
-	evidence, err := executor.Execute(control.Action{
+	evidence, err := executor.execute(context.Background(), authorization{goal.ID, id, 0, id}, control.Action{
 		ID: id, Kind: control.ActionLookupImage, Target: goal.Workload.Name,
 		Workload: goal.Workload.Name, Node: nodeID, Image: goal.Workload.Image, Update: goal.Update,
 	})
