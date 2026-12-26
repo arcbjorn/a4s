@@ -158,7 +158,7 @@ func LeaseTargets(proposal Proposal) []string {
 	for _, action := range proposal.Actions {
 		switch action.Kind {
 		case ActionCreateAllocation, ActionStartAllocation,
-			ActionStopAllocation, ActionDeleteAllocation,
+			ActionStopAllocation, ActionDeleteAllocation, ActionBeginInit, ActionStartInit,
 			ActionPublishRoute, ActionRemoveRoute,
 			ActionAbandonAllocation, ActionReclaimAllocation, ActionRemoveAbandoned:
 		default:
