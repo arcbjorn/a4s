@@ -71,6 +71,9 @@ var actionEvidence = map[ActionKind]evidenceRule{
 	ActionReclaimAllocation: allocationRule(EvidenceAllocationReclaimed),
 	ActionRemoveAbandoned:   allocationRule(EvidenceAbandonedRemoved),
 
+	ActionBeginInit: allocationRule(EvidenceInitIntended),
+	ActionStartInit: allocationRule(EvidenceInitStarted),
+
 	ActionCreateVolume:    volumeRule(EvidenceVolumeCreated),
 	ActionAttachVolume:    volumeRule(EvidenceVolumeAttached),
 	ActionDetachVolume:    volumeRule(EvidenceVolumeDetached),
@@ -103,8 +106,22 @@ func AdmitActionEvidence(action Action, evidence Evidence) error {
 		return fmt.Errorf("%q evidence names %q, but the %s action targeted %q",
 			evidence.Kind, evidence.Target, action.Kind, want)
 	}
+	// The id of a copy passes to the one that replaces it. An answer about another copy
+	// than the one that was meant is about something that is gone.
+	if uid := evidence.Observed["uid"]; uid != "" && action.UID != "" && uid != action.UID {
+		return fmt.Errorf("%s evidence is about copy %s of %q, not %s", action.Kind, uid, action.Target, action.UID)
+	}
 	switch action.Kind {
+	case ActionBeginInit, ActionStartInit:
+		if action.Init == nil || evidence.Observed["step"] != action.Init.Step ||
+			evidence.Observed["attempt"] != fmt.Sprint(action.Init.Attempt) {
+			return fmt.Errorf("%s evidence is about another attempt than the one that was asked for", action.Kind)
+		}
 	case ActionCreateAllocation:
+		if evidence.Observed["digest"] != action.Digest {
+			return fmt.Errorf("%s evidence reports a copy of something else than was asked for; "+
+				"node %q may run another version of a4s", action.Kind, action.Node)
+		}
 		// A node that kept nothing about the run would treat the copy as a
 		// service, and start a finished job again.
 		want := map[string]string{}
@@ -166,6 +183,7 @@ var probeEvidence = map[string][]string{
 	CheckJobStarted:        {EvidenceJobObserved},
 	CheckRouteReachable:    {EvidenceRouteReachable},
 	CheckAllocationDrained: {EvidenceAllocationDrained, EvidenceAgentDraining},
+	CheckInitStep:          {EvidenceInitObserved},
 }
 
 // admitProbe is AdmitProbeEvidence for a measurement taken on a node.
@@ -182,8 +200,12 @@ func admitProbe(world World, check Check, evidence Evidence) error {
 		}
 		return nil
 	}
-	if allocation := world.Allocations[evidence.Target]; allocation != nil && node != "" && node != allocation.Node {
+	allocation := world.Allocations[evidence.Target]
+	if allocation != nil && node != "" && node != allocation.Node {
 		return fmt.Errorf("measured on node %q, but it runs on node %q", node, allocation.Node)
+	}
+	if uid := evidence.Observed["uid"]; allocation != nil && uid != "" && allocation.UID != "" && uid != allocation.UID {
+		return fmt.Errorf("measured on copy %s, but the one that counts is %s", uid, allocation.UID)
 	}
 	return nil
 }
