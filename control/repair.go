@@ -212,19 +212,31 @@ func repairable(goal Goal, world World, allocation *Allocation) error {
 	if !current(goal, world, allocation) {
 		return fmt.Errorf("allocation %q is to be replaced in any case", allocation.ID)
 	}
+	giveUp := func(problem string) error {
+		return &GaveUp{Allocation: allocation.ID, Steps: repairSteps(world, allocation), Since: allocation.UnreadySince, Problem: problem}
+	}
 	if known := world.KnownGood[goal.Workload.Name]; known != "" && known != allocation.Image &&
 		repairSteps(world, allocation) > 0 {
+		if len(goal.Workload.images()) > 1 {
+			// There is no way back that a4s could offer, see RollbackTarget.
+			return giveUp(strings.TrimSpace("this version has never served here, and its old goal can be submitted again. " + allocation.Problem))
+		}
 		return fmt.Errorf("the image of allocation %q has never served here, and a restart did not help", allocation.ID)
 	}
 	if repairSteps(world, allocation) >= lastStep(allocation) {
-		return &GaveUp{Allocation: allocation.ID, Steps: repairSteps(world, allocation), Since: allocation.UnreadySince, Problem: allocation.Problem}
+		return giveUp(allocation.Problem)
+	}
+	if limits := world.limits; repairSteps(world, allocation) >= MaxRestartsInPlace && limits != nil && limits.Environment == Production {
+		// The kernel would refuse to take it away, because it would not let another one in.
+		if err := CheckProduction(goal, limits.Workloads); err != nil {
+			return giveUp("it would have to be replaced, and the goal is not fit for production: " + strings.ReplaceAll(err.Error(), "\n", "; "))
+		}
 	}
 	if repairSteps(world, allocation) < MaxRestartsInPlace {
 		// A node that cannot restart it is a fault that another attempt will not repair,
 		// and neither will another copy, which needs the same from it.
 		if failed, why := world.retries.failures(goal.ID, restartOf(allocation)); failed >= maxFailedRestarts {
-			return &GaveUp{Allocation: allocation.ID, Steps: repairSteps(world, allocation), Since: allocation.UnreadySince,
-				Problem: fmt.Sprintf("its node could not restart it %d times: %s", failed, why)}
+			return giveUp(fmt.Sprintf("its node could not restart it %d times: %s", failed, why))
 		}
 		if err := world.retries.held(goal.ID, world.Now(), restartOf(allocation)); err != nil {
 			return err
