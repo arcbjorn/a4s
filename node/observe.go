@@ -107,14 +107,14 @@ func (o *RegistryObserver) LookupImage(nodeID string, goal control.Goal) (contro
 	o.mu.Unlock()
 	evidence, err := executor.execute(context.Background(), authorization{goal.ID, id, 0, id}, control.Action{
 		ID: id, Kind: control.ActionLookupImage, Target: goal.Workload.Name,
-		Workload: goal.Workload.Name, Node: nodeID, Image: goal.Workload.Image, Update: goal.Update,
+		Workload: goal.Workload.Name, Node: nodeID, Image: goal.RunsImage(), Update: goal.Update,
 	})
 	if err != nil {
 		return control.ResolvedImage{}, err
 	}
-	if evidence.Kind != control.EvidenceImageFound || evidence.Target != goal.Workload.Image {
+	if evidence.Kind != control.EvidenceImageFound || evidence.Target != goal.RunsImage() {
 		return control.ResolvedImage{}, fmt.Errorf("node %q answered a lookup of %s with %q about %s",
-			nodeID, goal.Workload.Image, evidence.Kind, evidence.Target)
+			nodeID, goal.RunsImage(), evidence.Kind, evidence.Target)
 	}
 	return control.ResolvedImage{Digest: evidence.Observed["digest"], Tag: evidence.Observed["tag"]}, nil
 }
