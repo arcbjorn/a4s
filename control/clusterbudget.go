@@ -38,8 +38,10 @@ type ClusterCommitment struct {
 // running and spending, and a ceiling that a lost node can exceed is not one.
 // Removing the node from the inventory is how an operator says it is gone for
 // good, and ends that.
+//
+// So is what other goals are about to place, see LeaseManager.reserve.
 func Commitment(world World) ClusterCommitment {
-	var total ClusterCommitment
+	total := world.promised
 	count := func(allocation *Allocation) {
 		if allocation.Phase == AllocationStopped {
 			return
