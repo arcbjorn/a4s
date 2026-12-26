@@ -89,7 +89,9 @@ func TestEveryChangeOfALoginIsNoticed(t *testing.T) {
 func TestFileOfALoginIsNeeded(t *testing.T) {
 	other := "sha256:" + strings.Repeat("cd", 32)
 	goal := validScenario().Goal
-	goal.Workload.Secrets = []SecretRef{{Name: "a", Version: other, MountPath: "/a", Key: "A"}, {Name: "b", Version: "v1", MountPath: "/b"}}
+	// With room for more behind it, which belongs to whoever holds the goal.
+	secrets := append(make([]SecretRef, 0, 3), SecretRef{Name: "a", Version: other, MountPath: "/a", Key: "A"}, SecretRef{Name: "b", Version: "v1", MountPath: "/b"})
+	goal.Workload.Secrets = secrets
 	if got := goal.SecretFiles(); !slices.Equal(got, []string{other}) {
 		t.Errorf("without a login: %q", got)
 	}
@@ -97,8 +99,8 @@ func TestFileOfALoginIsNeeded(t *testing.T) {
 	if got := goal.SecretFiles(); !slices.Equal(got, []string{other, secretFile}) {
 		t.Errorf("with one: %q", got)
 	}
-	if len(goal.Workload.Secrets) != 2 {
-		t.Errorf("the workload has %d secrets", len(goal.Workload.Secrets))
+	if secrets = secrets[:3]; secrets[0].Name != "a" || secrets[1].Name != "b" || secrets[2].Name != "" {
+		t.Errorf("the workload has %+v", secrets)
 	}
 	goal.Route.Login.Version = other
 	if got := goal.SecretFiles(); !slices.Equal(got, []string{other}) {
@@ -174,8 +176,18 @@ func TestOldGatewayDoesNotOutliveANewLogin(t *testing.T) {
 		v.goal = v.goal.Clone()
 		v.goal.Route.Node = "c"
 		v.settle(t, "with both")
+		// The new gateway cannot be told while its node is out of contact. The old one is
+		// stopped all the same.
+		world := v.world()
+		world.Nodes["c"].Healthy = false
+		if len(unwantedRoutes(v.goal, world)) != 0 {
+			t.Fatal("the old gateway is stopped without a reason")
+		}
 		v.goal = v.goal.Clone()
 		v.goal.Route.Login = loginOf(nil)
+		if stops := unwantedRoutes(v.goal, world); len(stops) != 1 || stops[0].Node != "a" || validateRemoveRoute(v.goal, world, stops[0]) != nil {
+			t.Fatalf("the old gateway goes on while the new one cannot be told: %+v", stops)
+		}
 		_ = v.pass(t, time.Minute)
 		if len(v.given) != 1 || v.given["c/"+routeHost].Login == nil {
 			t.Fatalf("%+v, served by %d nodes", v.route(), len(v.given))
