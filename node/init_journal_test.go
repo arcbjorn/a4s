@@ -226,8 +226,68 @@ func TestStepsOfARunningCopyAreOver(t *testing.T) {
 	n.expect(1, control.InitSucceeded)
 }
 
-// The copy of a job did the work of one run. It is not taken for the copy of another one.
-func TestJobCopyIsNeverTakenOver(t *testing.T) {
+// A server whose history was restored makes a copy that it does not know in the slot of one
+// that was at its steps. Whatever became of a step there, it is not made a second time.
+func TestStepOfAnUnknownCopyIsNotRepeated(t *testing.T) {
+	for name, test := range map[string]struct {
+		ends func(*stepNode)
+		want control.InitPhase
+	}{
+		"while it runs":      {func(*stepNode) {}, control.InitRunning},
+		"when it is over":    {func(n *stepNode) { n.backend.ends("app-0.migrate", 0) }, control.InitSucceeded},
+		"when it had failed": {func(n *stepNode) { n.backend.ends("app-0.migrate", 3) }, control.InitFailed},
+	} {
+		n := newStepNode(t)
+		if err := n.start(1); err != nil {
+			t.Fatal(err)
+		}
+		test.ends(n)
+		if err := n.steps.Settle(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		n.entry.UID = "al-2"
+		if err := n.steps.Desired.Record(n.entry); err != nil {
+			t.Fatal(err)
+		}
+		if err := n.start(1); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(n.backend.started) != 1 {
+			t.Fatalf("%s: the step ran %d times", name, len(n.backend.started))
+		}
+		n.expect(1, test.want)
+		if _, known := n.steps.Journal.Get("al-1", "migrate", 1); known {
+			t.Errorf("%s: the copy before still has the attempt", name)
+		}
+	}
+}
+
+// Another step under the same name is another step, and waits until the first is over.
+func TestAnotherStepWaitsForTheOneOfAnUnknownCopy(t *testing.T) {
+	n := newStepNode(t)
+	if err := n.start(1); err != nil {
+		t.Fatal(err)
+	}
+	n.entry = n.entry.clone()
+	n.entry.UID = "al-2"
+	n.entry.Group.Init[0].Args = []string{"--other"}
+	if err := n.steps.Desired.Record(n.entry); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.start(1); err == nil || !strings.Contains(err.Error(), "still at work") {
+		t.Fatalf("two steps at once: %v", err)
+	}
+	n.backend.ends("app-0.migrate", 0)
+	if err := n.steps.Settle(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.start(1); err != nil || len(n.backend.started) != 2 {
+		t.Fatalf("started %d times, %v", len(n.backend.started), err)
+	}
+}
+
+// The copy of a job is the one of its run, for a server that does not know it as well.
+func TestJobCopyIsTakenOverForItsRun(t *testing.T) {
 	n := newLaunchNode(t)
 	create := control.Action{Kind: control.ActionCreateAllocation, Workload: "web", Image: testImage, Job: jobTerms,
 		Resources: control.Resources{CPUMillis: 100, MemoryMB: 128}, UID: "al-1"}
@@ -238,7 +298,37 @@ func TestJobCopyIsNeverTakenOver(t *testing.T) {
 			t.Fatalf("%s: %v", action.Kind, err)
 		}
 	}
-	create.UID = "al-2"
+	n.exit(0)
+	if finished, _ := n.outcome(); !finished {
+		t.Fatal("the run has not ended")
+	}
+	starts := n.backend.starts
+	create.UID, start.UID = "al-2", "al-2"
+	for _, action := range []control.Action{create, start} {
+		if err := n.dispatch(action); err != nil {
+			t.Fatalf("%s: %v", action.Kind, err)
+		}
+	}
+	if entry, _ := n.desired.Get("web-0"); entry.UID != "al-2" || entry.Exit == nil || n.backend.starts != starts {
+		t.Fatalf("the run was made again: %+v", entry)
+	}
+}
+
+// The copy of a job did the work of one run. It is not taken for the copy of another one.
+func TestJobCopyIsNotTakenForAnotherRun(t *testing.T) {
+	n := newLaunchNode(t)
+	create := control.Action{Kind: control.ActionCreateAllocation, Workload: "web", Image: testImage, Job: jobTerms,
+		Resources: control.Resources{CPUMillis: 100, MemoryMB: 128}, UID: "al-1"}
+	start := startWeb
+	start.UID = "al-1"
+	for _, action := range []control.Action{create, {Kind: control.ActionAttachNetwork, Workload: "web", UID: "al-1"}, start} {
+		if err := n.dispatch(action); err != nil {
+			t.Fatalf("%s: %v", action.Kind, err)
+		}
+	}
+	next := *jobTerms
+	next.Slot = next.Slot.Add(24 * time.Hour)
+	create.UID, create.Job = "al-2", &next
 	if err := n.dispatch(create); err == nil || !strings.Contains(err.Error(), "may still be running") {
 		t.Fatalf("while the other run may be going on: %v", err)
 	}
