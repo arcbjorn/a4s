@@ -43,19 +43,21 @@ func RulesFingerprint(rules []RouteRule) string {
 	return digestOf(string(raw))
 }
 
-func validateRouteRules(rules []RouteRule) error {
+func validateRouteRules(rules []RouteRule, below string) error {
 	if len(rules) > maxRouteRules {
 		return fmt.Errorf("route blocks more than %d kinds of requests", maxRouteRules)
 	}
 	for i, rule := range rules {
-		if err := rule.validate(); err != nil {
+		if err := rule.validate(below); err != nil {
 			return fmt.Errorf("route block %d: %w", i+1, err)
 		}
 	}
 	return nil
 }
 
-func (r RouteRule) validate() error {
+// validate checks a rule of a route that begins at a path, or at the start of its host if
+// that is empty.
+func (r RouteRule) validate(below string) error {
 	if r.Path == "" && r.Header == "" {
 		return fmt.Errorf("a path or a header is required")
 	}
@@ -68,6 +70,10 @@ func (r RouteRule) validate() error {
 		plain := strings.TrimSuffix(r.Path, "*")
 		if !rulePathPattern.MatchString(r.Path) || path.Clean(plain) != plain && path.Clean(plain)+"/" != plain {
 			return fmt.Errorf("path %q must be a plain absolute path, with a * at most at its end", r.Path)
+		}
+		// The rest of the host belongs to other goals.
+		if below != "" && r.Path != below && !strings.HasPrefix(r.Path, below+"/") {
+			return fmt.Errorf("path %q is not below %q, where the route begins", r.Path, below)
 		}
 	}
 	if r.Header != "" && !headerNamePattern.MatchString(r.Header) {
@@ -84,7 +90,7 @@ func (r RouteRule) validate() error {
 		}
 	}
 	// The gateway's own 404 would look like an answer of the workload.
-	start := r.Path == "" || r.Path == "/" || r.Path == "/*"
+	start := r.Path == "" || r.Path == below || below == "" && (r.Path == "/" || r.Path == "/*")
 	if start && (r.Header == "" || probeHeaders[textproto.CanonicalMIMEHeaderKey(r.Header)]) {
 		return fmt.Errorf("it would block the request that checks whether the route answers")
 	}
