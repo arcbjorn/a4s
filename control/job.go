@@ -61,6 +61,9 @@ type JobRun struct {
 	Problem string `json:"problem,omitempty"`
 	// LastExit is when a copy last ended, successfully or not.
 	LastExit time.Time `json:"last_exit,omitzero"`
+	// Completed is when a run last succeeded, this one or one before it. It is what
+	// tells a job that failed tonight from one that has not worked for a week.
+	Completed time.Time `json:"completed,omitzero"`
 }
 
 // Done reports whether every copy the run needs has succeeded.
@@ -380,7 +383,11 @@ func observedJobTerms(evidence Evidence) (JobTerms, error) {
 func copyCreated(world *World, allocation *Allocation, terms JobTerms, at time.Time) {
 	run := world.Jobs[allocation.Workload]
 	if run == nil || terms.Slot.After(run.Slot) {
-		run = &JobRun{JobTerms: terms, StartedAt: at}
+		started := &JobRun{JobTerms: terms, StartedAt: at}
+		if run != nil {
+			started.Completed = run.Completed
+		}
+		run = started
 		if world.Jobs == nil {
 			world.Jobs = make(map[string]*JobRun)
 		}
@@ -408,6 +415,9 @@ func copyEnded(world *World, allocation *Allocation, problem string, at time.Tim
 		run.Problem = problem
 	case !slices.Contains(run.Succeeded, allocation.Replica):
 		run.Succeeded = append(run.Succeeded, allocation.Replica)
+		if run.Done() {
+			run.Completed = run.LastExit
+		}
 	}
 }
 
