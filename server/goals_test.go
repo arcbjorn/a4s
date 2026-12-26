@@ -32,7 +32,7 @@ func reopen(t *testing.T, server *Server, path string) *Server {
 func drivenImage(server *Server) string {
 	for _, goal := range server.Goals() {
 		if goal.ID == testGoal().ID {
-			return goal.Workload.Image
+			return goal.RunsImage()
 		}
 	}
 	return ""
