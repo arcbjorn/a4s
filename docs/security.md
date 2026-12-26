@@ -603,9 +603,6 @@ Still to add before production:
 
 ## Required before production
 
-The [architecture verification](architecture-verification.md) distinguishes
-mechanisms exercised in isolation from the remaining production checks.
-
 ### Implemented controls and their limits
 
 - Authenticated server API and separately authenticated approvals. Operator
