@@ -342,7 +342,12 @@ func (i *importer) asked(a *app, path, image string, running *seen, complete boo
 	if i.options.Cluster == nil || i.options.Cluster.Image == nil || running != nil || complete {
 		return ImageFacts{}
 	}
-	facts, err := i.facts(image)
+	named, err := reference.ParseNormalizedNamed(image)
+	if err != nil {
+		return ImageFacts{} // refused where the name is read
+	}
+	// A registry does not know the short names: busybox is docker.io/library/busybox:latest.
+	facts, err := i.facts(reference.TagNameOnly(named).String())
 	if err != nil {
 		a.waiting = a.waiting || errors.Is(err, ErrWaiting)
 		a.on.refuse(path, "%v", err)
