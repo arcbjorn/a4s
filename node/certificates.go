@@ -115,18 +115,27 @@ func (r *Router) reloaded(now time.Time) {
 // this machine.
 const certificateCheckLimit = 2 * time.Second
 
-// HasCertificate opens an encrypted connection to the gateway as a client of
-// this route would, and makes no request.
+// HasCertificate reports whether the gateway has one for every name of a route. It opens
+// encrypted connections as a client would, and makes no request.
 func (g *CaddyGateway) HasCertificate(ctx context.Context, route control.RouteSnapshot) (bool, error) {
 	if route.Port == plainPort || g.internalCertificate(route) {
 		return true, nil
 	}
+	for _, name := range route.Names() {
+		if held, err := hasCertificate(ctx, name, route.Port); err != nil || !held {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func hasCertificate(ctx context.Context, name string, port int) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, certificateCheckLimit)
 	defer cancel()
 	// Whether the certificate is a good one is what the route's own check says.
 	// Caddy renews those it has.
-	dialer := &tls.Dialer{Config: &tls.Config{ServerName: probeHost(route), InsecureSkipVerify: true}}
-	connection, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(route.Port)))
+	dialer := &tls.Dialer{Config: &tls.Config{ServerName: probeHost(name), InsecureSkipVerify: true}}
+	connection, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err == nil {
 		return true, connection.Close()
 	}
