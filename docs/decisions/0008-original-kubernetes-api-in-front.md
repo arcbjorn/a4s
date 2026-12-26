@@ -18,7 +18,7 @@ Three ways to have one were compared:
 - **Running a4s as an operator inside of a cluster.** It would reach every cluster and need one. What a4s
   is for, a few servers without a cluster, would be gone.
 - **The original API server with a4s behind it.** Its behavior is not a copy, and what it takes is
-  memory: about 300 MB with its store.
+  memory: about 200 MB with its store.
 
 ## Decision
 
