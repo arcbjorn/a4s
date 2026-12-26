@@ -19,6 +19,8 @@ set -euo pipefail
 # An allocation network and one for services that no route on the host covers.
 SUBNET=${SUBNET:-172.30.42.0/24}
 SERVICE_SUBNET=${SERVICE_SUBNET:-172.30.43.0/24}
+# Where containers ask for each other's names: the host's address in their network.
+DNS=${SUBNET%.*}.1:53
 # What a4s itself may use, without the workloads. They have limits of their own.
 MEMORY_MAX=${MEMORY_MAX:-400M}
 # What its workloads may use together, which is what the server plans with.
@@ -201,7 +203,7 @@ ExecStart=/opt/a4s/bin/a4s node --node-id $NODE_ID \\
     --containerd /run/a4s-containerd/containerd.sock --namespace a4s \\
     --ledger /var/lib/a4s/node-ledger.jsonl --desired-state /var/lib/a4s/desired-state.jsonl \\
     --log-dir /var/log/a4s/allocations --cni-bin /opt/a4s/cni --cni-conf /etc/a4s/cni \\
-    --subnet $SUBNET --service-subnet $SERVICE_SUBNET \\
+    --subnet $SUBNET --service-subnet $SERVICE_SUBNET --dns $DNS \\
     --gateway-admin 127.0.0.1:2019 --gateway-upstreams /run/a4s-gateway --seccomp --log-format json
 StateDirectory=a4s
 StateDirectoryMode=0700
