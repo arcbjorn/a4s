@@ -397,7 +397,7 @@ empty beside them. [containers.json](../examples/containers.json) and
 | `user` | `uid`, `gid` and up to 16 `groups`, in numbers. Uid 0 needs a grant | required |
 | `add_capabilities` | From a closed list, each with a grant. The process has them as any user | none |
 | `writable_root` | Lets it write to the files of its image | read-only |
-| `mounts` | Up to 32. Each names one `volume`, `config`, `secret`, `scratch` or `host_path`, and a `path`. `sub_path` mounts a part of a volume or of scratch on the disk, and makes it as a directory if it is not there. A link on the way to it is refused | none |
+| `mounts` | Up to 32. Each names one `volume`, `config`, `secret`, `scratch` or `host_path`, and a `path`. `sub_path` mounts a part of a volume or of scratch on the disk, and makes it as a directory if it is not there. A link on the way to it is refused. `executable` is for a script from a secret | none |
 | `shm_mb`, `stop_signal` | 1 to 4096; `TERM`, `INT` or `QUIT` | 64, `TERM` |
 | `ready` | For the first container: `kind` `http`, `tcp`, `process` or `exec`, `port` by name, `path` and `headers` for http, `command` for exec, `timeout_seconds`, `failures`, `successes` | a connection to the port, or a running process |
 
