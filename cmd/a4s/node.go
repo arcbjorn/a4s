@@ -41,6 +41,8 @@ func (c *cli) runNode(args []string) error {
 	logBytes := flags.Int64("log-max-bytes", a4snode.DefaultLogBytes, "size at which an allocation log is rotated (0 disables)")
 	logKeep := flags.Int("log-keep", a4snode.DefaultLogKeep, "rotated logs kept for each allocation")
 	fileRoot := flags.String("file-root", "/run/a4s/files", "directory for files bound into containers")
+	scratchDir := flags.String("scratch-dir", "/var/lib/a4s/scratch",
+		"directory for scratch that the containers of a copy share; it goes with the copy")
 	nameservers := flags.String("nameservers", "", "comma-separated name servers for names outside a4s (empty uses the host's)")
 	registryLogins := flags.String("registry-logins", "", "file naming the sealed login for each private registry")
 	seccomp := flags.Bool("seccomp", true, "apply the runtime's default seccomp profile")
@@ -174,7 +176,7 @@ func (c *cli) runNode(args []string) error {
 		return err
 	}
 	defer runtime.Close()
-	runtime.FileRoot = *fileRoot
+	runtime.FileRoot, runtime.ScratchRoot, runtime.NodeID = *fileRoot, *scratchDir, *nodeID
 	if runtime.Starter, err = a4snode.FindStarter(); err != nil {
 		logger.Warn("containers cannot get secrets as environment variables", slog.Any("error", err))
 	}
@@ -201,7 +203,7 @@ func (c *cli) runNode(args []string) error {
 	// Whoever could read these would be this node, and whoever could write them would be root.
 	runtime.Ceiling = runtime.Ceiling.Protecting(*identityKeyPath, *ageKey, *registryLogins, *secretDir, *secretRoot,
 		*containerdAddress, *containerCeiling, *keysetPath, *publicKeyPath, *desiredPath, *ledgerPath, *initJournal,
-		*volumeRoot, *volumeState, *policyState, *fileRoot, *netnsDir)
+		*volumeRoot, *volumeState, *policyState, *fileRoot, *scratchDir, *netnsDir)
 
 	// Each allocation gets its own namespace and address, so replicas of one
 	// workload can share this node without contending for a host port.
