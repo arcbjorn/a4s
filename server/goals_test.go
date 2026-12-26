@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -432,5 +433,31 @@ func TestAPIWithdrawsAGoal(t *testing.T) {
 	if last.Type != control.EventGoalWithdrawn || last.Actor != "operator:arc" ||
 		last.Message != "goal withdrawn: retired" {
 		t.Fatalf("recorded %+v", last)
+	}
+}
+
+func TestAPIRemovesAGoal(t *testing.T) {
+	api, key := operatorAPI(t)
+	if err := api.server.SubmitAs(SourceGit, testGoal()); err != nil {
+		t.Fatal(err)
+	}
+	post := func(goal string, body any) (int, string) {
+		answer := call(t, api, key, http.MethodPost, "/v1/goals/"+goal+"/remove", body)
+		return answer.Code, answer.Body.String()
+	}
+	if code, _ := post("web-public", map[string]string{"raeson": "typo"}); code != http.StatusBadRequest {
+		t.Fatalf("a misspelled reason returned %d", code)
+	}
+	if code, body := post("web-public", map[string]string{"reason": "retired"}); code != http.StatusOK || !strings.Contains(body, `"in_repository":true`) {
+		t.Fatalf("removal returned %d %s", code, body)
+	}
+	if code, _ := post("nope", nil); code != http.StatusUnprocessableEntity || !api.server.Leaving("web-public") {
+		t.Fatalf("an unknown goal returned %d", code)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/v1/goals/web-public/remove", nil)
+	answer := httptest.NewRecorder()
+	api.Handler().ServeHTTP(answer, request)
+	if answer.Code != http.StatusUnauthorized {
+		t.Fatalf("without a signature: %d", answer.Code)
 	}
 }
