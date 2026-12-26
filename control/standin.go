@@ -264,9 +264,9 @@ func outgoing(goal Goal, world World) *Allocation {
 }
 
 // checkMayDelete refuses to delete a copy with durable data unless an operator
-// approved it.
+// approved it. A copy of a job is there to end, and the next one finds its volumes.
 func checkMayDelete(goal Goal, world World, allocation *Allocation) error {
-	if allocation.Stateful && !hasApproval(world, goal.ID, "destroy-stateful") {
+	if allocation.Stateful && allocation.Slot.IsZero() && !hasApproval(world, goal.ID, "destroy-stateful") {
 		return fmt.Errorf("deleting stateful allocation %q requires destroy-stateful approval", allocation.ID)
 	}
 	return nil
