@@ -257,6 +257,7 @@ func loadGoal(path string) (control.Goal, error) {
 func (c *cli) status(args []string) error {
 	flags := c.flagSet("status")
 	connection := registerClientFlags(flags)
+	goalID := flags.String("goal", "", "say how one goal is, instead of the whole cluster")
 	jsonOutput := flags.Bool("json", false, "emit JSON")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -264,6 +265,9 @@ func (c *cli) status(args []string) error {
 	client, err := connection.client()
 	if err != nil {
 		return err
+	}
+	if *goalID != "" {
+		return c.goalStatus(client, *goalID, *jsonOutput)
 	}
 	answer, err := client.do(http.MethodGet, "/v1/status", nil)
 	if err != nil {
