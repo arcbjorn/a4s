@@ -397,7 +397,7 @@ func validatePublishRoute(goal Goal, world World, action Action) error {
 	if update {
 		added, more = newName(goal, existing)
 	}
-	if action.Exposure == "public" && (!update || opens || more) && !hasApproval(world, goal.ID, "public-route") {
+	if action.Exposure == "public" && (!update || opens || more) && !hasApproval(world, goal, "public-route") {
 		if more {
 			return fmt.Errorf("another name for a public route, %q, requires public-route approval", added)
 		}
