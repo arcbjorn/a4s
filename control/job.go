@@ -64,6 +64,22 @@ type JobRun struct {
 	// Completed is when a run last succeeded, this one or one before it. It is what
 	// tells a job that failed tonight from one that has not worked for a week.
 	Completed time.Time `json:"completed,omitzero"`
+	// CompletedSlot is the slot of that run. Jobs that follow this one run for it.
+	CompletedSlot time.Time `json:"completed_slot,omitzero"`
+}
+
+// GenerationVariable is the environment variable every copy of a job finds its generation
+// in, for what it writes and what it looks for.
+const GenerationVariable = "A4S_JOB_GENERATION"
+
+// Generation names the run. Every job of a chain has the same one, which is the scheduled
+// time of the first: a file that carries it in its name cannot be taken for the one from
+// the day before.
+func (t JobTerms) Generation() string {
+	if t.Slot.IsZero() {
+		return ""
+	}
+	return t.Slot.UTC().Format("20060102T150405Z")
 }
 
 // Done reports whether every copy the run needs has succeeded.
@@ -137,7 +153,8 @@ func (g Goal) AcceptedAfter(previous *Goal, at time.Time) Goal {
 	g.AcceptedAt = at.UTC()
 	if previous != nil && previous.Workload.Name == g.Workload.Name &&
 		previous.Workload.Schedule != nil && g.Workload.Schedule != nil &&
-		previous.Workload.Schedule.Cron == g.Workload.Schedule.Cron {
+		previous.Workload.Schedule.Cron == g.Workload.Schedule.Cron &&
+		previous.Workload.Schedule.After == g.Workload.Schedule.After {
 		g.AcceptedAt = previous.AcceptedAt
 	}
 	return g
@@ -179,6 +196,9 @@ func dueSlot(goal Goal, world World) (time.Time, bool) {
 	if schedule == nil {
 		return time.Time{}, false
 	}
+	if schedule.After != "" {
+		return followedSlot(goal, world)
+	}
 	cron, err := ParseCron(schedule.Cron)
 	if err != nil {
 		return time.Time{}, false
@@ -203,7 +223,31 @@ func dueSlot(goal Goal, world World) (time.Time, bool) {
 	return cron.Latest(now, earliest)
 }
 
-// nextRun returns the scheduled time after the present run, or after now.
+// followedSlot is dueSlot for a job that follows another one: the slot of the latest run
+// of that one that succeeded, if this one has not worked on it yet.
+//
+// Runs that succeeded while this one was busy are skipped but for the last. A run that
+// failed over there makes nothing due here, so what this job has reported goes on being
+// about the generation it was about, and gets older.
+func followedSlot(goal Goal, world World) (time.Time, bool) {
+	first := world.Jobs[goal.Workload.Schedule.After]
+	if first == nil || first.CompletedSlot.IsZero() || first.Completed.Before(goal.AcceptedAt) {
+		return time.Time{}, false
+	}
+	run := world.Jobs[goal.Workload.Name]
+	if run != nil {
+		if !first.CompletedSlot.After(run.Slot) {
+			return time.Time{}, false
+		}
+		if run.Active(world.Now()) && goal.Workload.Schedule.ConcurrencyPolicyOrDefault() != ConcurrencyReplace {
+			return time.Time{}, false
+		}
+	}
+	return first.CompletedSlot, true
+}
+
+// nextRun returns the scheduled time after the present run, or after now. A job that
+// follows another one has none.
 func nextRun(goal Goal, world World) (time.Time, bool) {
 	if goal.Workload.Schedule == nil {
 		return time.Time{}, false
@@ -391,7 +435,7 @@ func copyCreated(world *World, allocation *Allocation, terms JobTerms, at time.T
 	if run == nil || terms.Slot.After(run.Slot) {
 		started := &JobRun{JobTerms: terms, StartedAt: at}
 		if run != nil {
-			started.Completed = run.Completed
+			started.Completed, started.CompletedSlot = run.Completed, run.CompletedSlot
 		}
 		run = started
 		if world.Jobs == nil {
@@ -422,7 +466,7 @@ func copyEnded(world *World, allocation *Allocation, problem string, at time.Tim
 	case !slices.Contains(run.Succeeded, allocation.Replica):
 		run.Succeeded = append(run.Succeeded, allocation.Replica)
 		if run.Done() {
-			run.Completed = run.LastExit
+			run.Completed, run.CompletedSlot = run.LastExit, run.Slot
 		}
 	}
 }
