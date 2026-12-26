@@ -28,7 +28,7 @@ import (
 func (g Goal) updatesBeside() bool {
 	w := g.Workload
 	return w.Replicas == 1 && w.Schedule == nil && w.Runtime == nil &&
-		!w.HasDurableData() && w.NodeLoss != NodeLossWait
+		!w.HasDurableData() && w.NodeLoss != NodeLossWait && w.Replace != ReplaceStopFirst
 }
 
 // current reports whether an allocation is what the goal asks for, where the
@@ -265,8 +265,14 @@ func outgoing(goal Goal, world World) *Allocation {
 
 // checkMayDelete refuses to delete a copy with durable data unless an operator
 // approved it. A copy of a job is there to end, and the next one finds its volumes.
+//
+// The server's workload policy can say the same for good about one workload, whose copies
+// are then replaced like any other. The end of the workload is not covered by that.
 func checkMayDelete(goal Goal, world World, allocation *Allocation) error {
-	if allocation.Stateful && allocation.Slot.IsZero() && !hasApproval(world, goal.ID, "destroy-stateful") {
+	if world.limits != nil && !goal.leaving() && world.limits.Workloads.grantFor(goal).ReplaceStateful {
+		return nil
+	}
+	if allocation.Stateful && allocation.Slot.IsZero() && !hasApproval(world, goal, "destroy-stateful") {
 		return fmt.Errorf("deleting stateful allocation %q requires destroy-stateful approval", allocation.ID)
 	}
 	return nil
