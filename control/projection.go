@@ -59,6 +59,9 @@ const (
 	EvidenceAllocationStopped = "allocation.stopped"
 	EvidenceAllocationDeleted = "allocation.deleted"
 	EvidenceAllocationFailed  = "allocation.failed"
+	// EvidenceAllocationRestarted answers a restart. Whether the copy serves now is
+	// for a measurement to say.
+	EvidenceAllocationRestarted = "allocation.restarted"
 	// EvidenceImageFound is what a registry has for a goal that follows it. It says
 	// nothing about the world, and nothing here takes it in.
 	EvidenceImageFound = "image.found"
@@ -200,6 +203,9 @@ func projectInto(world *World, evidence Evidence) error {
 			Phase: AllocationCreated, Budget: budget, CreatedAt: evidence.ObservedAt,
 			UID: evidence.Observed["uid"], Digest: evidence.Observed["digest"],
 			Images: splitLines(evidence.Observed["images"]),
+		}
+		if repair := world.Repairs[evidence.Target]; repair != nil && repair.Version != versionOf(allocation) {
+			delete(world.Repairs, evidence.Target)
 		}
 		world.Allocations[evidence.Target] = allocation
 		if !terms.Slot.IsZero() {
@@ -618,6 +624,16 @@ func projectInto(world *World, evidence Evidence) error {
 		// Running is not ready. Readiness requires separate probe evidence so
 		// that an executor cannot declare its own work successful.
 		allocation.Phase = AllocationRunning
+		if allocation.StartedAt.IsZero() {
+			allocation.StartedAt = evidence.ObservedAt
+		}
+
+	case EvidenceAllocationRestarted:
+		allocation, ok := world.Allocations[evidence.Target]
+		if !ok {
+			return fmt.Errorf("evidence %q names unknown allocation %q", evidence.Kind, evidence.Target)
+		}
+		restarted(world, allocation, evidence.ObservedAt)
 
 	case EvidenceAllocationReady:
 		allocation, ok := world.Allocations[evidence.Target]
@@ -668,6 +684,13 @@ func projectInto(world *World, evidence Evidence) error {
 				node.Identity = identity
 			}
 			node.forgetInstalled()
+			// The machine may have been off, and its supervisor is starting everything
+			// now. How long something did not serve before that says nothing any more.
+			for _, allocation := range world.Allocations {
+				if allocation.Node == node.ID && !allocation.UnreadySince.IsZero() {
+					allocation.StartedAt = evidence.ObservedAt
+				}
+			}
 			break
 		}
 		// The first observation of an outage is the one that dates it. A repeat
@@ -750,6 +773,10 @@ func projectInto(world *World, evidence Evidence) error {
 			node.BudgetUsed = node.BudgetUsed.Subtract(allocation.Budget)
 		}
 		recordDisruption(world, allocation, evidence.Kind, evidence.ObservedAt)
+		// Replacing a copy that restarts did not help is the last repair there is.
+		if repairSteps(*world, allocation) == MaxRestartsInPlace && !allocation.UnreadySince.IsZero() {
+			recordRepair(world, allocation, evidence.ObservedAt)
+		}
 		delete(world.Allocations, evidence.Target)
 
 	case EvidenceRoutePublished, EvidenceRouteReachable:
@@ -1029,6 +1056,15 @@ func applyReadiness(world *World, allocation *Allocation, evidence Evidence) {
 	var gap time.Duration
 	if !allocation.ReadyExpiresAt.IsZero() {
 		gap = max(0, evidence.ObservedAt.Sub(allocation.ReadyExpiresAt))
+	}
+	if ready {
+		allocation.Served, allocation.Problem = true, ""
+		if process := evidence.Observed["pid"]; process != "" {
+			allocation.Process = process
+		}
+		allocation.UnreadySince, allocation.UnreadySeen = time.Time{}, time.Time{}
+	} else {
+		allocation.measuredUnready(world, evidence)
 	}
 	switch {
 	case !ready:
