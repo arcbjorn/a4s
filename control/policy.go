@@ -48,6 +48,9 @@ type Policy struct {
 	// once. Per-node budget capacity already stops one machine underwriting
 	// everything; this is the total.
 	ClusterBudget Budget
+	// Environment is what the cluster is for. Production refuses to start a copy of a
+	// goal that leaves its network, its user or its place open, see CheckProduction.
+	Environment Environment
 }
 
 func DefaultPolicy() Policy {
@@ -99,6 +102,9 @@ func DefaultPolicy() Policy {
 				ActionUncordonNode:      true,
 				ActionAbandonAllocation: true,
 				ActionReclaimAllocation: true,
+				// Restarting a copy that hangs adds nothing: the kernel allows
+				// it only for one that is there, runs, and does not serve.
+				ActionRestartAllocation: true,
 			},
 			// Destroying what a returned node still runs is a grant of its own,
 			// so nothing else can remove a copy the world no longer counts.
@@ -221,6 +227,9 @@ func (k Kernel) Authorize(actor AgentDescriptor, goal Goal, world World, proposa
 	if err := k.checkImageProvenance(goal, world, proposal); err != nil {
 		return err
 	}
+	if err := k.checkProduction(goal, proposal); err != nil {
+		return err
+	}
 	if err := k.checkClusterBudget(world, proposal); err != nil {
 		return err
 	}
@@ -320,9 +329,12 @@ var actionValidators = map[ActionKind]func(Goal, World, Action) error{
 	ActionStopAllocation:   validateStopAllocation,
 	ActionDeleteAllocation: validateDeleteAllocation,
 	ActionPublishRoute:     validatePublishRoute,
-	ActionRemoveRoute:      validateRemoveRoute,
-	ActionCordonNode:       validateCordonNode,
-	ActionUncordonNode:     validateUncordonNode,
+
+	ActionRestartAllocation: validateRestartAllocation,
+
+	ActionRemoveRoute:  validateRemoveRoute,
+	ActionCordonNode:   validateCordonNode,
+	ActionUncordonNode: validateUncordonNode,
 
 	ActionAbandonAllocation: validateAbandonAllocation,
 	ActionReclaimAllocation: validateReclaimAllocation,
@@ -386,6 +398,7 @@ var allocationScoped = map[ActionKind]bool{
 	ActionDetachVolume:     true,
 
 	ActionAbandonAllocation: true,
+	ActionRestartAllocation: true,
 
 	ActionBeginInit: true,
 	ActionStartInit: true,
@@ -1325,8 +1338,9 @@ func cloneWorld(world World) World {
 		KnownGood:   make(map[string]string, len(world.KnownGood)),
 		Backoff:     make(map[string]*Backoff, len(world.Backoff)),
 		Epoch:       world.Epoch,
+		Repairs:     cloneRepairs(world.Repairs),
 		// Never written to, so the kernel's simulation can share them.
-		goals: world.goals, limits: world.limits,
+		goals: world.goals, limits: world.limits, promised: world.promised,
 	}
 	for workload, image := range world.KnownGood {
 		clone.KnownGood[workload] = image
