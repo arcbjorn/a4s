@@ -31,6 +31,9 @@ func ObserveRoute(observed map[string]string, given RouteSnapshot) {
 	if login := LoginFingerprint(given.Login); login != "" {
 		observed["login"] = login
 	}
+	if len(given.Aliases) > 0 {
+		observed["aliases"] = joinAliases(given.Aliases)
+	}
 }
 
 // ReachableAt reports whether a request through the gateway was answered, and
@@ -257,7 +260,7 @@ const handoverTime = 10 * time.Minute
 func handingOver(goal Goal, world World, route *Route) bool {
 	if goal.Route == nil || goal.Route.Key() != route.Key() || goal.Route.Port != route.Port ||
 		goal.Route.Exposure != route.Exposure || RulesFingerprint(goal.Route.Block) != route.Rules ||
-		LoginFingerprint(goal.Route.Login) != route.Login || !route.Handover {
+		LoginFingerprint(goal.Route.Login) != route.Login || !slices.Equal(goal.Route.Aliases, route.Aliases) || !route.Handover {
 		return false
 	}
 	now := world.Now()
@@ -290,7 +293,7 @@ func publishRoute(world *World, route Route) {
 		}
 		route.Handover = len(route.Leftover) > 0 && (before.Handover || answered) &&
 			before.Workload == route.Workload && before.Port == route.Port && before.Exposure == route.Exposure &&
-			before.Rules == route.Rules && before.Login == route.Login
+			before.Rules == route.Rules && before.Login == route.Login && slices.Equal(before.Aliases, route.Aliases)
 	}
 	world.Routes[route.Key()] = &route
 }
@@ -379,17 +382,25 @@ func validatePublishRoute(goal Goal, world World, action Action) error {
 	// Republishing would silently move live traffic, and a tailnet goal that
 	// needs no approval could capture a public host another goal was approved
 	// for.
-	existing := world.Routes[action.Target]
-	if existing != nil && existing.Workload != "" && existing.Workload != goal.Workload.Name {
-		return fmt.Errorf("host %q is already routed to workload %q", action.Target, existing.Workload)
+	if name, workload := takenName(goal, world); name != "" {
+		return fmt.Errorf("host %q is already routed to workload %q", name+goal.Route.Path, workload)
 	}
+	existing := world.Routes[action.Target]
 	// Telling the gateway that already serves a host where its copies are now
 	// opens nothing. Anything else about a public route is a new exposure, and
-	// so is letting everybody in where a password was asked for.
+	// so is letting everybody in where a password was asked for, or serving one
+	// more name: a site can treat a visitor by the name that was asked for.
 	update := existing != nil && existing.Node == action.Node && existing.Workload == action.Workload &&
 		existing.Port == action.Port && existing.Exposure == action.Exposure
 	opens := existing != nil && existing.Login != "" && goal.Route.Login == nil
-	if action.Exposure == "public" && (!update || opens) && !hasApproval(world, goal.ID, "public-route") {
+	added, more := "", false
+	if update {
+		added, more = newName(goal, existing)
+	}
+	if action.Exposure == "public" && (!update || opens || more) && !hasApproval(world, goal.ID, "public-route") {
+		if more {
+			return fmt.Errorf("another name for a public route, %q, requires public-route approval", added)
+		}
 		if update {
 			return fmt.Errorf("a public route without the login it had requires public-route approval")
 		}
