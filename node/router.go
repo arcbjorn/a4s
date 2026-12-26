@@ -120,12 +120,12 @@ func (r *Router) accept(action control.Action) error {
 	if action.Target == "" || action.Workload == "" || route == nil {
 		return fmt.Errorf("publish route requires a target, a workload, and a route")
 	}
-	if route.Host != action.Target || route.Workload != action.Workload ||
+	if route.Key() != action.Target || route.Workload != action.Workload ||
 		route.Port != action.Port || route.Exposure != action.Exposure {
-		return fmt.Errorf("route %q differs from the action that publishes it", route.Host)
+		return fmt.Errorf("route %q differs from the action that publishes it", route.Key())
 	}
 	if len(route.Endpoints) == 0 {
-		return fmt.Errorf("route %q has no copy to forward to", route.Host)
+		return fmt.Errorf("route %q has no copy to forward to", route.Key())
 	}
 	forwarded := slices.Clone(route.Endpoints)
 	for _, weighted := range route.Weighted {
@@ -138,7 +138,7 @@ func (r *Router) accept(action control.Action) error {
 	for _, endpoint := range forwarded {
 		if !r.Forwarder.Carries(endpoint) && !slices.Contains(local, endpoint) {
 			return fmt.Errorf("route %q forwards to %q at %s, which this node does not run",
-				route.Host, endpoint.Allocation, endpoint.HostPort())
+				route.Key(), endpoint.Allocation, endpoint.HostPort())
 		}
 	}
 	return nil
@@ -177,9 +177,10 @@ func (r *Router) apply(ctx context.Context, routes map[string]control.RouteSnaps
 	return r.backend.Apply(ctx, ordered(routes))
 }
 
-// guardedRoutes is how routes are kept when one of them has a login. A build from before
-// logins reads a list, and what it does not know it leaves out: it would serve the route to
-// everybody. This it cannot read, and then it leaves the gateway alone.
+// guardedRoutes is how routes are kept when one of them has a login or a path. A build from
+// before those reads a list, and what it does not know it leaves out: it would serve the
+// route to everybody, or on the whole host. This it cannot read, and then it leaves the
+// gateway alone.
 type guardedRoutes struct {
 	Routes []control.RouteSnapshot `json:"routes"`
 }
@@ -202,7 +203,7 @@ func (r *Router) keep(routes map[string]control.RouteSnapshot) error {
 		return nil
 	}
 	var document any = ordered(routes)
-	if slices.ContainsFunc(ordered(routes), func(route control.RouteSnapshot) bool { return route.Login != nil }) {
+	if slices.ContainsFunc(ordered(routes), func(route control.RouteSnapshot) bool { return route.Login != nil || route.Path != "" }) {
 		document = guardedRoutes{Routes: ordered(routes)}
 	}
 	raw, err := json.Marshal(document)
@@ -232,7 +233,7 @@ func (r *Router) Restore() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, snapshot := range snapshots {
-		r.routes[snapshot.Host] = snapshot
+		r.routes[snapshot.Key()] = snapshot
 	}
 	return nil
 }
