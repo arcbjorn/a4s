@@ -7,20 +7,114 @@ requires.
 The operator API serves plain HTTP. Requests are signed, but responses and
 query strings are unsigned. Use localhost or an authenticated tunnel.
 
-## With the script
+## a4s updates itself
 
-On a host from `scripts/install-beside.sh`, or one with the same units:
+A release holds everything a host runs: a4s, containerd, runc, the CNI plugins, Caddy and
+sops, as one tested set with one signature. On a host from `scripts/install-beside.sh`:
+
+```bash
+a4s update check                 # what runs, what is wanted, what is the newest release
+sudo a4s update plan             # what would be replaced and restarted; changes nothing
+sudo a4s update apply v0.3.0     # do it
+sudo a4s update rollback         # back to the version before, with the history it had
+```
+
+### The wanted release in git
+
+The version of a host is a wish like any goal. Give the server `--git-release` with the path
+of a file in the repository that has the goals, outside of the directory of the goals:
+
+```json
+{"version": "v0.3.0"}
+```
+
+```json
+{"channel": "stable", "window": {"days": ["tue", "wed"], "start": "02:00", "end": "04:00"}}
+```
+
+| Field | Says |
+| --- | --- |
+| `version` | Exactly this release |
+| `channel` | `stable`: the newest release that is not a preview |
+| `window` | When an update may begin, in UTC. Without it, at once. `days` can be left out |
+| `attempt` | A version that went back is left alone. Raise this number to try it once more |
+
+The server writes the wish next to its event log. `a4s-update.path` sees that and starts
+`a4s-update.service`; `a4s-update.timer` starts it every 15 minutes for windows, for the
+channel, and for an update that lost its power. Most of the time there is nothing to do and
+nobody is asked anything. Without a wish it looks once a day whether there is a later release,
+for the metrics, and nothing more. `systemctl disable --now a4s-update.timer a4s-update.path`
+ends that too.
+
+### What an update does
+
+1. **Look.** It gets the signed release file and refuses a version that is older, that leaves
+   a minor version out, or that needs a later one to start from. It gets the parts that are
+   new, compares their checksums, and looks at the room on the disk.
+2. **Try.** The new a4s reads a copy of the history with the options of this host, as the user
+   it will run as. If it does not, nothing has been touched.
+3. **Save.** The files it will replace and, with the server stopped, the history.
+4. **Replace.** The server first, then the node. containerd and Caddy are only restarted if
+   they change. Only parts that this host has are replaced: one that uses the containerd of
+   its distribution keeps it.
+5. **Judge.** Every service that ran runs, the server says it is the new version, every node
+   that was connected is connected, and every goal that was met is met, within 90 seconds
+   (`--patience`).
+6. Otherwise it **goes back**, history included, and remembers the version as failed. What was
+   submitted or decided in those seconds is lost with it. If the host itself goes down in the
+   middle, the next start of the service goes back.
+
+Containers go on running through all of it, and sites are served. Two exceptions: Caddy is
+away for about a second in a release that brings a new one, and new requests wait for it.
+Containers use a new runc from their next start on.
+
+Units are not replaced: they belong to the host. If a version needs a new option, its notes
+say so, and step 2 finds most of what is forgotten.
+
+### Which versions go together
+
+| | Rule |
+| --- | --- |
+| Next version | Any later one with the same or the next minor number. Never an older one |
+| Server and node | The server first. A node may be one minor version behind its server, and never ahead |
+| Standby | Before its primary, by hand |
+
+A node on a host without a server is not updated by this: replace it by hand, after its
+server. It is the last part of [what follows](#order-of-operations).
+
+### Trust
+
+The server decides nothing here and gets no rights: it hands on a version. What replaces files
+runs as root for these seconds and takes only releases signed with a key that is built into
+the a4s that runs. So whoever controls the server, the repository or the place with the
+downloads can choose among later releases, and cannot bring in a program.
+[Releasing](releasing.md) says how that signature is made. To check something by hand:
+
+```bash
+a4s update verify release.dsse a4s-0.3.0-linux-amd64
+```
+
+### Watching it
+
+`--update-status /var/lib/a4s-update/status.json` on the server gives the metrics
+`a4s_update_*` in [operations](operations.md). Worth an alert:
+
+```promql
+a4s_update_failed == 1
+max_over_time(a4s_update_pending[1d]) == 1 and min_over_time(a4s_update_pending[1d]) == 1
+a4s_update_security == 1
+time() - a4s_update_checked_timestamp_seconds > 86400
+```
+
+## A build that is not a release
 
 ```bash
 sudo ./scripts/upgrade.sh --check ./a4s          # does the new build read this history?
-sudo ./scripts/upgrade.sh --release v0.3.0       # download, compare, replace
+sudo ./scripts/upgrade.sh ./a4s                  # replace, and go back if it fails
 ```
 
-It tries the new build with a copy of the event log, keeps what the old one needs to come back,
-replaces the server and then the node, and waits until the node is connected and every goal
-that was met is met again. If that does not happen within `PATIENCE`, 90 seconds, it restores
-the old build together with its history. The last five ways back are kept in `upgrades` next
-to the event log.
+The same steps for one binary that you built yourself. It is also the way from a version
+before v0.2.0, which has no `a4s update`.
 
 Read the notes for each version below first. New options belong into the units before it is run.
 What follows is the same by hand, and what a control plane on more than one host needs.
