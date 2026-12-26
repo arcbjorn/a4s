@@ -3,6 +3,10 @@
 What changed in each version. There is no version 1 yet: a new minor number may change the form
 of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
+## Unreleased
+
+- Replacing Caddy is tested with a real one: its sites are away for about a tenth of a second.
+
 ## v0.2.0 (2026-12-26)
 
 The first release. a4s runs containers on your own servers from goals in git, with TLS, health
