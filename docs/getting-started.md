@@ -117,8 +117,12 @@ Build for the current host:
 ```bash
 mkdir -p build
 go build -trimpath -o build/a4s ./cmd/a4s
+go build -trimpath -o build/a4s-convert ./cmd/a4s-convert
 ./build/a4s version
 ```
+
+`a4s-convert` is only needed for [`a4s convert`](kubernetes.md), and belongs next to `a4s`. It
+has no place on a node.
 
 Cross-build the Linux node binary:
 
