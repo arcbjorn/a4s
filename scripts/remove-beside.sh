@@ -43,11 +43,11 @@ for chain in FORWARD INPUT; do
 	iptables -F "A4S-$chain" && iptables -X "A4S-$chain"
 done
 
-rm -f /etc/systemd/system/a4s-{node,server,caddy,containerd}.service /etc/systemd/system/a4s.slice
+rm -f /etc/systemd/system/a4s-{node,server,caddy,containerd,update}.service /etc/systemd/system/a4s-update.{path,timer} /etc/systemd/system/a4s.slice
 systemctl daemon-reload
 systemctl reset-failed 'a4s*' 2>/dev/null
 rm -rf --one-file-system /opt/a4s /etc/a4s /etc/a4s-server /var/lib/a4s /var/lib/a4s-server \
-	/var/lib/a4s-containerd /var/lib/a4s-caddy /var/log/a4s /run/a4s /run/a4s-gateway /run/a4s-containerd /var/lib/cni/networks/a4s0
+	/var/lib/a4s-containerd /var/lib/a4s-caddy /var/lib/a4s-update /var/log/a4s /run/a4s /run/a4s-gateway /run/a4s-containerd /var/lib/cni/networks/a4s0
 rmdir /sys/fs/cgroup/a4s 2>/dev/null
 userdel a4s 2>/dev/null
 userdel a4s-caddy 2>/dev/null
