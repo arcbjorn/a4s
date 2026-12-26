@@ -533,8 +533,12 @@ pair.
   cross-builds, all example simulations and documentation link checking. The
   committed fuzz seed corpora run with the ordinary tests; fuzz campaigns are
   run locally rather than on every push.
-- Build-time version, commit, and date stamping, with a release script
-  producing checksummed binaries for four platforms.
+- Build-time version, commit, and date stamping. Releases are reproducible, signed away from
+  GitHub, and hold every part that a host runs. See [releasing](releasing.md).
+- `a4s update`: brings a host to a signed release, tries it on a copy of the history, replaces
+  only what changed, and goes back with the history if a goal, a node or a service is worse than
+  before. The wanted version can come from git. Tested with a host whose power goes at each
+  step. It does not update nodes without a server, standbys or systemd units.
 - CI runs `scripts/check-nftables.sh`, which sends real packets between containers'
   worth of network namespaces on a real Linux kernel, with and without a policy, and past a
   host firewall that denies by default.
