@@ -604,6 +604,11 @@ func (p *podMaker) prepare(w control.WorkloadSpec) {
 			if mount.Secret != "" {
 				need(mount.Secret, mount.Key)
 			}
+			for _, file := range mount.Files {
+				if file.Secret != "" {
+					need(file.Secret, file.Key)
+				}
+			}
 		}
 	}
 	for _, name := range sortedKeys(needed) {
@@ -696,9 +701,45 @@ var fieldOf = map[string]string{
 	control.EnvFromCopy: "metadata.name", control.EnvFromAddress: "status.podIP", control.EnvFromNode: "spec.nodeName",
 }
 
+// directory makes the volume for a directory of configs and secrets.
+func (p *podMaker) directory(mount control.ContainerMount) string {
+	source := &corev1.ProjectedVolumeSource{}
+	executable := int32(0o555)
+	for _, file := range mount.Files {
+		item := corev1.KeyToPath{Key: file.Key, Path: file.Name}
+		if file.Config != "" {
+			item.Key = file.Config
+			for _, config := range p.goal.Workload.Configs {
+				if config.Name == file.Config && config.Executable {
+					item.Mode = &executable
+				}
+			}
+			source.Sources = append(source.Sources, corev1.VolumeProjection{ConfigMap: &corev1.ConfigMapProjection{
+				LocalObjectReference: corev1.LocalObjectReference{Name: p.config.Name}, Items: []corev1.KeyToPath{item},
+			}})
+			continue
+		}
+		if item.Key == "" {
+			item.Key = rawKey
+		}
+		if file.Executable {
+			item.Mode = &executable
+		}
+		source.Sources = append(source.Sources, corev1.VolumeProjection{Secret: &corev1.SecretProjection{
+			LocalObjectReference: corev1.LocalObjectReference{Name: file.Secret}, Items: []corev1.KeyToPath{item},
+		}})
+	}
+	// Two mounts with the same files are one volume.
+	raw, _ := json.Marshal(mount.Files)
+	digest := sha256.Sum256(raw)
+	return p.volume("files", "files-"+hex.EncodeToString(digest[:4]), corev1.VolumeSource{Projected: source})
+}
+
 func (p *podMaker) mount(mount control.ContainerMount) corev1.VolumeMount {
 	made := corev1.VolumeMount{MountPath: mount.Path, ReadOnly: mount.ReadOnly}
 	switch {
+	case len(mount.Files) > 0:
+		made.Name, made.ReadOnly = p.directory(mount), true
 	case mount.Volume != "":
 		made.Name, made.SubPath = p.volumes["volume "+mount.Volume], mount.SubPath
 	case mount.Config != "":
