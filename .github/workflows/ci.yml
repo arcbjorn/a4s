@@ -67,6 +67,15 @@ jobs:
           GOARCH: arm64
           CGO_ENABLED: "0"
         run: go build -o /tmp/a4s-arm64 ./cmd/a4s
+      # a4s runs as root on every node and inside of containers. What it needs to read
+      # Kubernetes objects belongs into the converter, which runs where somebody works.
+      - name: no Kubernetes package in a4s
+        run: |
+          if go list -deps ./cmd/a4s | grep -E '^(sigs\.)?k8s\.io/|/kube$'; then
+            echo "these packages are linked into a4s; only cmd/a4s-convert may import kube"
+            exit 1
+          fi
+          go build -o /tmp/a4s-convert ./cmd/a4s-convert
       - name: compile node test binary for linux
         env:
           GOOS: linux
