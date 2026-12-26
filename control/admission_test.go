@@ -31,7 +31,7 @@ func TestForeignApprovalGrantsNothing(t *testing.T) {
 	if err := scenario.NormalizeAndValidate(); err != nil {
 		t.Fatal(err)
 	}
-	if hasApproval(scenario.World, scenario.Goal.ID, "public-route") {
+	if hasApproval(scenario.World, scenario.Goal, "public-route") {
 		t.Fatal("an approval for another goal authorized this one")
 	}
 }
