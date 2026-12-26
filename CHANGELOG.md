@@ -202,6 +202,7 @@ stable version and no compatibility guarantee, so everything below is under
   just before the process starts. containerd keeps the environment on disk and never gets it.
 - The login for a private registry can be such a file as well.
 - A route can `block` requests by path and header. The gateway answers them with 404.
+- A route can tell browsers to use HTTPS only, with `hsts`.
 - Secrets sealed with `a4s seal` keep working.
 - Fixed: a node that was restarted between attaching a network and writing down its address
   could install no network policy any more, and the goals of its workloads stayed blocked.
