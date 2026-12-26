@@ -13,6 +13,7 @@
 package cluster
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -53,6 +54,9 @@ type Controller struct {
 	KubeletPort int32
 	Log         *slog.Logger
 	Now         func() time.Time
+	// Every is how often a4s is asked how its goals are, and Settle how long to wait for more
+	// changes after one. Somebody who applies a chart changes many objects within a moment.
+	Every, Settle time.Duration
 
 	// Keep takes no goal away, because the API may have lost its objects, see SameStore.
 	Keep bool
@@ -80,8 +84,8 @@ type app struct {
 
 func (a *app) key() string { return a.Object.Kind + " " + a.Object.Namespace + "/" + a.Object.Name }
 
-// interval is how often a4s is asked how its goals are.
-const interval = 3 * time.Second
+// retry is how often something is tried again that went wrong before.
+const retry = 30 * time.Second
 
 // Run keeps going until the context ends. Changes are told by the watcher.
 func (c *Controller) Run(ctx context.Context, watcher *Watcher) error {
@@ -93,13 +97,13 @@ func (c *Controller) Run(ctx context.Context, watcher *Watcher) error {
 		c.Log.Error("this Kubernetes API is not the one that the goals came from, or it has lost its objects. " +
 			"No goal is taken away; if that is meant, start once with --new-store")
 	}
-	ticker := time.NewTicker(interval)
+	ticker := time.NewTicker(cmp.Or(c.Every, 3*time.Second))
 	defer ticker.Stop()
-	convert := true
+	convert, tried := true, c.Now()
 	for {
 		if convert {
 			c.convert(watcher.Snapshot())
-			convert = false
+			convert, tried = false, c.Now()
 		}
 		if err := c.round(ctx, watcher); err != nil && ctx.Err() == nil {
 			c.Log.Warn("cannot bring goals and objects together, and tries again", slog.Any("error", err))
@@ -108,17 +112,17 @@ func (c *Controller) Run(ctx context.Context, watcher *Watcher) error {
 		case <-ctx.Done():
 			return nil
 		case <-watcher.Changed:
-			// Somebody who applies a chart changes many objects within a moment.
 			select {
 			case <-ctx.Done():
 				return nil
-			case <-time.After(400 * time.Millisecond):
+			case <-time.After(cmp.Or(c.Settle, 400*time.Millisecond)):
 			}
 			watcher.drain()
 			convert = true
 		case <-ticker.C:
 			// An image or a secret that could not be had may be there by now.
-			convert = slices.ContainsFunc(c.apps, func(a *app) bool { return a.waits || a.problem != "" && c.Now().Second()%30 < int(interval.Seconds()) })
+			again := c.Now().Sub(tried) >= retry
+			convert = slices.ContainsFunc(c.apps, func(a *app) bool { return a.waits || a.problem != "" && again })
 		}
 	}
 }
