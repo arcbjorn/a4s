@@ -45,11 +45,16 @@ func (c *cli) plan(args []string) error {
 	flags := c.flagSet("plan")
 	file := flags.String("file", "scenario.json", "goal and observed world scenario")
 	eventLog := flags.String("event-log", "", "optional event log to rebuild the world from")
+	workloadPolicy := flags.String("workload-policy", "", "file with what the server grants to single workloads")
 	jsonOutput := flags.Bool("json", false, "emit JSON")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	scenario, err := loadScenario(*file)
+	if err != nil {
+		return err
+	}
+	workloads, err := loadWorkloadPolicy(*workloadPolicy)
 	if err != nil {
 		return err
 	}
@@ -74,13 +79,18 @@ func (c *cli) plan(args []string) error {
 		if err != nil {
 			return err
 		}
-		if standing := control.StandingGoal(events, scenario.Goal.ID); standing != nil {
+		standing, last := control.LatestGoal(events, scenario.Goal.ID)
+		if standing != nil {
 			// And it goes on with the image that following a registry has led to.
 			scenario.Goal = scenario.Goal.Continues(standing).AcceptedAfter(standing, time.Now())
 		}
+		// An approval in the log is for one version of the goal. If this file says something
+		// else than that version did, the server would ask for another one.
+		scenario.Goal = scenario.Goal.Succeeds(last)
 	}
 
 	kernel := control.Kernel{Policy: control.DefaultPolicy()}
+	kernel.Policy.Workloads = workloads
 	result := control.DryRun(kernel, world, scenario.Goal,
 		control.RemediationAgent{}, control.RolloutAgent{},
 		control.PlacementAgent{}, control.NetworkAgent{}, control.CleanupAgent{})
