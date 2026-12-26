@@ -392,7 +392,7 @@ func validatePublishRoute(goal Goal, world World, action Action) error {
 	// more name: a site can treat a visitor by the name that was asked for.
 	update := existing != nil && existing.Node == action.Node && existing.Workload == action.Workload &&
 		existing.Port == action.Port && existing.Exposure == action.Exposure
-	opens := existing != nil && existing.Login != "" && goal.Route.Login == nil
+	opens := existing != nil && opensMore(goal, existing)
 	added, more := "", false
 	if update {
 		added, more = newName(goal, existing)
@@ -402,7 +402,7 @@ func validatePublishRoute(goal Goal, world World, action Action) error {
 			return fmt.Errorf("another name for a public route, %q, requires public-route approval", added)
 		}
 		if update {
-			return fmt.Errorf("a public route without the login it had requires public-route approval")
+			return fmt.Errorf("a public route without the login it had, or under another name, requires public-route approval")
 		}
 		return fmt.Errorf("public route requires public-route approval")
 	}
