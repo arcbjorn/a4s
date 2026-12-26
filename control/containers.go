@@ -158,6 +158,21 @@ type ContainerMount struct {
 	Executable bool `json:"executable,omitempty"`
 	// ReadOnly is for a volume or a host path. A config or a secret is never writable.
 	ReadOnly bool `json:"read_only,omitempty"`
+	// Files makes the mount a directory with exactly these files, which hides what the image
+	// has there. It is laid out like a volume of Kubernetes: each file is a link.
+	Files []MountedFile `json:"files,omitempty"`
+}
+
+// MountedFile is one file of a directory that is put together from configs and secrets.
+type MountedFile struct {
+	// Name is where it is, below the path of the mount.
+	Name string `json:"name"`
+	// Config or Secret says what is in it, and Key which entry of a secret.
+	Config string `json:"config,omitempty"`
+	Secret string `json:"secret,omitempty"`
+	Key    string `json:"key,omitempty"`
+	// Executable is for a script that comes from a secret.
+	Executable bool `json:"executable,omitempty"`
 }
 
 // Config is a text file, by the name that mounts use for it.
