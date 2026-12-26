@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -75,5 +77,18 @@ func TestContainersGetThroughToTheirNameservers(t *testing.T) {
 	}
 	if got := (nameservers{containers: names.upstream, upstream: names.upstream}).reachable(); len(got) != 3 {
 		t.Errorf("without a resolver of its own: %q", got)
+	}
+}
+
+func TestAPendingRestartIsReported(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "reboot-required")
+	if got := rebootRequired(file); got != 0 {
+		t.Errorf("without the file: %d", got)
+	}
+	if err := os.WriteFile(file, []byte("*** System restart required ***\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := rebootRequired(file); got != 1 {
+		t.Errorf("with the file: %d", got)
 	}
 }
