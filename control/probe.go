@@ -122,7 +122,7 @@ func (p *MeasuredProber) Probe(world World, check Check) (Evidence, bool) {
 			return Evidence{}, false
 		}
 		return p.measure(EvidenceRouteReachable, "reachable", ProbeTarget{
-			Host: route.Host, Kind: ProbeRoute, Port: route.Port, Node: route.Node,
+			Host: route.Key(), Kind: ProbeRoute, Port: route.Port, Node: route.Node,
 		})
 	case CheckAllocationReady:
 	case CheckAgentReady:
