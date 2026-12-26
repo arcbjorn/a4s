@@ -232,7 +232,7 @@ machine you know. It is not a production layout: server and node share the host.
 # The first a4s is checked with the checksums of the release page, or with
 # gh attestation verify a4s --repo arcbjorn/a4s
 curl -fLO https://github.com/arcbjorn/a4s/releases/latest/download/install-beside.sh
-curl -fL -o a4s https://github.com/arcbjorn/a4s/releases/download/v0.2.0/a4s-0.2.0-linux-amd64
+curl -fL -o a4s https://github.com/arcbjorn/a4s/releases/download/v0.3.0/a4s-0.3.0-linux-amd64
 chmod +x a4s install-beside.sh
 
 ./a4s update fetch --into parts            # all parts of the newest release, checked
