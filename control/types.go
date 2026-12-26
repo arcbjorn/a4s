@@ -107,6 +107,9 @@ type WorkloadSpec struct {
 	// Replace is "stop_first" for a workload that must never run twice at once, not even
 	// for an update. Otherwise the new version starts beside the old one where it can.
 	Replace string `json:"replace,omitempty"`
+	// Health says when a copy that runs and does not serve is repaired. Absent means
+	// the defaults, see repair.go.
+	Health *Health `json:"health,omitempty"`
 }
 
 // Scheduled reports whether this workload runs on a schedule rather than being
@@ -401,6 +404,8 @@ type RouteSpec struct {
 	Path string `json:"path,omitempty"`
 	// MaxBodyKB is the most a request may send, in KiB. Zero is no limit.
 	MaxBodyKB int `json:"max_body_kb,omitempty"`
+	// Expect is what the route has to answer to count as one that does.
+	Expect []RouteCheck `json:"expect,omitempty"`
 }
 
 type Constraints struct {
@@ -444,6 +449,8 @@ type World struct {
 	// limits is the policy plans will be judged by, for a choice that depends on
 	// whether something would be allowed at all. Not an observation either.
 	limits *Policy
+	// promised is what other goals are about to place, see LeaseManager.reserve.
+	promised ClusterCommitment
 	// ObservedAt is the time this snapshot represents. Freshness checks compare
 	// perishable observations against it, so evaluation is deterministic and
 	// does not depend on a hidden call to the system clock.
@@ -481,6 +488,9 @@ type World struct {
 	// Epoch names the history this world was built from. A restored or taken over history
 	// is another one, although its revisions go on from the same number.
 	Epoch string `json:"epoch,omitempty"`
+	// Repairs is what was done about copies that ran and did not serve, by allocation.
+	// It outlives a copy, so that a replacement does not start the count over.
+	Repairs map[string]*Repair `json:"repairs,omitempty"`
 }
 
 // Now returns the snapshot's evaluation time, falling back to the wall clock
@@ -741,6 +751,19 @@ type Allocation struct {
 	Images []string `json:"images,omitempty"`
 	// Init is how far the init steps of this copy have come, by name.
 	Init map[string]*InitRun `json:"init,omitempty"`
+	// StartedAt is when the process was last started by the control plane.
+	StartedAt time.Time `json:"started_at,omitzero"`
+	// Served says that this process was measured to serve, at any time.
+	Served bool `json:"served,omitempty"`
+	// Process is what the node calls the process that was measured last. Another one
+	// means that the node has started the copy again by itself.
+	Process string `json:"process,omitempty"`
+	// UnreadySince is when it was first measured not to serve, in the present run of
+	// such measurements, UnreadySeen when that was measured last, and Problem what
+	// the measurement said.
+	UnreadySince time.Time `json:"unready_since,omitzero"`
+	UnreadySeen  time.Time `json:"unready_seen,omitzero"`
+	Problem      string    `json:"problem,omitempty"`
 }
 
 // runs reports whether this allocation is what the workload asks for now.
@@ -1108,13 +1131,16 @@ const (
 	// ActionCollectImages reclaims image and snapshot storage no allocation
 	// references. It is separate from prune_snapshots, which retains volume
 	// recovery points; this reclaims the content-addressed layers underneath.
-	ActionCollectImages    ActionKind = "collect_images"
-	ActionVerifyBackup     ActionKind = "verify_backup"
-	ActionDatabaseBackup   ActionKind = "database_backup"
-	ActionStartAllocation  ActionKind = "start_allocation"
-	ActionStopAllocation   ActionKind = "stop_allocation"
-	ActionDeleteAllocation ActionKind = "delete_allocation"
-	ActionPublishRoute     ActionKind = "publish_route"
+	ActionCollectImages   ActionKind = "collect_images"
+	ActionVerifyBackup    ActionKind = "verify_backup"
+	ActionDatabaseBackup  ActionKind = "database_backup"
+	ActionStartAllocation ActionKind = "start_allocation"
+	ActionStopAllocation  ActionKind = "stop_allocation"
+	// ActionRestartAllocation stops the process of a copy that runs and does not serve
+	// and starts it again in the same place, with the same data and address.
+	ActionRestartAllocation ActionKind = "restart_allocation"
+	ActionDeleteAllocation  ActionKind = "delete_allocation"
+	ActionPublishRoute      ActionKind = "publish_route"
 	// ActionRemoveRoute makes a gateway stop serving a host.
 	ActionRemoveRoute ActionKind = "remove_route"
 	// ActionApplyPolicy tells a node what its workloads may connect to and who
@@ -1334,6 +1360,13 @@ const (
 	// compensation is in force for, so history shows a workload was deliberately
 	// running something other than what its goal document says.
 	EventGoalCompensating EventType = "goal.compensating"
+	// EventEpochStarted says that another controller goes on with this history, see
+	// NextEpoch.
+	EventEpochStarted EventType = "epoch.started"
+	// EventSourceApplied says which commit of the repository the goals are from, and
+	// EventSourceAccepted that an operator agreed to one that does not follow the last.
+	EventSourceApplied  EventType = "source.applied"
+	EventSourceAccepted EventType = "source.accepted"
 )
 
 type Event struct {
@@ -1357,6 +1390,8 @@ type Event struct {
 	// Generation is the version of the goal that event made the current one. Events from
 	// before it was recorded have none, and it is counted again from the documents.
 	Generation uint64 `json:"generation,omitempty"`
+	// Epoch is the one an epoch.started event begins.
+	Epoch string `json:"epoch,omitempty"`
 }
 
 type Scenario struct {
