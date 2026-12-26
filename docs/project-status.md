@@ -1,10 +1,17 @@
 # Project status
 
-Status date: 2026-12-24
+Status date: 2026-12-26
 
 Version: `0.2.0-dev`
 
-The standard suite and cross-builds pass. A real service was started, broken and
+**The changes of 2026-12-26 compile and have not been tested**: recovery archives,
+controller epochs, the second handshake, goals driven side by side, repairs of copies that
+hang, chained jobs, expected answers, admission for production, the rules for git, and
+[containers and init steps](#containers-init-steps-and-goal-identity). Their
+tests are written and were not run. What this page says about tests and measurements is about
+the builds before that.
+
+The standard suite and cross-builds passed for those. A real service was started, broken and
 brought back on a Linux machine. The migration checks pass. See
 [verification results](#verification-results) for coverage of this build
 and [security](security.md) for production blockers.
@@ -44,10 +51,9 @@ history. Submitted goals and withdrawals survive restart and replicate
 with history. Preserve the trusted base inventory and keys separately.
 A goal that no longer validates against the inventory can be suspended.
 
-Nodes prove possession of their enrolled key and can negotiate encrypted
-sessions. The server does not prove its identity during enrollment and
-replication responses are unsigned. Use a protected network or authenticated
-tunnel. See [security](security.md) for the remaining production blockers.
+Nodes and the server prove possession of their keys to each other, sessions are
+encrypted, and replicated history is signed. Other answers of the operator API are
+not. Use a protected network or authenticated tunnel for it. See [security](security.md) for the remaining production blockers.
 
 ## Implemented
 
@@ -495,9 +501,13 @@ pair.
 - Orphan discovery for a4s-managed containers absent from desired state.
 - Node attribution of evidence: the node stamps its own identity and observation
   time onto everything a runtime adapter reports.
-- Optional channel encryption with ephemeral X25519 shares, per-direction
-  keys and sequence numbers. `--require-encryption` refuses plaintext.
-  The node signs the handshake. The controller signs individual actions.
+- Channel encryption with ephemeral X25519 shares, per-direction keys and
+  sequence numbers. Both sides sign the handshake, the controller first. The
+  controller signs individual actions as well.
+- Several actions at a time on one session, and taking back an image pull.
+- A node remembers the latest controller epoch it has served and refuses earlier
+  ones.
+- Memory, its limit, kills and restarts of each copy as metrics.
 
 ### Linux container runtime
 
@@ -596,32 +606,33 @@ The following defects remain open after December maintenance. See the
 - A workload with a volume is updated only with a `destroy-stateful` approval,
   although an update destroys no data, unless the server's workload policy says
   otherwise for it. It cannot be moved to another node.
-- A replica that is recorded as running and keeps measuring unready is not
-  replaced. That includes one whose stop was carried out but whose answer was
-  lost, if the goal is changed back before the stop is tried again.
+- A copy that hangs and keeps data is restarted twice and never replaced. An agent
+  workload that keeps measuring unready is not repaired at all.
 - Abandoned copies of a withdrawn goal are not removed when their node returns,
   and they keep its automatic cordon in place until an operator lifts it.
 
 ### Server and event log
 
-- Replication responses are unsigned; see [security](security.md).
-- A second server on one anchor is detected, not prevented. The superseded one
-  stops only after the other has recorded something, and only while it can read
-  the shared anchor.
+- A replaced controller stops once a node that has served the new one tells it so,
+  or once it sees the new one in a shared anchor. Until then it acts on the nodes
+  that only it can reach.
+- One goal decides at a time, and it keeps the turn while a node creates, stops or
+  deletes a copy or changes routes, names or rules. A node that hangs in one of
+  those holds up every other decision for up to 2 minutes, until its session ends.
 - The best-effort Go history helpers omit read errors. The operator API uses
   checked reads.
-- The git source accepts a ref that moved backward. A goal withdrawn while its
-  file remains comes back with the next commit.
+- A goal withdrawn while its file remains comes back with the next commit.
 - A goal whose `id` changes in the repository is taken away and started anew, so
   its app is gone for a moment.
-- A trial of a new image sees what readiness sees. An app that answers its check
-  and does the rest wrong passes.
+- A trial of a new image sees what readiness sees, and what its route has under
+  `expect`. An app without that which answers its check and does the rest wrong passes.
+- A recovery archive holds neither the data of apps nor the certificates of the
+  gateway. The restore has not been rehearsed on a blank machine.
 - One node is asked whether an image has a part for its processor. If the nodes of
   a workload differ, the others may find out only in the trial.
 
 ### Node
 
-- The server is not authenticated during the handshake.
 - A ledger replay older than the attestation age is refused forever, which can
   wedge an idempotent retry after a long partition.
 - The server learns of a restart by the supervisor only through the next probe.
@@ -630,10 +641,10 @@ The following defects remain open after December maintenance. See the
   step, after containerd is gone. One that ignores SIGTERM delays the reboot by
   90 seconds.
 - Logs of a deleted allocation stay until somebody removes them.
-- `Execute` takes no context, so a shutdown waits for the action in flight, and
-  goals are driven one at a time. A node that hangs during a bulk operation
-  such as an image pull delays every goal until that operation's limit of 35
-  minutes.
+- Only an image pull and a look into a registry can be given up. A shutdown waits up
+  to 20 seconds for any other action in flight.
+- The name server of containers and the connections to services on other nodes are part
+  of the node agent, and stop for the moment it is restarted.
 - Backup fetches are not staged, and copying a tree (a snapshot, a restore, a backup)
   follows symlinks swapped in after the check.
 - Agent runtime state is not durable across a node restart.
@@ -736,7 +747,8 @@ What is left out on purpose, or because a4s does it another way since the design
   [copies](control-protocol.md#copies). A restored history with an old goal in it brings that old
   version back for workloads without volumes, until the current goal is submitted.
 
-The epoch in the uid of a copy is empty until something sets `Engine.Epoch`.
+The uid of a copy has the [epoch](control-protocol.md#controller-epochs) of its controller in it.
+How a restored controller and the copies of a node find together again has not been tried either.
 
 ## Verification results
 
