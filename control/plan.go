@@ -130,7 +130,7 @@ func DryRun(kernel Kernel, world World, goal Goal, agents ...Agent) Plan {
 				Kind: action.Kind, Target: action.Target,
 				Node: action.Node, Image: action.Image, Assumed: assumed,
 			})
-			if action.Kind == ActionStartAllocation {
+			if action.Kind == ActionStartAllocation || action.Kind == ActionStartInit {
 				// Readiness is measured by an independent probe, never by
 				// simulation. Anything planned after this point is contingent.
 				assumed = true
