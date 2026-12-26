@@ -223,6 +223,7 @@ The node package owns the host mutation trust boundary.
 | `gateway_upstreams.go` | The addresses of copies in files that Caddy reads for each request, so that replacing one does not reload it |
 | `router.go` / `gateway.go` | Routing each action to its capability and serializing allocation changes; atomic route snapshots applied to the Caddy gateway |
 | `firewall.go` | nftables rules in each container's network namespace, before its process starts |
+| `hostfirewall.go` | iptables rules that let containers through a host firewall which denies by default |
 | `volume.go` / `snapshot.go` / `backup.go` / `handoff.go` | Fenced volumes, checksummed snapshots, off-host backup, ownership moves |
 | `secret.go` | Secret material, tmpfs mounts, and the older sealed format |
 | `sops.go` / `sops_linux.go` | Opening files that sops encrypted, without a network, and the node's age key |
