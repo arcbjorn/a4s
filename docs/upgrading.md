@@ -225,6 +225,38 @@ the failed image. Updating the goal to the known-good image ends the rollback.
   older build refuses the whole log with `invalid hash`.
 - An older build does not know a goal that is leaving. It drives it as before.
 
+## Controller epochs, the second handshake, and admission for production
+
+- **This time the server goes first, and the nodes right after it.** A new server takes both
+  handshakes. A new node takes no server that cannot prove its key, so it stays disconnected
+  from an old one, and its copies run on meanwhile.
+- Until a node is updated, the server leaves out of an action what that node cannot read. The
+  copies it makes have no [uid](control-protocol.md#copies). Workloads with `containers`, init
+  steps and restarts of a copy that hangs are refused there, with a message that names the node.
+- **Say what the control plane is for, or the server does not start.** Add
+  `--environment test` to its unit to have everything as it was. `production` refuses goals
+  that leave their network policy, user or node open, requires `--image-signers` unless
+  `--require-signed-images=false` is given, and ends no goal because its file is gone from
+  git. **Whoever replaces only the binary has to add this to the unit first.**
+  `scripts/install-beside.sh` writes `test` unless `ENVIRONMENT` says otherwise.
+- Goals that were accepted before go on. In production they get no new copy until they state what
+  is missing: not after a crash and not on another node. What runs is left alone, so an update or
+  a drain waits as well. **A scheduled job makes a new copy for every run, so its runs stop**,
+  a nightly backup among them. `a4s check` lists all of this beforehand.
+- A workload that starts as root needs a grant with `root` in the server's
+  [workload policy](control-protocol.md#grants-for-single-workloads) in production.
+- Take a [backup](#before-upgrading) right before. Event log schema 6 makes older builds
+  refuse the log from the first start on, and `a4s restore` starts a new epoch in it.
+- Use `after`, `protects`, `health`, `expect` and `login.except` in goals only when
+  every node is updated. An older node refuses such a route, and gives a job no
+  `A4S_JOB_GENERATION`.
+- A copy that runs and does not serve is restarted now, and then replaced. Set
+  `health.startup` for workloads that take longer than 3 minutes to start, or 10 minutes with
+  a volume, **before** the upgrade of the server.
+- Update a standby before its primary and start it with `--accept-unsigned` until the primary
+  is updated too. After that give it `--public-key`. Promoting one now takes `a4s takeover`.
+- `--require-encryption` is on unless it is turned off.
+
 ## Routes with `hsts`
 
 - Update every node first, then a standby, then the server, and take a [backup](#before-upgrading)
@@ -283,10 +315,11 @@ the failed image. Updating the goal to the known-good image ends the rollback.
 
 ## Generations, copies and containers
 
-- **Take a [backup](#before-upgrading) before the server is upgraded.** The event log goes to schema 5
-  and an older build does not open it any more. Going back means restoring that backup.
-- Update every node first, then a standby, then the server. Every create names a copy now, and an
-  older node refuses the field.
+- **Take a [backup](#before-upgrading) before the server is upgraded.** The event log goes to another
+  schema and an older build does not open it any more. Going back means restoring that backup.
+- The order is the one of [controller epochs](#controller-epochs-the-second-handshake-and-admission-for-production):
+  a standby, then the server, then the nodes. Submit goals with `containers` when every node
+  they may run on is updated.
 - No copy is replaced. One from before has no uid and is taken for the one that is meant.
 - **Approvals from before the upgrade count for nothing.** Give them again. From now on one is for the
   version of the goal that was submitted when it was given, so submit first and approve then. An
@@ -330,6 +363,11 @@ If a new a4s build misbehaves:
 ```bash
 a4s restore --from /backups/events-<stamp>.log --event-log /var/lib/a4s/events.log
 ```
+
+Use the older build for this, if it knows no controller epochs: the newer one records one in
+the log it restores, and an older build then refuses it. A node that has served a later epoch
+refuses an older server as well. Roll the nodes back too, and move their
+`--controller-state` file away.
 
 `restore` verifies the archive before touching the destination and preserves
 any existing log alongside the restored one, so a bad restore does not destroy
