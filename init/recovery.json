@@ -1,0 +1,40 @@
+{
+  "event_log": "/var/lib/a4s/events.log",
+  "anchor": "/var/lib/a4s/anchor.jsonl",
+  "include": [
+    "/etc/a4s",
+    "/var/lib/a4s/secret-files",
+    "/var/lib/a4s/releases.json",
+    "/var/lib/a4s/node-ledger.jsonl",
+    "/var/lib/a4s/desired-state.jsonl",
+    "/var/lib/a4s/volume-state.jsonl",
+    "/var/lib/a4s/init-journal.jsonl",
+    "/var/lib/a4s/controller.json",
+    "/var/lib/a4s/routes.json",
+    "/var/lib/a4s/network-policy.json",
+    "/var/lib/a4s/service-zone.json",
+    "/var/lib/a4s/service-addresses.json",
+    "/var/lib/a4s/age-key.txt",
+    "/var/lib/a4s/secrets",
+    "/etc/systemd/system/a4s-server.service",
+    "/etc/systemd/system/a4s-node.service"
+  ],
+  "controller_state": "/var/lib/a4s/controller.json",
+  "binaries": ["/usr/local/bin/a4s"],
+  "recipients": ["REPLACE-WITH-YOUR-OFFLINE-AGE-PUBLIC-KEY"],
+  "signing_key": "/etc/a4s/control-1",
+  "key_id": "control-1",
+  "directory": "/var/lib/a4s-recovery",
+  "keep": 12,
+  "send": [
+    {
+      "name": "elsewhere",
+      "host": "backup.example.com",
+      "port": 22,
+      "user": "a4s-recovery",
+      "identity": "/etc/a4s/recovery-ssh",
+      "known_hosts": "/etc/a4s/recovery-known-hosts"
+    }
+  ],
+  "status": "/var/lib/a4s-recovery/status.json"
+}
