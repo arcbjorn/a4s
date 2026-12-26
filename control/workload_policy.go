@@ -21,6 +21,9 @@ type WorkloadPolicy struct {
 
 // WorkloadGrant is what one workload of one goal may have.
 type WorkloadGrant struct {
+	// Goal and Workload are names. One can end in "*" and then stands for all that begin
+	// like it, which is for goals that come from Kubernetes with their namespace in front. A
+	// grant that names a workload in full comes before one that does not.
 	Goal     string `json:"goal"`
 	Workload string `json:"workload"`
 	// Root lets its containers run as user 0.
@@ -49,7 +52,7 @@ func (p *WorkloadPolicy) Validate() error {
 	}
 	seen := make(map[string]bool)
 	for _, grant := range p.Grants {
-		if !namePattern.MatchString(grant.Goal) || !namePattern.MatchString(grant.Workload) {
+		if !grantName(grant.Goal) || !grantName(grant.Workload) {
 			return fmt.Errorf("a grant must name a goal and a workload, not %q and %q", grant.Goal, grant.Workload)
 		}
 		key := grant.Goal + "/" + grant.Workload
@@ -77,8 +80,24 @@ func (p *WorkloadPolicy) grantFor(goal Goal) WorkloadGrant {
 				return grant
 			}
 		}
+		for _, grant := range p.Grants {
+			if grantCovers(grant.Goal, goal.ID) && grantCovers(grant.Workload, goal.Workload.Name) {
+				return grant
+			}
+		}
 	}
 	return WorkloadGrant{}
+}
+
+// grantName reports whether a grant can be for that: a name, or the beginning of names.
+func grantName(name string) bool {
+	begin, all := strings.CutSuffix(name, "*")
+	return name == "*" || namePattern.MatchString(name) || all && namePattern.MatchString(strings.TrimSuffix(begin, "-"))
+}
+
+func grantCovers(granted, name string) bool {
+	begin, all := strings.CutSuffix(granted, "*")
+	return granted == name || all && strings.HasPrefix(name, begin)
 }
 
 // Check refuses a goal whose containers ask for more than they were granted. It is asked
