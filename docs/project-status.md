@@ -1045,6 +1045,8 @@ login of the rest of a host, with a real Caddy and without containers.
 | Its image, of which the registry has only the index left | Started, because the layers had been imported on the node. The node still asked the registry before every new copy then, and does not any more |
 | The same application for its real visitors, behind the Caddy of Kubernetes with the original as standby | 40 addresses the same before and after. The gateway of a4s was stopped for a while, and 196 of 196 requests were answered |
 | A goal whose image names a registry that does not exist, and which is on the node | Running after 7 seconds |
+| A second name for that application | Served 1 second after the goal was submitted, without a restart. 40 addresses the same as before under both names |
+| The request log in a file, read by a collector | In the log store of another machine within seconds, with the name that was asked for. Nothing lost or doubled over a rotation and a restart of the collector |
 
 ### A password in front of a public page
 
