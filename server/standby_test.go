@@ -301,8 +301,12 @@ func TestStandbyPromotesWhenCaughtUp(t *testing.T) {
 	}
 	defer promoted.Close()
 
-	if got, want := promoted.Status().Events, primary.Status().Events; got != want {
-		t.Fatalf("promoted server holds %d events, primary held %d", got, want)
+	// All of the primary's, and the one that says that control was taken over.
+	if got, want := promoted.Status().Events, primary.Status().Events+1; got != want {
+		t.Fatalf("promoted server holds %d events, want %d", got, want)
+	}
+	if control.EpochNumber(promoted.Epoch()) != control.EpochNumber(primary.Epoch())+1 {
+		t.Fatalf("promoted into epoch %q after %q", promoted.Epoch(), primary.Epoch())
 	}
 	// The approval the primary recorded must still authorize after promotion.
 	if len(promoted.Approvals()) != len(primary.Approvals()) {
