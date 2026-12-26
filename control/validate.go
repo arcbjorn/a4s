@@ -110,6 +110,9 @@ func (s *Scenario) NormalizeAndValidate() error {
 	if err := validateNetworkPolicy(&s.Goal); err != nil {
 		return err
 	}
+	if err := s.Goal.Kubernetes.validate(); err != nil {
+		return err
+	}
 	if s.Goal.Route != nil {
 		if w.Grouped() && w.Port == 0 {
 			return fmt.Errorf("a route leads to the first port of the first container, which has none")
