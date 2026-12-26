@@ -100,6 +100,8 @@ type app struct {
 	// cluster and stopped are for an app that stays in Kubernetes: scaled to nothing, it has
 	// no goal until somebody scales it up again.
 	cluster, stopped bool
+	// waiting says that something it needs is not there yet.
+	waiting bool
 	// inline are values that must not be in a goal, see AppGoal.
 	inline map[string]string
 	// leftovers refuses what nobody has read, once everybody has.
