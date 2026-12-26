@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -38,6 +39,8 @@ type containerdBackend struct {
 	snapshotter string
 	logDir      string
 	logins      *RegistryLogins
+	// commands counts what was run in containers, for names that are used once.
+	commands atomic.Uint64
 }
 
 // Labels on every container a4s builds. The spec label is what tells a
@@ -408,7 +411,11 @@ func bindMounts(spec ContainerSpec) []specs.Mount {
 		bind(mount.Source, mount.Destination, "ro", "noexec")
 	}
 	for _, mount := range spec.FileMounts {
-		bind(mount.Source, mount.Destination, "ro", "noexec")
+		if mount.Executable {
+			bind(mount.Source, mount.Destination, "ro")
+		} else {
+			bind(mount.Source, mount.Destination, "ro", "noexec")
+		}
 	}
 	for _, mount := range spec.HostMounts {
 		access := "rw"
@@ -470,6 +477,53 @@ func (b *containerdBackend) Start(ctx context.Context, id, logName string) (Back
 		return BackendTask{}, err
 	}
 	return BackendTask{PID: task.Pid()}, nil
+}
+
+// Command runs a command in a container that runs, as the process of the container was
+// started: with its user, its capabilities, its limits and its secrets.
+func (b *containerdBackend) Command(ctx context.Context, id string, command []string) (uint32, error) {
+	container, err := b.client.LoadContainer(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	spec, err := container.Spec(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if spec.Process == nil {
+		return 0, fmt.Errorf("container %q says nothing about its process", id)
+	}
+	process := *spec.Process
+	process.Terminal, process.ConsoleSize = false, nil
+	if args := process.Args; len(args) > 2 && args[0] == starterPath && args[1] == StartWithSecrets {
+		command = slices.Concat(args[:3], command)
+	}
+	process.Args = command
+	task, err := container.Task(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	// Its end has to be cleared away even if whoever asked has stopped waiting.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	run, err := task.Exec(ctx, fmt.Sprintf("probe-%d", b.commands.Add(1)), &process, cio.NullIO)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _, _ = run.Delete(cleanup, containerd.WithProcessKill) }()
+	ended, err := run.Wait(cleanup)
+	if err != nil {
+		return 0, err
+	}
+	if err := run.Start(ctx); err != nil {
+		return 0, err
+	}
+	select {
+	case status := <-ended:
+		return status.ExitCode(), status.Error()
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	}
 }
 
 func (b *containerdBackend) Stop(ctx context.Context, id string, deadline time.Duration) (BackendStop, error) {
