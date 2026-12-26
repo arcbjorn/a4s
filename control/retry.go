@@ -1,6 +1,7 @@
 package control
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -34,6 +35,8 @@ type retryKey struct {
 type retryState struct {
 	Backoff
 	reason string
+	// carried counts the failures of attempts that reached the node.
+	carried int
 }
 
 func keyFor(goalID string, action Action) retryKey {
@@ -52,8 +55,9 @@ func (r *Retries) failed(goalID string, action Action, at time.Time, reason erro
 	}
 	for key, state := range r.failing {
 		// Nobody has tried this for a long time, so it is not failing any more
-		// as far as anyone knows.
-		if at.Sub(state.Until) > MaxBackoff {
+		// as far as anyone knows. A restart that was given up is not tried any more, and
+		// that must not be forgotten for it.
+		if at.Sub(state.Until) > MaxBackoff && key.kind != ActionRestartAllocation {
 			delete(r.failing, key)
 		}
 	}
@@ -64,6 +68,10 @@ func (r *Retries) failed(goalID string, action Action, at time.Time, reason erro
 		r.failing[key] = state
 	}
 	state.Failures++
+	var unsent *NotSent
+	if !errors.As(reason, &unsent) {
+		state.carried++
+	}
 	state.LastFailure, state.Until = at, at.Add(backoffFor(state.Failures))
 	state.reason = reason.Error()
 }
@@ -100,7 +108,8 @@ func (r *Retries) Forget(goalID string) {
 	}
 }
 
-// failures returns how often an action has failed in a row, and why the last time.
+// failures returns how often a node has failed to carry an action out since it last did,
+// and why the last time. What was never sent to it does not count.
 func (r *Retries) failures(goalID string, action Action) (int, string) {
 	if r == nil {
 		return 0, ""
@@ -111,7 +120,7 @@ func (r *Retries) failures(goalID string, action Action) (int, string) {
 	if state == nil {
 		return 0, ""
 	}
-	return state.Failures, state.reason
+	return state.carried, state.reason
 }
 
 // held reports the first of these actions that is not due to be tried again.
