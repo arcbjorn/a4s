@@ -235,8 +235,10 @@ sudo ./scripts/remove-beside.sh --yes      # takes all of it away, with its data
 - a4s itself may use `MEMORY_MAX`, 400 MB by default, and is the first to be stopped when
   the host runs out. Workloads have the limits of their goals.
 - It opens nothing in the firewall. The bridge plugin adds one outbound NAT rule per
-  container, and removal takes them away. Where the host forwards nothing by default, a
-  container can be reached by the node and the gateway, and has no way out.
+  container, and removal takes them away. Where the host forwards nothing by default, as
+  with ufw, a container can be reached by the node and the gateway. It has no way out, and
+  where bridged traffic goes through iptables, as next to K3s, none to its neighbours either.
+  Asking for names needs a rule too, see [start the node](#start-the-node).
 - Ports 80 and 443 have to be free on the host. A K3s load balancer takes its own IPv4
   address before the host sees it, so a gateway of a4s can have IPv6 on the same machine.
 
@@ -521,8 +523,11 @@ approve. Any tool that comes as an image will do; this uses [restic](https://res
 - **Copy a database with its own tool first.** Files that are being written make a backup
   that may not open. So this is two jobs. The first one, at 01:30, has the image of the app
   or of the database, reads the app's volume and writes a finished copy into a volume of its
-  own, `shop-copies`. The second one sends that away. For a server such as PostgreSQL the
-  first job calls it over the network and needs no volume of the app.
+  own, `shop-copies`. The second one sends that away.
+- **PostgreSQL** and other servers are asked for a dump. The simplest way is their socket: give
+  the server a second volume for it, mounted at `/run/postgresql`, and let the job share that
+  one instead of the data. This needs no password, no name and no network, because the job
+  runs on the same node. The official image works with `"user": "999:999"`.
 - **SQLite** can be read like that with its backup API and `mode=ro`, as long as the app runs.
   In WAL mode it needs the two files next to the database, which a last clean exit removes. A
   read-only mount cannot make them again, so the copy of an app that is stopped fails.
