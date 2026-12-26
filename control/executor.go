@@ -46,6 +46,8 @@ type MemoryExecutor struct {
 	// JobExit decides how a simulated copy of a job ends: whether it has, and with
 	// which exit code. Without one every job succeeds as soon as it is looked at.
 	JobExit func(Allocation) (finished bool, code int)
+	// InitExit decides the same for an attempt at an init step.
+	InitExit func(Allocation, InitAttempt) (state InitPhase, code int)
 }
 
 func NewMemoryExecutor(world World) *MemoryExecutor {
@@ -87,6 +89,18 @@ func (e *MemoryExecutor) ObserveReadiness(target ProbeTarget) (bool, map[string]
 	// would hide every failure that begins with a node going away.
 	node, known := e.world.Nodes[allocation.Node]
 	reachable := known && node.Healthy
+	if target.Kind == ProbeInit {
+		if !reachable || target.Init == nil {
+			return false, nil, fmt.Errorf("node %q does not say how the step is doing", allocation.Node)
+		}
+		state, code := InitSucceeded, 0
+		if e.InitExit != nil {
+			state, code = e.InitExit(*allocation, *target.Init)
+		}
+		observed := map[string]string{"observer": "memory-executor", "state": string(state), "exit_code": fmt.Sprint(code)}
+		ObserveInit(observed, *target.Init)
+		return state != InitRunning, observed, nil
+	}
 	if target.Kind == ProbeJob {
 		if !reachable {
 			return false, nil, fmt.Errorf("node %q is not answering", allocation.Node)
@@ -129,6 +143,17 @@ func (e *MemoryExecutor) Project(evidence Evidence) error {
 
 func (e *MemoryExecutor) Execute(action Action) (Evidence, error) {
 	switch action.Kind {
+	case ActionBeginInit:
+		return LocalEvidence(action)
+
+	case ActionStartInit:
+		if _, ok := e.world.Allocations[action.Target]; !ok || action.Init == nil {
+			return Evidence{}, fmt.Errorf("allocation %q does not exist, or no step was named", action.Target)
+		}
+		observed := map[string]string{}
+		ObserveInit(observed, *action.Init)
+		return Evidence{Kind: EvidenceInitStarted, Target: action.Target, Observed: observed}, nil
+
 	case ActionPullImage:
 		if _, ok := e.world.Nodes[action.Node]; !ok {
 			return Evidence{}, fmt.Errorf("node %q does not exist", action.Node)
@@ -493,7 +518,7 @@ func simulateAction(world *World, action Action) error {
 			ID: action.Target, Workload: action.Workload, Replica: action.Replica,
 			Node: action.Node, Image: action.Image, Resources: action.Resources,
 			Port: action.Port, Phase: AllocationCreated, Budget: action.Budget,
-			CreatedAt: world.Now(),
+			CreatedAt: world.Now(), UID: action.UID, Digest: action.Digest,
 		}
 		if action.Launch != nil {
 			world.Allocations[action.Target].Launch = action.Launch.Fingerprint()
@@ -754,6 +779,19 @@ func simulateAction(world *World, action Action) error {
 
 	case ActionRemoveRoute:
 		removeRoute(world, action.Target, action.Node)
+
+	case ActionBeginInit, ActionStartInit:
+		// How a step ends is not assumed. Whatever comes after it needs a plan of its
+		// own, made from what was measured.
+		if action.Kind == ActionStartInit {
+			return nil
+		}
+		evidence, err := LocalEvidence(action)
+		if err != nil {
+			return err
+		}
+		evidence.ObservedAt = world.Now()
+		return projectInit(world, evidence)
 
 	case ActionAbandonAllocation:
 		return abandonAllocation(world, action.Node, action.Target, world.Now())
