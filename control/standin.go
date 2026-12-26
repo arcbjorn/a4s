@@ -267,10 +267,14 @@ func outgoing(goal Goal, world World) *Allocation {
 // approved it. A copy of a job is there to end, and the next one finds its volumes.
 //
 // The server's workload policy can say the same for good about one workload, whose copies
-// are then replaced like any other. The end of the workload is not covered by that.
+// are then replaced like any other. The end of the workload is not covered by that, and has
+// a grant of its own.
 func checkMayDelete(goal Goal, world World, allocation *Allocation) error {
-	if world.limits != nil && !goal.leaving() && world.limits.Workloads.grantFor(goal).ReplaceStateful {
-		return nil
+	if world.limits != nil {
+		grant := world.limits.Workloads.grantFor(goal)
+		if goal.leaving() && grant.EndStateful || !goal.leaving() && grant.ReplaceStateful {
+			return nil
+		}
 	}
 	if allocation.Stateful && allocation.Slot.IsZero() && !hasApproval(world, goal, "destroy-stateful") {
 		return fmt.Errorf("deleting stateful allocation %q requires destroy-stateful approval", allocation.ID)
