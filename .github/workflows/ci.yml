@@ -89,6 +89,8 @@ jobs:
         run: |
           go build -o /tmp/a4s ./cmd/a4s
           for scenario in examples/*.json; do
+            # A file of the server and no goal.
+            [ "$scenario" = examples/workload-policy.json ] && continue
             /tmp/a4s validate --file "$scenario"
             /tmp/a4s simulate --file "$scenario"
           done
