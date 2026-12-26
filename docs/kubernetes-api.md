@@ -110,6 +110,16 @@ different, because nobody reads what comes out:
 An object of a kind that is not carried out is kept and does nothing. A workload that asks for something from
 this list says so in its events.
 
+## If its store is lost
+
+The objects are in `/var/lib/a4s-kube/objects.db`, a SQLite file. `sqlite3 objects.db ".backup copy.db"` copies it while it is
+used. Its keys are in `/etc/a4s-kube`; without `encryption.yaml` the Secrets in a copy cannot be read. Put both into
+the archive of [`a4s recovery`](recovery.md), or keep the manifests in git, where they belong anyway.
+
+An empty store does not end the apps. `a4s-kube` knows its store again, and with another one it takes no goal
+away: it says so in its log, and apps that are applied again are taken over as they run. When everything is back,
+start it once with `--new-store`, and it ends what is not there any more.
+
 ## How it is confined
 
 - All four programs run as the user `a4s-kube`, without capabilities, and cannot write outside of
