@@ -286,9 +286,11 @@ See [production wiring](architecture-verification.md#5-separate-available-action
   and the nodes that hold remote copies. A zone holds the services of every goal and is
   sent to each node that serves names, again after every new session. The node
   keeps it across a restart.
-- A node-local DNS resolver serving only that zone. It never forwards, so a
-  name it does not know fails rather than escaping to public DNS. Oversized
-  answers set the truncation flag and count only complete A records.
+- A node-local DNS resolver that serves that zone to the containers of the node. A name in
+  the zone that it does not know fails rather than escaping to public DNS. Oversized
+  answers set the truncation flag and count only complete A records. All other names it
+  passes on to the name servers of the host, over UDP and TCP, and for nobody but its
+  containers.
 - Connections to a service on another node. The caller's node carries them over mutual
   TLS with the enrollment keys, and the node with the copy judges the calling workload
   by its own network policy.
