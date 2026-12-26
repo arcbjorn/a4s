@@ -1,6 +1,6 @@
 # ADR 0007: Convert between goals and Kubernetes objects
 
-- Status: Accepted
+- Status: Accepted, extended by [ADR 0008](0008-original-kubernetes-api-in-front.md)
 - Date: 2026-12-26
 - Supersedes: [ADR 0003](0003-no-kubernetes-api-compatibility.md)
 
