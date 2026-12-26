@@ -68,6 +68,7 @@ func (c *cli) runNode(args []string) error {
 	trustedProxies := flags.String("gateway-trusted-proxies", "", "address ranges of a proxy in front of the gateway, separated by commas, whose word is taken for a visitor's address")
 	clientHeader := flags.String("gateway-client-header", "X-Forwarded-For", "header in which that proxy names the visitor, such as CF-Connecting-IP")
 	accessLog := flags.Bool("gateway-access-log", true, "have the gateway log every request, where it logs everything else")
+	accessLogFile := flags.String("gateway-access-log-file", "", "file for that log, which the gateway writes and rotates (empty keeps it with everything else)")
 	acmeEmail := flags.String("acme-email", "", "contact address for certificate issuance")
 	tlsInternal := flags.Bool("tls-internal", false, "issue internal certificates instead of using ACME")
 	serverAddress := flags.String("server", "", "server address to connect to (empty reads stdin)")
@@ -255,7 +256,7 @@ func (c *cli) runNode(args []string) error {
 		}
 		gateway, err := a4snode.NewCaddyGateway(a4snode.CaddyConfig{
 			AdminAddress: *gatewayAdmin, ConfigPath: *gatewayConfig, UpstreamDir: *gatewayUpstreams,
-			ACMEEmail: *acmeEmail, TLSInternal: *tlsInternal, TrustedProxies: proxies, ClientHeader: *clientHeader, AccessLog: *accessLog,
+			ACMEEmail: *acmeEmail, TLSInternal: *tlsInternal, TrustedProxies: proxies, ClientHeader: *clientHeader, AccessLog: *accessLog, AccessLogFile: *accessLogFile,
 			NodeID: *nodeID, SocketDir: gatewaySockets, Secrets: broker,
 		})
 		if err != nil {
