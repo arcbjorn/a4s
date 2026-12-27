@@ -1,113 +1,91 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="830" height="616" viewBox="0 0 830 616"
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="588" viewBox="0 0 840 588"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">Reconciliation from goal to evidence</title>
-  <desc id="description">An agent proposes a plan at revision R. The kernel authenticates and simulates it. A denial is recorded. Approved actions are dispatched and completed, then fresh evidence determines whether to continue, block or finish.</desc>
+  <title id="title">The homepage with and without route approval</title>
+  <desc id="description">In the web-service simulation, one replica is ready at revision 5. With public-route approval the node publishes the zone and route. A probe confirms reachability at revision 8. Without approval the route is denied and the goal stays blocked at revision 5.</desc>
   <style>
-    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
-    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
-    .s-blue { stroke: #1554ac; }
-    .ink { fill: #102747; }
+    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #ffffff; stroke: #ccd7e4; }
+    .ink { fill: #12283f; }
+    .blue { fill: #124fb5; }
+    .s-coast { stroke: #acbfd6; }
+    .reverse { fill: #ffffff; }
     .muted { fill: #405875; }
-    .night { fill: #142e52; stroke: #142e52; }
+    .night { fill: #102b48; stroke: #102b48; }
     .s-glow { stroke: #6aefd4; }
     .white { fill: #ffffff; }
     .light { fill: #deebff; }
-    .card { fill: #ffffff; stroke: #b9cbdf; }
-    .mintBox { fill: #e5f7f2; stroke: #80cbbd; }
-    .s-teal { stroke: #006c62; }
-    .s-flow { stroke: #1b62c7; }
-    .flow { fill: #1b62c7; }
-    .s-back { stroke: #087f71; }
-    .back { fill: #087f71; }
-    .blue { fill: #1554ac; }
-    .teal { fill: #006c62; }
+    .s-back { stroke: #007664; }
     .s-stop { stroke: #b8541b; }
+    .back { fill: #007664; }
+    .sea { fill: #e1f7f1; }
+    .s-teal { stroke: #006957; }
+    .teal { fill: #006957; }
     .stop { fill: #b8541b; }
+    .sand { fill: #fff1e0; }
+    .s-warn { stroke: #9d400e; }
     .warn { fill: #9d400e; }
-    .warnBox { fill: #fff3e8; stroke: #e8b186; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #0e1828; stroke: #33475e; }
-      .blueBox { fill: #152c4d; stroke: #38649b; }
-      .s-blue { stroke: #8dbfff; }
+      .paper { fill: #101925; stroke: #384856; }
       .ink { fill: #f2f6ff; }
-      .muted { fill: #c2d0e3; }
-      .night { fill: #213f68; stroke: #577cab; }
-      .card { fill: #18263a; stroke: #445971; }
-      .mintBox { fill: #0e3234; stroke: #24766d; }
-      .s-teal { stroke: #5ce0c7; }
-      .s-flow { stroke: #78adff; }
-      .flow { fill: #78adff; }
-      .s-back { stroke: #4ed4bc; }
-      .back { fill: #4ed4bc; }
       .blue { fill: #8dbfff; }
-      .teal { fill: #5ce0c7; }
+      .s-coast { stroke: #46617f; }
+      .reverse { fill: #101925; }
+      .muted { fill: #c7d7e9; }
+      .night { fill: #142f4d; stroke: #456788; }
+      .s-back { stroke: #4ed4bc; }
       .s-stop { stroke: #ffad7d; }
+      .back { fill: #4ed4bc; }
+      .sea { fill: #0d3634; }
+      .s-teal { stroke: #5ce0c7; }
+      .teal { fill: #5ce0c7; }
       .stop { fill: #ffad7d; }
+      .sand { fill: #39291c; }
+      .s-warn { stroke: #ffb47c; }
       .warn { fill: #ffb47c; }
-      .warnBox { fill: #39291f; stroke: #a15c34; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="828" height="614" rx="13"/>
-  <g aria-label="Accept the goal">
-    <rect class="blueBox" x="20" y="20" width="460" height="72" rx="8"/>
-    <path class="s-blue" transform="translate(40 44)" d="M20 12a8 8 0 1 1-8-8 M16 12a4 4 0 1 1-4-4 M12 12l8-8 M16 8V5l4-4v3h3l-4 4z" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="83" y="49" font-size="18" font-weight="700">Accept the goal</text>
-    <text class="muted" x="83" y="74" font-size="15">An agent proposes from a snapshot at revision R.</text>
+  <rect class="paper" x="1" y="1" width="838" height="586" rx="13"/>
+  <text class="ink" x="28" y="44" font-size="23" font-weight="700">A ready replica can still be unreachable</text>
+  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">web-service.json</text>
+  <path class="s-coast" d="M26 65h788" fill="none" stroke-width="1"/>
+  <g aria-label="Common steps">
+    <path class="s-coast" d="M49 103V217" fill="none" stroke-width="2"/>
+    <circle class="blue" cx="49" cy="103" r="15"/>
+    <text class="reverse" x="49" y="108" font-size="15" font-weight="700" text-anchor="middle">1</text>
+    <text class="ink" x="79" y="109" font-size="17" font-weight="700">Accept the goal</text>
+    <text class="muted" x="264" y="108" font-size="16">One homepage replica with a public HTTPS route.</text>
+    <circle class="blue" cx="49" cy="154" r="15"/>
+    <text class="reverse" x="49" y="159" font-size="15" font-weight="700" text-anchor="middle">2</text>
+    <text class="ink" x="79" y="160" font-size="17" font-weight="700">Check the plan</text>
+    <text class="muted" x="264" y="159" font-size="16">Authenticate the agent and simulate its plan at revision 0.</text>
+    <circle class="blue" cx="49" cy="205" r="15"/>
+    <text class="reverse" x="49" y="210" font-size="15" font-weight="700" text-anchor="middle">3</text>
+    <text class="ink" x="79" y="211" font-size="17" font-weight="700">Start the app</text>
+    <text class="muted" x="264" y="210" font-size="16">Record each action, its result and the readiness check.</text>
+    <rect class="night" x="29" y="239" width="782" height="58" rx="9"/>
+    <path class="s-glow" transform="translate(43 256)" d="M2 12h5l3-9 4 18 3-9h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="white" x="84" y="274" font-size="17" font-weight="700">Revision 5</text>
+    <text class="light" x="204" y="274" font-size="17">Replica ready. May the node publish a public route?</text>
   </g>
-  <g aria-label="Kernel authorization">
-    <rect class="night" x="20" y="120" width="460" height="72" rx="8"/>
-    <path class="s-glow" transform="translate(40 144)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="83" y="149" font-size="18" font-weight="700">Kernel authorization</text>
-    <text class="light" x="83" y="174" font-size="15">Authenticate the actor and simulate each step.</text>
-  </g>
-  <g aria-label="Persist action.dispatched">
-    <rect class="card" x="20" y="224" width="460" height="72" rx="8"/>
-    <path class="s-blue" transform="translate(40 248)" d="M3 9V3h6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="83" y="253" font-size="18" font-weight="700">Persist action.dispatched</text>
-    <text class="muted" x="83" y="278" font-size="15">Execute the action and project its evidence.</text>
-  </g>
-  <g aria-label="Record completion">
-    <rect class="card" x="20" y="324" width="460" height="72" rx="8"/>
-    <path class="s-blue" transform="translate(40 348)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="83" y="353" font-size="18" font-weight="700">Record completion</text>
-    <text class="muted" x="83" y="378" font-size="15">Persist action.completed in the event log.</text>
-  </g>
-  <g aria-label="Verify the projected world">
-    <rect class="blueBox" x="20" y="424" width="460" height="72" rx="8"/>
-    <path class="s-blue" transform="translate(40 448)" d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M16 16l6 6 M5 10h3l2-4 2 8 1-4h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="83" y="453" font-size="18" font-weight="700">Verify the projected world</text>
-    <text class="muted" x="83" y="478" font-size="15">Check evidence from independent probes.</text>
-  </g>
-  <g aria-label="Continue or finish">
-    <rect class="mintBox" x="20" y="524" width="460" height="72" rx="8"/>
-    <path class="s-teal" transform="translate(40 548)" d="M3 10a9 9 0 0 1 16-4l2 3 M21 3v6h-6 M21 14a9 9 0 0 1-16 4l-2-3 M3 21v-6h6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="83" y="553" font-size="18" font-weight="700">Continue or finish</text>
-    <text class="muted" x="83" y="578" font-size="15">Next revision, next agent or goal.achieved.</text>
-  </g>
-  <path class="s-flow" d="M52 93L52 110" fill="none" stroke-width="2"/>
-  <path class="flow" d="M52 116l5 -8l-10 0Z"/>
-  <path class="s-flow" d="M52 193L52 214" fill="none" stroke-width="2"/>
-  <path class="flow" d="M52 220l5 -8l-10 0Z"/>
-  <path class="s-flow" d="M52 297L52 314" fill="none" stroke-width="2"/>
-  <path class="flow" d="M52 320l5 -8l-10 0Z"/>
-  <path class="s-flow" d="M52 397L52 414" fill="none" stroke-width="2"/>
-  <path class="flow" d="M52 420l5 -8l-10 0Z"/>
-  <path class="s-back" d="M52 497L52 514" fill="none" stroke-width="2"/>
-  <path class="back" d="M52 520l5 -8l-10 0Z"/>
-  <text class="blue" x="83" y="213" font-size="15" font-weight="700">Approved</text>
-  <text class="teal" x="83" y="515" font-size="15" font-weight="700">Verified</text>
-  <path class="s-stop" d="M481 156L537 156" fill="none" stroke-width="2"/>
-  <path class="stop" d="M543 156l-8 -5l0 10Z"/>
-  <text class="warn" x="512" y="144" font-size="14" font-weight="700" text-anchor="middle">Denied</text>
-  <rect class="warnBox" x="547" y="106" width="262" height="100" rx="8"/>
-  <text class="warn" x="565" y="136" font-size="17" font-weight="700">Record the denial</text>
-  <text class="ink" x="565" y="161" font-size="15">Try the next agent or block</text>
-  <text class="ink" x="565" y="182" font-size="15">the goal.</text>
-  <path class="s-stop" d="M481 460L537 460" fill="none" stroke-width="2"/>
-  <path class="stop" d="M543 460l-8 -5l0 10Z"/>
-  <text class="warn" x="512" y="448" font-size="14" font-weight="700" text-anchor="middle">Failed</text>
-  <rect class="warnBox" x="547" y="410" width="262" height="100" rx="8"/>
-  <text class="warn" x="565" y="440" font-size="17" font-weight="700">goal.blocked</text>
-  <text class="ink" x="565" y="465" font-size="15">The evidence does not meet</text>
-  <text class="ink" x="565" y="486" font-size="15">the declared checks.</text>
+  <path class="s-back" d="M420 297V313H219V321" fill="none" stroke-width="2"/>
+  <path class="s-stop" d="M420 313H620V321" fill="none" stroke-width="2"/>
+  <path class="s-back" d="M219 318L219 331" fill="none" stroke-width="2"/>
+  <path class="back" d="M219 337l5 -8l-10 0Z"/>
+  <rect class="sea" x="29" y="340" width="381" height="172" rx="11"/>
+  <path class="s-teal" transform="translate(46 360)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="teal" x="82" y="378" font-size="19" font-weight="700">Approval granted</text>
+  <text class="ink" x="51" y="411" font-size="16">The node publishes the zone and route.</text>
+  <text class="ink" x="51" y="434" font-size="16">A probe confirms the site responds.</text>
+  <text class="teal code" x="51" y="483" font-size="17" font-weight="700">goal.achieved</text>
+  <text class="teal" x="387" y="483" font-size="15" font-weight="700" text-anchor="end">Revision 8</text>
+  <path class="s-stop" d="M620 318L620 331" fill="none" stroke-width="2"/>
+  <path class="stop" d="M620 337l5 -8l-10 0Z"/>
+  <rect class="sand" x="430" y="340" width="381" height="172" rx="11"/>
+  <path class="s-warn" transform="translate(447 360)" d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M9 9l6 6 M9 15l6-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="warn" x="483" y="378" font-size="19" font-weight="700">Approval missing</text>
+  <text class="ink" x="452" y="411" font-size="16">The kernel denies the proposal.</text>
+  <text class="ink" x="452" y="434" font-size="16">The running app has no public route.</text>
+  <text class="warn code" x="452" y="483" font-size="17" font-weight="700">goal.blocked</text>
+  <text class="warn" x="788" y="483" font-size="15" font-weight="700" text-anchor="end">Revision 5</text>
+  <text class="ink" x="420" y="550" font-size="17" font-weight="700" text-anchor="middle">In both runs the app is ready. Only the approved route serves visitors.</text>
 </svg>
