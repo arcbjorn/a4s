@@ -70,6 +70,14 @@ func CheckOwnership(goal Goal, others []Goal) error {
 				return ownedError("service", service.Name, other.ID)
 			}
 		}
+		// A name that several share is nobody's own at the same time.
+		for _, pair := range [][2]WorkloadSpec{{goal.Workload, other.Workload}, {other.Workload, goal.Workload}} {
+			for _, name := range pair[0].Names {
+				if slices.ContainsFunc(pair[1].Services, func(own ServiceAlias) bool { return own.Name == name || own.names(pair[1].Name, name) }) {
+					return ownedError("service", name, other.ID)
+				}
+			}
+		}
 		if goal.Route != nil && other.Route != nil {
 			if err := checkSharedHost(*goal.Route, *other.Route, other.ID); err != nil {
 				return err
