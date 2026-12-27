@@ -33,7 +33,7 @@ func run() error {
 	rules, _ := compiled.For("api")
 	script, err := node.RenderRules(rules, node.RulePeers{Host: "10.42.0.1", Resolvers: []string{"10.42.0.1", "9.9.9.9"},
 		Addresses: map[string][]string{"web": {"10.42.0.9", "10.42.0.7"}, "db": {"10.42.0.4"}},
-		Services:  map[string]netip.AddrPort{"db": netip.MustParseAddrPort("10.43.0.1:5432")},
+		Services:  map[string][]netip.AddrPort{"db": {netip.MustParseAddrPort("10.43.0.1:5432"), netip.MustParseAddrPort("10.43.0.2:5432")}},
 		Models:    netip.MustParseAddrPort("10.42.0.1:7470"), Own: []netip.Addr{netip.MustParseAddr("203.0.113.7")}})
 	if err != nil {
 		return err
