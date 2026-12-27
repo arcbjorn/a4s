@@ -31,8 +31,9 @@ curl: (6) Could not resolve host: example.com
 [A local model and an agent](docs/local-ai.md) has all of it, in ten minutes on a machine without a GPU. CI runs that page
 on a new machine, for every change.
 
-> **Alpha.** The API is `v1alpha1` and can change. Budgets in tokens and GPUs are [not there yet](#what-is-next).
-> Read [what works and what does not](docs/project-status.md) before you give it anything that matters.
+> **Alpha.** The API is `v1alpha1` and can change. Budgets in tokens are [not there yet](#what-is-next), and GPUs were
+> tried [without a real one](docs/gpus.md). Read [what works and what does not](docs/project-status.md) before you
+> give it anything that matters.
 
 ## What an agent gets here
 
@@ -53,7 +54,8 @@ on a new machine, for every change.
   and a volume for its models.
 - **Closed once it has its files.** Let it fetch a model, then take the internet away. It goes on running.
 - **No provider needed**, for your agents or for a4s. It starts, repairs and updates without asking a model.
-- **On the processor for now.** Containers do not get a GPU yet.
+- **On the processor or on a GPU.** A goal says how many and how much memory, for itself or
+  [shared with other models](docs/gpus.md#several-models-on-one-card). The kernel decides who gets which.
 
 ## The rest of the stack
 
@@ -139,8 +141,8 @@ What agents need and a4s does not do yet, in this order. The [roadmap](docs/road
 1. **Budgets that hold.** A gateway for models on each node, which counts tokens itself, stops an agent at its ceiling, and
    holds the key so that the agent never sees it. The [rules for this](docs/agent-workloads.md) are written and
    tested as a library, and no server turns them on yet.
-2. **GPUs** for local models.
-3. **A tighter sandbox** for agents that run code they wrote themselves.
+2. **A tighter sandbox** for agents that run code they wrote themselves.
+3. **Model files by digest**, which a node fetches like an image, so that a model server never needs the internet.
 
 ## Compared with other ways
 
@@ -159,7 +161,7 @@ machines.
 
 | | |
 | --- | --- |
-| AI | [A local model and an agent](docs/local-ai.md), [running agents](docs/agents.md) |
+| AI | [A local model and an agent](docs/local-ai.md), [running agents](docs/agents.md), [GPUs](docs/gpus.md) |
 | Use it | [Getting started](docs/getting-started.md), [installing](docs/install.md), [running apps](docs/apps.md), [every field of a goal](docs/goal-reference.md) |
 | Keep it running | [Operations](docs/operations.md), [upgrading](docs/upgrading.md), [recovery](docs/recovery.md) |
 | Kubernetes | [`kubectl` and Helm](docs/kubernetes-api.md), [converting manifests](docs/kubernetes.md) |
