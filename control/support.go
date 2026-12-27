@@ -31,7 +31,7 @@ var unsupported = []struct {
 		"an agent workload is written in the short form"},
 	{"init.run", func(w WorkloadSpec) bool {
 		for _, step := range w.Init {
-			if step.perChange() && w.Replicas > 1 {
+			if step.perChange() && (w.Replicas > 1 || w.Placement != nil && w.Placement.EveryNode) {
 				return true
 			}
 		}
