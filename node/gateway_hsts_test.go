@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -99,7 +100,9 @@ func TestCaddySendsHSTS(t *testing.T) {
 		client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
 			DisableKeepAlives: true,
 			TLSClientConfig:   &tls.Config{ServerName: test.host, InsecureSkipVerify: true},
-			Dial:              func(network, _ string) (net.Conn, error) { return net.Dial(network, "127.0.0.1:443") },
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:443")
+			},
 		}}
 		response, err := client.Get("https://" + test.host + test.path)
 		if err != nil {
