@@ -40,6 +40,52 @@ type Sealer struct {
 type sealed struct {
 	Digest  string `json:"digest"`
 	Version string `json:"version"`
+	// Until is when something that ends has to be made again.
+	Until time.Time `json:"until,omitzero"`
+}
+
+// Lasting is Version for something that is made and ends some day, such as a token. Making it again
+// for no reason would replace the copies that use it, so it is kept until then, and for as long as it
+// is about the same identity.
+func (s *Sealer) Lasting(name, identity string, now time.Time, store func([]byte) (string, error),
+	make func() (map[string]string, time.Time, error)) (string, error) {
+
+	sum := sha256.Sum256([]byte(strings.Join(s.Recipients, ",") + "\n" + identity))
+	digest := hex.EncodeToString(sum[:])
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return "", err
+	}
+	if known := s.known[name]; known.Digest == digest && now.Before(known.Until) {
+		return known.Version, nil
+	}
+	values, until, err := make()
+	if err != nil {
+		return "", err
+	}
+	document, err := json.Marshal(values)
+	if err != nil {
+		return "", err
+	}
+	return s.keep(name, sealed{Digest: digest, Until: until}, document, store)
+}
+
+// keep encrypts a document, stores it with a4s, and remembers its version.
+func (s *Sealer) keep(name string, made sealed, document []byte, store func([]byte) (string, error)) (string, error) {
+	file, err := s.encrypt(document)
+	if err != nil {
+		return "", err
+	}
+	if made.Version, err = store(file); err != nil {
+		return "", err
+	}
+	s.known[name] = made
+	raw, err := json.MarshalIndent(s.known, "", " ")
+	if err != nil {
+		return "", err
+	}
+	return made.Version, fsutil.WriteFileAtomic(s.Path, raw, 0o600)
 }
 
 // Version returns the version of a secret with these values, and stores it with a4s first if
@@ -65,20 +111,7 @@ func (s *Sealer) Version(name string, values map[string]string, store func([]byt
 	if known := s.known[name]; known.Digest == digest {
 		return known.Version, nil
 	}
-	file, err := s.encrypt(document)
-	if err != nil {
-		return "", err
-	}
-	version, err := store(file)
-	if err != nil {
-		return "", err
-	}
-	s.known[name] = sealed{Digest: digest, Version: version}
-	raw, err := json.MarshalIndent(s.known, "", " ")
-	if err != nil {
-		return "", err
-	}
-	return version, fsutil.WriteFileAtomic(s.Path, raw, 0o600)
+	return s.keep(name, sealed{Digest: digest}, document, store)
 }
 
 func (s *Sealer) load() error {
