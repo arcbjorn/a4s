@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"filippo.io/age"
@@ -159,13 +160,23 @@ func (d Destination) Checked() (Destination, error) {
 	return d, nil
 }
 
+// parseRecipient takes both kinds of age keys. The longer ones also hold against somebody who
+// keeps an archive until there are quantum computers.
+func parseRecipient(line string) (age.Recipient, error) {
+	if strings.HasPrefix(line, "age1pq1") {
+		return age.ParseHybridRecipient(line)
+	}
+	//lint:ignore SA1019 the usual kind, which every version of age reads
+	return age.ParseX25519Recipient(line)
+}
+
 func (c Config) recipients() ([]age.Recipient, error) {
 	if len(c.Recipients) == 0 {
 		return nil, errors.New("recipients is empty, and an archive is never written in plain text")
 	}
 	recipients := make([]age.Recipient, 0, len(c.Recipients))
 	for _, line := range c.Recipients {
-		recipient, err := age.ParseX25519Recipient(line)
+		recipient, err := parseRecipient(line)
 		if err != nil {
 			return nil, fmt.Errorf("recipient %q: %w", line, err)
 		}
