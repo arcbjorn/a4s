@@ -5,17 +5,7 @@ the original one: an unmodified `kube-apiserver` keeps the objects and answers. 
 no scheduler, no kubelet and no controller for workloads. `a4s-kube` takes their place: it
 makes a [goal](control-protocol.md) from each workload, and writes back what became of it.
 
-```text
-kubectl, Helm, Argo CD, agents
-        |
-kube-apiserver  (unmodified, objects in SQLite through kine)
-        |
-a4s-kube        (objects to goals; status, pods, events and logs back)
-        |
-a4s server      (policy, grants, approvals, plans)
-        |
-a4s node        (containerd, nftables, volumes, Caddy)
-```
+![Clients talk to an unmodified kube-apiserver backed by SQLite through kine. The a4s-kube adapter submits goals and returns status, pods, events and logs. The a4s server checks plans and the node runs them.](assets/kubernetes-api.svg)
 
 It is for a host from `install-beside.sh`, takes about 200 MB of memory with a handful of apps, and is not
 installed unless you ask for it. To move manifests over once, [`a4s convert`](kubernetes.md) is enough and needs none
