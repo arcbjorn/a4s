@@ -149,7 +149,7 @@
           "type": "string"
         },
         "live": {
-          "description": "A change of value does not replace replicas that run. New replicas get the new value. Default: false.",
+          "description": "A change of value does not replace replicas that run. New replicas get the new value. Such a value is public, whatever the variable is called. Default: false.",
           "type": "boolean"
         },
         "name": {
@@ -725,6 +725,10 @@
         },
         "namespace": {
           "description": "Kubernetes namespace of the objects. a4s has no namespaces.",
+          "type": "string"
+        },
+        "object": {
+          "description": "Set by the Kubernetes API add-on: the object that the goal follows, such as Deployment/web. objects of other names or namespaces cannot take over the goal.",
           "type": "string"
         },
         "objects": {
