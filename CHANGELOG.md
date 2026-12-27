@@ -35,6 +35,8 @@ a4s now focuses on AI agents and local models. Existing workloads are not affect
   answers external names with `NXDOMAIN`, and the firewall blocks the upstream DNS servers of the host.
 - The installer serves metrics on `127.0.0.1:7481` and `127.0.0.1:7482` by default.
 - Command help, installer messages and the column names of `a4s status` use consistent terms.
+- The control plane processes a submitted, approved or removed goal immediately, and checks it again within a second.
+  Before, each step waited for an interval of 5 seconds. A restarted control plane is ready after about one second.
 - `a4s submit --wait` waits until a job with `once` has completed, and fails if the job fails.
 - `a4s status` shows the internal address of workloads without a route.
 - Building from source requires Go 1.27. The containerd client is 2.3.9, and the Kubernetes libraries are 1.38.
