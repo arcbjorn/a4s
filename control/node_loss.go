@@ -165,6 +165,11 @@ func checkRoomElsewhere(goal Goal, world World, allocation *Allocation) error {
 		if err != nil {
 			return err
 		}
+		devices, err := without.pickGPUs(goal.Workload, *node)
+		if err != nil {
+			return err
+		}
+		without = without.claimingGPUs(node.ID, allocation.ID, goal.Workload.GPU, devices)
 		reserved[node.ID] = reserved[node.ID].Add(goal.Workload.Resources)
 		if runtime := goal.Workload.Runtime; runtime != nil {
 			reservedBudget[node.ID] = reservedBudget[node.ID].Add(runtime.Budget)
