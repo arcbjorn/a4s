@@ -107,7 +107,7 @@ func TestSettingsSaveTyping(t *testing.T) {
 	file := writeFile(t, filepath.Join(filepath.Dir(fixture.keyPath), "client.json"), string(raw))
 	t.Setenv(settingsVariable, file)
 
-	if out := mustRun(t, "status"); !strings.Contains(out, "There are no goals yet") {
+	if out := mustRun(t, "status"); !strings.Contains(out, "No goals.") {
 		t.Errorf("status: %q", out)
 	}
 	mustRun(t, "submit", example("web-service.json"))
@@ -334,7 +334,7 @@ func TestSubmitWaitsForAJobThatRunsOnce(t *testing.T) {
 			_, key, _ := ed25519.GenerateKey(nil)
 			var out bytes.Buffer
 			err := (&cli{stdout: &out, stderr: &out}).awaitGoal(context.Background(), newOperatorClient(api.URL, "a", "a", key), "ask", 200*time.Millisecond, time.Millisecond)
-			if each.want == "" && (err != nil || asked != len(each.runs) || !strings.Contains(out.String(), "ask has run")) {
+			if each.want == "" && (err != nil || asked != len(each.runs) || !strings.Contains(out.String(), "ask completed")) {
 				t.Errorf("after %d answers: %v, %q", asked, err, &out)
 			}
 			if each.want != "" && (err == nil || !strings.Contains(err.Error(), each.want)) {
