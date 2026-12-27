@@ -94,7 +94,11 @@ func TestSitesAreBackAfterTheGatewayWasReplaced(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	begin := time.Now()
 	u := Updater{System: c, Units: DefaultUnits, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	if err := u.restartGateway(ctx, admin); err != nil {
+	config, err := c.Get(ctx, "http://"+admin+"/config/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.restartGateway(ctx, admin, config); err != nil {
 		t.Fatal(err)
 	}
 	took := time.Since(begin)
