@@ -365,6 +365,9 @@ type Volume struct {
 	// steps rather than a single action, because each step must be proven
 	// before the next is safe: quiesce, snapshot, transfer, verify, adopt.
 	Handoff *VolumeHandoff `json:"handoff,omitempty"`
+	// Held names the workloads that have written to it, in the order in which they came. A
+	// volume outlives its goal, and what is in it is still theirs.
+	Held []string `json:"held,omitempty"`
 	// Backups records which snapshots have been shipped off-host, by id. A
 	// snapshot that exists only on the volume's own node does not survive the
 	// loss of that node, which is the failure backups exist for.
