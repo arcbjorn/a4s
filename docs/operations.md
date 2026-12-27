@@ -808,10 +808,11 @@ address as `METRICS`.
 | `a4s_git_commit_info{commit}` | Always 1, for the commit whose goals apply. A pipeline that pushed a change waits for its commit here, and then for `a4s_goal_met` |
 | `a4s_image_checked_timestamp_seconds{goal}` | When a registry last said which image it has, and nothing stood in the way of it. Only for goals with `update` |
 | `a4s_image_update_undone{goal}` | 1 if the image the registry has failed here, and the one from before runs |
-| `a4s_job_success_timestamp_seconds{goal}` | When a run of a job last succeeded. For one that never did, when its goal was accepted. Only for goals with `schedule` |
-
+| `a4s_job_success_timestamp_seconds{goal}` | When a run of a job last succeeded. There is none for one that never did. Only for goals with `schedule` |
+| `a4s_job_accepted_timestamp_seconds{goal}` | When the goal of a job was accepted, which is what one that never succeeded is measured by |
 | `a4s_job_generation_timestamp_seconds{goal}` | The scheduled time of the first job of the chain, for the last run that succeeded |
-| `a4s_backup_verified_timestamp_seconds{workload}` | The same for the jobs that name a workload under `protects`: when the data was copied that has been restored since |
+| `a4s_backup_verified_timestamp_seconds{workload}` | The same for the jobs that name a workload under `protects`: when the data was copied that has been restored since. There is none before the first time |
+| `a4s_backup_expected_timestamp_seconds{workload}` | Since when there is a job that protects the workload |
 | `a4s_goal_escalated{goal}` | 1 once everything that is done automatically was done and a copy still does not serve |
 | `a4s_goal_image_current{goal}` | Whether every copy runs the image of the goal |
 | `a4s_goal_held{goal}` | 1 for a goal whose file is gone and whose end waits for an approval |
@@ -862,8 +863,11 @@ For jobs it depends on how often each one runs. This is for backups that run eve
 have names that end in `-backup`:
 
 ```promql
-time() - a4s_job_success_timestamp_seconds{goal=~".*-backup"} > 129600
+time() - (a4s_job_success_timestamp_seconds{goal=~".*-backup"} or a4s_job_accepted_timestamp_seconds{goal=~".*-backup"}) > 129600
 ```
+
+The second half is for one that never succeeded: it has as long as any other, counted from when it
+was accepted.
 
 The server cannot report that its own host is gone, nor that a site cannot be reached from
 outside. Ask the public address of a site from another machine as well.
