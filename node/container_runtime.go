@@ -259,6 +259,8 @@ type ContainerRuntime struct {
 	// no desired state. A dispatcher with desired state starts from that record
 	// instead, which survives a restart of this process.
 	reserved map[string]DesiredAllocation
+	// fetching are the images that were gone and are on their way, see refetch.go.
+	fetching map[string]*refetch
 }
 
 func NewContainerRuntime(backend ContainerBackend) *ContainerRuntime {
@@ -445,7 +447,7 @@ func (r *ContainerRuntime) Launch(ctx context.Context, entry DesiredAllocation) 
 	if err != nil {
 		return control.Evidence{}, fmt.Errorf("start allocation %q: %w", entry.ID, err)
 	}
-	if _, err := r.backend.Create(ctx, spec); err != nil {
+	if _, err := r.build(ctx, spec); err != nil {
 		return control.Evidence{}, fmt.Errorf("start allocation %q: build container: %w", entry.ID, err)
 	}
 	task, err := r.backend.Start(ctx, entry.ID, spec.LogPath)
