@@ -96,7 +96,7 @@ sides is rejected. `--onto` also reuses earlier decisions: goal IDs, secret vers
 | `env`, `envFrom`, `$(VAR)`, `fieldRef` | `env`, resolved as by the kubelet |
 | `requests`, `limits` | The same. Memory is rounded up to MiB |
 | `nvidia.com/gpu`, `amd.com/gpu` | [`gpu`](gpus.md) with that `kind`. A shared GPU becomes an exclusive one in Kubernetes |
-| `readinessProbe` | `ready` of the first container |
+| `readinessProbe` | `ready` of the first container. `scheme: HTTPS` becomes `kind: https` |
 | `startupProbe`, `livenessProbe` | Time limits in `health`. Without a `livenessProbe`, `restart` is `never` |
 | ConfigMap, Secret | `configs` with one entry for each file, `secrets` by name and entry |
 | PersistentVolumeClaim | Volume of the goal that writes to it. Others mount it with `shared`. Size and storage class are ignored |
@@ -136,7 +136,7 @@ error unless `--skip` lists it. After an error, nothing is written. A difference
 
 | Rejected from Kubernetes | Alternative |
 | --- | --- |
-| `grpc` probe, `httpGet` with `https` | `httpGet` with `http`, `tcpSocket` or `exec` |
+| `grpc` probe | `httpGet`, `tcpSocket` or `exec` |
 | Two workloads that write to one claim | `readOnly: true` for the one that only reads |
 | `updateStrategy: OnDelete` | None. a4s updates a replica when its goal changes |
 | `emptyDir` in memory that containers share | Remove `medium: Memory` |
