@@ -48,6 +48,8 @@ type Controller struct {
 	Server  ControlPlane
 	Options kube.Cluster
 	Seal    *Sealer
+	// Authority is the certificate that the API is recognized by, in PEM.
+	Authority string
 	// Node is the machine that the pods are shown on, and KubeletPort where their logs are.
 	Node        string
 	NodeAddress string
@@ -124,7 +126,9 @@ func (c *Controller) Run(ctx context.Context, watcher *Watcher) error {
 		case <-ticker.C:
 			// An image or a secret that could not be had may be there by now.
 			again := c.Now().Sub(tried) >= retry
-			convert = slices.ContainsFunc(c.apps, func(a *app) bool { return a.waits || a.problem != "" && again })
+			// So may a token that is about to end be a new one, hours before anybody needs it.
+			convert = c.Now().Sub(tried) >= renewEvery ||
+				slices.ContainsFunc(c.apps, func(a *app) bool { return a.waits || a.problem != "" && again })
 		}
 	}
 }
@@ -195,6 +199,14 @@ func refusals(findings []kube.Finding) string {
 func (c *Controller) sealed(a *app, secrets map[string]*corev1.Secret) error {
 	refs := a.Goal.Workload.Secrets
 	for index := range refs {
+		if refs[index].Name == kube.AccountSecret {
+			version, err := c.token(a)
+			if err != nil {
+				return err
+			}
+			refs[index].Version = version
+			continue
+		}
 		values := a.Inline
 		name := a.Object.Namespace + "/" + refs[index].Name
 		if refs[index].Name != kube.InlineSecret {
