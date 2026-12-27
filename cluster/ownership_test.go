@@ -204,7 +204,6 @@ func TestWhatRanOnceNeverRunsAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Now = func() time.Time { return time.Now().Add(310 * 24 * time.Hour) } // a new token is due
-	time.Sleep(1100 * time.Millisecond)                                      // runs are told apart by the second
 	for range 6 {
 		s.look()
 		s.step()
@@ -240,7 +239,6 @@ func TestTheNextPodOfANameIsAnotherOne(t *testing.T) {
 	s.until("it has ended", func() bool { return s.pod("shop", "once").Status.Phase == corev1.PodSucceeded })
 	first := s.plane.Server.World().Allocations["shop-db-0"].UID
 	delete(s.ends, "shop-once-0")
-	time.Sleep(1100 * time.Millisecond)
 
 	next := onNode("shop", "once", "3", corev1.RestartPolicyNever)
 	next.CreationTimestamp = metav1.Now()
