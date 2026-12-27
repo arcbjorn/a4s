@@ -180,6 +180,11 @@ func (r *ContainerRuntime) groupSpec(entry DesiredAllocation, container control.
 	if spec.Namespace, err = r.joinNetwork(entry); err != nil {
 		return ContainerSpec{}, err
 	}
+	if container.GPU != nil {
+		if spec.GPU, err = r.gpuSpec(entry); err != nil {
+			return ContainerSpec{}, err
+		}
+	}
 	for _, variable := range container.Env {
 		if variable.Secret != nil {
 			continue
