@@ -19,7 +19,7 @@ work=$(mktemp -d)
 # On GitHub these lines are shown at the top of the run, where everybody can read them.
 fail() {
 	echo "FAIL  $1"
-	{ echo "$2"; journalctl -u 'a4s*' --no-pager -o cat | tail -25; } | tail -c 3000 |
+	{ journalctl -u 'a4s*' --no-pager -o cat | grep -v 'operator request' | tail -15 | tail -c 1500; echo; echo "$2" | tail -c 1500; } |
 		sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' | sed "s/^/::error title=$1::/"
 	exit 1
 }
@@ -263,6 +263,28 @@ replicas)
 	check "and gets it" a4s approve --goal db --scope destroy-stateful --lifetime 10m
 	check "then it arrives everywhere" a4s submit "$work/db.json" --wait
 	for number in 0 1 2; do check "replica $number has its data from before" has "db-$number start 2" ask "db-$number.db"; done
+
+	# A real one. Replica 0 is the primary, and the others copy it and follow it.
+	a4s new pg --image docker.io/library/postgres:18-alpine --user 70:70 --memory 256 --port 5432 --replicas 3 --volume pg-data:/var/lib/postgresql \
+		--from pg --from sql --to pg:5432 --offline --env PGDATA=/var/lib/postgresql/data -- sh -c '
+			if [ "$(hostname)" != pg-0 ]; then
+				[ -s "$PGDATA/PG_VERSION" ] || until pg_basebackup -h pg-0.pg.a4s.internal -U postgres -D "$PGDATA" -R; do rm -rf "$PGDATA"; sleep 1; done
+				exec postgres
+			fi
+			[ -s "$PGDATA/PG_VERSION" ] || { initdb -U postgres -A trust >/dev/null && echo "host all all all trust
+			host replication all all trust" >>"$PGDATA/pg_hba.conf"; }
+			exec postgres -c "listen_addresses=*"' >"$work/pg.json" 2>"$work/said" || fail "goal pg" "a4s new says: $(cat "$work/said")"
+	sql() { # replica, statement
+		a4s new sql --once --image docker.io/library/postgres:18-alpine --user 70:70 --offline --to pg:5432 --env "AT=$SECONDS$RANDOM" \
+			-- psql -h "$1.pg.a4s.internal" -U postgres -tAc "$2" >"$work/sql.json" && a4s submit "$work/sql.json" --wait && a4s logs sql --lines 1
+	}
+	check "PostgreSQL with two replicas" a4s submit "$work/pg.json" --wait --timeout 3m
+	check "the primary writes" has "INSERT 0 1000" sql pg-0 "create table t as select 1 where false; insert into t select generate_series(1, 1000)"
+	check "the first replica has it" soon 30 has "1000 t" sql pg-1 "select count(*) || ' ' || pg_is_in_recovery() from t"
+	check "the second one too" soon 30 has "1000 t" sql pg-2 "select count(*) || ' ' || pg_is_in_recovery() from t"
+	/opt/a4s/bin/ctr --address /run/a4s-containerd/containerd.sock -n a4s tasks kill -s KILL pg-2
+	check "without one of them the primary goes on writing" has "INSERT 0 1000" sql pg-0 "insert into t select generate_series(1, 1000)"
+	check "and the lost one comes back and catches up" soon 60 has "2000 t" sql pg-2 "select count(*) || ' ' || pg_is_in_recovery() from t"
 
 	a4s new everywhere --image docker.io/library/busybox:1.37 --user 10001:10001 --every-node -- sh -c 'trap "exit 0" TERM; while sleep 1; do :; done' >"$work/everywhere.json"
 	check "one on every node" a4s submit "$work/everywhere.json" --wait
