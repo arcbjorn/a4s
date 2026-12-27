@@ -27,56 +27,56 @@ type group struct {
 // groups are all commands, in the order in which somebody meets them.
 func groups() []group {
 	return []group{
-		{"Apps", []command{
-			{"new", "write a goal for an image", "a4s new NAME --image IMAGE[:TAG] [--port N] [--to WORKLOAD:PORT] [--internet] [-- ARGUMENT...] > NAME.json", (*cli).newGoal},
-			{"submit", "hand a goal to the server", "a4s submit FILE [--wait]", (*cli).submit},
-			{"status", "what runs, and what does not", "a4s status [GOAL]", (*cli).status},
-			{"logs", "what an app on this host printed", "a4s logs GOAL [--lines N] [--follow]", (*cli).logs},
-			{"diagnose", "why a goal is not met", "a4s diagnose GOAL\n  a4s diagnose --event-log PATH --goal ID", (*cli).diagnose},
-			{"events", "what has happened", "a4s events [--goal ID] [--since 1h] [--limit N]", (*cli).remoteEvents},
-			{"approve", "allow a dangerous step of one goal", "a4s approve --goal ID --scope SCOPE [--reason TEXT]\n  a4s approve --scopes", (*cli).approve},
-			{"remove", "stop an app; its volumes stay", "a4s remove GOAL [--reason TEXT]", (*cli).remove},
-			{"withdraw", "leave an app alone from now on; it goes on running", "a4s withdraw GOAL [--reason TEXT]", (*cli).withdraw},
-			{"secret", "hand over a secret file that sops encrypted", "a4s secret FILE", (*cli).secret},
+		{"Workloads", []command{
+			{"new", "Create a goal for a container image", "a4s new NAME --image IMAGE[:TAG] [--port N] [--to WORKLOAD:PORT] [--internet] [-- ARGUMENT...] > NAME.json", (*cli).newGoal},
+			{"submit", "Submit a goal to the control plane", "a4s submit FILE [--wait]", (*cli).submit},
+			{"status", "Show the state of all goals, or of one", "a4s status [GOAL]", (*cli).status},
+			{"logs", "Show the container output of a workload on this host", "a4s logs GOAL [--lines N] [--follow]", (*cli).logs},
+			{"diagnose", "Explain why a goal is not met", "a4s diagnose GOAL\n  a4s diagnose --event-log PATH --goal ID", (*cli).diagnose},
+			{"events", "Show the event log", "a4s events [--goal ID] [--since 1h] [--limit N]", (*cli).remoteEvents},
+			{"approve", "Approve a change that requires authorization", "a4s approve --goal ID --scope SCOPE [--reason TEXT]\n  a4s approve --scopes", (*cli).approve},
+			{"remove", "Remove a workload and keep its volumes", "a4s remove GOAL [--reason TEXT]", (*cli).remove},
+			{"withdraw", "Stop managing a workload and leave it running", "a4s withdraw GOAL [--reason TEXT]", (*cli).withdraw},
+			{"secret", "Upload a secret file encrypted with sops", "a4s secret FILE", (*cli).secret},
 		}},
-		{"Before a change", []command{
-			{"check", "look at a directory of goals as a server would", "a4s check --goals DIR --inventory FILE [--against DIR]", (*cli).check},
-			{"validate", "look at one goal or scenario", "a4s validate FILE", (*cli).validate},
-			{"simulate", "run a scenario in memory, with the real kernel", "a4s simulate FILE", (*cli).simulate},
-			{"plan", "what would be done next for a scenario", "a4s plan --file FILE [--event-log PATH]", (*cli).plan},
-			{"convert", "make goals from Kubernetes manifests, and back", "a4s convert --to goals|kubernetes --file PATH|- [--out DIR]",
+		{"Validation", []command{
+			{"check", "Validate a directory of goals against an inventory", "a4s check --goals DIR --inventory FILE [--against DIR]", (*cli).check},
+			{"validate", "Validate one goal or scenario", "a4s validate FILE", (*cli).validate},
+			{"simulate", "Run a scenario against in-memory nodes", "a4s simulate FILE", (*cli).simulate},
+			{"plan", "Show the next plan for a scenario without executing it", "a4s plan --file FILE [--event-log PATH]", (*cli).plan},
+			{"convert", "Convert Kubernetes manifests to goals and back", "a4s convert --to goals|kubernetes --file PATH|- [--out DIR]",
 				func(c *cli, args []string) error { return c.companion("a4s-convert", args) }},
 		}},
 		{"Hosts", []command{
-			{"gpus", "the graphics processors this host could hand out", "a4s gpus [--json]", (*cli).gpus},
-			{"update", "bring this host to a release, or back", updateUsage, (*cli).update},
-			{"cordon", "place nothing new on a node", "a4s cordon --node ID [--reason TEXT] [--undo]", (*cli).cordon},
-			{"releases", "which images were made and signed", "a4s releases", (*cli).releases},
-			{"accept-commit", "agree with a repository whose history was rewritten", "a4s accept-commit --commit ID --reason TEXT", (*cli).acceptCommit},
+			{"gpus", "List the GPUs of this host", "a4s gpus [--json]", (*cli).gpus},
+			{"update", "Upgrade or roll back a4s on this host", updateUsage, (*cli).update},
+			{"cordon", "Stop placing replicas on a node", "a4s cordon --node ID [--reason TEXT] [--undo]", (*cli).cordon},
+			{"releases", "List accepted image versions", "a4s releases", (*cli).releases},
+			{"accept-commit", "Accept a commit from rewritten Git history", "a4s accept-commit --commit ID --reason TEXT", (*cli).acceptCommit},
 		}},
 		{"Keys and signatures", []command{
-			{"keygen", "make one key pair", "a4s keygen --out PATH", (*cli).keygen},
-			{"keys", "the keys that nodes trust, and changing them", keysUsage, (*cli).keys},
-			{"attest", "sign that an image is yours", "a4s attest --image IMAGE --builder NAME --key PATH --key-id ID", (*cli).attest},
-			{"seal", "encrypt one secret for one node", "a4s seal --secret NAME --version V --node ID --node-key PATH --in PATH --out DIR", (*cli).seal},
+			{"keygen", "Generate a key pair", "a4s keygen --out PATH", (*cli).keygen},
+			{"keys", "Manage the control plane signing keys", keysUsage, (*cli).keys},
+			{"attest", "Sign an image attestation", "a4s attest --image IMAGE --builder NAME --key PATH --key-id ID", (*cli).attest},
+			{"seal", "Encrypt a secret for one node", "a4s seal --secret NAME --version V --node ID --node-key PATH --in PATH --out DIR", (*cli).seal},
 		}},
 		{"Backup and recovery", []command{
-			{"recovery", "archives of the whole controller", recoveryUsage, (*cli).recovery},
-			{"backup", "copy the event log while it is in use", "a4s backup --event-log PATH --out PATH\n  a4s backup --verify PATH", (*cli).backup},
-			{"restore", "put such a copy back", "a4s restore --from PATH --event-log PATH", (*cli).restore},
-			{"history", "read an event log without a server", "a4s history --event-log PATH [--goal ID] [--since 1h]", (*cli).history},
-			{"explain", "why something in an event log is as it is", "a4s explain --event-log PATH --target ID", (*cli).explain},
-			{"standby", "follow another server's history", "a4s standby --event-log PATH --anchor PATH --file FILE --public-key FILE", (*cli).standby},
-			{"takeover", "let a standby or a restored server decide", "a4s takeover --event-log PATH --anchor PATH --reason TEXT", (*cli).takeover},
+			{"recovery", "Create, verify and restore control plane archives", recoveryUsage, (*cli).recovery},
+			{"backup", "Back up or verify the event log", "a4s backup --event-log PATH --out PATH\n  a4s backup --verify PATH", (*cli).backup},
+			{"restore", "Restore an event log backup", "a4s restore --from PATH --event-log PATH", (*cli).restore},
+			{"history", "Read an event log file", "a4s history --event-log PATH [--goal ID] [--since 1h]", (*cli).history},
+			{"explain", "Explain the state of a replica or route from an event log", "a4s explain --event-log PATH --target ID", (*cli).explain},
+			{"standby", "Replicate the event log of another control plane", "a4s standby --event-log PATH --anchor PATH --file FILE --public-key FILE", (*cli).standby},
+			{"takeover", "Promote a standby or a restored control plane", "a4s takeover --event-log PATH --anchor PATH --reason TEXT", (*cli).takeover},
 		}},
-		{"Programs that keep running", []command{
-			{"server", "the control plane", "a4s server --event-log PATH --environment production|test [flags]", (*cli).runServer},
-			{"node", "what carries actions out on a host", "a4s node --node-id ID --server HOST:PORT [flags]", (*cli).runNode},
+		{"Services", []command{
+			{"server", "Run the control plane", "a4s server --event-log PATH --environment production|test [flags]", (*cli).runServer},
+			{"node", "Run the node agent", "a4s node --node-id ID --server HOST:PORT [flags]", (*cli).runNode},
 		}},
-		{"About a4s", []command{
-			{"version", "which build this is", "a4s version [--json | --short]", (*cli).showVersion},
-			{"completion", "complete commands and flags in a shell", "a4s completion bash|zsh|fish", (*cli).completion},
-			{"help", "this, or everything about one command", "a4s help [COMMAND]", (*cli).help},
+		{"General", []command{
+			{"version", "Show the version", "a4s version [--json | --short]", (*cli).showVersion},
+			{"completion", "Generate a shell completion script", "a4s completion bash|zsh|fish", (*cli).completion},
+			{"help", "Show help for a4s or for one command", "a4s help [COMMAND]", (*cli).help},
 		}},
 	}
 }
@@ -118,7 +118,7 @@ func (c *cli) run(args []string) error {
 }
 
 func overview(out io.Writer) {
-	fmt.Fprint(out, `a4s runs AI agents, models and other apps on your own servers. Whatever thinks may only propose, and a kernel decides.
+	fmt.Fprint(out, `a4s runs AI agents and local models on your own Linux servers, isolated by default.
 
 Usage: a4s COMMAND [flags]
 `)
@@ -129,9 +129,10 @@ Usage: a4s COMMAND [flags]
 		}
 	}
 	fmt.Fprint(out, `
-Commands that ask a server read its address and your key from $A4S_CONFIG,
-~/.config/a4s/client.json or /etc/a4s/client.json, whichever is there first.
-a4s help COMMAND has everything about one of them.
+Run "a4s help COMMAND" for details about a command.
+
+Commands that connect to a control plane read its address and the operator key from the first of
+$A4S_CONFIG, ~/.config/a4s/client.json and /etc/a4s/client.json that exists.
 `)
 }
 
