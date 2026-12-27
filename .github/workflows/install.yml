@@ -35,6 +35,8 @@ jobs:
           - {does: recover, host: ubuntu-24.04}
           # A real model on a processor, and an agent that may reach nothing else.
           - {does: agent, host: ubuntu-24.04}
+          # Who gets which GPU, with devices that stand in for some.
+          - {does: gpu, host: ubuntu-24.04}
     runs-on: ${{ matrix.host }}
     timeout-minutes: 10
     steps:
