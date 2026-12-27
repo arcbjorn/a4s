@@ -46,7 +46,7 @@ func (a *Approval) covers(goal Goal) bool {
 // Accepted returns the goal a goal.submitted event records, as it stood from then on.
 // The version before it is given if one was standing, and the last one there ever was.
 func (e Event) Accepted(standing, last *Goal) Goal {
-	goal := e.Goal.AcceptedAfter(standing, e.At)
+	goal := e.Goal.AcceptedAfter(standing, e.At).Apart(last)
 	if goal.Generation = e.Generation; goal.Generation == 0 {
 		goal = goal.Succeeds(last)
 	}
