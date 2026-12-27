@@ -202,7 +202,9 @@ func TestFirewallFiltersContainerTraffic(t *testing.T) {
 	}
 	defer kept.Close()
 
-	firewall := NewFirewall(FirewallConfig{Resolvers: []string{labHost},
+	// The DNS server of the node is on another address than the ones of the host.
+	l.serve("host", "10.78.0.53:53")
+	firewall := NewFirewall(FirewallConfig{Resolvers: []string{labHost, "10.78.0.53"}, OwnResolver: "10.78.0.53",
 		Allocations: func() []FilteredAllocation { return l.allocations },
 		Services:    func(workload string) (netip.AddrPort, bool) { return db, workload == "db" }})
 	apply := func(policies ...control.NetworkPolicy) {
@@ -248,6 +250,9 @@ func TestFirewallFiltersContainerTraffic(t *testing.T) {
 
 	apply(control.NetworkPolicy{Workload: "api"})
 	const revoked = "after the permission was taken away"
+	l.expect(revoked, true, "api", "tcp", "10.78.0.53:53")
+	l.expect(revoked, false, "api", "tcp", labHost+":53")
+	l.expect(revoked, false, "api", "udp", labHost+":53")
 	l.expect(revoked, false, "web", "tcp", "10.77.0.5:8000")
 	if err := echo(kept); err == nil {
 		t.Error("a connection outlives the permission it was opened with")
