@@ -814,3 +814,48 @@ func TestNamesThatWouldMeanTwoThings(t *testing.T) {
 		t.Error("two goals have one name")
 	}
 }
+
+// Two workloads have a name together, and what leads there follows them without a restart.
+func TestWorkloadsShareAName(t *testing.T) {
+	const all, first = "db-r.shop.svc.cluster.local", "db-rw.shop.svc.cluster.local"
+	world := lossWorld()
+	world.normalize()
+	world.ObservedAt = time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	var goals []Goal
+	for i, name := range []string{"db-1", "db-2"} {
+		goal := recoveryGoal(1, 0)
+		goal.ID, goal.Workload.Name, goal.Workload.Names = name, name, []string{all}
+		if i == 0 {
+			goal.Workload.Names = append(goal.Workload.Names, first)
+		}
+		goals = append(goals, goal)
+		world.Allocations[name+"-0"] = &Allocation{ID: name + "-0", Workload: name, Node: "a", Phase: AllocationRunning, Ready: true, Port: 8080,
+			ReadyExpiresAt: world.ObservedAt.Add(time.Hour), Address: fmt.Sprintf("10.42.0.%d", i+5)}
+	}
+	leads := func(name string) (to []string) {
+		for _, endpoint := range newZones(world, goals).of("a").Records[name] {
+			to = append(to, endpoint.Allocation)
+		}
+		return to
+	}
+	if !slices.Equal(leads(all), []string{"db-1-0", "db-2-0"}) || !slices.Equal(leads(first), []string{"db-1-0"}) {
+		t.Fatalf("%v and %v", leads(all), leads(first))
+	}
+	before := goals[1].Workload.Digest()
+	goals[0].Workload.Names, goals[1].Workload.Names = goals[1].Workload.Names, goals[0].Workload.Names
+	if !slices.Equal(leads(first), []string{"db-2-0"}) || goals[1].Workload.Digest() != before {
+		t.Fatalf("after the second took over: %v", leads(first))
+	}
+	if err := CheckOwnership(goals[0], goals[1:]); err != nil {
+		t.Fatal(err)
+	}
+	goals[1].Workload.Services = []ServiceAlias{{Name: all}}
+	if CheckOwnership(goals[0], goals[1:]) == nil {
+		t.Error("a shared name belongs to one of them as well")
+	}
+	for _, wrong := range [][]string{{"example.com"}, {all, all}, {""}} {
+		if validateNames(WorkloadSpec{Name: "x", Names: wrong}) == nil {
+			t.Errorf("%q", wrong)
+		}
+	}
+}
