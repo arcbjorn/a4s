@@ -151,9 +151,7 @@ func TestOnlyTheGatewayOfARouteIsLetIn(t *testing.T) {
 	}
 	p.served = nil
 	p.tell()
-	if err := exchange(open); err == nil {
-		t.Fatal("a connection outlives its route")
-	}
+	ends(t, open, "a connection outlives its route")
 	p.refusedHere("without a route")
 	p.served = []string{"gamma"}
 	p.tell()
@@ -255,6 +253,7 @@ func TestStandInAnswersOnce(t *testing.T) {
 // A node that says nothing holds up the requests that were on their way, and no more.
 // What the gateway keeps open for later is closed soon, so that none waits on it for long.
 func TestSilentNodeHoldsUpOneRequest(t *testing.T) {
+	t.Parallel() // it waits, and nothing else has to
 	p := newForwardPair(t, echoServer)
 	p.copyAt(p.alpha, "api-1", "127.0.0.60")
 	cut := p.cable(true)
