@@ -1,0 +1,49 @@
+# Does what docs/getting-started.md and docs/recovery.md say, on machines that are thrown away
+# afterwards. So those pages are true, or this is red.
+name: install
+
+on:
+  push:
+    branches: [master, "ci/**"]
+    # The page is part of the test, and other documents are not.
+    paths-ignore: ["docs/**", "!docs/getting-started.md", "*.md"]
+  pull_request:
+  schedule:
+    # Distributions, registries and images change without anybody changing anything here.
+    - cron: "40 4 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: ${{ matrix.does }} on ${{ matrix.host }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {does: install, host: ubuntu-24.04}
+          - {does: install, host: ubuntu-22.04}
+          - {does: install, host: ubuntu-24.04-arm}
+          - {does: recover, host: ubuntu-24.04}
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+      - name: build, and get the parts of others
+        run: |
+          mkdir -p parts/bin
+          go run ./scripts/release parts --into parts & fetch=$!
+          CGO_ENABLED=0 go build -trimpath -o parts/bin/a4s ./cmd/a4s
+          wait $fetch
+          if [ "${{ matrix.does }}" = recover ]; then sudo apt-get install -y age; fi
+      - name: ${{ matrix.does }}
+        run: sudo env "PATH=$PATH" ./scripts/test-install.sh parts ${{ matrix.does }}
