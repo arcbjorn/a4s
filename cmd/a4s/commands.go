@@ -48,6 +48,7 @@ func groups() []group {
 				func(c *cli, args []string) error { return c.companion("a4s-convert", args) }},
 		}},
 		{"Hosts", []command{
+			{"gpus", "the graphics processors this host could hand out", "a4s gpus [--json]", (*cli).gpus},
 			{"update", "bring this host to a release, or back", updateUsage, (*cli).update},
 			{"cordon", "place nothing new on a node", "a4s cordon --node ID [--reason TEXT] [--undo]", (*cli).cordon},
 			{"releases", "which images were made and signed", "a4s releases", (*cli).releases},
