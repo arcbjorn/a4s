@@ -37,6 +37,9 @@ sudo a4s withdraw shop --reason "moved to another cluster"
 copy that has one is stopped only with a `destroy-stateful` approval. `a4s diagnose` says what
 it waits for. Submitting the goal again brings the app back.
 
+**Many at once take a while.** a4s takes no more than twelve copies away in ten minutes, whoever asks for it, so
+that a mistake or a loop does not end everything. What waits for that is `leaving` in `a4s status`.
+
 **`withdraw` removes nothing.** The workloads keep running under their nodes'
 supervision, but the server no longer replaces or updates them. While other
 goals are being driven, a withdrawn workload that still answers keeps its
