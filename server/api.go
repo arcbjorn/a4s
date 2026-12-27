@@ -45,6 +45,8 @@ type APIConfig struct {
 	// Signer signs the history that a standby is sent. Without it a standby that wants
 	// to know whose history it gets takes none.
 	Signer *Signer
+	// Connected lists the nodes that are connected now. Optional.
+	Connected func() []string
 }
 
 // API serves the operator surface over HTTP.
@@ -81,6 +83,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/world", a.authenticated(a.world))
 	mux.HandleFunc("GET /v1/goals", a.authenticated(a.listGoals))
 	mux.HandleFunc("GET /v1/goals/{goal}", a.authenticated(a.goalState))
+	mux.HandleFunc("GET /v1/states", a.authenticated(a.goalStates))
 	mux.HandleFunc("GET /v1/events", a.authenticated(a.events))
 	mux.HandleFunc("GET /v1/approvals", a.authenticated(a.approvals))
 	mux.HandleFunc("GET /v1/directory", a.authenticated(a.directory))
@@ -269,7 +272,11 @@ func (a *API) health(writer http.ResponseWriter, _ *http.Request) {
 }
 
 func (a *API) status(writer http.ResponseWriter, _ *http.Request, _ RequestEnvelope) {
-	writeJSON(writer, http.StatusOK, a.server.Status())
+	status := a.server.Status()
+	if a.config.Connected != nil {
+		status.Connected = len(a.config.Connected())
+	}
+	writeJSON(writer, http.StatusOK, status)
 }
 
 func (a *API) world(writer http.ResponseWriter, _ *http.Request, _ RequestEnvelope) {
