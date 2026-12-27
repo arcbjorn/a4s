@@ -163,10 +163,22 @@ func (g Goal) AcceptedAfter(previous *Goal, at time.Time) Goal {
 }
 
 // sameWork reports whether a job that runs once would do the same again. How often it is
-// tried and who may talk to it is not part of that.
+// tried and who may talk to it is not part of that, nor is anything else that changes while a
+// copy runs.
 func sameWork(a, b WorkloadSpec) bool {
-	a.Schedule, b.Schedule, a.Policy, b.Policy = nil, nil, nil, nil
-	return Goal{Workload: a}.Equal(Goal{Workload: b})
+	return Goal{Workload: a.lasting()}.Equal(Goal{Workload: b.lasting()})
+}
+
+func (w WorkloadSpec) lasting() WorkloadSpec {
+	w.Schedule, w.Policy, w.Names = nil, nil, nil
+	w.Containers, w.Init = slices.Clone(w.Containers), slices.Clone(w.Init)
+	for i := range w.Containers {
+		w.Containers[i].Env = settled(w.Containers[i].Env)
+	}
+	for i := range w.Init {
+		w.Init[i].Env = settled(w.Init[i].Env)
+	}
+	return w
 }
 
 // StandingGoal returns the version of a goal that history says is being driven,
