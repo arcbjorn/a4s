@@ -251,7 +251,6 @@ func checkRoom(goals []goalFile, world control.World) []finding {
 	check := func(name string, capacity control.Resources, wanted []control.Goal) {
 		var services, job control.Resources
 		for _, goal := range wanted {
-			goal = goal.Effective()
 			for range goal.Workload.Replicas {
 				if goal.Workload.Schedule == nil {
 					services = services.Add(goal.Workload.Resources)
@@ -283,9 +282,16 @@ func checkRoom(goals []goalFile, world control.World) []finding {
 	var all []control.Goal
 	bound := make(map[string][]control.Goal)
 	for _, each := range goals {
-		all = append(all, each.goal)
-		if nodes := each.goal.Constraints.AllowedNodes; len(nodes) == 1 {
-			bound[nodes[0]] = append(bound[nodes[0]], each.goal)
+		all = append(all, each.goal.Sized(world))
+		nodes, one := each.goal.Constraints.AllowedNodes, each.goal.Effective()
+		if placement := one.Workload.Placement; placement != nil && placement.EveryNode {
+			// Each of its nodes has one.
+			nodes = control.NodesFor(each.goal, world)
+		} else if len(nodes) != 1 {
+			continue
+		}
+		for _, node := range nodes {
+			bound[node] = append(bound[node], one)
 		}
 	}
 	var total control.Resources
