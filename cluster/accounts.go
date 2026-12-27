@@ -7,6 +7,8 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
+	"sync"
 	"time"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
@@ -67,8 +69,14 @@ func (c *Controller) token(a *app) (string, error) {
 	})
 }
 
-// forwardLimit is how many connections of containers to the API there can be at once.
-const forwardLimit = 1000
+const (
+	// forwardLimit is how many connections of containers to the API there can be at once.
+	forwardLimit = 1000
+	// forwardEach is how many of them one address may have, so that no container can shut out the others.
+	forwardEach = 100
+	// farewell is how long a container may keep a connection open that the API has closed.
+	farewell = 10 * time.Second
+)
 
 // Forward passes connections of containers on to the API, which only listens for this host. They are
 // encrypted from end to end, so there is nothing to see here and nothing to decide: whoever connects
@@ -80,6 +88,8 @@ func Forward(ctx context.Context, listen, to string, log *slog.Logger) error {
 	}
 	defer context.AfterFunc(ctx, func() { _ = listener.Close() })()
 	slots := make(chan struct{}, forwardLimit)
+	var mu sync.Mutex
+	open := make(map[netip.Addr]int)
 	for {
 		slots <- struct{}{}
 		conn, err := listener.Accept()
@@ -91,8 +101,27 @@ func Forward(ctx context.Context, listen, to string, log *slog.Logger) error {
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
+		from := conn.RemoteAddr().(*net.TCPAddr).AddrPort().Addr()
+		mu.Lock()
+		allowed := open[from] < forwardEach
+		if allowed {
+			open[from]++
+		}
+		mu.Unlock()
+		if !allowed {
+			_ = conn.Close()
+			<-slots
+			continue
+		}
 		go func() {
-			defer func() { <-slots }()
+			defer func() {
+				mu.Lock()
+				if open[from]--; open[from] == 0 {
+					delete(open, from)
+				}
+				mu.Unlock()
+				<-slots
+			}()
 			pass(ctx, conn.(*net.TCPConn), to, log)
 		}()
 	}
@@ -116,5 +145,6 @@ func pass(ctx context.Context, near *net.TCPConn, to string, log *slog.Logger) {
 	}()
 	_, _ = io.Copy(near, far)
 	_ = near.CloseWrite()
+	_ = near.SetReadDeadline(time.Now().Add(farewell))
 	<-done
 }
