@@ -597,6 +597,14 @@ func RenderRules(rules control.WorkloadRules, peers RulePeers) (string, error) {
 				out = append(out, fmt.Sprintf("ip daddr %s tcp dport %d accept", service.Addr(), service.Port()))
 			}
 		}
+		// Nor is the host a neighbour of its containers, although it has an address among them.
+		// What it offers them there has a rule of its own.
+		if bridge := ownWithin(opening, []netip.Addr{hostAddress}); len(bridge) > 0 && !slices.ContainsFunc(opening.Except, func(closed string) bool {
+			prefix, err := netip.ParsePrefix(closed)
+			return err == nil && prefix.Contains(hostAddress)
+		}) {
+			opening.Except = append(slices.Clone(opening.Except), bridge...)
+		}
 		if own := ownWithin(opening, peers.Own); len(own) > 0 {
 			// What listens on this host may be hidden from the internet by a firewall in front
 			// of it, which a container is behind. Its websites are not.
