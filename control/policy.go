@@ -572,6 +572,9 @@ func validateCreateAllocation(goal Goal, world World, action Action) error {
 	if err := checkPlace(goal, world, action); err != nil {
 		return err
 	}
+	if err := checkTurn(goal, world, action.Replica); err != nil {
+		return err
+	}
 	// Spread is enforced here rather than trusted from the proposing agent. An
 	// agent that could choose its own domain distribution could satisfy every
 	// replica count while leaving the workload one reboot from an outage.
@@ -598,6 +601,12 @@ func validateCreateVolume(goal Goal, world World, action Action) error {
 		return fmt.Errorf("volume %q already exists on node %q", action.Volume.Name, existing.Node)
 	}
 	for _, ref := range goal.Workload.Volumes {
+		if replica, own := ref.replica(action.Volume.Name); own && ref.Each {
+			// It is made for a copy that is there already.
+			if held := world.Allocations[AllocationID(goal.Workload.Name, replica)]; held == nil || held.Node != action.Node {
+				return fmt.Errorf("volume %q is for replica %d, which is not on node %q", action.Volume.Name, replica, action.Node)
+			}
+		}
 		if _, own := ref.replica(action.Volume.Name); own && !reflect.DeepEqual(goal.Workload.newVolume(ref).Owner, action.Volume.Owner) {
 			return fmt.Errorf("volume %q is not for the user that the goal makes it for", action.Volume.Name)
 		}
@@ -635,6 +644,8 @@ func validateAttachVolume(goal Goal, world World, action Action) error {
 		return ref.Name == action.Volume.Name && ref.As == action.Volume.As
 	}) {
 		return fmt.Errorf("volume %q does not belong to replica %d", action.Volume.Name, allocation.Replica)
+	} else if err := checkFamily(goal, world, allocation.Replica); err != nil {
+		return err
 	}
 	// The single-writer rule. Attaching a volume that another allocation
 	// still owns is how two processes end up writing one filesystem.
@@ -1267,7 +1278,7 @@ func validateStopAllocation(goal Goal, world World, action Action) error {
 	// exceed it is a safety property.
 	if allocation.ReadyAt(world.Now()) {
 		floor := disruptionFloor(goal)
-		if remaining := servingAllocations(goal, world) - 1; remaining < floor {
+		if remaining := servingWithout(goal, world, allocation); remaining < floor {
 			return fmt.Errorf("stopping %q would leave %d ready replicas, below the availability floor of %d",
 				action.Target, remaining, floor)
 		}
@@ -1425,6 +1436,7 @@ func cloneWorld(world World) World {
 	}
 	for name, volume := range world.Volumes {
 		copyVolume := *volume
+		copyVolume.Held = slices.Clone(volume.Held)
 		if volume.Snapshots != nil {
 			copyVolume.Snapshots = make(map[string]string, len(volume.Snapshots))
 			for id, checksum := range volume.Snapshots {
@@ -1493,7 +1505,7 @@ func servingAllocations(goal Goal, world World) int {
 	serving := 0
 	now := world.Now()
 	for _, allocation := range world.Allocations {
-		if allocation.Workload == goal.Workload.Name && allocation.ReadyAt(now) {
+		if allocation.Workload == goal.Workload.Name && allocation.ReadyAt(now) && counts(goal, world, allocation) {
 			serving++
 		}
 	}
@@ -1506,7 +1518,7 @@ func matchingReadyAllocations(goal Goal, world World) int {
 	for _, allocation := range world.Allocations {
 		node := world.Nodes[allocation.Node]
 		if node != nil && allocation.ReadyAt(now) && allocation.runs(goal.Workload) &&
-			nodeAllowed(goal.Constraints, *node) {
+			nodeAllowed(goal.Constraints, *node) && counts(goal, world, allocation) {
 			// A draining or exhausted agent is not serving capacity. Counting it
 			// would let a goal look satisfied by instances that are on their way
 			// out or can no longer afford to do anything.
