@@ -64,7 +64,9 @@ func CheckOwnership(goal Goal, others []Goal) error {
 			}
 		}
 		for _, service := range other.Workload.Services {
-			if slices.ContainsFunc(goal.Workload.Services, func(own ServiceAlias) bool { return own.Name == service.Name }) {
+			if slices.ContainsFunc(goal.Workload.Services, func(own ServiceAlias) bool {
+				return own.Name == service.Name || own.names(goal.Workload.Name, service.Name) || service.names(other.Workload.Name, own.Name)
+			}) {
 				return ownedError("service", service.Name, other.ID)
 			}
 		}
