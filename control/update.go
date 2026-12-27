@@ -21,20 +21,21 @@ import (
 // image comes from the repository the goal names, the goal it gives is validated like one
 // that was submitted, and the kernel authorizes every step toward it.
 
-// ImageUpdate says which image of its repository a goal wants. It names one of the two.
+// ImageUpdate selects the image to follow in the repository of the goal's image. Exactly one
+// of `tag` and `versions` is required.
 type ImageUpdate struct {
-	// Tag is followed to wherever it points, such as "latest".
+	// Follows this tag to whatever image it refers to, such as `latest`.
 	Tag string `json:"tag,omitempty"`
-	// Versions takes the highest release among the tags like v1.4.2 or 1.4.2: of all for
-	// "*", of 1.x.y for "1", of 1.4.x for "1.4". It never goes back to a lower one.
+	// Follows the highest release: `*` for all, `1` for 1.x.y, `1.4` for 1.4.x. Only tags of
+	// the form `1.4.2` and `v1.4.2` count. a4s never moves to a lower release.
 	Versions string `json:"versions,omitempty"`
-	// Trial is how long a new image has to get any further, and then how long it has to
-	// serve without interruption, before the one it replaces is given up.
+	// Time that a new image has to make progress, and that it must then serve before a4s
+	// accepts it. If it fails, the previous image is restored. From `1m` to `24h`. Default:
+	// `10m`.
 	Trial Duration `json:"trial,omitempty"`
-	// WithData allows it for a workload that keeps data. The new image may change that
-	// data, and then an older one cannot read it any more. So there is no trial and no
-	// way back: the image stays, and a goal that is not met with it waits for a newer one
-	// or for a person.
+	// Allows updates of a workload with volumes, and is required for one. There is no trial
+	// and no automatic rollback, because an older version may not read data that a newer one
+	// has changed.
 	WithData bool `json:"with_data,omitempty"`
 }
 
@@ -52,33 +53,35 @@ const (
 	keptRefusals = 5
 )
 
-// UpdateState is what has become of a goal that follows a registry. The server keeps it
-// with the goal it drives, and a document that is submitted cannot carry one.
+// UpdateState records the result of following a registry. The server writes it. A submitted
+// goal that contains it is rejected.
 type UpdateState struct {
-	// Pinned is the image the document names.
+	// Reference of the image that the submitted goal names.
 	Pinned string `json:"pinned"`
-	// Version is the tag the goal's image was found under. Empty for the pinned one.
+	// Tag of the current image. Empty if it is the pinned one.
 	Version string `json:"version,omitempty"`
-	// Before is what the goal's image has replaced, for as long as it is on trial.
+	// Previous image, while the current one is on trial.
 	Before *ImageVersion `json:"before,omitempty"`
-	// Undone says that the last update was, and that this is the image from before it.
+	// Whether the last update failed and the previous image was restored.
 	Undone bool `json:"undone,omitempty"`
-	// Refused lists the images that failed.
+	// Images that failed their trial, at most the last 5.
 	Refused []RefusedImage `json:"refused,omitempty"`
 }
 
+// ImageVersion is an image and the tag that it was found under.
 type ImageVersion struct {
-	// Image is the image with its digest.
+	// Reference with the digest.
 	Image string `json:"image"`
-	// Version is the tag it had, if there was one.
+	// Tag that the image was found under, if any.
 	Version string `json:"version,omitempty"`
 }
 
+// RefusedImage is an image that failed its trial. a4s tries it once more after 24 hours.
 type RefusedImage struct {
 	ImageVersion
-	// At is when it was undone the last time.
+	// Time of the last failure.
 	At time.Time `json:"at"`
-	// Times is how often that happened.
+	// Number of failures.
 	Times int `json:"times"`
 }
 
