@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="668" height="56" viewBox="0 0 668 56"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">recovery dependencies</title>
+  <desc id="description">Recovery uses control, eventlog, internal/fsutil and age.</desc>
+  <style>
+    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
+    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
+    .s-blue { stroke: #1554ac; }
+    .blue { fill: #1554ac; }
+    .s-flow { stroke: #1b62c7; }
+    .flow { fill: #1b62c7; }
+    .card { fill: #ffffff; stroke: #b9cbdf; }
+    .ink { fill: #102747; }
+    .s-coast { stroke: #acbfd6; }
+    @media (prefers-color-scheme: dark) {
+      .blueBox { fill: #152c4d; stroke: #38649b; }
+      .s-blue { stroke: #8dbfff; }
+      .blue { fill: #8dbfff; }
+      .s-flow { stroke: #78adff; }
+      .flow { fill: #78adff; }
+      .card { fill: #18263a; stroke: #445971; }
+      .ink { fill: #f2f6ff; }
+      .s-coast { stroke: #46617f; }
+    }
+  </style>
+  <rect class="blueBox" x="2" y="2" width="148" height="46" rx="8"/>
+  <path class="s-blue" transform="translate(15 15) scale(0.8333)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="blue code" x="90" y="30" font-size="15" font-weight="700" text-anchor="middle">recovery</text>
+  <path class="s-flow" d="M153 25L181 25" fill="none" stroke-width="2"/>
+  <path class="flow" d="M187 25l-8 -5l0 10Z"/>
+  <rect class="card" x="190" y="2" width="476" height="46" rx="8"/>
+  <text class="ink code" x="242" y="30" font-size="15" text-anchor="middle">control</text>
+  <path class="s-coast" d="M294 14v22" fill="none" stroke-width="1"/>
+  <text class="ink code" x="352" y="30" font-size="15" text-anchor="middle">eventlog</text>
+  <path class="s-coast" d="M410 14v22" fill="none" stroke-width="1"/>
+  <text class="ink code" x="504" y="30" font-size="15" text-anchor="middle">internal/fsutil</text>
+  <path class="s-coast" d="M598 14v22" fill="none" stroke-width="1"/>
+  <text class="ink code" x="632" y="30" font-size="15" text-anchor="middle">age</text>
+</svg>
