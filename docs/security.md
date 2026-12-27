@@ -19,6 +19,7 @@ a4s separates who proposes a change, who authorizes it and who executes it:
 | A goal that requests root, host access, public exposure or the removal of durable data | [Authorization](#authorization), [approvals](#approvals) |
 | An attacker on the network between the server and a node | [Node enrollment and transport](#node-enrollment-and-transport) |
 | A workload that connects to destinations its policy does not list | [Network](#network), including [DNS](#dns) |
+| An AI agent that overspends, uses another model or discloses its provider key | [Model gateway](#model-gateway) |
 | Disclosure of secret values through Git, goals, events or logs of a4s | [Secrets](#secrets) |
 | Undetected changes to recorded history | [Evidence and event log](#evidence-and-event-log) |
 | A modified or older a4s release | [Updates](#updates) |
@@ -31,7 +32,6 @@ a4s separates who proposes a change, who authorizes it and who executes it:
 | A stolen operator key | Full operator access, including approvals |
 | A malicious image that the goal names | It runs with everything the goal grants |
 | A workload that misuses access it was given | Data can leave through every allowed destination |
-| AI agents that overspend tokens or money | Not limited. See [agent workloads](#agent-workloads) |
 
 ## Threat model
 
@@ -194,7 +194,8 @@ untrusted sources in a virtual machine.
 | --- | --- | --- |
 | Network policy | A workload with a [policy](control-protocol.md#network-policy) can use only the listed connections, in both directions. Both sides have to allow a connection | Without a policy, nothing is filtered. Production requires one |
 | Enforcement | Rules are active in the network namespace of the replica before its process starts, also after a reboot without the server. A node without nftables receives no workload that has a policy | |
-| Address ranges | `0.0.0.0/0` excludes private, tailnet and link-local addresses, including cloud metadata services | Rules match addresses, not host names |
+| Address ranges | `0.0.0.0/0` excludes private, tailnet and link-local addresses, including cloud metadata services | |
+| Host names | A `to_host` rule opens the public addresses that the DNS server of the node returned to this replica, for at least one hour after the last lookup. Private addresses in an answer are ignored | Other hosts on the same address are reachable too, as on a shared CDN. The owner of the name decides where it leads |
 | Public routes | Exposure needs an approval. A gateway serves only replicas that the kernel computed and the node confirmed | |
 | Tailnet routes | The gateway answers only Tailscale address ranges and the node itself | It relies on the source address of the connection |
 | Client addresses | The gateway replaces `X-Real-IP` and `X-Forwarded-For`, except from `--gateway-trusted-proxies` | |
@@ -206,10 +207,30 @@ untrusted sources in a virtual machine.
 #### DNS
 
 A DNS query can carry data to the owner of a domain. A workload whose `egress` lists no address range therefore gets "no
-such name" for every name outside `a4s.internal`. Its firewall allows port 53 only on the DNS server of the node, not on
-the upstream servers of the host. If the node runs without `--dns`, such a workload cannot use DNS at all.
+such name" for every name outside `a4s.internal`, except for the hosts in its `to_host` rules. For those, the node
+answers only queries for addresses. The firewall allows port 53 only on the DNS server of the node, not on the upstream
+servers of the host. If the node runs without `--dns`, such a workload cannot use DNS at all.
+
+A `*.example.com` rule permits queries for any name below the domain. The owner of the domain can read them.
 
 A workload with any address range in `egress` can resolve every name, even if it can connect to one address only.
+
+### Model gateway
+
+The [model gateway](agents.md#connect-the-agent) of a node forwards requests of workloads to language models.
+
+| Control | Rule | Limit |
+| --- | --- | --- |
+| Caller | Identified by the source address of the connection. By default, containers have no capability to change it or to send raw packets | A workload with a grant for `NET_RAW` could impersonate others: do not grant it on a node that runs agents. A compromised node can call as any of its workloads |
+| Models | A request may name only models in the goal, also as a fallback or in a tool. A request with duplicate fields or ambiguous values is rejected, so that the provider cannot read another model in it | With `"fallbacks": "default"`, Anthropic chooses the fallback model itself |
+| Hosted tools | Not restricted | A provider can connect to other hosts for the agent: web search, remote MCP servers, URLs of images and files. Restrict these at the provider |
+| Endpoints | Only inference and the list of models. Files, batches and administration are rejected, although the key would allow them | |
+| Provider key | Read from the secret for each request and added to the headers. Keys, cookies and organization headers of the caller are removed. Redirects are not followed | The key is in the memory of the node agent and in a directory that only root can enter |
+| Destination | Known providers and `base_url` over HTTPS, at public addresses only. The address is checked when the connection opens, so a DNS answer cannot redirect it to the node or a private network | A `base_url` with a private IPv4 address is allowed, except for addresses of the node, its containers and services |
+| Local models | The network policy of the model applies to the calling workload | |
+| Budget | Checked before each request, against the usage of the day and the requests in progress. A response is read to its end for the count, also if the caller disconnects | One request can exceed it. Each node counts separately. Usage that a provider does not report is estimated. Surcharges are not counted |
+| Resources | 32 MB per request. Per workload: 48 MB for requests until their response begins, 128 requests in progress, 300 log lines per minute. Per replica: 256 connections | Two workloads can fill the 96 MB that all share. Requests of others are then rejected with status 503 until some of those responses begin |
+| Log | Replica, model, status and token counts | Prompts and responses are in memory in plain text, and never written |
 
 ### GPUs in containers
 
@@ -289,11 +310,10 @@ withhold a newer release.
 ### Agent workloads
 
 An AI agent runs as a container and gets no special trust: no control-plane credentials, and no access beyond its goal.
-[Agents](agents.md) describes how to limit network access and isolate provider keys.
+[Agents](agents.md) describes how to limit its network access and spending.
 
-> **Not enabled:** token and cost budgets, tool grants, task queues and the runtime API for agents. `a4s server` and
-> `a4s node` do not enforce them. They exist as a [tested library](agent-workloads.md) only. Set spending limits at the
-> provider or in a separate model gateway.
+> **Not enabled:** tool grants, task queues and the runtime API for agents. `a4s server` and `a4s node` do not enforce
+> them. They exist as a [tested library](agent-workloads.md) only.
 
 ### Model-assisted diagnosis
 
@@ -352,7 +372,8 @@ model. No other part of a4s calls a model.
 | Sandbox | Containers share the host kernel. There is no gVisor or virtual machine option |
 | Sandbox | Outside production, a workload without `containers` can run as root in its container |
 | Network | A workload that may connect to any external address can resolve every name, and send data in queries. See [DNS](#dns) |
-| Network | Policies cannot name external hosts, only addresses. Workloads without a policy are not filtered and can reach the host and metadata services |
+| Network | Workloads without a policy are not filtered and can reach the host and metadata services |
+| Network | A `to_host` rule opens an address. Other hosts that share it are reachable too |
 | Network | A compromised node can claim to call as any workload |
 | Gateway | Caddy does not verify who configures it. Local users can use its admin API |
 | Operators | All operator keys have full rights. There are no read-only keys, roles or second approvers |
@@ -363,7 +384,7 @@ model. No other part of a4s calls a model.
 | Secrets | Rotation replaces replicas. Values are not erased from process memory. Encrypted files that no goal uses stay on the server and nodes |
 | Images | No registry allowlist, no rules about builders beyond the signing key, no scan and no stored software inventory (SBOM). `update` does not work with required attestations |
 | Updates | Release metadata does not expire |
-| Agents | Budgets, tool grants and queues are not enabled |
+| Agents | Tool grants and queues are not enabled. Budgets are counted per node |
 | Testing | No penetration test, and no test under sustained failures |
 
 Changes to trust boundaries, signing, transports, secrets or the event log need a
