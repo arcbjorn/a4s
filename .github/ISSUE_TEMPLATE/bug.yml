@@ -5,30 +5,30 @@ body:
   - type: markdown
     attributes:
       value: |
-        For a vulnerability use the Security tab instead. Please remove hostnames, addresses and secrets.
+        Report vulnerabilities in the Security tab instead. Remove hostnames, addresses and secrets from logs.
   - type: textarea
     id: what
     attributes:
-      label: What happened, and what did you expect?
+      label: Actual and expected behavior
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: Steps to see it
-      description: The smallest goal that shows it helps the most.
+      label: Steps to reproduce
+      description: Include the smallest goal that reproduces the problem.
     validations:
       required: true
   - type: textarea
     id: said
     attributes:
-      label: What a4s says
-      description: "`a4s diagnose` for the goal, and the lines of the server and the node around that time."
+      label: Output and logs
+      description: "Output of `a4s diagnose GOAL`, and the logs of a4s-server and a4s-node at that time."
       render: text
   - type: input
     id: version
     attributes:
       label: Version
-      description: "`a4s version --json`, the distribution, and the versions of containerd and Caddy"
+      description: "Output of `a4s version --json`, and the Linux distribution"
     validations:
       required: true
