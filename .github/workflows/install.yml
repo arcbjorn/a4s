@@ -1,14 +1,14 @@
-# Does what docs/getting-started.md and docs/recovery.md say, on machines that are thrown away
+# Does what docs/getting-started.md, docs/local-ai.md and docs/recovery.md say, on machines that are thrown away
 # afterwards. So those pages are true, or this is red.
 name: install
 
 on:
   push:
     branches: [master, "ci/**"]
-    # The page is part of the test, and other documents are not. scripts/check-ci.sh knows this.
-    paths: ["**", "!**.md", "!docs/**", "docs/getting-started.md"]
+    # These pages are part of the test, and other documents are not. scripts/check-ci.sh knows this.
+    paths: ["**", "!**.md", "!docs/**", "docs/getting-started.md", "docs/local-ai.md"]
   pull_request:
-    paths: ["**", "!**.md", "!docs/**", "docs/getting-started.md"]
+    paths: ["**", "!**.md", "!docs/**", "docs/getting-started.md", "docs/local-ai.md"]
   schedule:
     # Distributions, registries and images change without anybody changing anything here.
     - cron: "40 4 * * 3"
@@ -33,6 +33,8 @@ jobs:
           # Nobody else builds for this processor on such a machine.
           - {does: install, host: ubuntu-24.04-arm, fills: "true"}
           - {does: recover, host: ubuntu-24.04}
+          # A real model on a processor, and an agent that may reach nothing else.
+          - {does: agent, host: ubuntu-24.04}
     runs-on: ${{ matrix.host }}
     timeout-minutes: 10
     steps:
