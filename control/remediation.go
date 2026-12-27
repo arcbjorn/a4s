@@ -48,7 +48,7 @@ func (RemediationAgent) Descriptor() AgentDescriptor {
 		Role: "follow failed nodes out of service and back, and retire allocations that cannot recover",
 		Capabilities: []ActionKind{
 			ActionCordonNode, ActionUncordonNode, ActionAbandonAllocation, ActionReclaimAllocation,
-			ActionStopAllocation, ActionDeleteAllocation, ActionRestartAllocation,
+			ActionStopAllocation, ActionDetachVolume, ActionDeleteAllocation, ActionRestartAllocation,
 		},
 		Upkeep: true,
 	}
@@ -124,11 +124,8 @@ func (RemediationAgent) Propose(goal Goal, world World) (Proposal, error) {
 	if target := retirableAllocation(world, goal.Workload.Name); target != "" {
 		proposal.Reasoning = fmt.Sprintf(
 			"allocation %q stopped and is holding its replica slot; retire it so it can be replaced", target)
-		proposal.Actions = append(proposal.Actions, Action{
-			ID: "delete-" + target, Kind: ActionDeleteAllocation,
-			Target: target, Workload: goal.Workload.Name,
-			Node: world.Allocations[target].Node,
-		})
+		// One with data lets go of its volumes, and the next one takes them up.
+		proposal.Actions = retire(world.Allocations[target])
 		return proposal, nil
 	}
 
@@ -258,7 +255,8 @@ func evacuableAllocation(goal Goal, world World) (string, error) {
 	var staying error
 	for _, id := range slices.Sorted(maps.Keys(world.Allocations)) {
 		allocation := world.Allocations[id]
-		if allocation.Workload != goal.Workload.Name || allocation.Phase == AllocationStopped {
+		if allocation.Workload != goal.Workload.Name || allocation.Phase == AllocationStopped ||
+			keepsItsPlace(goal, world, allocation) {
 			continue
 		}
 		node := world.Nodes[allocation.Node]
