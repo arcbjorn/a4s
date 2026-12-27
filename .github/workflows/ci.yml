@@ -8,20 +8,48 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The machines have memory to spare, and collecting garbage is a tenth of the work.
+  GOGC: "400"
+
 jobs:
   test:
-    name: race tests and vet
+    name: tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          # .go-version is the single source of truth for the toolchain. An
-          # exact version here ignores check-latest, so the pin must itself be
-          # a patched release.
-          go-version-file: .go-version
-      - name: go vet
-        run: go vet ./...
+      - uses: ./.github/actions/go
+        with: {cache: test, fills: "true"}
+      - name: tests
+        run: go test ./...
+      # The acceptance cases of the design review. They all pass, and stay that way.
+      - name: design checks
+        run: go test -tags=architecture ./verification
+
+  race:
+    name: race tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/go
+        with: {cache: race, fills: "true"}
+      # Every test, and of the random stories a tenth: the job above plays them all.
+      - name: race tests
+        run: go test -race -short ./...
+      - name: design checks
+        run: go test -race -tags=architecture ./verification
+
+  lint:
+    name: linters
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/go
+        with: {cache: lint, fills: "true"}
       - name: gofmt
         run: |
           unformatted=$(gofmt -l .)
@@ -30,43 +58,30 @@ jobs:
             echo "$unformatted"
             exit 1
           fi
-      - name: verify module checksums
-        run: go mod verify
-      - name: go mod tidy is clean
-        run: go mod tidy -diff
-      - name: race tests
-        run: go test -race ./...
-      # The acceptance cases of the design review. They all pass, and stay that way.
-      - name: design checks
-        run: |
-          go vet -tags=architecture ./verification
-          go test -race -count=1 -tags=architecture ./verification
+      - name: modules are what they say, and tidy
+        run: go mod verify && go mod tidy -diff
       - name: whitespace
         run: git diff --check
+      - name: go vet
+        run: go vet ./... && go vet -tags=architecture ./verification
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: shellcheck
+        run: |
+          curl -fsSLo shellcheck.tar.gz https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz
+          echo "11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e  shellcheck.tar.gz" | sha256sum -c
+          tar -xzf shellcheck.tar.gz && ./shellcheck-v0.12.0/shellcheck -S warning scripts/*.sh
 
-  crossbuild:
+  build:
     name: linux cross-build
     runs-on: ubuntu-latest
+    env:
+      GOOS: linux
+      CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          # .go-version is the single source of truth for the toolchain. An
-          # exact version here ignores check-latest, so the pin must itself be
-          # a patched release.
-          go-version-file: .go-version
-      - name: build linux amd64
-        env:
-          GOOS: linux
-          GOARCH: amd64
-          CGO_ENABLED: "0"
-        run: go build -o /tmp/a4s ./cmd/a4s
-      - name: build linux arm64
-        env:
-          GOOS: linux
-          GOARCH: arm64
-          CGO_ENABLED: "0"
-        run: go build -o /tmp/a4s-arm64 ./cmd/a4s
+      - uses: ./.github/actions/go
+        with: {cache: build, fills: "true"}
       # a4s runs as root on every node and inside of containers. What it needs to read
       # Kubernetes objects belongs into the converter, which runs where somebody works.
       - name: no Kubernetes package in a4s
@@ -75,25 +90,25 @@ jobs:
             echo "these packages are linked into a4s; only cmd/a4s-convert may import kube"
             exit 1
           fi
-          go build -o /tmp/a4s-convert ./cmd/a4s-convert
-      - name: compile node test binary for linux
-        env:
-          GOOS: linux
-          GOARCH: amd64
-          CGO_ENABLED: "0"
+      # As in a release, so that the jobs that install a4s find most of it in the cache.
+      - name: programs for amd64 and arm64
+        run: |
+          mkdir amd64 arm64
+          GOARCH=arm64 go build -trimpath -o arm64/ ./cmd/... & other=$!
+          GOARCH=amd64 go build -trimpath -o amd64/ ./cmd/...
+          wait $other
+      - name: tests of the node
         run: go test -c -o /tmp/a4s-node.test ./node
 
-  simulate:
-    name: example simulation
+  documents:
+    name: documents and examples
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          # .go-version is the single source of truth for the toolchain. An
-          # exact version here ignores check-latest, so the pin must itself be
-          # a patched release.
-          go-version-file: .go-version
+      - uses: ./.github/actions/go
+        with: {cache: test}
+      - name: links, and pages that are made from the code
+        run: make docs
       - name: validate and simulate all scenarios
         run: |
           go build -o /tmp/a4s ./cmd/a4s
@@ -104,22 +119,6 @@ jobs:
             /tmp/a4s simulate --file "$scenario"
           done
 
-  lint:
-    name: linters
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: .go-version
-      - name: staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-      - name: shellcheck
-        run: |
-          curl -fsSLo shellcheck.tar.gz https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz
-          echo "11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e  shellcheck.tar.gz" | sha256sum -c
-          tar -xzf shellcheck.tar.gz && ./shellcheck-v0.12.0/shellcheck -S warning scripts/*.sh
-
   # A server that cannot read what it wrote as the release before does not start.
   replay:
     name: history of the last release
@@ -128,9 +127,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: .go-version
+      - uses: ./.github/actions/go
+        with: {cache: test}
       - run: ./scripts/check-replay.sh
 
   firewall:
@@ -138,9 +136,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: .go-version
+      - uses: ./.github/actions/go
+        with: {cache: build}
       - name: apply the compiler output in a disposable network namespace
         run: ./scripts/check-nftables.sh
 
@@ -149,21 +146,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: .go-version
+      - uses: ./.github/actions/go
+        with: {cache: test}
       # Fails only on a vulnerability the code can actually reach, in the
       # module graph or the standard library of the pinned toolchain.
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
-
-  docs:
-    name: documentation
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: .go-version
-      - name: links, and pages that are made from the code
-        run: make docs
