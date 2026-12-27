@@ -136,6 +136,17 @@ func TestAJobThatRunsOnce(t *testing.T) {
 	if again = again.AcceptedAfter(&goal, begin.Add(time.Hour)); !again.AcceptedAt.Equal(goal.AcceptedAt) {
 		t.Error("it begins anew although it does the same")
 	}
+	// Nor does it begin anew for what changes while it runs: a common name, or a live variable.
+	named := goal.Clone()
+	named.Workload.Image, named.Workload.Containers = "", []WorkloadContainer{{Name: "a", Image: "a", Env: []ContainerEnv{{Name: "ROLE", Value: "one", Live: true}}}}
+	other := named.Clone()
+	other.Workload.Names, other.Workload.Containers[0].Env[0].Value = []string{"db.shop.svc.cluster.local"}, "two"
+	if other = other.AcceptedAfter(&named, begin.Add(time.Hour)); !other.AcceptedAt.Equal(named.AcceptedAt) {
+		t.Error("it begins anew for another name")
+	}
+	if named.Workload.Containers[0].Env[0].Value != "one" {
+		t.Error("comparing two goals has changed one")
+	}
 	changed := goal.Clone()
 	changed.Workload.Image = "b"
 	if changed = changed.AcceptedAfter(&goal, begin.Add(time.Hour)); changed.AcceptedAt.Equal(goal.AcceptedAt) {
