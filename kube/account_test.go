@@ -21,6 +21,30 @@ spec:
 ` + more
 }
 
+// A Secret that may be missing is an empty directory until it is there. Some apps make it themselves.
+func TestAnOptionalSecretIsAnEmptyDirectory(t *testing.T) {
+	text := deploymentYAML("volumeMounts: [{name: certs, mountPath: /run/secrets/certs, readOnly: true}]", "volumes: [{name: certs, secret: {secretName: later, optional: true}}]")
+	convert := func(text string) control.WorkloadSpec {
+		objects, findings := readAll(t, text)
+		if Failed(findings) {
+			t.Fatal(Summary(findings))
+		}
+		apps := ClusterGoals(objects, clusterOptions())
+		if Failed(apps[0].Findings) {
+			t.Fatal(Summary(apps[0].Findings))
+		}
+		return apps[0].Goal.Workload
+	}
+	before := convert(text)
+	if len(before.Scratch) != 1 || before.Containers[0].Mounts[0].Scratch != "certs" || before.Containers[0].Mounts[0].Path != "/run/secrets/certs" {
+		t.Errorf("without it: %+v, %+v", before.Scratch, before.Containers[0].Mounts)
+	}
+	after := convert(text + "\n---\n{apiVersion: v1, kind: Secret, metadata: {name: later, namespace: shop}, stringData: {tls.crt: x}}")
+	if len(after.Scratch) != 0 || len(after.Containers[0].Mounts[0].Files) != 1 || after.Digest() == before.Digest() {
+		t.Errorf("with it: %+v, %+v", after.Scratch, after.Containers[0].Mounts)
+	}
+}
+
 // An app with a service account of its own is given what it needs for the API, and nobody else is.
 func TestAnAppWithAnAccountReachesTheAPI(t *testing.T) {
 	options := clusterOptions()
