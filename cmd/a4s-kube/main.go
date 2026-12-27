@@ -33,7 +33,7 @@ import (
 )
 
 // version is set when a release is built.
-var version = "0.7.0-dev"
+var version = "0.8.0-dev"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
