@@ -1,38 +1,32 @@
 #!/bin/bash
-# Installs a4s on this host: server, node, containerd and Caddy.
+# Installs a4s on this host: control plane, node agent, containerd and Caddy.
 #
 #   curl -fsSL https://github.com/arcbjorn/a4s/releases/latest/download/install.sh | sudo bash
 #
-#   install.sh [--version v0.4.0]    gets a release, checks its signature and installs it
-#   install.sh DIRECTORY             installs the parts in a directory, from `a4s update fetch`
+#   install.sh [--version v0.5.0]    download a release, verify its signature and install it
+#   install.sh DIRECTORY             install the files in DIRECTORY, from `a4s update fetch`
 #
-# Settings are variables, such as `sudo ENVIRONMENT=production bash install.sh`:
+# Settings are environment variables, for example `sudo ENVIRONMENT=production bash install.sh`:
 #
-#   ENVIRONMENT   test, or production, which refuses goals that leave their network policy,
-#                 user or node open, and ends none because its file is gone from git
-#   CPU_MILLIS    what all workloads may use together, in thousandths of a processor and in
-#   MEMORY_MB     megabytes; half a processor and 768 MB less than the host has if not said
-#   GPUS          which GPUs containers may get: auto, which is all that the files in /etc/cdi and
-#                 /var/run/cdi describe, none, or names as `a4s gpus` lists them, with spaces
-#                 between; NAME,16000 says how many megabytes one has that nobody could measure
-#   METRICS       where a scraper may read the metrics of the server, such as 100.64.0.7:7481,
-#   NODE_METRICS  and those of the node; nowhere if not said
-#   NODE_ID       the name of this node, that of the host if not said
-#   RECOVERY_KEY  the public half of an age key that is kept elsewhere; with it the whole
-#                 controller is packed for that key every day, see docs/recovery.md
-#   GATEWAY_PORTS the ports that Caddy will serve on, which have to be free; "80 443" if not
-#                 said. Another one is for routes with that port, where something else has 443
-#   SUBNET, SERVICE_SUBNET, DNS, MEMORY_MAX    see below
+#   ENVIRONMENT     test (default) or production. Production rejects goals without a network policy,
+#                   non-root user and node, and removes workloads from Git only after an approval
+#   CPU_MILLIS      CPU for all workloads, in thousandths (default: all but half a CPU)
+#   MEMORY_MB       memory for all workloads, in megabytes (default: all but 768 MB)
+#   GPUS            auto (default) for all GPUs described in /etc/cdi and /var/run/cdi, none, or names
+#                   from `a4s gpus` separated by spaces. NAME,16000 declares the memory of a GPU
+#   METRICS         listen address of the control plane metrics (default: 127.0.0.1:7481)
+#   NODE_METRICS    listen address of the node agent metrics (default: 127.0.0.1:7482)
+#   NODE_ID         name of this node (default: host name)
+#   RECOVERY_KEY    public age key. Enables a daily encrypted archive, see docs/recovery.md
+#   GATEWAY_PORTS   ports of the gateway (default: "80 443")
+#   SUBNET, SERVICE_SUBNET, DNS, MEMORY_MAX    see docs/install.md
 #
-# They are kept in /etc/a4s/install.env. Running this again replaces programs and units, and
-# keeps settings, keys and data.
+# Settings are stored in /etc/a4s/install.env. Running the installer again replaces programs and
+# systemd units and keeps settings, keys and data.
 #
-# It can stand next to something else that runs containers, such as K3s: a4s has its own
-# containerd with its own socket and state, its own CNI plugins and its own networks. No
-# package is installed. The host's firewall is opened for the containers of a4s, to each
-# other, to names and to the internet, and for nothing else. The bridge plugin adds an
-# outbound NAT rule per container and turns on IPv4 forwarding. uninstall.sh takes
-# everything but the forwarding away again.
+# a4s can run next to Docker or K3s. It uses its own containerd, CNI plugins and networks, and
+# installs no packages. It allows container traffic in the host firewall, adds one outbound NAT rule
+# per container and enables IPv4 forwarding. uninstall.sh reverts everything except the forwarding.
 set -euo pipefail
 
 die() { echo "install: $*" >&2; exit 1; }
@@ -42,22 +36,22 @@ releases=https://github.com/arcbjorn/a4s/releases
 version="" parts=""
 while [ $# -gt 0 ]; do
 	case $1 in
-	--version) version=${2:-}; [ -n "$version" ] || die "--version needs one, such as v0.4.0"; shift 2 ;;
+	--version) version=${2:-}; [ -n "$version" ] || die "--version requires a version, such as v0.5.0"; shift 2 ;;
 	-h | --help)
-		[ -f "$0" ] || die "it says so at the top of https://github.com/arcbjorn/a4s/blob/master/scripts/install.sh"
+		[ -f "$0" ] || die "see the comment at the top of https://github.com/arcbjorn/a4s/blob/master/scripts/install.sh"
 		sed -n '2,/^set /{/^#/s/^# \{0,1\}//p}' "$0"; exit 0 ;;
 	-*) die "unknown option $1" ;;
-	*) [ -d "$1" ] || die "$1 is no directory with parts"; parts=$(cd "$1" && pwd); shift ;;
+	*) [ -d "$1" ] || die "$1 is not a directory"; parts=$(cd "$1" && pwd); shift ;;
 	esac
 done
 
-[ "$(uname -s)" = Linux ] || die "a4s runs on Linux. Elsewhere you can try the simulator, see the README"
-[ "$(id -u)" = 0 ] || die "run it as root, for example with sudo"
-[ -d /run/systemd/system ] || die "this host is not run by systemd, which starts a4s"
-[ -e /sys/fs/cgroup/cgroup.controllers ] || die "this host has no cgroup v2, which holds containers to their limits"
+[ "$(uname -s)" = Linux ] || die "Linux is required"
+[ "$(id -u)" = 0 ] || die "root is required, for example with sudo"
+[ -d /run/systemd/system ] || die "systemd is required"
+[ -e /sys/fs/cgroup/cgroup.controllers ] || die "cgroup v2 is required"
 missing=""
 for tool in curl nft iptables ip ss; do command -v $tool >/dev/null || missing="$missing $tool"; done
-[ -z "$missing" ] || die "not installed:$missing. On Debian and Ubuntu: apt install curl nftables iptables iproute2"
+[ -z "$missing" ] || die "missing commands:$missing. On Debian and Ubuntu: apt install curl nftables iptables iproute2"
 
 # What was said the last time goes on until somebody says something else.
 kept="NODE_ID ENVIRONMENT CPU_MILLIS MEMORY_MB SUBNET SERVICE_SUBNET DNS MEMORY_MAX METRICS NODE_METRICS GATEWAY_PORTS RECOVERY_KEY GPUS"
@@ -82,16 +76,17 @@ atleast() { [ "$1" -gt "$2" ] && echo "$1" || echo "$2"; }
 CPU_MILLIS=${CPU_MILLIS:-$(atleast $(($(nproc) * 1000 - 500)) 500)}
 MEMORY_MB=${MEMORY_MB:-$(atleast $(($(awk '/^MemTotal/{print $2}' /proc/meminfo) / 1024 - 768)) 128)}
 NODE_ID=${NODE_ID:-$(hostname -s | tr '[:upper:]_' '[:lower:]-')}
-METRICS=${METRICS:-}
-NODE_METRICS=${NODE_METRICS:-}
+# a4s update reads the metrics of the control plane to decide whether an update worked.
+METRICS=${METRICS:-127.0.0.1:7481}
+NODE_METRICS=${NODE_METRICS:-127.0.0.1:7482}
 GATEWAY_PORTS=${GATEWAY_PORTS:-80 443}
-case $GATEWAY_PORTS in *[!0-9\ ]*) die "GATEWAY_PORTS are numbers with a space between them, and not $GATEWAY_PORTS" ;; esac
+case $GATEWAY_PORTS in *[!0-9\ ]*) die "invalid GATEWAY_PORTS: $GATEWAY_PORTS. Use port numbers separated by spaces" ;; esac
 GPUS=${GPUS:-auto}
 RECOVERY_KEY=${RECOVERY_KEY:-}
-case $RECOVERY_KEY in "" | age1*) ;; *) die "RECOVERY_KEY is the public half of an age key, which begins with age1" ;; esac
+case $RECOVERY_KEY in "" | age1*) ;; *) die "invalid RECOVERY_KEY. Use a public age key, which starts with age1" ;; esac
 ENVIRONMENT=${ENVIRONMENT:-test}
-case $ENVIRONMENT in test | production) ;; *) die "ENVIRONMENT is test or production, not $ENVIRONMENT" ;; esac
-case $NODE_ID in *[!a-z0-9-]* | -* | *- | "") die "NODE_ID has small letters, digits and dashes, and not $NODE_ID" ;; esac
+case $ENVIRONMENT in test | production) ;; *) die "invalid ENVIRONMENT: $ENVIRONMENT. Use test or production" ;; esac
+case $NODE_ID in *[!a-z0-9-]* | -* | *- | "") die "invalid NODE_ID: $NODE_ID. Use lowercase letters, digits and dashes" ;; esac
 
 # The first program comes with a checksum from the same place. It has the keys of a4s in it
 # and checks the signature of everything else, itself included.
@@ -99,49 +94,49 @@ if [ -z "$parts" ]; then
 	case $(uname -m) in
 	x86_64) arch=amd64 ;;
 	aarch64) arch=arm64 ;;
-	*) die "there is no release for $(uname -m)" ;;
+	*) die "unsupported architecture: $(uname -m)" ;;
 	esac
 	if [ -z "$version" ]; then
 		version=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$releases/latest") || die "cannot reach $releases"
 		version=${version##*/}
 	fi
-	[[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "$version is not a version"
+	[[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "invalid version: $version"
 	work=$(mktemp -d)
 	trap 'rm -rf "$work"' EXIT
 	name=a4s-${version#v}-linux-$arch
-	say "getting a4s $version"
-	curl -fsSL --retry 3 -o "$work/a4s" "$releases/download/$version/$name" || die "there is no $name in $version"
+	say "downloading a4s $version"
+	curl -fsSL --retry 3 -o "$work/a4s" "$releases/download/$version/$name" || die "cannot download $name $version"
 	curl -fsSL --retry 3 -o "$work/sums" "$releases/download/$version/SHA256SUMS"
 	(cd "$work" && awk -v name="$name" '$2 == name {print $1 "  a4s"}' sums >sum && [ -s sum ] && sha256sum --quiet -c sum) ||
-		die "$name is not what its checksum says"
+		die "checksum mismatch: $name"
 	chmod 755 "$work/a4s"
-	"$work/a4s" update fetch --into "$work/parts" "$version" || die "the parts of $version could not be checked"
+	"$work/a4s" update fetch --into "$work/parts" "$version" || die "cannot verify the files of $version"
 	parts=$work/parts
 fi
 needed="a4s caddy runc containerd.tar.gz cni.tar.gz"
 [ ! -d "$parts/bin" ] || needed="bin/a4s bin/caddy bin/runc bin/containerd bin/containerd-shim-runc-v2 bin/ctr cni/bridge cni/host-local cni/loopback"
 for part in $needed; do
-	[ -s "$parts/$part" ] || die "$parts/$part is missing"
+	[ -s "$parts/$part" ] || die "missing file: $parts/$part"
 done
 
 # Stop before anything is written if this host already uses what a4s would.
 if [ ! -e /etc/a4s/node.json ]; then
 	for path in /opt/a4s /etc/a4s /etc/a4s-server /var/lib/a4s /var/lib/a4s-server; do
-		[ ! -e $path ] || die "$path exists and is not from this script"
+		[ ! -e $path ] || die "$path already exists and was not created by this installer"
 	done
-	for port in $GATEWAY_PORTS 2019 7443 7480; do
+	for port in $GATEWAY_PORTS 2019 7443 7480 "${METRICS##*:}" "${NODE_METRICS##*:}"; do
 		user=$(ss -Hltnp "sport = :$port")
 		[ -z "$user" ] || die "port $port is in use by $(sed -n 's/.*users:(("\([^"]*\)",pid=\([0-9]*\).*/\1 (process \2)/p' <<<"$user" | head -1).$(case " $GATEWAY_PORTS " in *" $port "*) echo " To serve on another one: GATEWAY_PORTS=8443" ;; esac)"
 	done
 	# uninstall.sh goes by this name, so nobody else may have it.
 	if ip link show a4s0 >/dev/null 2>&1 || [ -n "$(iptables -t nat -S | grep 'name: \\"a4s0\\"')" ]; then
-		die "this host already has a network named a4s0"
+		die "a network interface named a4s0 already exists"
 	fi
 	for net in $SUBNET $SERVICE_SUBNET; do
 		address=${net%.*}.1
 		case "$(ip -4 route get "$address" 2>/dev/null)" in
 		*" via "* | "") ;;
-		*) die "$net is already a network of this host" ;;
+		*) die "the network $net is already in use on this host" ;;
 		esac
 	done
 fi
@@ -195,7 +190,7 @@ signed=--require-signed-images=false
 if [ -n "$(ls /etc/a4s-server/image-signers/*.pub 2>/dev/null)" ]; then
 	signed="--image-signers /etc/a4s-server/image-signers --require-signed-images=true"
 elif [ "$ENVIRONMENT" = production ]; then
-	say "no key in /etc/a4s-server/image-signers, so images need no signature"
+	say "image signatures are not required: no keys in /etc/a4s-server/image-signers"
 fi
 
 # What single workloads may have beyond the rest is in files that somebody puts there.
@@ -205,10 +200,10 @@ policy="" ceiling=""
 
 # The files of the vendors say which GPUs there are. The server counts them, and the node hands
 # out no others.
-inventory_gpus=$(/opt/a4s/bin/a4s gpus --json --only "$GPUS") || die "GPUS=\"$GPUS\" is not possible here"
+inventory_gpus=$(/opt/a4s/bin/a4s gpus --json --only "$GPUS") || die "invalid GPUS: $GPUS"
 gpus=$(grep -o '"device":"[^"]*"' <<<"$inventory_gpus" | cut -d'"' -f4 | paste -sd, -) || true
 [ -z "$gpus" ] || [ -z "${inventory_stays:-}" ] ||
-	say "/etc/a4s-server/inventory.json stays as it is, so add this to its node: \"gpus\": $inventory_gpus"
+	say "add the GPUs to the node in /etc/a4s-server/inventory.json: \"gpus\": $inventory_gpus"
 
 # The kernel takes a4s first when memory runs out, and not the neighbour.
 unit a4s.slice <<U
@@ -281,7 +276,7 @@ ExecStart=/opt/a4s/bin/a4s server \\
     --event-log /var/lib/a4s-server/events.log --anchor /var/lib/a4s-server/anchor.jsonl \\
     --signing-key /etc/a4s-server/control-1 --key-id control-1 \\
     --listen 127.0.0.1:7443 --node-keys /etc/a4s-server/nodes \\
-    --api 127.0.0.1:7480 --operator-keys /etc/a4s-server/operators${METRICS:+ --metrics $METRICS} \\
+    --api 127.0.0.1:7480 --operator-keys /etc/a4s-server/operators --metrics $METRICS \\
     --environment $ENVIRONMENT $signed$policy \\
     --release-manifest /var/lib/a4s-server/releases.json --recovery-status /var/lib/a4s-recovery/status.json \\
     --update-status /var/lib/a4s-update/status.json \\
@@ -324,7 +319,7 @@ ExecStart=/opt/a4s/bin/a4s node --node-id $NODE_ID \\
     --log-dir /var/log/a4s/allocations --cni-bin /opt/a4s/cni --cni-conf /etc/a4s/cni \\
     --subnet $SUBNET --service-subnet $SERVICE_SUBNET --dns $DNS \\
     --controller-state /var/lib/a4s/controller.json --init-journal /var/lib/a4s/init-journal.jsonl \\
-    --open-host-firewall$ceiling${gpus:+ --gpus $gpus}${NODE_METRICS:+ --metrics $NODE_METRICS} \\
+    --open-host-firewall$ceiling${gpus:+ --gpus $gpus} --metrics $NODE_METRICS \\
     --gateway-admin 127.0.0.1:2019 --gateway-upstreams /run/a4s-gateway \\
     --gateway-access-log-file /var/log/a4s/gateway/access.log --seccomp --log-format json
 StateDirectory=a4s
@@ -509,9 +504,9 @@ done
 if [ -z "${ready:-}" ]; then
 	systemctl --no-pager --lines=0 status a4s-containerd a4s-caddy a4s-server a4s-node | grep -E '^.? ?a4s|Active:' >&2 || true
 	journalctl -u a4s-server -u a4s-node -u a4s-containerd -u a4s-caddy --since -2min --no-pager -o cat | tail -15 >&2
-	die "a4s was installed, and does not run as it should. The lines above are the last of its logs"
+	die "a4s was installed but is not healthy. See the log lines above"
 fi
-say "$(/opt/a4s/bin/a4s version --short) runs on node $NODE_ID, for $ENVIRONMENT, with $CPU_MILLIS thousandths of a processor and $MEMORY_MB MB for workloads${gpus:+, and with GPU $gpus}"
+say "a4s $(/opt/a4s/bin/a4s version --short) is running: node $NODE_ID, environment $ENVIRONMENT, $((CPU_MILLIS / 1000)).$((CPU_MILLIS % 1000 / 100)) CPUs and $MEMORY_MB MB for workloads${gpus:+, GPUs $gpus}"
 cat <<U
 
 Try it:
@@ -520,5 +515,5 @@ Try it:
   sudo a4s submit hello.json --wait
   curl -k https://hello.localhost
 
-How it goes on: https://github.com/arcbjorn/a4s/blob/master/docs/getting-started.md
+Documentation: https://github.com/arcbjorn/a4s/blob/master/docs/README.md
 U
