@@ -37,13 +37,15 @@ behavior.
 
 ## Development workflow
 
-- Format Go with `gofmt`.
 - Add denial and failure tests alongside happy paths.
-- Run `go test -race ./...` for code changes.
+- Run `make check` before handoff, and `make race` for code changes.
 - Cross-compile Linux node changes.
-- Run `go vet ./...` and `git diff --check` before handoff.
-- Update `docs/project-status.md` and affected protocol or operational docs in
-  the same change.
+- A field of a goal or an event that was written once is written the same way for
+  good: no new `omitempty`, no other name, no other place. `make replay` checks it.
+- A field of a goal needs a comment that says to a user what it is. Run
+  `make generate` after changing one.
+- Update `docs/project-status.md`, `CHANGELOG.md` and affected documents in the same
+  change. `docs/getting-started.md` and `docs/recovery.md` are run by CI.
 - Keep all project paths relative to this repository root.
 
 The complete workflow and extension checklists are in
