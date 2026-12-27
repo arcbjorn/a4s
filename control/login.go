@@ -9,14 +9,17 @@ import (
 // RouteLogin is what a gateway asks for before it passes anything on, by HTTP Basic
 // (RFC 7617). It says where the password is and never what it is.
 type RouteLogin struct {
+	// User is the name that a visitor has to give.
 	User string `json:"user"`
 	// Secret, Version and Key name the password like a SecretRef does: an entry of an
 	// encrypted file, or a secret that was sealed for the node with the gateway.
-	Secret  string `json:"secret"`
+	Secret string `json:"secret"`
+	// Version is the version of the secret with the password.
 	Version string `json:"version"`
 	// From names an encrypted file beside the goal instead of the version.
 	From string `json:"from,omitempty"`
-	Key  string `json:"key,omitempty"`
+	// Key is the entry of the secret, if it has several.
+	Key string `json:"key,omitempty"`
 	// Except lists paths that everybody may ask for, such as one that a program calls
 	// with a token of its own. A * at the end stands for whatever follows.
 	Except []string `json:"except,omitempty"`
