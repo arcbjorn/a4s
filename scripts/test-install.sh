@@ -71,9 +71,14 @@ install)
 		'sudo a4s remove'*)
 			for _ in $(seq 30); do case "$(a4s status)" in *"
 hello "*) sleep 1 ;; *) break ;; esac; done
-			check "the app is gone" has "There are no goals yet" a4s status
+			check "the app is gone" has "No goals." a4s status
 			;;
-		*install.sh*"$parts") check "running it again changes nothing" bash "$source/scripts/install.sh" "$parts" ;;
+		*install.sh*"$parts")
+			check "running it again changes nothing" bash "$source/scripts/install.sh" "$parts"
+			# An update is judged by these, so without them a host could not update itself.
+			check "the control plane serves its metrics" has 'a4s_build_info{version=' curl -fsS http://127.0.0.1:7481/metrics
+			check "and the node agent as well" has 'a4s_node_build_info{version=' curl -fsS http://127.0.0.1:7482/metrics
+			;;
 		esac
 	}
 	page docs/getting-started.md
@@ -106,6 +111,13 @@ agent)
 				a4s new free --once --image docker.io/curlimages/curl:8.24.0 --internet \
 					-- --silent --show-error --max-time 20 --output /dev/null https://example.com >"$work/free.json"
 				check "one with --internet can do both" a4s submit "$work/free.json" --wait
+				# Nor past the DNS server of the node, at the one that the host asks.
+				upstream=$(awk '/^nameserver/ && $2 !~ /^127\./ {print $2; exit}' /run/systemd/resolve/resolv.conf /etc/resolv.conf)
+				lookup() { a4s new lookup --once --image docker.io/library/busybox:1.37 --user 10001:10001 "$@" -- nslookup -type=a example.com "$upstream" >"$work/lookup.json"; }
+				lookup --internet
+				check "with --internet it reaches the DNS server of the host" a4s submit "$work/lookup.json" --wait
+				lookup --to model:8080
+				check "and without it does not" bash -c '! a4s submit "$1" --wait' _ "$work/lookup.json"
 				check "a stranger cannot call the model" bash -c '
 					a4s new stranger --once --image docker.io/curlimages/curl:8.24.0 --to model:8080 \
 						-- --silent --max-time 5 http://model.a4s.internal:8080/health >"$1/stranger.json"
