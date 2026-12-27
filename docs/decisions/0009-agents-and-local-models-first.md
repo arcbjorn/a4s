@@ -1,6 +1,6 @@
 # ADR 0009: Agents and local models first
 
-- Status: Accepted
+- Status: Superseded by [ADR 0011](0011-general-orchestrator-with-agents.md)
 - Date: 2026-12-27
 
 ## Context
