@@ -166,6 +166,20 @@ func (g Goal) AcceptedAfter(previous *Goal, at time.Time) Goal {
 	return g
 }
 
+// Apart returns a goal that was just accepted, so that its run can be told from that of the version
+// before it, whether that one still stands or was withdrawn. Runs are told apart by the second in which
+// their goal was accepted, and a short job is over within less. The next version counts from the next
+// second then. Otherwise it would look as if it had run already.
+func (g Goal) Apart(last *Goal) Goal {
+	if last == nil || g.Workload.Schedule == nil || !g.Workload.Schedule.Once || last.Workload.Schedule == nil || g.AcceptedAt.Equal(last.AcceptedAt) {
+		return g
+	}
+	if before := last.AcceptedAt.Truncate(time.Second); !g.AcceptedAt.Truncate(time.Second).After(before) {
+		g.AcceptedAt = before.Add(time.Second)
+	}
+	return g
+}
+
 // sameJob reports whether two versions follow one Job of a Kubernetes API. That runs once, whatever changes
 // about it while its first copy is being made: another Job has another revision.
 func sameJob(a, b Goal) bool {
