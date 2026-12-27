@@ -259,6 +259,11 @@ func (c *Controller) showNode(ctx context.Context, world control.World) error {
 		corev1.ResourceMemory: *resource.NewQuantity(int64(known.Capacity.MemoryMB)<<20, resource.BinarySI),
 		corev1.ResourcePods:   resource.MustParse("250"),
 	}
+	for _, gpu := range known.GPUs {
+		count := room[corev1.ResourceName(gpu.Kind())]
+		count.Add(*resource.NewQuantity(1, resource.DecimalSI))
+		room[corev1.ResourceName(gpu.Kind())] = count
+	}
 	if !sameRoom(fresh.Status.Capacity, room) {
 		fresh.Status.Capacity, fresh.Status.Allocatable = room, room
 	}
