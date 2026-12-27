@@ -652,7 +652,7 @@ func validateInitStep(step InitStep) error {
 
 func validateProbe(probe ProbeSpec, c WorkloadContainer) error {
 	switch probe.Kind {
-	case ProbeHTTP, ProbeTCP:
+	case ProbeHTTP, ProbeHTTPS, ProbeTCP:
 		if _, found := c.PortOf(probe.Port); !found {
 			return fmt.Errorf("the container has no port %q", probe.Port)
 		}
@@ -673,12 +673,13 @@ func validateProbe(probe ProbeSpec, c WorkloadContainer) error {
 			}
 		}
 	default:
-		return fmt.Errorf("kind must be http, tcp, process, or exec, not %q", probe.Kind)
+		return fmt.Errorf("kind must be http, https, tcp, process, or exec, not %q", probe.Kind)
 	}
+	overHTTP := probe.Kind == ProbeHTTP || probe.Kind == ProbeHTTPS
 	if len(probe.Command) > 0 && probe.Kind != ProbeExec {
 		return fmt.Errorf("a command is for a probe of the kind exec")
 	}
-	if len(probe.Headers) > 0 && probe.Kind != ProbeHTTP || len(probe.Headers) > maxProbeHeaders {
+	if len(probe.Headers) > 0 && !overHTTP || len(probe.Headers) > maxProbeHeaders {
 		return fmt.Errorf("headers are for http, and there are at most %d", maxProbeHeaders)
 	}
 	for _, header := range probe.Headers {
@@ -689,7 +690,7 @@ func validateProbe(probe ProbeSpec, c WorkloadContainer) error {
 			return fmt.Errorf("header %q looks like a credential, and goals are kept in plain text", header.Name)
 		}
 	}
-	if probe.Path != "" && (probe.Kind != ProbeHTTP || !strings.HasPrefix(probe.Path, "/")) {
+	if probe.Path != "" && (!overHTTP || !strings.HasPrefix(probe.Path, "/")) {
 		return fmt.Errorf("path %q must be absolute and is for http", probe.Path)
 	}
 	if probe.TimeoutSeconds < 0 || probe.TimeoutSeconds > maxProbeTimeout {
