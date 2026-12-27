@@ -3,14 +3,15 @@
 What changed in each version. There is no version 1 yet: a new minor number may change the form
 of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
-## Unreleased
+## v0.6.0 (2026-12-27)
 
 a4s is a simplified alternative to Kubernetes with built-in support for AI agents, on cloud and on local models. This
 replaces the narrower focus of v0.5.0. See [ADR 0011](docs/decisions/0011-general-orchestrator-with-agents.md).
 
 ### Upgrade notes
 
-- Upgrading from v0.5.0 requires no action and replaces no running container.
+- Upgrading from v0.5.0 requires no action and replaces no running container. v0.4.0 can be upgraded directly: the notes
+  of v0.5.0 then apply too.
 - The node agent listens on port 7470 of the container bridge, for the model gateway.
 - Upgrade all nodes before you use `models` or `to_host`. Older nodes reject goals with these fields.
 
