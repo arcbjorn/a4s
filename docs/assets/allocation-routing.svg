@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="214" viewBox="0 0 820 214"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">Routing to an allocation on another node</title>
+  <desc id="description">A local allocation connects through the bridge to a service address. The nodes use their Tailscale addresses and mutual TLS. The remote node checks the caller before forwarding to the allocation.</desc>
+  <style>
+    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
+    .card { fill: #ffffff; stroke: #b9cbdf; }
+    .s-blue { stroke: #1554ac; }
+    .ink { fill: #102747; }
+    .s-coast { stroke: #acbfd6; }
+    .muted { fill: #405875; }
+    .s-flow { stroke: #1b62c7; }
+    .flow { fill: #1b62c7; }
+    .blue { fill: #1554ac; }
+    .s-teal { stroke: #006c62; }
+    .teal { fill: #006c62; }
+    .s-back { stroke: #087f71; }
+    .back { fill: #087f71; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #0e1828; stroke: #33475e; }
+      .card { fill: #18263a; stroke: #445971; }
+      .s-blue { stroke: #8dbfff; }
+      .ink { fill: #f2f6ff; }
+      .s-coast { stroke: #46617f; }
+      .muted { fill: #c2d0e3; }
+      .s-flow { stroke: #78adff; }
+      .flow { fill: #78adff; }
+      .blue { fill: #8dbfff; }
+      .s-teal { stroke: #5ce0c7; }
+      .teal { fill: #5ce0c7; }
+      .s-back { stroke: #4ed4bc; }
+      .back { fill: #4ed4bc; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="818" height="212" rx="13"/>
+  <g aria-label="Local node">
+    <rect class="card" x="20" y="18" width="314" height="178" rx="10"/>
+    <path class="s-blue" transform="translate(36 35)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="73" y="53" font-size="18" font-weight="700">Local node</text>
+    <path class="s-coast" d="M37 73h280" fill="none" stroke-width="1"/>
+    <text class="ink" x="73" y="104" font-size="16" font-weight="700">Calling allocation</text>
+    <text class="muted" x="73" y="126" font-size="15">Through the node bridge</text>
+    <path class="s-flow" d="M48 94L48 149" fill="none" stroke-width="2"/>
+    <path class="flow" d="M48 155l5 -8l-10 0Z"/>
+    <path class="s-blue" transform="translate(39 161) scale(0.75)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="blue" x="73" y="161" font-size="16" font-weight="700">a4s node</text>
+    <text class="muted" x="73" y="181" font-size="14">Service address</text>
+  </g>
+  <g aria-label="Remote node">
+    <rect class="card" x="486" y="18" width="314" height="178" rx="10"/>
+    <path class="s-blue" transform="translate(502 35)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="539" y="53" font-size="18" font-weight="700">Remote node</text>
+    <path class="s-coast" d="M503 73h280" fill="none" stroke-width="1"/>
+    <text class="blue" x="539" y="101" font-size="16" font-weight="700">a4s node</text>
+    <text class="muted" x="539" y="124" font-size="15">Checks the caller</text>
+    <path class="s-flow" d="M514 94L514 149" fill="none" stroke-width="2"/>
+    <path class="flow" d="M514 155l5 -8l-10 0Z"/>
+    <text class="ink" x="539" y="161" font-size="16" font-weight="700">Remote allocation</text>
+    <path class="s-blue" transform="translate(505 161) scale(0.75)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="muted" x="539" y="181" font-size="14">Ready copy</text>
+  </g>
+  <path class="s-teal" transform="translate(398 61)" d="M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 15v2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="teal" x="410" y="109" font-size="16" font-weight="700" text-anchor="middle">Mutual TLS</text>
+  <path class="s-back" d="M335 129L476 129" fill="none" stroke-width="2"/>
+  <path class="back" d="M482 129l-8 -5l0 10Z"/>
+  <text class="muted" x="410" y="155" font-size="14" text-anchor="middle">Tailscale node IP</text>
+</svg>
