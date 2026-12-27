@@ -5,17 +5,27 @@
     "objective": "Serve a language model from a GPU that nothing else uses.",
     "workload": {
       "name": "model",
-      "image": "ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:0000000000000000000000000000000000000000000000000000000000000000",
       "replicas": 1,
-      "port": 8080,
-      "resources": { "cpu_millis": 2000, "memory_mb": 8000 },
-      "gpu": { "count": 1, "kind": "nvidia.com/gpu", "memory_mb": 20000 },
-      "args": ["-m", "/models/model.gguf", "--n-gpu-layers", "99", "--ctx-size", "16384"],
-      "user": "10001:10001",
       "stateful": true,
-      "volumes": [{ "name": "models", "mount_path": "/models" }],
+      "volumes": [{ "name": "models" }],
       "health": { "startup": "30m" },
-      "policy": { "ingress": [{ "from_workload": "researcher" }], "egress": [] }
+      "policy": {
+        "ingress": [{ "from_workload": "researcher" }],
+        "egress": []
+      },
+      "containers": [
+        {
+          "name": "model",
+          "image": "ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "args": ["-m", "/models/model.gguf", "--n-gpu-layers", "99", "--ctx-size", "16384"],
+          "ports": [{ "port": 8080 }],
+          "user": { "uid": 10001, "gid": 10001 },
+          "mounts": [{ "volume": "models", "path": "/models" }],
+          "requests": { "cpu_millis": 2000, "memory_mb": 8000 },
+          "gpu": { "count": 1, "kind": "nvidia.com/gpu", "memory_mb": 20000 },
+          "ready": { "kind": "http", "path": "/health" }
+        }
+      ]
     }
   },
   "world": {
