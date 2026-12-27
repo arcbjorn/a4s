@@ -1,28 +1,28 @@
 #!/bin/bash
-# Says whether this code went through all of CI, and fails if it did not.
+# Fails unless this code passed all of CI.
 #
 #   check-ci.sh [COMMIT]
 #
-# A commit that only changes documents does not install a4s or run charts again. So for each
-# workflow the last run counts whose commit has the same code as this one, and there has to be
-# such a run: that nothing is red is not enough. A release is made after this, here and on GitHub.
+# Workflows skip changes that do not affect them, so a commit can have no run of its own. For each
+# workflow, this uses the last run on master whose commit contains the same relevant files. A workflow
+# without such a run counts as failed. Releases require this check, locally and on GitHub.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 commit=$(git rev-parse "${1:-HEAD}^{commit}")
 login=()
 [ -z "${GITHUB_TOKEN:-}" ] || login=(-H "Authorization: Bearer $GITHUB_TOKEN")
 
-for workflow in ci install kubernetes; do
-	# What would have started it, as in .github/workflows.
+for workflow in documents ci install kubernetes; do
+	# The paths that start the workflow, as in .github/workflows.
 	code=(. ':(exclude)*.md' ':(exclude)docs')
-	[ $workflow != ci ] || code=(.)
+	[ $workflow != documents ] || code=(.)
 	runs=$(curl -fsSL "${login[@]}" "https://api.github.com/repos/arcbjorn/a4s/actions/workflows/$workflow.yml/runs?branch=master&event=push&per_page=50")
-	verdict="it has not seen this code"
+	verdict="no run for this code"
 	while read -r sha status conclusion; do
 		git merge-base --is-ancestor "$sha" "$commit" 2>/dev/null || continue
 		git diff --quiet "$sha" "$commit" -- "${code[@]}" || break
 		[ $workflow != install ] || git diff --quiet "$sha" "$commit" -- docs/getting-started.md docs/local-ai.md || break
-		# One that a later push called off says nothing.
+		# A later push cancelled it.
 		[ "$conclusion" != cancelled ] || continue
 		verdict=$conclusion
 		[ "$status" = completed ] || verdict=$status
