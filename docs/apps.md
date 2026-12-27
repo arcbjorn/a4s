@@ -204,6 +204,15 @@ A log collector can read this file and `/var/log/a4s/allocations/*.log`, the out
 Secrets are files encrypted with [sops](https://github.com/getsops/sops) for the nodes that use them. The control plane
 stores and forwards them, but cannot decrypt them.
 
+On a single server, one command creates or changes a file. It asks for the value:
+
+```bash
+sudo a4s secret web.enc.yaml --set DB_PASSWORD
+```
+
+The file can be decrypted only on this server. For several nodes, or to be able to decrypt it after the loss of a
+server, set up the recipients first:
+
 1. Create a recovery key and keep it offline. It can decrypt all secrets if the nodes are lost:
 
    ```bash
@@ -225,14 +234,11 @@ stores and forwards them, but cannot decrypt them.
    ```
 
    ```bash
-   sops edit web.enc.yaml                 # DB_PASSWORD: "..."
+   a4s secret web.enc.yaml --set DB_PASSWORD      # or: sops edit web.enc.yaml
    ```
 
-4. Reference the file in the [`secrets`](control-protocol.md#secrets) of the goal:
-
-   - **From Git:** store the file next to the goal and set [`"from":
-     "web.enc.yaml"`](control-protocol.md#files-beside-a-goal).
-   - **Without Git:** run `sudo a4s secret web.enc.yaml` and set `version` to the digest it prints.
+Store the file next to the goal and set [`"from": "web.enc.yaml"`](control-protocol.md#files-beside-a-goal) in the
+[`secrets`](control-protocol.md#secrets) of the goal. This works with Git and with `a4s submit`, which uploads the file.
 
 To rotate a value, encrypt the file again and submit the goal. Replicas are replaced one at a time. To revoke a node,
 remove it from the recipients **and change the values**, because it could decrypt them before.
