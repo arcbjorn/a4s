@@ -131,6 +131,7 @@ func (i *importer) service(object *Object, service *corev1.Service) {
 		take(&spec.AllocateLoadBalancerNodePorts)
 		take(&spec.HealthCheckNodePort)
 		take(&spec.LoadBalancerClass)
+		//lint:ignore SA1019 old manifests still have it
 		take(&spec.LoadBalancerIP)
 		take(&spec.LoadBalancerSourceRanges)
 	default:
