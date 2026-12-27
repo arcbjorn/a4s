@@ -61,6 +61,7 @@ func TestEveryWorkloadChangeIsNoticed(t *testing.T) {
 		"Replace":             "decides how the copies are replaced",
 		"Health":              "decides when a copy is repaired, and is not sent to it",
 		"StartOrder":          "decides when a copy is started for the first time",
+		"Names":               "published by the name servers, and not known to a copy",
 	}
 	fields := reflect.TypeFor[WorkloadSpec]()
 	for i := range fields.NumField() {
