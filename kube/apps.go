@@ -392,6 +392,9 @@ func (i *importer) statefulSet(object *Object, s *appsv1.StatefulSet) {
 		name := template.Name + "-" + object.Name + "-0"
 		a.templates[template.Name] = name
 		held := i.claim(object.Namespace, name)
+		for ordinal := 1; ordinal < a.workload().Replicas; ordinal++ {
+			i.ofPod(held, ordinal, object.Namespace, fmt.Sprintf("%s-%s-%d", template.Name, object.Name, ordinal))
+		}
 		held.spec(a.on, fmt.Sprintf("spec.volumeClaimTemplates[%d]", index), &template, i)
 	}
 	take(&s.Status)
