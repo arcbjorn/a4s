@@ -34,7 +34,7 @@ adds a gateway to cloud and local models that holds the API keys and enforces a 
 - **Operations.** [sops](https://getsops.io) secrets, Prometheus metrics, backup jobs that report the last verified
   restore, recovery of the control plane from an archive, and signed upgrades with rollback.
 - **Kubernetes tools.** Convert manifests to goals and back. An optional [API server](docs/kubernetes-api.md) accepts
-  `kubectl` and Helm, on one node.
+  `kubectl`, Helm charts and operators, on one node.
 - **Small footprint.** One binary next to containerd and Caddy. The installer limits all of them together to 400 MB of
   memory.
 
@@ -110,7 +110,7 @@ model](docs/security.md).
 | Servers | One | Any number | One to a few |
 | Failover of the control plane | Not applicable | Yes, with several control plane servers | No |
 | Autoscaling | No | Yes | No |
-| Ecosystem | Large | Largest: operators, charts, managed services | Small |
+| Ecosystem | Large | Largest: operators, charts, managed services | Small. Runs many Helm charts and some operators through the add-on |
 | Maturity | Stable | Stable | Alpha |
 | Deployment from Git | Separate tool | Separate tool, such as Argo CD | Included |
 | HTTPS and certificates | Separate proxy | Separate controller | Included |
@@ -118,8 +118,8 @@ model](docs/security.md).
 | Outbound access by host name | No | With some network plugins | Included |
 | Model gateway with budgets | Separate tool | Separate tool | Included |
 
-Use Kubernetes if you need a highly available control plane, autoscaling, operators or more than a handful of servers.
-Use virtual machines for code that you do not trust to share a kernel with the host.
+Use Kubernetes if you need a highly available control plane, autoscaling, its whole ecosystem or more than a handful of
+servers. Use virtual machines for code that you do not trust to share a kernel with the host.
 
 ## Documentation
 
