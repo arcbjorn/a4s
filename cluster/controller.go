@@ -80,6 +80,8 @@ type app struct {
 	waits bool
 	// state is how its goal is.
 	state server.GoalState
+	// hidden says that a copy has no pod yet, because the one before is on its way out.
+	hidden bool
 }
 
 func (a *app) key() string { return a.Object.Kind + " " + a.Object.Namespace + "/" + a.Object.Name }
@@ -264,6 +266,17 @@ func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
 			c.Log.Info("took a goal away", slog.String("goal", id))
 		}
 	}
+	// The order counts for whoever waits: kubectl rollout status returns with the status of an
+	// object, and what is asked next has to be there. So how goals are is older than the copies,
+	// and the copies are shown before it is said that all is well.
+	unknown := make(map[*app]bool)
+	for _, a := range c.apps {
+		if !a.Stopped && a.problem == "" {
+			if a.state, err = c.Server.State(a.Goal.ID); err != nil {
+				failures, unknown[a] = append(failures, err), true
+			}
+		}
+	}
 	world, err := c.Server.World()
 	if err != nil {
 		return errors.Join(append(failures, err)...)
@@ -271,17 +284,14 @@ func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
 	if world.ObservedAt.IsZero() {
 		world.ObservedAt = c.Now()
 	}
+	failures = append(failures, c.showNode(ctx, world), c.showPods(ctx, world, watcher), c.showClaims(ctx, watcher))
 	for _, a := range c.apps {
-		if !a.Stopped && a.problem == "" {
-			if a.state, err = c.Server.State(a.Goal.ID); err != nil {
-				failures = append(failures, err)
-				continue
-			}
+		if unknown[a] {
+			continue
 		}
 		if err := c.report(ctx, a, world); err != nil {
 			failures = append(failures, fmt.Errorf("status of %s: %w", a.key(), err))
 		}
 	}
-	failures = append(failures, c.showNode(ctx, world), c.showPods(ctx, world, watcher), c.showClaims(ctx, watcher))
 	return errors.Join(failures...)
 }
