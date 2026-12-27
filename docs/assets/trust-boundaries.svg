@@ -1,9 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="596" viewBox="0 0 840 596"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">Who decides what an agent can reach?</title>
-  <desc id="description">An operator defines the researcher’s network policy. A control planner proposes the steps. The kernel checks grants and the current world, then the node verifies the signed actions and installs the rules before the workload starts. Only the model in this example has access to the host GPU driver. The researcher cannot change its own permissions.</desc>
+  <title id="title">Who decides what a workload can reach?</title>
+  <desc id="description">A user or Git sets the access rules of a workload. A control planner proposes the steps. The kernel checks grants, approvals and capacity. The node verifies the signed actions and installs the network rules before the workload starts. Three examples: an agent reaches the internet and its models, a website reaches its database, and a local model reaches its GPU. None of them can change its own permissions.</desc>
   <style>
-    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
     .paper { fill: #f9fbfe; stroke: #c9d6e5; }
     .ink { fill: #0d2540; }
     .blue { fill: #1055b2; }
@@ -21,11 +20,10 @@
     .teal { fill: #006959; }
     .s-safe { stroke: #028374; }
     .safe { fill: #028374; }
-    .s-azure { stroke: #8bcaff; }
     .white { fill: #ffffff; }
+    .lit { fill: #e7f2ff; }
     .soft { fill: #b8cfe6; }
-    .mint { fill: #63efd4; }
-    .s-soft { stroke: #b8cfe6; }
+    .s-azure { stroke: #8bcaff; }
     @media (prefers-color-scheme: dark) {
       .paper { fill: #0d1929; stroke: #32465c; }
       .ink { fill: #eef6ff; }
@@ -45,59 +43,55 @@
     }
   </style>
   <rect class="paper" x="1" y="1" width="838" height="594" rx="14"/>
-  <text class="ink" x="28" y="45" font-size="23" font-weight="700">Who decides what an agent can reach?</text>
-  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">GPU example</text>
+  <text class="ink" x="28" y="45" font-size="23" font-weight="700">Who decides what a workload can reach?</text>
+  <text class="blue" x="812" y="43" font-size="15" font-weight="700" text-anchor="end">three examples</text>
   <path class="s-line" d="M26 68h788" fill="none" stroke-width="1"/>
   <path class="s-line" d="M50 111V329" fill="none" stroke-width="2"/>
   <rect class="sky" x="28" y="90" width="44" height="43" rx="9"/>
-  <path class="s-blue" transform="translate(38 99) scale(1)" d="M5 2h10l5 5v15H5z M14 2v6h6 M9 12h7 M9 16h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="s-blue" transform="translate(38 99) scale(1.0)" d="M5 2h10l5 5v15H5z M14 2v6h6 M9 12h7 M9 16h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
   <text class="ink" x="92" y="111" font-size="18" font-weight="700">User or Git</text>
-  <text class="muted" x="92" y="136" font-size="15">Set access rules and request a GPU for the model.</text>
+  <text class="muted" x="92" y="136" font-size="15">Set access rules, limits and resources.</text>
   <rect class="sky" x="28" y="163" width="44" height="43" rx="9"/>
-  <path class="s-blue" transform="translate(38 172) scale(1)" d="M10 3h4v4h-4z M12 7v5 M4 16v-4h16v4 M12 12v4 M2 16h4v5H2z M10 16h4v5h-4z M18 16h4v5h-4z" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="s-blue" transform="translate(38 172) scale(1.0)" d="M10 3h4v4h-4z M12 7v5 M4 16v-4h16v4 M12 12v4 M2 16h4v5H2z M10 16h4v5h-4z M18 16h4v5h-4z" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
   <text class="ink" x="92" y="184" font-size="18" font-weight="700">Control planner</text>
-  <text class="muted" x="92" y="209" font-size="15">Propose actions and name a GPU for the model.</text>
+  <text class="muted" x="92" y="209" font-size="15">Propose actions and choose a node.</text>
   <rect class="night" x="28" y="236" width="44" height="43" rx="9"/>
-  <path class="s-mint" transform="translate(38 245) scale(1)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="s-mint" transform="translate(38 245) scale(1.0)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
   <text class="ink" x="92" y="257" font-size="18" font-weight="700">Deterministic kernel</text>
-  <text class="muted" x="92" y="282" font-size="15">Check grants, approvals and available devices.</text>
+  <text class="muted" x="92" y="282" font-size="15">Check grants, approvals and capacity.</text>
   <rect class="sky" x="28" y="309" width="44" height="43" rx="9"/>
-  <path class="s-blue" transform="translate(38 318) scale(1)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="s-blue" transform="translate(38 318) scale(1.0)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
   <text class="ink" x="92" y="330" font-size="18" font-weight="700">Node dispatcher</text>
   <text class="muted" x="92" y="355" font-size="15">Check the signature, target, deadline and ledger.</text>
   <rect class="mist" x="548" y="93" width="266" height="126" rx="10"/>
-  <path class="s-blue" transform="translate(567 114) scale(1)" d="M13 14a6 6 0 1 0-3-3l-8 8v3h4v-3h3v-2h1z M16 7h1" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="s-blue" transform="translate(567 114) scale(1.0)" d="M13 14a6 6 0 1 0-3-3l-8 8v3h4v-3h3v-2h1z M16 7h1" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
   <text class="ink" x="602" y="132" font-size="17" font-weight="700">Operator key</text>
   <text class="muted" x="570" y="165" font-size="16">Approvals are signed</text>
   <text class="muted" x="570" y="187" font-size="16">separately from Git.</text>
-  <path class="s-flow" d="M680 219V245Q680 256 668 256H504" fill="none" stroke-width="2"/>
-  <path class="s-flow" d="M504 256L442 256" fill="none" stroke-width="2"/>
+  <path class="s-flow" d="M680 219V245Q680 256 668 256H442" fill="none" stroke-width="2"/>
   <path class="flow" d="M436 256l9 5l0 -10Z"/>
   <rect class="sea" x="548" y="291" width="266" height="76" rx="10"/>
-  <path class="s-teal" transform="translate(569 317) scale(1)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="s-teal" transform="translate(569 317) scale(1.0)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
   <text class="teal" x="606" y="325" font-size="16" font-weight="700">Network policy</text>
   <text class="ink" x="606" y="347" font-size="15">Set before startup</text>
   <path class="s-safe" d="M462 329L538 329" fill="none" stroke-width="2"/>
   <path class="safe" d="M544 329l-9 -5l0 10Z"/>
-  <g aria-label="Two separate workloads">
-    <rect class="night" x="28" y="390" width="786" height="120" rx="12"/>
-    <path class="s-azure" transform="translate(47.5 414.5) scale(1.2083)" d="M5 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M12 2v4 M8 12v2 M16 12v2 M1 11v4 M23 11v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="88" y="436" font-size="18" font-weight="700">Researcher</text>
-    <text class="soft" x="51" y="477" font-size="16">No GPU access</text>
-    <path class="s-mint" d="M221 444L338 444" fill="none" stroke-width="2"/>
-    <path class="mint" d="M344 444l-9 -5l0 10Z"/>
-    <text class="mint" x="282" y="428" font-size="15" font-weight="700" text-anchor="middle">TCP 8080</text>
-    <path class="s-mint" transform="translate(366.5 415.5) scale(1.125)" d="M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M8 19v3 M12 19v3 M16 19v3 M2 8h3 M2 12h3 M2 16h3 M19 8h3 M19 12h3 M19 16h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="404" y="436" font-size="18" font-weight="700">Model server</text>
-    <text class="soft" x="368" y="477" font-size="16">Assigned GPU</text>
-    <path class="s-mint" d="M541 444L634 444" fill="none" stroke-width="2"/>
-    <path class="mint" d="M640 444l-9 -5l0 10Z"/>
-    <text class="mint" x="591" y="428" font-size="15" font-weight="700" text-anchor="middle">Device</text>
-    <path class="s-soft" transform="translate(660 417) scale(1)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="695" y="436" font-size="18" font-weight="700">Host</text>
-    <text class="soft" x="661" y="477" font-size="16">GPU driver</text>
+  <g aria-label="Three workloads">
+    <rect class="night" x="28" y="390" width="784" height="120" rx="12"/>
+    <path class="s-mint" transform="translate(46 407) scale(1.0833)" d="M5 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M12 2v4 M8 12v2 M16 12v2 M1 11v4 M23 11v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="white" x="84" y="426" font-size="18" font-weight="700">AI agent</text>
+    <text class="lit" x="48" y="460" font-size="15">Internet: open or limited</text>
+    <text class="soft" x="48" y="484" font-size="15">Models: only the listed ones</text>
+    <path class="s-azure" transform="translate(313 407) scale(1.0833)" d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M2 9h20 M5.5 6.5h.5 M8.5 6.5h.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="white" x="351" y="426" font-size="18" font-weight="700">Website</text>
+    <text class="lit" x="315" y="460" font-size="15">Its database on TCP 5432</text>
+    <text class="soft" x="315" y="484" font-size="15">No other workload</text>
+    <path class="s-mint" transform="translate(580 407) scale(1.0833)" d="M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M8 19v3 M12 19v3 M16 19v3 M2 8h3 M2 12h3 M2 16h3 M19 8h3 M19 12h3 M19 16h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="white" x="618" y="426" font-size="18" font-weight="700">Local model</text>
+    <text class="lit" x="582" y="460" font-size="15">The GPU assigned to it</text>
+    <text class="soft" x="582" y="484" font-size="15">Only its named callers</text>
   </g>
   <path class="s-line" d="M26 530h788" fill="none" stroke-width="1"/>
   <path class="s-teal" transform="translate(31 547) scale(0.9167)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="65" y="564" font-size="16" font-weight="700">The node checks its GPU allowlist and the vendor’s CDI files before launch.</text>
+  <text class="teal" x="65" y="564" font-size="16" font-weight="700">A workload cannot change its own permissions.</text>
 </svg>
