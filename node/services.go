@@ -338,6 +338,22 @@ func (s *Services) unused(addresses map[string]netip.Addr) []netip.Addr {
 	return free
 }
 
+// Addresses returns where workloads on this node reach a workload that runs on others, and each of
+// its copies that has a name of its own.
+func (s *Services) Addresses(workload string) []netip.AddrPort {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var found []netip.AddrPort
+	for _, service := range s.remoteServices() {
+		if of, _, _ := control.SplitReplicaName(service); of == workload {
+			if address, ok := s.address(service); ok {
+				found = append(found, address)
+			}
+		}
+	}
+	return found
+}
+
 // Address returns where workloads on this node reach a service that runs on
 // others. It has no address while it runs on none.
 func (s *Services) Address(workload string) (netip.AddrPort, bool) {
@@ -536,6 +552,16 @@ func (s *Services) caller(address net.Addr) string {
 	return ""
 }
 
+// callFor says what a connection to a service is for. The service is a workload, or one copy of it
+// under its own name.
+func (s *Services) callFor(service, caller string) serviceCall {
+	workload, allocation, _ := control.SplitReplicaName(service)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, port := s.remote(service)
+	return serviceCall{workload: workload, allocation: allocation, port: port, caller: caller}
+}
+
 // carry connects one caller to a copy of a service on another node.
 func (s *Services) carry(conn *net.TCPConn, workload string) {
 	defer conn.Close()
@@ -549,10 +575,7 @@ func (s *Services) carry(conn *net.TCPConn, workload string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	s.mu.Lock()
-	_, port := s.remote(workload)
-	s.mu.Unlock()
-	call := serviceCall{workload: workload, port: port, caller: caller}
+	call := s.callFor(workload, caller)
 
 	var failures []error
 	for _, id := range s.candidates(workload) {
