@@ -85,7 +85,7 @@ func (c *Controller) showPods(ctx context.Context, world control.World, watcher 
 		}
 	}
 	for _, a := range c.apps {
-		if a.typed == nil || a.foreign || a.pod() == nil && !a.held {
+		if a.typed == nil || a.pod() == nil && !a.held {
 			continue
 		}
 		a.hidden = false
