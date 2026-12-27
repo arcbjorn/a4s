@@ -14,7 +14,7 @@ the scope of the project.
 | Clean-up | Unused images and logs are removed automatically |
 | Supply chain | Signed images can be required without manual steps |
 | Compatibility | Goals of one version are accepted by all later versions |
-| Kubernetes building blocks | One replica on each node, a volume for each replica, autoscaling, teams with quotas. See [ADR 0013](decisions/0013-building-blocks-of-kubernetes-in-goals.md) |
+| Kubernetes building blocks | Autoscaling, teams with quotas, priorities. See [ADR 0013](decisions/0013-building-blocks-of-kubernetes-in-goals.md) |
 | Scale | 2,000 workloads on 100 nodes, measured in CI. Goals without a change cost nothing, and a restart does not read the whole event log |
 | Failover | A second control plane takes over without an operator |
 
