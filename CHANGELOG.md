@@ -34,6 +34,7 @@ of files and options, and its section says what to do. See [releasing](docs/rele
   with 100 workloads on 10 nodes, instead of 130. See [scale](docs/project-status.md#control-plane-and-nodes).
 - `a4s new` asks a registry again if it fails for a moment.
 - A stopped replica with a volume is replaced once this is approved. Until now it stayed stopped.
+- `a4s status` and `a4s submit --wait` say why a goal is blocked, such as the name of a missing approval.
 
 ## v0.6.1 (2026-12-27)
 
