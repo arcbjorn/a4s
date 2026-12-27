@@ -89,8 +89,10 @@ type app struct {
 	ports []corev1.ContainerPort
 	// primary is the port that a Service leads to, and so the port of the workload.
 	primary int32
-	// templates are the volumes that a StatefulSet makes claims for.
+	// templates are the volumes that a StatefulSet makes claims for, by the name of the first
+	// one. With several copies, each has a volume of its own.
 	templates map[string]string
+	each      bool
 	// sources are the objects that the goal is made from.
 	sources []*Object
 	// configs says which entry of which ConfigMap a config is from.
@@ -162,6 +164,8 @@ func importObjects(objects []*Object, options Options, report *report) *importer
 			i.deployment(object, typed.DeepCopy())
 		case *appsv1.StatefulSet:
 			i.statefulSet(object, typed.DeepCopy())
+		case *appsv1.DaemonSet:
+			i.daemonSet(object, typed.DeepCopy())
 		case *batchv1.CronJob:
 			i.cronJob(object, typed.DeepCopy())
 		case *batchv1.Job:
@@ -351,7 +355,7 @@ func (i *importer) statefulSet(object *Object, s *appsv1.StatefulSet) {
 	a.selector(take(&s.Spec.Selector))
 	a.minReady(take(&s.Spec.MinReadySeconds))
 	take(&s.Spec.ServiceName)
-	take(&s.Spec.PodManagementPolicy)
+	ordered := take(&s.Spec.PodManagementPolicy) != appsv1.ParallelPodManagement
 	take(&s.Spec.RevisionHistoryLimit)
 	strategy := take(&s.Spec.UpdateStrategy)
 	switch strategy.Type {
@@ -376,9 +380,12 @@ func (i *importer) statefulSet(object *Object, s *appsv1.StatefulSet) {
 	templates := take(&s.Spec.VolumeClaimTemplates)
 	switch {
 	case a.workload().Replicas > 1 && len(templates) > 0:
-		a.on.refuse("spec.replicas", "a workload with volumes has one copy; write a goal for each")
+		a.each = true
+		if ordered {
+			a.workload().StartOrder = control.StartOrderByReplica
+		}
 	case a.workload().Replicas > 1:
-		a.on.change("spec.replicas", "the copies have no names of their own that others could call them by")
+		a.on.change("spec.replicas", "only copies with volumeClaimTemplates have names of their own that others could call them by")
 	}
 	for index := range templates {
 		template := templates[index]
@@ -390,6 +397,24 @@ func (i *importer) statefulSet(object *Object, s *appsv1.StatefulSet) {
 	take(&s.Status)
 	take(&s.TypeMeta)
 	a.leftovers = func() { leftovers(s, "", a.on) }
+}
+
+func (i *importer) daemonSet(object *Object, d *appsv1.DaemonSet) {
+	a := i.newApp(object, &d.ObjectMeta, &d.Spec.Template, "spec.template")
+	a.workload().Placement = &control.Placement{EveryNode: true}
+	a.selector(take(&d.Spec.Selector))
+	a.minReady(take(&d.Spec.MinReadySeconds))
+	take(&d.Spec.RevisionHistoryLimit)
+	strategy := take(&d.Spec.UpdateStrategy)
+	switch strategy.Type {
+	case appsv1.RollingUpdateDaemonSetStrategyType, "":
+		// a4s stops the copy of one node, starts the new one there, and goes on with the next.
+	default:
+		a.on.refuse("spec.updateStrategy.type", "a4s updates a copy when its goal changes, and not when somebody deletes it")
+	}
+	take(&d.Status)
+	take(&d.TypeMeta)
+	a.leftovers = func() { leftovers(d, "", a.on) }
 }
 
 func (i *importer) cronJob(object *Object, c *batchv1.CronJob) {
