@@ -27,7 +27,7 @@ import (
 // that its work must never run twice at once.
 func (g Goal) updatesBeside() bool {
 	w := g.Workload
-	return w.Replicas == 1 && w.Schedule == nil && w.Runtime == nil &&
+	return w.Replicas == 1 && !g.everyNode() && w.Schedule == nil && w.Runtime == nil &&
 		!w.HasDurableData() && w.NodeLoss != NodeLossWait && w.Replace != ReplaceStopFirst
 }
 
@@ -200,7 +200,8 @@ func superseded(goal Goal, world World) map[string]bool {
 		return nil
 	}
 	desired := desiredReplicas(goal, world)
-	if desired < 1 || len(serving) <= desired {
+	if desired < 1 || len(serving) <= desired || goal.everyNode() {
+		// On every node, one more than is counted is one on a node that is out of service.
 		return next()
 	}
 	if _, yet := takesOver(goal, world); yet {
@@ -285,7 +286,7 @@ func checkMayDelete(goal Goal, world World, allocation *Allocation) error {
 // checkSuccessorFiltered reports that what would replace a copy could be started
 // nowhere, because no node it fits on enforces the goal's network policy.
 func checkSuccessorFiltered(goal Goal, world World, allocation *Allocation) error {
-	if goal.Workload.Policy == nil || allocation.Replica >= authorizedReplicas(goal, world) ||
+	if goal.Workload.Policy == nil || !hasPlace(goal, world, allocation.Replica) ||
 		standIn(goal, world) != nil {
 		return nil
 	}
@@ -336,10 +337,10 @@ func allStay(goal Goal, world World, copies []*Allocation) bool {
 		return true
 	}
 	goal, _, _ = CompensatedGoal(goal, world)
-	authorized, serving, now := authorizedReplicas(goal, world), 0, world.Now()
+	serving, now := 0, world.Now()
 	for _, allocation := range copies {
 		if node := world.Nodes[allocation.Node]; node == nil || node.Cordoned ||
-			!current(goal, world, allocation) || allocation.Exhausted() || allocation.Replica >= authorized {
+			!current(goal, world, allocation) || allocation.Exhausted() || !hasPlace(goal, world, allocation.Replica) {
 			return false
 		}
 		if allocation.ReadyAt(now) {
