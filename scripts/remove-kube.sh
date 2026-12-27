@@ -12,7 +12,7 @@ systemctl disable --now a4s-kube-apiserver a4s-kine
 rm -f /etc/systemd/system/a4s-kine.service /etc/systemd/system/a4s-kube.slice \
 	/etc/systemd/system/a4s-kube{,-apiserver,-controller-manager}.service /etc/a4s-server/operators/kube.pub
 systemctl daemon-reload
-rm -rf --one-file-system /etc/a4s-kube /var/lib/a4s-kube
+rm -rf --one-file-system /etc/a4s-kube /var/lib/a4s-kube /etc/a4s/host-ports
 rm -f /opt/a4s/bin/{kube-apiserver,kube-controller-manager,kubectl,kine,a4s-kube}
 userdel a4s-kube 2>/dev/null
 echo "the Kubernetes API is gone from $(hostname)"
