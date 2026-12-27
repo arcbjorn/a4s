@@ -40,8 +40,8 @@ func (l *listFlag) Set(value string) error {
 // newGoal writes a goal that can be submitted as it is. A goal names an image by its digest,
 // so that everybody who reads it knows what runs, and nobody wants to look that up by hand.
 //
-// It may reach nothing that was not said. That is the point with a program that somebody else
-// can talk into things, and no harm for others.
+// It may reach the internet, which nearly every app and agent needs, and nothing of the network
+// around it that was not said: other workloads, private addresses and the host.
 func (c *cli) newGoal(args []string) error {
 	// What comes after -- is for the app.
 	var arguments []string
@@ -67,12 +67,13 @@ func (c *cli) newGoal(args []string) error {
 	on := flags.String("node", "", "run only on this `node`; required in production")
 	once := flags.Bool("once", false, "run as a job, once")
 	every := flags.String("every", "", "run as a job on a cron `schedule` in UTC, such as \"0 6 * * *\"")
-	internet := flags.Bool("internet", false, "allow connections to the whole internet on ports 80 and 443")
+	internet := flags.Bool("internet", false, "allow connections to the whole internet; the default, unless --to names a host")
+	offline := flags.Bool("offline", false, "allow no connections to the internet")
 	keys := flags.String("keys", "", "`file` beside the goal, encrypted with sops, that holds the API keys of the model providers as ANTHROPIC_API_KEY, OPENAI_API_KEY and so on")
 	tokens := flags.Int64("tokens-per-day", 0, "maximum `number` of model tokens per day; requires --model")
 	var to, from, env, models listFlag
 	flags.Var(&models, "model", "language model that the workload can call, as `provider/model`; the provider is "+strings.Join(control.KnownModelProviders(), ", ")+", or a workload that serves models; repeatable")
-	flags.Var(&to, "to", "allow connections to `destination`: WORKLOAD:PORT, or HOST or HOST:PORT for a host name on the internet; repeatable")
+	flags.Var(&to, "to", "allow connections to `destination`: WORKLOAD:PORT, or HOST or HOST:PORT for a host name on the internet, which then replaces the rest of the internet; repeatable")
 	flags.Var(&from, "from", "allow connections from `workload`; repeatable")
 	flags.Var(&env, "env", "environment variable, as `NAME=value`; not for secrets; repeatable")
 	if err := parse(flags, args, "name"); err != nil {
@@ -91,7 +92,10 @@ func (c *cli) newGoal(args []string) error {
 	if err != nil {
 		return fmt.Errorf("image %q: %w", *image, err)
 	}
-	policy, err := onlyThese(to, from, *port, *internet)
+	if *offline && *internet {
+		return errors.New("--offline and --internet exclude each other")
+	}
+	policy, err := networkFor(to, from, *port, *internet, *offline)
 	if err != nil {
 		return err
 	}
@@ -245,10 +249,11 @@ func (c *cli) missingKeys(access *control.ModelAccess, file string) {
 	}
 }
 
-// onlyThese is a policy that opens what was said, and nothing else. The other side has to open
-// it as well.
-func onlyThese(to, from []string, port int, internet bool) (*control.NetworkPolicy, error) {
+// networkFor is a policy that opens the internet and the workloads that were named. Naming a
+// host on the internet leaves the others out. The other side has to let a workload in as well.
+func networkFor(to, from []string, port int, internet, offline bool) (*control.NetworkPolicy, error) {
 	policy := &control.NetworkPolicy{}
+	hosts := false
 	for _, each := range to {
 		name, at, given := strings.Cut(each, ":")
 		// The name of a workload has no dot, and one on the internet has.
@@ -262,14 +267,16 @@ func onlyThese(to, from []string, port int, internet bool) (*control.NetworkPoli
 		}
 		rule := control.EgressRule{ToWorkload: name, Port: number}
 		if onInternet {
+			if offline {
+				return nil, fmt.Errorf("--offline excludes %s, which is on the internet", each)
+			}
+			hosts = true
 			rule = control.EgressRule{ToHost: strings.ToLower(name), Port: number}
 		}
 		policy.Egress = append(policy.Egress, rule)
 	}
-	if internet {
-		for _, at := range []int{80, 443} {
-			policy.Egress = append(policy.Egress, control.EgressRule{ToCIDR: "0.0.0.0/0", Port: at})
-		}
+	if internet || !offline && !hosts {
+		policy.Egress = append(policy.Egress, control.EgressRule{ToCIDR: "0.0.0.0/0", AnyPort: true})
 	}
 	for _, workload := range from {
 		if port == 0 {
