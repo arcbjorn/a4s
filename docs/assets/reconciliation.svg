@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="616" viewBox="0 0 830 616"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">Reconciliation from goal to evidence</title>
+  <desc id="description">An agent proposes a plan at revision R. The kernel authenticates and simulates it. A denial is recorded. Approved actions are dispatched and completed, then fresh evidence determines whether to continue, block or finish.</desc>
+  <style>
+    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
+    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
+    .s-blue { stroke: #1554ac; }
+    .ink { fill: #102747; }
+    .muted { fill: #405875; }
+    .night { fill: #142e52; stroke: #142e52; }
+    .s-glow { stroke: #6aefd4; }
+    .white { fill: #ffffff; }
+    .light { fill: #deebff; }
+    .card { fill: #ffffff; stroke: #b9cbdf; }
+    .mintBox { fill: #e5f7f2; stroke: #80cbbd; }
+    .s-teal { stroke: #006c62; }
+    .s-flow { stroke: #1b62c7; }
+    .flow { fill: #1b62c7; }
+    .s-back { stroke: #087f71; }
+    .back { fill: #087f71; }
+    .blue { fill: #1554ac; }
+    .teal { fill: #006c62; }
+    .s-stop { stroke: #b8541b; }
+    .stop { fill: #b8541b; }
+    .warn { fill: #9d400e; }
+    .warnBox { fill: #fff3e8; stroke: #e8b186; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #0e1828; stroke: #33475e; }
+      .blueBox { fill: #152c4d; stroke: #38649b; }
+      .s-blue { stroke: #8dbfff; }
+      .ink { fill: #f2f6ff; }
+      .muted { fill: #c2d0e3; }
+      .night { fill: #213f68; stroke: #577cab; }
+      .card { fill: #18263a; stroke: #445971; }
+      .mintBox { fill: #0e3234; stroke: #24766d; }
+      .s-teal { stroke: #5ce0c7; }
+      .s-flow { stroke: #78adff; }
+      .flow { fill: #78adff; }
+      .s-back { stroke: #4ed4bc; }
+      .back { fill: #4ed4bc; }
+      .blue { fill: #8dbfff; }
+      .teal { fill: #5ce0c7; }
+      .s-stop { stroke: #ffad7d; }
+      .stop { fill: #ffad7d; }
+      .warn { fill: #ffb47c; }
+      .warnBox { fill: #39291f; stroke: #a15c34; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="828" height="614" rx="13"/>
+  <g aria-label="Accept the goal">
+    <rect class="blueBox" x="20" y="20" width="460" height="72" rx="8"/>
+    <path class="s-blue" transform="translate(40 44)" d="M20 12a8 8 0 1 1-8-8 M16 12a4 4 0 1 1-4-4 M12 12l8-8 M16 8V5l4-4v3h3l-4 4z" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="83" y="49" font-size="18" font-weight="700">Accept the goal</text>
+    <text class="muted" x="83" y="74" font-size="15">An agent proposes from a snapshot at revision R.</text>
+  </g>
+  <g aria-label="Kernel authorization">
+    <rect class="night" x="20" y="120" width="460" height="72" rx="8"/>
+    <path class="s-glow" transform="translate(40 144)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="white" x="83" y="149" font-size="18" font-weight="700">Kernel authorization</text>
+    <text class="light" x="83" y="174" font-size="15">Authenticate the actor and simulate each step.</text>
+  </g>
+  <g aria-label="Persist action.dispatched">
+    <rect class="card" x="20" y="224" width="460" height="72" rx="8"/>
+    <path class="s-blue" transform="translate(40 248)" d="M3 9V3h6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="83" y="253" font-size="18" font-weight="700">Persist action.dispatched</text>
+    <text class="muted" x="83" y="278" font-size="15">Execute the action and project its evidence.</text>
+  </g>
+  <g aria-label="Record completion">
+    <rect class="card" x="20" y="324" width="460" height="72" rx="8"/>
+    <path class="s-blue" transform="translate(40 348)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="83" y="353" font-size="18" font-weight="700">Record completion</text>
+    <text class="muted" x="83" y="378" font-size="15">Persist action.completed in the event log.</text>
+  </g>
+  <g aria-label="Verify the projected world">
+    <rect class="blueBox" x="20" y="424" width="460" height="72" rx="8"/>
+    <path class="s-blue" transform="translate(40 448)" d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M16 16l6 6 M5 10h3l2-4 2 8 1-4h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="83" y="453" font-size="18" font-weight="700">Verify the projected world</text>
+    <text class="muted" x="83" y="478" font-size="15">Check evidence from independent probes.</text>
+  </g>
+  <g aria-label="Continue or finish">
+    <rect class="mintBox" x="20" y="524" width="460" height="72" rx="8"/>
+    <path class="s-teal" transform="translate(40 548)" d="M3 10a9 9 0 0 1 16-4l2 3 M21 3v6h-6 M21 14a9 9 0 0 1-16 4l-2-3 M3 21v-6h6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="83" y="553" font-size="18" font-weight="700">Continue or finish</text>
+    <text class="muted" x="83" y="578" font-size="15">Next revision, next agent or goal.achieved.</text>
+  </g>
+  <path class="s-flow" d="M52 93L52 110" fill="none" stroke-width="2"/>
+  <path class="flow" d="M52 116l5 -8l-10 0Z"/>
+  <path class="s-flow" d="M52 193L52 214" fill="none" stroke-width="2"/>
+  <path class="flow" d="M52 220l5 -8l-10 0Z"/>
+  <path class="s-flow" d="M52 297L52 314" fill="none" stroke-width="2"/>
+  <path class="flow" d="M52 320l5 -8l-10 0Z"/>
+  <path class="s-flow" d="M52 397L52 414" fill="none" stroke-width="2"/>
+  <path class="flow" d="M52 420l5 -8l-10 0Z"/>
+  <path class="s-back" d="M52 497L52 514" fill="none" stroke-width="2"/>
+  <path class="back" d="M52 520l5 -8l-10 0Z"/>
+  <text class="blue" x="83" y="213" font-size="15" font-weight="700">Approved</text>
+  <text class="teal" x="83" y="515" font-size="15" font-weight="700">Verified</text>
+  <path class="s-stop" d="M481 156L537 156" fill="none" stroke-width="2"/>
+  <path class="stop" d="M543 156l-8 -5l0 10Z"/>
+  <text class="warn" x="512" y="144" font-size="14" font-weight="700" text-anchor="middle">Denied</text>
+  <rect class="warnBox" x="547" y="106" width="262" height="100" rx="8"/>
+  <text class="warn" x="565" y="136" font-size="17" font-weight="700">Record the denial</text>
+  <text class="ink" x="565" y="161" font-size="15">Try the next agent or block</text>
+  <text class="ink" x="565" y="182" font-size="15">the goal.</text>
+  <path class="s-stop" d="M481 460L537 460" fill="none" stroke-width="2"/>
+  <path class="stop" d="M543 460l-8 -5l0 10Z"/>
+  <text class="warn" x="512" y="448" font-size="14" font-weight="700" text-anchor="middle">Failed</text>
+  <rect class="warnBox" x="547" y="410" width="262" height="100" rx="8"/>
+  <text class="warn" x="565" y="440" font-size="17" font-weight="700">goal.blocked</text>
+  <text class="ink" x="565" y="465" font-size="15">The evidence does not meet</text>
+  <text class="ink" x="565" y="486" font-size="15">the declared checks.</text>
+</svg>
