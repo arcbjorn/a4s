@@ -122,7 +122,8 @@ if [ ! -e /etc/a4s/node.json ]; then
 		[ ! -e $path ] || die "$path exists and is not from this script"
 	done
 	for port in 80 443 2019 7443 7480; do
-		[ -z "$(ss -Hltn "sport = :$port")" ] || die "port $port is in use"
+		user=$(ss -Hltnp "sport = :$port")
+		[ -z "$user" ] || die "port $port is in use by $(sed -n 's/.*users:(("\([^"]*\)",pid=\([0-9]*\).*/\1 (process \2)/p' <<<"$user" | head -1)"
 	done
 	# uninstall.sh goes by this name, so nobody else may have it.
 	if ip link show a4s0 >/dev/null 2>&1 || [ -n "$(iptables -t nat -S | grep 'name: \\"a4s0\\"')" ]; then
