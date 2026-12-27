@@ -70,6 +70,8 @@ type WorkloadContainer struct {
 	Requests Resources `json:"requests"`
 	// Limits are what it can use at most.
 	Limits Resources `json:"limits,omitzero"`
+	// GPU asks for graphics processors. One container of a copy can have some.
+	GPU *GPURequest `json:"gpu,omitempty"`
 	// WritableRoot lets the container write to the files of its image. What it writes is
 	// gone with the container.
 	WritableRoot bool `json:"writable_root,omitempty"`
@@ -499,7 +501,7 @@ func (w WorkloadSpec) effective() WorkloadSpec {
 		return w
 	}
 	first := w.Containers[0]
-	w.Image, w.Resources = first.Image, w.charge()
+	w.Image, w.Resources, w.GPU = first.Image, w.charge(), w.gpu()
 	w.Port, _ = first.PortOf("")
 	return w
 }
