@@ -1,7 +1,7 @@
 # Getting started
 
 Install a4s on a Linux server and serve a web application over HTTPS. This takes about 5 minutes. To start with AI
-workloads instead, follow [Run a local model and an agent](local-ai.md).
+agents instead, follow [Run an agent on a cloud model](cloud-ai.md) or [Run a local model and an agent](local-ai.md).
 
 CI runs every command on this page on new machines.
 
@@ -9,7 +9,7 @@ CI runs every command on this page on new machines.
 
 - A Linux server with systemd and cgroup v2, on amd64 or arm64. CI tests Ubuntu 22.04 and 24.04, see the
   [support matrix](support-matrix.md)
-- 1 GB of memory
+- 2 GB of memory
 - Ports 80 and 443 free
 
 Use a server without production data for this tutorial.
