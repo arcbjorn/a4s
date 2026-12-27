@@ -111,8 +111,9 @@ containers. The installer does this.
 | Name | Answer |
 | --- | --- |
 | `WORKLOAD.a4s.internal` | A ready replica on this node, or a [service address](#services-across-nodes). Never forwarded to other servers |
+| `models.node.a4s.internal` | The [model gateway](#model-gateway) of this node |
 | Other names | Forwarded to `--nameservers`, or to the DNS servers of the host if the flag is empty |
-| Other names, if the network policy lists no address range | "No such name". See the [DNS rule and its limits](security.md#dns) |
+| Other names, if the network policy lists no address range | Forwarded for the hosts in `to_host` rules. Otherwise "No such name". See the [DNS rule and its limits](security.md#dns) |
 
 - Only containers of this node and the host itself get forwarded answers. UDP and TCP are supported, without a cache.
 - The next upstream server is asked after a rejection or 1 second. A lookup fails after 4 seconds.
@@ -130,6 +131,24 @@ have a policy. To list the rules and the number of denied packets of a replica:
 ```bash
 sudo nsenter --net=/run/a4s/netns/web-0 nft list table inet a4s
 ```
+
+For a `to_host` rule, the DNS server of the node adds the public IPv4 addresses in an answer to the set `hosts` of the
+replica that asked, before it returns the answer. An address stays in the set for at least one hour after the last
+lookup. Open connections continue after that, until the policy changes. The addresses are kept across a restart of the
+node agent.
+
+### Model gateway
+
+The node agent forwards requests of containers to language models. See [agents](agents.md#connect-the-agent) for its use
+and the [security model](security.md#model-gateway) for its rules.
+
+- It listens on the address of `--dns`, port 7470. `--models ADDRESS:PORT` changes this, and an empty value disables it.
+  A node without it does not start workloads with `models`.
+- Only replicas whose goal has `models` can connect. Their firewall rules allow this one port of the node.
+- For a local model, it connects to a ready replica of the workload on any node.
+- A provider has 30 minutes to start its response. Connections to providers are reused.
+- When the node agent stops, responses in progress have 5 seconds to complete. The rest is canceled and estimated.
+- Usage per workload, model and day is stored in `model-usage.json`, at most one second late, for 31 days.
 
 ## Services across nodes
 
@@ -273,6 +292,8 @@ Defaults, relative to `/var/lib/a4s` unless a path is given:
 | `init-journal.jsonl` | `--init-journal` | Attempts of init steps | The node agent does not start |
 | `controller.json` | `--controller-state` | Latest controller epoch | The node agent does not start |
 | `network-policy.json` | `--policy-state` | Network policies | No workload starts until the server sends them again |
+| `network-policy-hosts.json` | `--policy-hosts` | Addresses opened by `to_host` rules | Workloads have to look up the hosts again. Reported like a damaged policy |
+| `model-usage.json` | `--model-usage` | Use of [models](#model-gateway) per workload and day | The node agent does not start |
 | `service-zone.json` | `--dns-state` | Service names | No service names until the server sends them again |
 | `service-addresses.json` | `--service-state` | Service addresses | Services get new addresses |
 | `routes.json` | `--route-state` | Published routes | The gateway stays as it is until the server sends them again |
