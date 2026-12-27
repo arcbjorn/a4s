@@ -71,7 +71,8 @@ type Engine struct {
 	Retries *Retries
 	// Goals, when set, lists the goals whose workloads share the nodes with the
 	// one being driven. Names and firewall rules are replaced for a whole node
-	// at a time, so what is right for one goal depends on the others.
+	// at a time, so what is right for one goal depends on the others. They are in
+	// their effective form, see Goal.Effective, and are not written to.
 	Goals func() []Goal
 	// Standing, when set, reports why the goal being driven should not be driven
 	// any further. An operator can withdraw or change it while a plan made for
@@ -132,7 +133,7 @@ func (e *Engine) observedWorld() World {
 		world.Epoch = e.Epoch
 	}
 	if e.Goals != nil {
-		world = world.WithGoals(e.Goals())
+		world.goals = e.Goals()
 	}
 	return world
 }
@@ -148,8 +149,12 @@ func (e *Engine) refreshSharing(goal Goal) error {
 		return nil
 	}
 	world := e.observedWorld()
+	soon := lapsing(world)
+	if len(soon) == 0 {
+		return nil
+	}
 	for _, other := range world.sharing(goal)[1:] {
-		if !lapsing(world, other.Workload.Name) {
+		if !soon[other.Workload.Name] {
 			continue
 		}
 		effective, _, _ := CompensatedGoal(other, world)
