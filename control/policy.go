@@ -96,6 +96,8 @@ func DefaultPolicy() Policy {
 				ActionCordonNode:       true,
 				ActionStopAllocation:   true,
 				ActionDeleteAllocation: true,
+				// A copy that is deleted lets go of its volumes, which nobody deletes.
+				ActionDetachVolume: true,
 				// Following a lost node through to its return. None of these
 				// starts anything: the kernel limits the uncordon to a cordon
 				// the control plane placed itself.
@@ -564,8 +566,11 @@ func validateCreateAllocation(goal Goal, world World, action Action) error {
 	// bound itself rather than trusting the agent's arithmetic. The other way to
 	// be beyond the count is to stand in for the one copy while it is replaced.
 	standsIn := action.Replica == goal.Workload.Replicas && needsStandIn(goal, world)
-	if action.Replica < 0 || action.Replica >= authorizedReplicas(goal, world) && !standsIn {
+	if action.Replica < 0 || !hasPlace(goal, world, action.Replica) && !standsIn {
 		return fmt.Errorf("replica index is outside goal")
+	}
+	if err := checkPlace(goal, world, action); err != nil {
+		return err
 	}
 	// Spread is enforced here rather than trusted from the proposing agent. An
 	// agent that could choose its own domain distribution could satisfy every
@@ -593,7 +598,7 @@ func validateCreateVolume(goal Goal, world World, action Action) error {
 		return fmt.Errorf("volume %q already exists on node %q", action.Volume.Name, existing.Node)
 	}
 	for _, ref := range goal.Workload.Volumes {
-		if ref.Name == action.Volume.Name && !reflect.DeepEqual(goal.Workload.newVolume(ref).Owner, action.Volume.Owner) {
+		if _, own := ref.replica(action.Volume.Name); own && !reflect.DeepEqual(goal.Workload.newVolume(ref).Owner, action.Volume.Owner) {
 			return fmt.Errorf("volume %q is not for the user that the goal makes it for", action.Volume.Name)
 		}
 	}
@@ -626,6 +631,10 @@ func validateAttachVolume(goal Goal, world World, action Action) error {
 		if err := checkReader(goal, world, action.Volume.Name); err != nil {
 			return err
 		}
+	} else if !slices.ContainsFunc(goal.Workload.volumesOf(allocation.Replica), func(ref VolumeRef) bool {
+		return ref.Name == action.Volume.Name && ref.As == action.Volume.As
+	}) {
+		return fmt.Errorf("volume %q does not belong to replica %d", action.Volume.Name, allocation.Replica)
 	}
 	// The single-writer rule. Attaching a volume that another allocation
 	// still owns is how two processes end up writing one filesystem.
@@ -1172,7 +1181,7 @@ func checkPrepared(goal Goal, world World, allocation *Allocation) error {
 	// Every declared volume must be attached at the current generation. A
 	// stale generation means this allocation was fenced while it was
 	// unreachable and must not resume writing.
-	for _, ref := range goal.Workload.Volumes {
+	for _, ref := range goal.Workload.volumesOf(allocation.Replica) {
 		volume, ok := world.Volumes[ref.Name]
 		if !ok {
 			return fmt.Errorf("allocation %q needs volume %q, which does not exist", target, ref.Name)
@@ -1606,7 +1615,8 @@ func validateAgentPlacement(goal Goal, node Node, action Action, now time.Time) 
 // that it only reads belongs to another goal, and nothing may be done to it.
 func workloadDeclaresVolume(goal Goal, name string) bool {
 	return slices.ContainsFunc(goal.Workload.Volumes, func(ref VolumeRef) bool {
-		return ref.Name == name && !ref.Shared
+		_, own := ref.replica(name)
+		return own
 	})
 }
 
@@ -1616,7 +1626,7 @@ func workloadDeclaresVolume(goal Goal, name string) bool {
 func checkReader(goal Goal, world World, name string) error {
 	for _, other := range world.goals {
 		for _, ref := range other.Workload.Volumes {
-			if ref.Name != name || ref.Shared || other.Workload.Name == goal.Workload.Name {
+			if _, own := ref.replica(name); !own || other.Workload.Name == goal.Workload.Name {
 				continue
 			}
 			if slices.Contains(ref.Readers, goal.Workload.Name) ||
