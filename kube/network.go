@@ -145,12 +145,24 @@ func (i *importer) service(object *Object, service *corev1.Service) {
 		return
 	}
 	var found []*app
+	bare := false
 	for _, a := range i.apps {
-		if a.namespace() == object.Namespace && !a.job && selector.AsSelector().Matches(a.labels) {
-			found = append(found, a)
+		if a.namespace() != object.Namespace || a.job && !a.bare || !selector.AsSelector().Matches(a.labels) {
+			continue
 		}
+		if a.bare {
+			i.uses(a, object)
+			a.known(on, object, spec.Ports)
+			bare = true
+			continue
+		}
+		found = append(found, a)
 	}
 	if len(found) == 0 {
+		return
+	}
+	if bare {
+		on.refuse("spec.selector", "it leads to %s and to pods that were created directly; a name of a4s is that of one or the other", found[0].object)
 		return
 	}
 	if len(found) > 1 {
