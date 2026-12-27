@@ -1,39 +1,42 @@
 # Contributing
 
-Thank you for looking into a4s. It is alpha software with a narrow goal: a small,
-checkable control plane for a few servers. Changes that make one boundary stronger or
-simpler are welcome. For anything that widens the scope, open an issue first.
+Bug reports, questions, corrections of the documents and patches are all welcome. a4s has a narrow goal: a small
+control plane for a few servers that can be checked by one person. A change that makes something stronger or simpler
+fits. For one that widens the scope, open an issue first, so that nobody works in vain.
 
-## Set up
+## Report something
+
+- **It does not work:** [open an issue](https://github.com/arcbjorn/a4s/issues/new/choose) with the smallest goal that
+  shows it and what `a4s diagnose` says.
+- **It is a security hole:** do not open an issue. See [SECURITY.md](SECURITY.md).
+- **You do not understand something:** then the documents are wrong. That is worth an issue as well.
+
+Leave out real hostnames, addresses, keys and account names. This repository is public: use `example.com`,
+`203.0.113.0/24` and made-up names, also in tests and commit messages.
+
+## Make a change
+
+You need [Go](https://go.dev/dl/) 1.26.12 or later. Linux is only needed for tests with containers.
 
 ```bash
 git clone https://github.com/arcbjorn/a4s && cd a4s
-go test ./...
+make check          # linters, documents, tests, and the history of the last release
 ```
 
-Go 1.26.12 or later is enough for most of it. Tests that need Linux privileges, Caddy,
-containerd or sops are skipped without them; [development](docs/development.md) says how
-to run those. Use a machine that you can lose.
+- **Test what is refused** as well as what works.
+- **A field that was written once is written the same way for good.** A history is checked by encoding it again.
+  `make replay` finds out.
+- **Write down what changes for somebody**: the documents, and [CHANGELOG.md](CHANGELOG.md) under the next version.
+- **Commit** with [Conventional Commits](https://www.conventionalcommits.org), subjects of at most 50 characters, and
+  one goal for each commit.
 
-## Before a pull request
+[Development](docs/development.md) has the tests that need a special machine and the style of the code. The
+[codebase guide](docs/codebase.md) says where things are, and the [decision records](docs/decisions/README.md) why.
 
-```bash
-gofmt -l .                       # prints nothing
-go vet ./...
-go test -race ./...
-go vet -tags=architecture ./verification && go test -tags=architecture ./verification
-./scripts/check-doc-links.sh
-```
+### Actions and trust boundaries
 
-- Test what is refused as well as what works.
-- Update the documents that the change touches, [CHANGELOG.md](CHANGELOG.md) included.
-- Use [Conventional Commits](https://www.conventionalcommits.org) with subjects of at most
-  50 characters, and one goal for each commit.
-
-## Changes to actions and trust boundaries
-
-Read the [control protocol](docs/control-protocol.md) and the
-[security model](docs/security.md) first. Then say in the issue or the pull request:
+A change to what a node carries out, or to who may decide something, needs more. Read the
+[control protocol](docs/control-protocol.md) and the [security model](docs/security.md), and say in the pull request:
 
 - how the kernel checks the action without trusting whoever proposed it
 - what makes a repetition harmless, and what is left after a crash in the middle
@@ -41,13 +44,11 @@ Read the [control protocol](docs/control-protocol.md) and the
 - how it is undone, or how it stays safely blocked
 - which tests show that it is refused where it should be
 
-The [decision records](docs/decisions/README.md) explain why things are as they are.
+## What happens then
 
-## This is a public repository
+The [maintainer](.github/CODEOWNERS) looks at every issue and pull request, decides what goes in, and says why if
+something does not. CI has to be green: it installs a4s on new machines, loses one of them and rebuilds it, and runs
+published Helm charts. Changes go out with the next [release](docs/releasing.md).
 
-Leave out real hostnames, addresses, keys, account names and reports about systems that
-somebody runs. Use `example.com`, `203.0.113.0/24` and made-up names.
-
-## License
-
-Contributions are accepted under [Apache-2.0](LICENSE).
+Everybody here follows the [code of conduct](CODE_OF_CONDUCT.md). Contributions are accepted under
+[Apache-2.0](LICENSE), without any further agreement.
