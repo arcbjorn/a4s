@@ -5,12 +5,17 @@ This document describes the target architecture. What exists today is in
 
 ## Scope
 
-a4s is not an orchestrator specialized for AI-agent workloads. It is a general
-infrastructure orchestrator whose control plane is composed of agents.
+a4s runs AI agents and local models on a few servers, with what they need beside
+them: databases, search engines, sites, jobs. [ADR 0009](decisions/0009-agents-and-local-models-first.md)
+has the reasons.
 
-An nginx container, PostgreSQL instance, background worker, static website, or
-AI runtime are all ordinary workloads. “Agentic” describes how the platform
-understands goals, makes plans, reacts to evidence, and repairs the system.
+An agent is a workload that nobody has to trust. It may be talked into anything
+by what it reads, so what it can reach, hold and use up is decided outside of it
+and before it starts. That is worth having for every other workload as well, which
+is why there is one kind of goal, one kernel and one node runtime for all of them.
+
+The same rule holds inside: a4s plans with agents of its own, and none of them
+can act. **Whatever thinks may only propose.**
 
 ### The word “agent” names two different objects
 
@@ -28,6 +33,26 @@ The two never share an authority path, and their grant vocabularies are
 deliberately disjoint: a control agent's grants are actions the kernel executes,
 an agent workload's grants are tools that mean nothing to the kernel. See
 [agent workloads](agent-workloads.md).
+
+## Why agents need something else than a container platform
+
+A container platform assumes that a workload is wrong by accident. It restarts
+what crashed, and lets everything talk to everything until somebody forbids it.
+An agent is a program that others steer through its input, so the assumptions turn
+around:
+
+| A service | An agent |
+|---|---|
+| Does what its code says | Does what its input talks it into |
+| Open network, closed where it matters | Closed network, open where the goal says |
+| Holds its credentials | Is better off without them |
+| Costs what its limits say | Costs tokens, which no limit of a container sees |
+| A second copy is harmless | A second copy acts twice |
+| Failed when it exits | Can run, answer, and be wrong |
+
+The first three are enforced today. For the fourth there is
+[a design](agent-workloads.md) that is tested and not switched on, and the
+[roadmap](roadmap.md) begins with it.
 
 ## Why build this instead of another Kubernetes distribution
 
@@ -148,8 +173,7 @@ query over evidence, not a status string written by a controller.
 
 ### a4s server
 
-The first real deployment is a single server on `base` with an embedded SQLite
-WAL database. The database stores the append-only event log and rebuildable
+There is one server, with an embedded SQLite WAL database. The database stores the append-only event log and rebuildable
 materialized views. That matches the current single-server control plane and
 keeps backup and recovery understandable.
 
@@ -201,7 +225,7 @@ This core should remain small enough to reason about and fuzz thoroughly.
 
 ## Data plane choices
 
-The goal is to replace K3s, not rewrite mature Linux plumbing.
+The goal is a smaller control plane, not a rewrite of mature Linux plumbing.
 
 ### Containers: keep containerd and runc
 
@@ -367,4 +391,5 @@ and goals into objects, outside of the control plane. See
 - Transparent cross-node allocation IPs.
 - Automatic relocation of stateful workloads.
 - A model dependency in bootstrap or steady-state health repair.
+- A framework for writing agents, or a loop of our own. An agent is an image.
 - A general plugin marketplace before the trusted action vocabulary settles.
