@@ -1,72 +1,72 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="591" viewBox="0 0 840 591"
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="617" viewBox="0 0 840 617"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">A simulated homepage launch</title>
-  <desc id="description">cmd simulate reads web-service.json and constructs an engine with a memory executor. The kernel tests proposed actions on a clone. The engine checks the returned evidence and updates the simulation. The goal is met at revision 8.</desc>
+  <title id="title">Simulating the researcher</title>
+  <desc id="description">In the local-agent.json simulation, the network planner proposes apply_policy first. The kernel checks the plan and the memory executor returns policy.applied. The placement plan starts one researcher. A probe confirms readiness at revision 9.</desc>
   <style>
     .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #ffffff; stroke: #ccd7e4; }
-    .ink { fill: #12283f; }
-    .blue { fill: #124fb5; }
-    .s-coast { stroke: #acbfd6; }
-    .night { fill: #102b48; stroke: #102b48; }
-    .white { fill: #ffffff; }
-    .s-glow { stroke: #6aefd4; }
-    .glow { fill: #6aefd4; }
-    .teal { fill: #006957; }
-    .sea { fill: #e1f7f1; }
-    .s-teal { stroke: #006957; }
+    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
+    .ink { fill: #0d2540; }
+    .blue { fill: #1055b2; }
+    .s-line { stroke: #b6cadd; }
+    .night { fill: #0b1c31; }
+    .lit { fill: #e7f2ff; }
+    .s-mint { stroke: #63efd4; }
+    .mint { fill: #63efd4; }
+    .teal { fill: #006959; }
+    .sea { fill: #dcf6ef; }
+    .s-teal { stroke: #006959; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #101925; stroke: #384856; }
-      .ink { fill: #f2f6ff; }
-      .blue { fill: #8dbfff; }
-      .s-coast { stroke: #46617f; }
-      .night { fill: #142f4d; stroke: #456788; }
-      .teal { fill: #5ce0c7; }
-      .sea { fill: #0d3634; }
-      .s-teal { stroke: #5ce0c7; }
+      .paper { fill: #0d1929; stroke: #32465c; }
+      .ink { fill: #eef6ff; }
+      .blue { fill: #8ec6ff; }
+      .s-line { stroke: #425f79; }
+      .teal { fill: #60ecd0; }
+      .sea { fill: #103837; }
+      .s-teal { stroke: #60ecd0; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="589" rx="13"/>
-  <text class="ink" x="28" y="44" font-size="23" font-weight="700">Inside a simulated homepage launch</text>
-  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">cmd simulate</text>
-  <path class="s-coast" d="M26 65h788" fill="none" stroke-width="1"/>
-  <g aria-label="Simulator setup">
-    <rect class="night" x="26" y="86" width="788" height="61" rx="10"/>
-    <text class="white code" x="123" y="123" font-size="16" font-weight="700" text-anchor="middle">loadScenario</text>
-    <path class="s-glow" d="M195 117L230 117" fill="none" stroke-width="2"/>
-    <path class="glow" d="M236 117l-8 -5l0 10Z"/>
-    <text class="white code" x="344" y="123" font-size="16" font-weight="700" text-anchor="middle">NewMemoryExecutor</text>
-    <path class="s-glow" d="M451 117L484 117" fill="none" stroke-width="2"/>
-    <path class="glow" d="M490 117l-8 -5l0 10Z"/>
-    <text class="white code" x="553" y="123" font-size="16" font-weight="700" text-anchor="middle">NewEngine</text>
-    <path class="s-glow" d="M619 117L650 117" fill="none" stroke-width="2"/>
-    <path class="glow" d="M656 117l-8 -5l0 10Z"/>
-    <text class="white code" x="726" y="123" font-size="16" font-weight="700" text-anchor="middle">Engine.Run</text>
-  </g>
-  <path class="s-coast" d="M47 186V479" fill="none" stroke-width="2"/>
-  <circle class="ink" cx="47" cy="187" r="7"/>
-  <text class="ink code" x="72" y="192" font-size="16" font-weight="700">Agent.Propose</text>
-  <text class="ink" x="306" y="192" font-size="16">Placement proposes one homepage replica.</text>
-  <circle class="blue" cx="47" cy="236" r="7"/>
-  <text class="blue code" x="72" y="241" font-size="16" font-weight="700">Kernel.Authorize</text>
-  <text class="ink" x="306" y="241" font-size="16">validateAction and simulateAction check a copy.</text>
-  <circle class="ink" cx="47" cy="285" r="7"/>
-  <text class="ink code" x="72" y="290" font-size="16" font-weight="700">action.dispatched</text>
-  <text class="ink" x="306" y="290" font-size="16">Record the first action, pull_image.</text>
-  <circle class="ink" cx="47" cy="334" r="7"/>
-  <text class="ink code" x="72" y="339" font-size="16" font-weight="700">MemoryExecutor.Execute</text>
-  <text class="ink" x="306" y="339" font-size="16">Return evidence that the image is present.</text>
-  <circle class="ink" cx="47" cy="383" r="7"/>
-  <text class="ink code" x="72" y="388" font-size="16" font-weight="700">action.completed</text>
-  <text class="ink" x="306" y="388" font-size="16">Update the simulated world from evidence.</text>
-  <circle class="teal" cx="47" cy="432" r="7"/>
-  <text class="teal code" x="72" y="437" font-size="16" font-weight="700">verifyChecks</text>
-  <text class="ink" x="306" y="437" font-size="16">Check evidence for the replica and HTTPS route.</text>
-  <circle class="teal" cx="47" cy="481" r="7"/>
-  <text class="teal code" x="72" y="486" font-size="16" font-weight="700">goalAchieved</text>
-  <text class="ink" x="306" y="486" font-size="16">Both checks pass after the network plan.</text>
-  <rect class="sea" x="26" y="512" width="788" height="57" rx="9"/>
-  <path class="s-teal" transform="translate(42.5 529.5) scale(0.9583)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal code" x="81" y="547" font-size="17" font-weight="700">goal.achieved</text>
-  <text class="teal" x="789" y="547" font-size="17" font-weight="700" text-anchor="end">Revision 8    /    1 replica    /    1 route</text>
+  <rect class="paper" x="1" y="1" width="838" height="615" rx="14"/>
+  <text class="ink" x="28" y="45" font-size="23" font-weight="700">Simulating the researcher</text>
+  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">examples/local-agent.json</text>
+  <path class="s-line" d="M26 68h788" fill="none" stroke-width="1"/>
+  <rect class="night" x="26" y="88" width="788" height="58" rx="10"/>
+  <text class="lit code" x="119" y="123" font-size="16" font-weight="700" text-anchor="middle">loadScenario</text>
+  <path class="s-mint" d="M194 117L224 117" fill="none" stroke-width="2"/>
+  <path class="mint" d="M230 117l-9 -5l0 10Z"/>
+  <text class="lit code" x="338" y="123" font-size="16" font-weight="700" text-anchor="middle">NewMemoryExecutor</text>
+  <path class="s-mint" d="M447 117L479 117" fill="none" stroke-width="2"/>
+  <path class="mint" d="M485 117l-9 -5l0 10Z"/>
+  <text class="lit code" x="557" y="123" font-size="16" font-weight="700" text-anchor="middle">NewEngine</text>
+  <path class="s-mint" d="M623 117L648 117" fill="none" stroke-width="2"/>
+  <path class="mint" d="M654 117l-9 -5l0 10Z"/>
+  <text class="lit code" x="725" y="123" font-size="16" font-weight="700" text-anchor="middle">Engine.Run</text>
+  <path class="s-line" d="M49 186V529" fill="none" stroke-width="2"/>
+  <circle class="blue" cx="49" cy="186" r="6"/>
+  <text class="blue code" x="71" y="192" font-size="16" font-weight="700">Agent.Propose</text>
+  <text class="ink" x="321" y="192" font-size="16">The network planner proposes a policy.</text>
+  <circle class="blue" cx="49" cy="235" r="6"/>
+  <text class="blue code" x="71" y="241" font-size="16" font-weight="700">Kernel.Authorize</text>
+  <text class="ink" x="321" y="241" font-size="16">Check grants and simulate the plan at revision 1.</text>
+  <circle class="blue" cx="49" cy="284" r="6"/>
+  <text class="blue code" x="71" y="290" font-size="16" font-weight="700">action.dispatched</text>
+  <text class="ink" x="321" y="290" font-size="16">Send apply_policy to the memory executor.</text>
+  <circle class="blue" cx="49" cy="333" r="6"/>
+  <text class="blue code" x="71" y="339" font-size="16" font-weight="700">MemoryExecutor.Execute</text>
+  <text class="ink" x="321" y="339" font-size="16">Return policy.applied as evidence.</text>
+  <circle class="blue" cx="49" cy="382" r="6"/>
+  <text class="blue code" x="71" y="388" font-size="16" font-weight="700">action.completed</text>
+  <text class="ink" x="321" y="388" font-size="16">Apply the evidence to reach revision 2.</text>
+  <circle class="blue" cx="49" cy="431" r="6"/>
+  <text class="blue code" x="71" y="437" font-size="16" font-weight="700">Agent.Propose</text>
+  <text class="ink" x="321" y="437" font-size="16">Placement proposes how to start researcher-0.</text>
+  <circle class="teal" cx="49" cy="480" r="6"/>
+  <text class="teal code" x="71" y="486" font-size="16" font-weight="700">verifyChecks</text>
+  <text class="ink" x="321" y="486" font-size="16">After placement, check for allocation.ready.</text>
+  <circle class="teal" cx="49" cy="529" r="6"/>
+  <text class="teal code" x="71" y="535" font-size="16" font-weight="700">goalAchieved</text>
+  <text class="ink" x="321" y="535" font-size="16">Confirm that the observed state meets the goal.</text>
+  <rect class="sea" x="26" y="558" width="788" height="39" rx="8"/>
+  <path class="s-teal" transform="translate(39.5 567.5) scale(0.875)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="teal code" x="71" y="583" font-size="16" font-weight="700">goal.achieved</text>
+  <text class="teal code" x="791" y="583" font-size="15" font-weight="700" text-anchor="end">Revision 9 / 1 ready replica</text>
 </svg>
