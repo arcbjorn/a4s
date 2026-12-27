@@ -34,8 +34,8 @@ make race           # required for code changes, takes some minutes
 | codeql | Security analysis, for pull requests and nightly | CI only |
 
 A change that affects only documents runs only the first job, and the install workflow if it changes
-`getting-started.md` or `local-ai.md`. For a pull request, the kubernetes workflow runs only if the change can affect
-charts. The install and kubernetes workflows also run weekly.
+`getting-started.md`, `local-ai.md` or `cloud-ai.md`. For a pull request, the kubernetes workflow runs only if the
+change can affect charts. The install and kubernetes workflows also run weekly.
 
 Keep every job below 90 seconds:
 
@@ -67,6 +67,7 @@ sudo ./scripts/test-kube.sh parts apps
 | --- | --- |
 | `test-install.sh parts install` | Executes `getting-started.md` |
 | `test-install.sh parts agent` | Executes `local-ai.md` with a real model on the CPU |
+| `test-install.sh parts cloud` | Executes `cloud-ai.md` with a key that the provider rejects |
 | `test-install.sh parts gpu` | GPU assignment, with kernel devices in place of GPUs |
 | `test-install.sh parts recover` | Loses the host and restores it from an archive. Needs `age-keygen` |
 | `test-kube.sh parts apps` | Manifests that cover the supported fields |
