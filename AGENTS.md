@@ -17,8 +17,9 @@ These instructions apply to the entire a4s repository.
 
 ## Purpose
 
-- a4s runs AI agents and local models on a few self-hosted servers, see
-  `docs/decisions/0009-agents-and-local-models-first.md`. Other workloads use the same mechanisms.
+- a4s is a simplified alternative to Kubernetes for a few self-hosted servers, with built-in support for AI agents on
+  cloud and local models, see `docs/decisions/0011-general-orchestrator-with-agents.md`. Agents and all other workloads
+  use the same mechanisms.
 - An *agent* is an untrusted workload that a user runs. A *planner* (control agent in the code) is a built-in component
   that proposes plans. Keep the two apart in code and documentation.
 - Follow `docs/style-guide.md` for documentation, field comments and CLI help.
@@ -54,7 +55,8 @@ behavior.
 - A field of a goal needs a comment that says to a user what it is. Run
   `make generate` after changing one.
 - Update `docs/project-status.md`, `CHANGELOG.md` and affected documents in the same
-  change. `docs/getting-started.md`, `docs/local-ai.md` and `docs/recovery.md` are run by CI.
+  change. `docs/getting-started.md`, `docs/local-ai.md`, `docs/cloud-ai.md` and
+  `docs/recovery.md` are run by CI.
 - Keep all project paths relative to this repository root.
 
 The complete workflow and extension checklists are in
