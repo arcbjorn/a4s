@@ -540,6 +540,7 @@ func simulateAction(world *World, action Action) error {
 			Node: action.Node, Image: action.Image, Resources: action.Resources,
 			Port: action.Port, Phase: AllocationCreated, Budget: action.Budget,
 			CreatedAt: world.Now(), UID: action.UID, Digest: action.Digest,
+			GPU: action.GPU.clone(), Devices: slices.Clone(action.Devices),
 		}
 		if action.Launch != nil {
 			world.Allocations[action.Target].Launch = action.Launch.Fingerprint()
