@@ -202,6 +202,7 @@ func TestNamesOutsideArePassedOn(t *testing.T) {
 
 // One that is down costs a wait once.
 func TestSlowNameServerIsPassedBy(t *testing.T) {
+	t.Parallel() // it waits, and nothing else has to
 	down, up := newUpstream(t, silent), newUpstream(t, says(0, 1))
 	_, client := forwarding(t, nil, down.address, up.address)
 	if _, took, err := lookup(t, client, "example.com"); err != nil || took < dnsPatience/2 || took > dnsPatience+2*time.Second {
@@ -244,6 +245,7 @@ func TestNameServerThatDeclinesIsPassedBy(t *testing.T) {
 }
 
 func TestLostQuestionIsRepeated(t *testing.T) {
+	t.Parallel() // it waits, and nothing else has to
 	var once sync.Once
 	host := newUpstream(t, func(_ string, query []byte) (replies [][]byte) {
 		replies = [][]byte{replyTo(query, 0, 1)}
