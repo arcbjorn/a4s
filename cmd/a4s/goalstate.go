@@ -146,11 +146,13 @@ func servesWhat(state server.GoalState, now time.Time) string {
 	if route == nil {
 		return "-"
 	}
-	address := "https://" + route.Host
-	if route.Port != 443 {
-		address += ":" + strconv.Itoa(route.Port)
+	switch route.Port {
+	case 443:
+		return "https://" + route.Host + route.Path
+	case 80:
+		return "http://" + route.Host + route.Path // the one port without a certificate
 	}
-	return address + route.Path
+	return "https://" + route.Host + ":" + strconv.Itoa(route.Port) + route.Path
 }
 
 // ago is short, and exact enough for somebody who looks.
