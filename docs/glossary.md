@@ -20,6 +20,7 @@
 | Kernel | The deterministic component that simulates and authorizes plans |
 | Lease | Exclusive, time-limited right to change one target |
 | Met | State of a goal whose expected evidence is present and current |
+| Model gateway | The part of the node agent that forwards requests of workloads to language models, adds the key and enforces the budget |
 | Network policy | The connections that a workload may accept (`ingress`) and open (`egress`) |
 | Node | A host that runs the node agent, `a4s node` |
 | Operator | A person or system with an operator key |
