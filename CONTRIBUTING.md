@@ -1,55 +1,57 @@
 # Contributing
 
-Bug reports, questions, corrections of the documents and patches are all welcome. a4s has a narrow goal:
-running [AI agents and local models](docs/decisions/0009-agents-and-local-models-first.md) on a few servers without having to
-trust them, with a control plane that one person can check. A change that makes something stronger or simpler fits. For
-one that widens the scope, open an issue first, so that nobody works in vain.
+Bug reports, questions, corrections and patches are welcome. a4s has a narrow scope: running
+[AI agents and local models](docs/decisions/0009-agents-and-local-models-first.md) on a few servers, with a control
+plane that one person can review. Open an issue before you work on a change that widens it.
 
-## Report something
+## Report a problem
 
-- **It does not work:** [open an issue](https://github.com/arcbjorn/a4s/issues/new/choose) with the smallest goal that
-  shows it and what `a4s diagnose` says.
-- **It is a security hole:** do not open an issue. See [SECURITY.md](SECURITY.md).
-- **You do not understand something:** then the documents are wrong. That is worth an issue as well.
+| Problem | Where |
+| --- | --- |
+| Something does not work | [Open an issue](https://github.com/arcbjorn/a4s/issues/new/choose) with the smallest goal that reproduces it, the output of `a4s diagnose GOAL` and of `a4s version --json` |
+| Vulnerability | [Report it privately](SECURITY.md). Do not open an issue |
+| The documentation is unclear or wrong | Open an issue |
 
-Leave out real hostnames, addresses, keys and account names. This repository is public: use `example.com`,
-`203.0.113.0/24` and made-up names, also in tests and commit messages.
+This repository is public. Leave out real hostnames, addresses, account names and keys, also in tests and commit
+messages. Use `example.com`, `203.0.113.0/24` and invented names.
 
-## Make a change
+## Submit a change
 
-You need [Go](https://go.dev/dl/) 1.27 or later. Linux is only needed for tests with containers.
+You need [Go](https://go.dev/dl/) 1.27 or later. Only tests with containers need Linux.
 
 ```bash
 git clone https://github.com/arcbjorn/a4s && cd a4s
-make check          # linters, documents, tests, and the history of the last release
+make check
 ```
 
-- **Test what is refused** as well as what works.
-- **A field that was written once is written the same way for good.** A history is checked by encoding it again.
-  `make replay` finds out.
-- **Write down what changes for somebody**: the documents, and [CHANGELOG.md](CHANGELOG.md) under the next version.
-- **Commit** with [Conventional Commits](https://www.conventionalcommits.org), subjects of at most 50 characters, and
-  one goal for each commit.
+1. Test what is rejected as well as what works.
+2. Never change how a released field is encoded. The event log is verified by encoding it again, and `make replay`
+   checks this.
+3. Update the documents in the same change, following the [style guide](docs/style-guide.md). Add user-visible changes
+   to the next version in [CHANGELOG.md](CHANGELOG.md).
+4. Commit one logical change at a time, with [Conventional Commits](https://www.conventionalcommits.org) and subjects of
+   at most 50 characters.
+5. Open a pull request. All CI checks must pass.
 
-[Development](docs/development.md) has the tests that need a special machine and the style of the code. The
-[codebase guide](docs/codebase.md) says where things are, and the [decision records](docs/decisions/README.md) why.
+[Development](docs/development.md) describes all checks and the code conventions, the
+[codebase guide](docs/codebase.md) where things are, and the [decision records](docs/decisions/README.md) why.
 
-### Actions and trust boundaries
+### Changes to actions or trust boundaries
 
-A change to what a node carries out, or to who may decide something, needs more. Read the
-[control protocol](docs/control-protocol.md) and the [security model](docs/security.md), and say in the pull request:
+If a change affects what a node executes or who can authorize something, read the
+[control protocol](docs/control-protocol.md) and the [security model](docs/security.md) first. State in the pull
+request:
 
-- how the kernel checks the action without trusting whoever proposed it
-- what makes a repetition harmless, and what is left after a crash in the middle
+- which authority it adds, and how the kernel verifies the action without trusting the planner
+- what makes a repeated action harmless, and what remains after a crash in the middle
 - which measurement proves the result
-- how it is undone, or how it stays safely blocked
-- which tests show that it is refused where it should be
+- how it is rolled back, or how it stays safely blocked
+- which tests prove that it is rejected where it must be
 
-## What happens then
+## Review and release
 
-The [maintainer](.github/CODEOWNERS) looks at every issue and pull request, decides what goes in, and says why if
-something does not. CI has to be green: it installs a4s on new machines, loses one of them and rebuilds it, and runs
-published Helm charts. Changes go out with the next [release](docs/releasing.md).
+The [maintainer](.github/CODEOWNERS) reviews every issue and pull request, and gives a reason when declining one.
+Accepted changes ship with the next [release](docs/releasing.md).
 
-Everybody here follows the [code of conduct](CODE_OF_CONDUCT.md). Contributions are accepted under
-[Apache-2.0](LICENSE), without any further agreement.
+The [code of conduct](CODE_OF_CONDUCT.md) applies everywhere in the project. Contributions are accepted under
+[Apache-2.0](LICENSE), without a contributor agreement.
