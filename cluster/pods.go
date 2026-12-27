@@ -54,6 +54,8 @@ func templateOf(object metav1.Object) *corev1.PodTemplateSpec {
 		return &typed.Spec.Template
 	case *appsv1.StatefulSet:
 		return &typed.Spec.Template
+	case *appsv1.DaemonSet:
+		return &typed.Spec.Template
 	case *batchv1.Job:
 		return &typed.Spec.Template
 	case *batchv1.CronJob:
@@ -173,7 +175,7 @@ func (c *Controller) pod(a *app, allocation *control.Allocation) *corev1.Pod {
 		for _, claim := range set.Spec.VolumeClaimTemplates {
 			if !known[claim.Name] {
 				pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{Name: claim.Name, VolumeSource: corev1.VolumeSource{
-					PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: claim.Name + "-" + set.Name + "-0"},
+					PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: fmt.Sprintf("%s-%s-%d", claim.Name, set.Name, allocation.Replica)},
 				}})
 			}
 		}
