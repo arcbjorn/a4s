@@ -85,6 +85,8 @@ type CaddyGateway struct {
 	// roots are who may vouch for a public certificate. Nil means whoever this
 	// host trusts.
 	roots *x509.CertPool
+	// own are who vouches for the certificates that the gateway issues by itself.
+	own ownAuthority
 	// issuer is added to how a public certificate is asked for. Tests name an
 	// authority of their own with it.
 	issuer map[string]any
@@ -547,24 +549,35 @@ func (g *CaddyGateway) Check(ctx context.Context, route control.RouteSnapshot) s
 }
 
 func (g *CaddyGateway) checkName(ctx context.Context, route control.RouteSnapshot, name string, login *account) string {
+	if route.Port == plainPort || !g.internalCertificate(route) {
+		problem, _ := g.ask(ctx, route, name, login, g.roots)
+		return problem
+	}
+	roots, _, err := g.authority(ctx, false)
+	if err != nil {
+		return "the gateway does not say who vouches for its own certificates: " + failure(err)
+	}
+	problem, untrusted := g.ask(ctx, route, name, login, roots)
+	if untrusted {
+		// It may have lost what it had, and be somebody else since.
+		if roots, changed, err := g.authority(ctx, true); err == nil && changed {
+			problem, _ = g.ask(ctx, route, name, login, roots)
+		}
+	}
+	return problem
+}
+
+// ask makes the request, and reports what is wrong and whether that is the certificate.
+func (g *CaddyGateway) ask(ctx context.Context, route control.RouteSnapshot, name string, login *account, roots *x509.CertPool) (problem string, untrusted bool) {
 	host := probeHost(name)
 	scheme := "https"
 	if route.Port == plainPort {
 		scheme = "http"
 	}
-	settings := &tls.Config{ServerName: host, RootCAs: g.roots}
-	if g.internalCertificate(route) {
-		// Nobody but the gateway itself vouches for these, so what is left to
-		// verify is that it has one for this host.
-		settings.InsecureSkipVerify = true
-		settings.VerifyConnection = func(state tls.ConnectionState) error {
-			return state.PeerCertificates[0].VerifyHostname(host)
-		}
-	}
 	client := &http.Client{
 		Transport: &http.Transport{
 			DisableKeepAlives: true,
-			TLSClientConfig:   settings,
+			TLSClientConfig:   &tls.Config{ServerName: host, RootCAs: roots},
 			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 				return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort("127.0.0.1", strconv.Itoa(route.Port)))
 			},
@@ -578,18 +591,16 @@ func (g *CaddyGateway) checkName(ctx context.Context, route control.RouteSnapsho
 		switch {
 		case err != nil:
 			var wrong *tls.CertificateVerificationError
-			var other x509.HostnameError
-			if ctx.Err() != nil || time.Now().After(giveUp) ||
-				errors.As(err, &wrong) || errors.As(err, &other) {
-				return failure(err)
+			if untrusted := errors.As(err, &wrong); untrusted || ctx.Err() != nil || time.Now().After(giveUp) {
+				return failure(err), untrusted
 			}
 		case status == http.StatusBadGateway || status == http.StatusServiceUnavailable ||
 			status == http.StatusGatewayTimeout:
-			return fmt.Sprintf("the gateway answers %d", status)
+			return fmt.Sprintf("the gateway answers %d", status), false
 		case name == route.Host:
-			return expected(ctx, client, scheme+"://"+net.JoinHostPort(host, strconv.Itoa(route.Port)), route, login)
+			return expected(ctx, client, scheme+"://"+net.JoinHostPort(host, strconv.Itoa(route.Port)), route, login), false
 		default:
-			return ""
+			return "", false
 		}
 	}
 }
