@@ -202,6 +202,9 @@ func TestAnAppWithoutARouteIsShownByItsName(t *testing.T) {
 	}
 }
 
+// wholeInternet is what a new goal may reach unless it says otherwise.
+var wholeInternet = []control.EgressRule{{ToCIDR: "0.0.0.0/0", AnyPort: true}}
+
 func TestANewGoalCanBeSubmitted(t *testing.T) {
 	asked := ""
 	before := inspectImage
@@ -212,7 +215,7 @@ func TestANewGoalCanBeSubmitted(t *testing.T) {
 		return facts, nil
 	}
 	out := mustRun(t, "new", "shop", "--image", "caddy:2", "--port", "8080", "--host", "shop.example.com:8443", "--public",
-		"--volume", "shop-data:/data", "--internet", "--node", "one", "--memory", "256")
+		"--volume", "shop-data:/data", "--node", "one", "--memory", "256")
 	goal, err := source.DecodeGoal([]byte(out))
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -220,7 +223,7 @@ func TestANewGoalCanBeSubmitted(t *testing.T) {
 	if asked != "docker.io/library/caddy:2" || goal.Workload.Image != asked+"@"+facts.Digest {
 		t.Errorf("asked for %s, and the goal has %s", asked, goal.Workload.Image)
 	}
-	if goal.Workload.User != "100:101" || goal.Route.Exposure != "public" || goal.Route.Host != "shop.example.com" || goal.Route.Port != 8443 || len(goal.Workload.Policy.Egress) != 2 ||
+	if goal.Workload.User != "100:101" || goal.Route.Exposure != "public" || goal.Route.Host != "shop.example.com" || goal.Route.Port != 8443 || !slices.Equal(goal.Workload.Policy.Egress, wholeInternet) ||
 		goal.Constraints.AllowedNodes[0] != "one" || goal.Workload.Volumes[0].MountPath != "/data" {
 		t.Errorf("goal %+v", goal)
 	}
@@ -266,14 +269,31 @@ func TestANewGoalForAnAgent(t *testing.T) {
 		*inside.User.UID != 100 || *inside.User.GID != 101 || inside.Mounts[0].Path != "/data" || !bot.Workload.Stateful {
 		t.Errorf("container %+v", inside)
 	}
-	want := []control.EgressRule{{ToWorkload: "model", Port: 8080}, {ToWorkload: "search", Port: 8888}}
+	want := append([]control.EgressRule{{ToWorkload: "model", Port: 8080}, {ToWorkload: "search", Port: 8888}}, wholeInternet...)
 	if policy := bot.Workload.Policy; !slices.Equal(policy.Egress, want) || len(policy.Ingress) != 0 {
 		t.Errorf("it may do %+v", policy)
 	}
 
-	model := written("model", "--image", "example.com/model:1", "--port", "8080", "--from", "bot", "--user", "10001:10001", "--", "--offline")
+	model := written("model", "--image", "example.com/model:1", "--port", "8080", "--from", "bot", "--offline", "--user", "10001:10001", "--", "--offline")
 	if policy := model.Workload.Policy; len(policy.Ingress) != 1 || policy.Ingress[0].FromWorkload != "bot" || len(policy.Egress) != 0 {
 		t.Errorf("it may do %+v", policy)
+	}
+	github := control.EgressRule{ToHost: "api.github.com", Port: 443}
+	for _, each := range []struct {
+		args []string
+		want []control.EgressRule
+	}{
+		{nil, wholeInternet},
+		{[]string{"--internet"}, wholeInternet},
+		{[]string{"--offline"}, nil},
+		{[]string{"--offline", "--to", "model:8080"}, []control.EgressRule{{ToWorkload: "model", Port: 8080}}},
+		// Whoever names a host means that one, and not all of them.
+		{[]string{"--to", "api.github.com"}, []control.EgressRule{github}},
+		{[]string{"--to", "api.github.com", "--internet"}, append([]control.EgressRule{github}, wholeInternet...)},
+	} {
+		if policy := written(append([]string{"bot", "--image", "x"}, each.args...)...).Workload.Policy; !slices.Equal(policy.Egress, each.want) {
+			t.Errorf("%v: it may reach %+v", each.args, policy.Egress)
+		}
 	}
 	if !slices.Equal(model.Workload.Args, []string{"--offline"}) || model.Workload.User != "10001:10001" {
 		t.Errorf("workload %+v", model.Workload)
@@ -298,6 +318,7 @@ func TestANewGoalForAnAgent(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"--once", "--every", "0 6 * * *"}, {"--every", "daily"}, {"--to", "model"}, {"--to", "model:http"}, {"--to", "model:0"},
+		{"--offline", "--internet"}, {"--offline", "--to", "api.github.com"},
 		{"--from", "bot"}, {"--env", "MODEL"}, {"--user", "me"}, {"--host", "a.example.com"},
 		{"--gpus", "-1"}, {"--gpu-shared"}, {"--ready", "/health"}, {"--port", "1", "--ready", "health"}, {"--port", "1", "--once", "--ready", "/health"},
 	} {
