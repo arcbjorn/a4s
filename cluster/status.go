@@ -75,6 +75,8 @@ func (c *Controller) stands(a *app, world control.World) standing {
 	case blocked.Status:
 		now.reason, now.message = blocked.Reason, blocked.Message
 		now.failed = blocked.Reason != "NotMet" || c.Now().Sub(blocked.LastTransition) > deadline(a.typed)
+	case blocked.Reason == "Met" && a.hidden:
+		now.reason, now.message = "Starting", "it is as asked, and not all of its pods are shown yet"
 	case blocked.Reason == "Met":
 		now.met, now.reason, now.message = true, "Met", "a4s has measured that it is as asked"
 	default:
