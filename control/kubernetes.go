@@ -3,6 +3,7 @@ package control
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -22,6 +23,9 @@ import (
 type KubernetesForm struct {
 	// Kubernetes namespace of the objects. a4s has no namespaces.
 	Namespace string `json:"namespace,omitempty"`
+	// Set by the Kubernetes API add-on: the object that the goal follows, such as
+	// `Deployment/web`. Objects of other names or namespaces cannot take over the goal.
+	Object string `json:"object,omitempty"`
 	// Original objects, without the fields that a cluster adds. At most 64, with 256 KiB
 	// together. A Secret must not contain values.
 	Objects []json.RawMessage `json:"objects,omitempty"`
@@ -29,6 +33,8 @@ type KubernetesForm struct {
 	// add-on changes and removes only such goals.
 	Live bool `json:"live,omitempty"`
 }
+
+var objectPattern = regexp.MustCompile(`^[A-Z][A-Za-z]{0,62}/[a-z0-9][a-z0-9.-]{0,252}$`)
 
 const (
 	maxKubernetesObjects = 64
@@ -43,6 +49,9 @@ func (k *KubernetesForm) validate() error {
 	}
 	if k.Namespace != "" && !namePattern.MatchString(k.Namespace) {
 		return fmt.Errorf("kubernetes namespace %q must be lowercase DNS-style text", k.Namespace)
+	}
+	if k.Object != "" && !objectPattern.MatchString(k.Object) {
+		return fmt.Errorf("kubernetes object %q must be a kind and a name, such as Deployment/web", k.Object)
 	}
 	if len(k.Objects) > maxKubernetesObjects {
 		return fmt.Errorf("kubernetes holds more than %d objects", maxKubernetesObjects)
