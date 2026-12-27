@@ -51,10 +51,6 @@ func (g Goal) Equal(other Goal) bool {
 // be driven at the moment. A goal is never in conflict with its own earlier
 // version.
 func CheckOwnership(goal Goal, others []Goal) error {
-	volumes := make(map[string]bool, len(goal.Workload.Volumes))
-	for _, ref := range goal.Workload.Volumes {
-		volumes[ref.Name] = !ref.Shared
-	}
 	for _, other := range others {
 		if other.ID == goal.ID {
 			continue
@@ -63,7 +59,7 @@ func CheckOwnership(goal Goal, others []Goal) error {
 			return ownedError("workload", goal.Workload.Name, other.ID)
 		}
 		for _, ref := range other.Workload.Volumes {
-			if volumes[ref.Name] && !ref.Shared {
+			if slices.ContainsFunc(goal.Workload.Volumes, func(own VolumeRef) bool { return sameVolume(own, ref) }) {
 				return ownedError("volume", ref.Name, other.ID)
 			}
 		}
