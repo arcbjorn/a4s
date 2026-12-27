@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -194,6 +195,18 @@ func (r *ContainerRuntime) groupSpec(entry DesiredAllocation, container control.
 			return ContainerSpec{}, err
 		}
 		spec.Env = append(spec.Env, variable.Name+"="+value)
+	}
+	if entry.Group.Models != nil {
+		if r.ModelsURL == "" {
+			return ContainerSpec{}, errors.New("it calls models, and this node has no model gateway (--models)")
+		}
+		for _, variable := range ModelEnvironment(entry.Group.Models, r.ModelsURL) {
+			// What the goal sets itself counts.
+			name, _, _ := strings.Cut(variable, "=")
+			if !slices.ContainsFunc(container.Env, func(own control.ContainerEnv) bool { return own.Name == name }) {
+				spec.Env = append(spec.Env, variable)
+			}
+		}
 	}
 	if entry.Generation != "" {
 		spec.Env = append(spec.Env, control.GenerationVariable+"="+entry.Generation)
@@ -436,6 +449,25 @@ func (s *Secrets) Deal(entry DesiredAllocation, container string, uses SecretUse
 		}
 	}
 	return mounts, nil
+}
+
+// Read returns a value from the secrets of an allocation, for a use of the node itself. The
+// allocation may run since before this process, which then has to open the secret once more.
+func (s *Secrets) Read(ctx context.Context, allocation DesiredAllocation, name, key string) ([]byte, error) {
+	if value, err := s.entry(allocation, name, key); err == nil {
+		return value, nil
+	}
+	// One at a time. Whoever waits here finds it open.
+	s.reading.Lock()
+	defer s.reading.Unlock()
+	index := slices.IndexFunc(allocation.Secrets, func(ref control.SecretRef) bool { return ref.Name == name })
+	if index < 0 {
+		return nil, fmt.Errorf("secret %q is not mounted for it", name)
+	}
+	if _, err := s.Mount(ctx, allocation.ID, allocation.Secrets[index]); err != nil {
+		return nil, err
+	}
+	return s.entry(allocation, name, key)
 }
 
 // entry reads one secret of an allocation, or one entry of it. No error quotes any of it.
