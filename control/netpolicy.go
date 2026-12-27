@@ -60,7 +60,8 @@ type EgressRule struct {
 	// TCP port to connect to. Default: any port. A host name requires Port. A range outside
 	// `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` requires Port or AnyPort.
 	Port int `json:"port,omitempty"`
-	// Allows all ports and protocols of ToCIDR. Cannot be combined with Port. Default:
+	// Allows all ports and protocols of ToCIDR. A range then excludes the public addresses of
+	// the node, except their TCP ports 80 and 443. Cannot be combined with Port. Default:
 	// `false`.
 	AnyPort bool `json:"any_port,omitempty"`
 }
