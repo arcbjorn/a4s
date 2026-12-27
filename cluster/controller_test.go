@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -656,5 +657,72 @@ func TestAStatusThatWasRefusedIsWrittenAgain(t *testing.T) {
 	stored, err := client.AppsV1().Deployments("shop").Get(t.Context(), "demo", metav1.GetOptions{})
 	if err != nil || stored.Status.ObservedGeneration != 1 || writes != 2 {
 		t.Errorf("err %v, %d writes, status %+v", err, writes, stored.Status)
+	}
+}
+
+// What charts bring for databases and for what runs on every machine.
+func TestASetWithClaimsAndADaemonSet(t *testing.T) {
+	three := int32(3)
+	labels, agent := map[string]string{"app": "db"}, map[string]string{"app": "agent"}
+	storage := corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("1Gi")}}
+	client := fake.NewClientset(
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop"}},
+		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "db-headless", Namespace: "shop"}, Spec: corev1.ServiceSpec{
+			ClusterIP: corev1.ClusterIPNone, Selector: labels, Ports: []corev1.ServicePort{{Port: 5432}}}},
+		&appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "shop", UID: "1", Generation: 1}, Spec: appsv1.StatefulSetSpec{
+			Replicas: &three, ServiceName: "db-headless", Selector: &metav1.LabelSelector{MatchLabels: labels},
+			VolumeClaimTemplates: []corev1.PersistentVolumeClaim{{ObjectMeta: metav1.ObjectMeta{Name: "data"}, Spec: corev1.PersistentVolumeClaimSpec{Resources: storage}}},
+			Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels}, Spec: corev1.PodSpec{Containers: []corev1.Container{{
+				Name: "db", Image: "example.com/db:1", Ports: []corev1.ContainerPort{{ContainerPort: 5432}},
+				VolumeMounts: []corev1.VolumeMount{{Name: "data", MountPath: "/data"}}}}}},
+		}},
+		&appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Name: "agent", Namespace: "shop", UID: "2", Generation: 1}, Spec: appsv1.DaemonSetSpec{
+			Selector: &metav1.LabelSelector{MatchLabels: agent},
+			Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: agent}, Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Image: "example.com/agent:1"}}}},
+		}},
+	)
+	plane := newControlPlane(t)
+	controller := newController(t, client, plane)
+	ctx, stop := context.WithCancel(t.Context())
+	watcher, err := NewWatcher(ctx, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- controller.Run(ctx, watcher) }()
+
+	apps := client.AppsV1()
+	eventually(t, "both run", func() bool {
+		set, err := apps.StatefulSets("shop").Get(ctx, "db", metav1.GetOptions{})
+		every, wrong := apps.DaemonSets("shop").Get(ctx, "agent", metav1.GetOptions{})
+		return err == nil && wrong == nil && set.Status.ReadyReplicas == 3 && every.Status.NumberReady == 1 && every.Status.DesiredNumberScheduled == 1
+	})
+	claims := map[string]string{}
+	pods, err := client.CoreV1().Pods("shop").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pod := range pods.Items {
+		for _, volume := range pod.Spec.Volumes {
+			claims[pod.Name] = volume.PersistentVolumeClaim.ClaimName
+		}
+	}
+	if want := map[string]string{"shop-db-0": "data-db-0", "shop-db-1": "data-db-1", "shop-db-2": "data-db-2"}; !maps.Equal(claims, want) {
+		t.Errorf("claims %v", claims)
+	}
+	stop()
+	<-done
+	world := plane.View()
+	if got := slices.Sorted(maps.Keys(world.Volumes)); !slices.Equal(got, []string{"shop-data-db-0", "shop-data-db-0-1", "shop-data-db-0-2"}) {
+		t.Errorf("volumes %v", got)
+	}
+	// Under the names that the charts use, each copy is found.
+	zone := world.ServiceZone("one")
+	for name, copy := range map[string]string{"db-0.db-headless.shop.svc.cluster.local": "shop-db-0", "db-2.db-headless.shop.svc.cluster.local": "shop-db-2",
+		"shop-db-1.db-headless.shop.svc.cluster.local": "shop-db-1"} {
+		records := zone.Records[control.ServiceName(zone.Aliases[name])]
+		if len(records) != 1 || records[0].Allocation != copy {
+			t.Errorf("%s leads to %q, %+v", name, zone.Aliases[name], records)
+		}
 	}
 }
