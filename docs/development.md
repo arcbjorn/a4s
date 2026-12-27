@@ -14,11 +14,11 @@ Repository-local instructions also live in `AGENTS.md`.
 
 ## Toolchain
 
-Go 1.26.12 is the minimum required by `go.mod`. CI and releases use Go 1.27.5,
+Go 1.27 is the minimum required by `go.mod`, because the Kubernetes libraries need it. CI and releases use Go 1.27.5,
 pinned in `.go-version` and in the `toolchain` line of `go.mod`. Keep the two
 equal. CI reads the pin directly and runs `govulncheck` against the Linux
-build. The client tracks containerd v2.3.8 because 2.3 is the long-term
-support series.
+build. The client tracks containerd 2.3 because that is the long-term
+support series, until April 2028. Dependabot brings its patches and leaves the next series alone.
 
 ```bash
 go version
