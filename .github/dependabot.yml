@@ -6,6 +6,11 @@ updates:
     directory: /
     schedule: {interval: weekly}
     commit-message: {prefix: build}
+    ignore:
+      # The client stays with the series that containerd supports for long, see
+      # docs/development.md. Going to the next one is a decision, and patches come by themselves.
+      - dependency-name: "github.com/containerd/containerd/*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       # These only fit together.
       kubernetes: {patterns: ["k8s.io/*", "sigs.k8s.io/*"]}
