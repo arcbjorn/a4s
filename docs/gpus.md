@@ -1,41 +1,37 @@
-# GPUs
+# Use GPUs
 
-How a model gets a graphics processor, alone or together with others. [A local model and an agent](local-ai.md) has the
-steps without one, and they stay the same.
+Give a workload one or more GPUs, exclusively or shared. a4s supports every vendor whose toolkit writes
+[Container Device Interface](https://github.com/cncf-tags/container-device-interface) (CDI) files.
 
-> **Tried with devices that stand in for GPUs, and not with a real one yet.** CI has none. There, everything but the
-> computing is real: finding them, counting them, putting them into a container, and a new driver. If you have a card,
-> [say how it went](https://github.com/arcbjorn/a4s/issues/new/choose).
+> **Untested on real GPUs.** CI verifies discovery, scheduling, device injection and driver changes with substitute
+> devices. [Report](https://github.com/arcbjorn/a4s/issues/new/choose) results from real hardware.
 
-## Set up a host
+## Prepare a host
 
-1. Install the driver, and the container toolkit of the vendor. It writes a file about each GPU, in the format of the
-   [Container Device Interface](https://github.com/cncf-tags/container-device-interface) (CDI). a4s reads those files and
-   knows no vendor.
+1. Install the GPU driver and the container toolkit of the vendor.
 
-   | Vendor | Toolkit | Its files |
+   | Vendor | Toolkit | CDI files |
    | --- | --- | --- |
-   | NVIDIA | [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html) | From 1.18 on it keeps them up to date by itself. Before that: `nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml` |
+   | NVIDIA | [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html) | Generated automatically since 1.18. Earlier versions: `nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml` |
    | AMD | [AMD Container Toolkit](https://instinct.docs.amd.com/projects/container-toolkit/en/latest/container-runtime/cdi-guide.html) | `amd-ctk cdi generate` |
 
-2. See what a4s finds:
+2. List the GPUs that a4s detects:
 
    ```bash
    a4s gpus
    ```
 
    ```text
-   GPU                MEMORY     ALSO                      DESCRIBED BY
+   GPU                MEMORY     ALIASES                   CDI FILE
    nvidia.com/gpu=0   24564 MB   nvidia.com/gpu=GPU-8a7…   /var/run/cdi/nvidia.yaml
    ```
 
-3. Run the [installer](install.md), also if a4s is there already. It writes the GPUs into the inventory of the server, which
-   counts them, and into the settings of the node, which hands out no others. `GPUS=none` hands out none, and
-   `GPUS="nvidia.com/gpu=1"` only that one.
+3. Run the [installer](install.md) again. It adds the GPUs to the inventory and to the node agent.
 
-After a card was put in or taken out, or was divided differently, run the installer again.
+By default, all detected GPUs are available. Set `GPUS` to change this: `GPUS=none`, or `GPUS="nvidia.com/gpu=1"`. Run
+the installer again after you add, remove or partition a GPU.
 
-## Ask for one
+## Request a GPU
 
 ```bash
 a4s new model --image ghcr.io/ggml-org/llama.cpp:server-cuda-v1.1.0 --port 8080 --from agent --internet \
@@ -44,77 +40,79 @@ a4s new model --image ghcr.io/ggml-org/llama.cpp:server-cuda-v1.1.0 --port 8080 
   -- -hf ggml-org/Qwen3-0.6B-GGUF:Q4_0 --n-gpu-layers 99 > model.json
 ```
 
-In the goal that is:
+The resulting field in the goal:
 
 ```json
 "gpu": {"count": 1, "kind": "nvidia.com/gpu", "memory_mb": 20000}
 ```
 
-| Field | Says | Without it |
+| Field | Description | Default |
 | --- | --- | --- |
-| `count` | How many, all of one kind | |
-| `kind` | Whose. An image for CUDA does nothing with a card of AMD, so name it where a host has both | any |
-| `memory_mb` | How much memory each has to have | any size |
-| `shared` | Others may use it too, see below | the copy has it alone |
+| `count` | Number of GPUs, all of one kind | Required |
+| `kind` | Vendor and class. Set it if a host has GPUs of several vendors | Any |
+| `memory_mb` | Minimum memory of each GPU. With `shared`, the amount that the replica uses | No minimum |
+| `shared` | Allows other shared workloads on the same GPU | `false` |
 
-A workload with `containers` has `gpu` in the one that uses it. a4s takes the smallest that will do, so the large one is there
-for whoever needs it.
+In a workload with `containers`, set `gpu` on the one container that uses it.
 
 ![In the gpu-model simulation, the model needs one exclusive NVIDIA GPU with at least 20,000 MB. GPU 0 has 8,192 MB. Only GPU 1 fits, with 24,564 MB. The planner proposes GPU 1 and the kernel checks it. At runtime the node verifies the device and applies the vendor’s CDI settings at launch.](assets/gpu-placement.svg)
 
-Which copy has which GPU is decided by the kernel and part of the history. If none is free, the goal waits, and
-`a4s diagnose model` says who has them:
+a4s assigns the smallest GPU that satisfies the request. The kernel records the assignment in the event log and never
+assigns an exclusive GPU twice. If no GPU is available, the goal waits. `a4s diagnose` reports the reason:
 
 ```text
-node "box" has no GPU left for workload "model": whisper-0 has nvidia.com/gpu=0 alone
+node "gpu-1" has no GPU left for workload "model": whisper-0 has nvidia.com/gpu=0 alone
 ```
 
-## Several models on one card
+## Share a GPU
 
-Most cards have room for more than one model. With `shared`, `memory_mb` is what the copy takes, and as many run on one
-card as fit:
+Set `shared` and the memory that the replica uses. Replicas share a GPU as long as the sum fits:
 
 ```json
 "gpu": {"count": 1, "memory_mb": 9000, "shared": true}
 ```
 
-**This is counted and not enforced.** A card does not keep a program from taking more than it said, and then its
-neighbour runs out of memory. So give the model server a limit of its own, such as its context size, and share only between
-programs that you trust. Everybody on a card has to say `shared`; one that does not has it alone.
-
 ![On a 24,000 MB GPU an exclusive model keeps the entire device. With sharing enabled for both models, two requests of 9,000 MB leave 6,000 MB. An 8,000 MB request must wait. a4s accounts for reservations without enforcing memory limits on the card.](assets/gpu-sharing.svg)
 
-An NVIDIA card that can be divided in hardware (MIG) does enforce it. Each part is a GPU of its own here, with a name such as
-`nvidia.com/gpu=0:1`. Nothing measures how much memory a part has, so say it: `GPUS="nvidia.com/gpu=0:0,9728 nvidia.com/gpu=0:1,9728"`.
+**The memory limit is accounted, not enforced.** A process can allocate more than it declared and cause out-of-memory
+errors in other workloads. Set a limit in the model server too, and share a GPU only between trusted workloads.
+
+NVIDIA MIG partitions enforce the limit in hardware. a4s treats each partition as a separate GPU. Declare its memory,
+which a4s cannot detect:
+
+```bash
+GPUS="nvidia.com/gpu=0:0,9728 nvidia.com/gpu=0:1,9728"
+```
 
 ## Updates
 
-- **A new version of a model with one card:** the old version stops first, because there is no card for a second one. With a
-  free card, or enough memory on a shared one, the new version loads before the old one stops.
-- **A new driver:** what runs goes on with the files it has. The next time a container starts, it is made anew for the driver that is
-  there. A new driver often wants the host restarted anyway.
-- **After a boot** a model waits until the files about the GPUs are there again.
-
-## What a GPU opens
-
-A container with a GPU talks to the driver in the kernel of the host, which is a large and complicated program. So **the model server gets
-the GPU, and the agent does not**: it reaches the model over the network, and needs no more.
-
-What is in the files of the vendor runs as root before a container starts. The node refuses a file that others than root
-can write.
-
-## What is not there
-
-- Nobody watches how much memory or time of a card is really used. The metric `a4s_gpu_copies` says how many copies have each one.
-- A card that fails is not noticed as such. What runs on it stops answering, and is repaired like anything else.
-- A share of the computing time cannot be set.
-
-## If something does not work
-
-| | |
+| Change | Behavior |
 | --- | --- |
-| `a4s gpus` finds nothing | The toolkit has written no file. `ls /etc/cdi /var/run/cdi` |
-| It finds one, and goals do not get it | The inventory does not have it: run the installer again |
-| "the inventory does not say how much memory" | Nothing measured it. Say it in `GPUS`, as for the parts of a card |
-| The model runs and is slow | The image is one without support for the card, or `--n-gpu-layers` is missing. `a4s logs model` says what it found |
-| "no file describes GPU" | It was there when a4s was installed. Look at the driver, then at the files |
+| New version of a workload, no spare GPU | The old replica stops before the new one starts |
+| New version of a workload, spare GPU or shared memory | The new replica becomes ready before the old one stops |
+| New GPU driver | Running containers are unchanged. The next start creates a new container for the new driver |
+| Host reboot | Workloads wait until the CDI files exist |
+
+## Security
+
+A container with a GPU can access the vendor's kernel driver, which increases the attack surface of the host. Assign the
+GPU to the model server, not to the agent. The agent reaches the model over the network.
+
+CDI files can define hooks that run as root. The node agent rejects CDI files that users other than root can write.
+
+## Limitations
+
+- GPU utilization and memory use are not measured. The metric `a4s_gpu_copies` reports the replicas assigned to each
+  GPU.
+- GPU failures are not detected. A replica that stops responding is restarted like any other.
+- Compute time on a shared GPU cannot be divided.
+
+## Troubleshooting
+
+| Problem | Action |
+| --- | --- |
+| `a4s gpus` lists nothing | Check `/etc/cdi` and `/var/run/cdi`. The vendor toolkit must create a file there |
+| A GPU is listed but not assigned | Run the installer again to update the inventory |
+| "the inventory does not say how much memory" | Declare the memory in `GPUS`, for example `GPUS="nvidia.com/gpu=0,24564"` |
+| "no file ... describes GPU" | The CDI file is missing. Check the driver and the toolkit |
+| The model is slow | Use an image with GPU support and offload layers, for example with `--n-gpu-layers` |
