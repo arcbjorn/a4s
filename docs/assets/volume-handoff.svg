@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="160" viewBox="0 0 800 160"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">Volume handoff</title>
+  <desc id="description">Quiesce, snapshot, transfer and adopt. Each step requires evidence from the previous one.</desc>
+  <style>
+    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
+    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
+    .s-blue { stroke: #1554ac; }
+    .ink { fill: #102747; }
+    .muted { fill: #405875; }
+    .s-flow { stroke: #1b62c7; }
+    .flow { fill: #1b62c7; }
+    .mintBox { fill: #e5f7f2; stroke: #80cbbd; }
+    .s-teal { stroke: #006c62; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #0e1828; stroke: #33475e; }
+      .blueBox { fill: #152c4d; stroke: #38649b; }
+      .s-blue { stroke: #8dbfff; }
+      .ink { fill: #f2f6ff; }
+      .muted { fill: #c2d0e3; }
+      .s-flow { stroke: #78adff; }
+      .flow { fill: #78adff; }
+      .mintBox { fill: #0e3234; stroke: #24766d; }
+      .s-teal { stroke: #5ce0c7; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="798" height="158" rx="13"/>
+  <rect class="blueBox" x="73" y="24" width="56" height="56" rx="16"/>
+  <path class="s-blue" transform="translate(87 38) scale(1.1667)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 8v8 M15 8v8" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="101" y="108" font-size="18" font-weight="700" text-anchor="middle">Quiesce</text>
+  <text class="muted" x="101" y="133" font-size="15" text-anchor="middle">No active writer</text>
+  <path class="s-flow" d="M142 52L253 52" fill="none" stroke-width="2"/>
+  <path class="flow" d="M259 52l-8 -5l0 10Z"/>
+  <rect class="blueBox" x="272" y="24" width="56" height="56" rx="16"/>
+  <path class="s-blue" transform="translate(286 38) scale(1.1667)" d="M7 3h14v14h-4 M3 7h14v14H3z M7 14l2 2 4-5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="300" y="108" font-size="18" font-weight="700" text-anchor="middle">Snapshot</text>
+  <text class="muted" x="300" y="133" font-size="15" text-anchor="middle">Verified copy</text>
+  <path class="s-flow" d="M341 52L452 52" fill="none" stroke-width="2"/>
+  <path class="flow" d="M458 52l-8 -5l0 10Z"/>
+  <rect class="blueBox" x="471" y="24" width="56" height="56" rx="16"/>
+  <path class="s-blue" transform="translate(485 38) scale(1.1667)" d="M2 8h19l-5-5 M22 16H3l5 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="499" y="108" font-size="18" font-weight="700" text-anchor="middle">Transfer</text>
+  <text class="muted" x="499" y="133" font-size="15" text-anchor="middle">Checksum match</text>
+  <path class="s-flow" d="M540 52L651 52" fill="none" stroke-width="2"/>
+  <path class="flow" d="M657 52l-8 -5l0 10Z"/>
+  <rect class="mintBox" x="670" y="24" width="56" height="56" rx="16"/>
+  <path class="s-teal" transform="translate(684 38) scale(1.1667)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="698" y="108" font-size="18" font-weight="700" text-anchor="middle">Adopt</text>
+  <text class="muted" x="698" y="133" font-size="15" text-anchor="middle">New owner</text>
+</svg>
