@@ -110,6 +110,7 @@ sides is rejected. `--onto` also reuses earlier decisions: goal IDs, secret vers
 | `nodeSelector`, required node affinity | `constraints` |
 | Required anti-affinity to itself by host name | `placement` with `max_per_domain: 1` |
 | Annotation `kubernetes.io/description` | `objective` |
+| No equivalent | `models`, and `to_host` rules in `policy`. They are left out with a warning, and the workload then needs its own API keys and network rules |
 
 **Service names are translated** in variables, arguments and configs, in both directions: `store:5432` becomes
 `shop-store.a4s.internal:5432`. A name is translated only after `//` or `@`, with a port of the Service, or with its
