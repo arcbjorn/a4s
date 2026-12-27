@@ -1,16 +1,18 @@
 #!/bin/bash
-# Takes away everything install-beside.sh put on a host, with the workloads, their
+# Takes away everything install.sh put on a host, with the workloads, their
 # volumes and the certificates. Nothing of a neighbour is touched: each path, unit,
 # interface and rule below belongs to a4s by name.
 #
-#   remove-beside.sh --yes
+#   uninstall.sh --yes
+#
+# The archives of a4s recovery in /var/lib/a4s-recovery stay.
 set -uo pipefail
 [ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 1; }
 [ "${1:-}" = --yes ] || { echo "this deletes a4s and its data on $(hostname); say --yes" >&2; exit 1; }
-[ -e /etc/a4s/node.json ] || { echo "nothing here is from install-beside.sh" >&2; exit 1; }
+[ -e /etc/a4s/node.json ] || { echo "nothing here is from install.sh" >&2; exit 1; }
 
 # The node first, or it would bring its workloads back.
-systemctl disable --now a4s-node a4s-server a4s-caddy 2>/dev/null
+systemctl disable --now a4s-update.path a4s-update.timer a4s-recovery.timer a4s-node a4s-server a4s-caddy 2>/dev/null
 
 ctr="/opt/a4s/bin/ctr --address /run/a4s-containerd/containerd.sock --namespace a4s"
 for task in $($ctr tasks ls -q 2>/dev/null); do $ctr tasks kill -s KILL "$task" 2>/dev/null; done
@@ -43,7 +45,8 @@ for chain in FORWARD INPUT; do
 	iptables -F "A4S-$chain" && iptables -X "A4S-$chain"
 done
 
-rm -f /etc/systemd/system/a4s-{node,server,caddy,containerd,update}.service /etc/systemd/system/a4s-update.{path,timer} /etc/systemd/system/a4s.slice
+rm -f /etc/systemd/system/a4s-{node,server,caddy,containerd,update,recovery}.service /etc/systemd/system/a4s-{update.path,update.timer,recovery.timer} /etc/systemd/system/a4s.slice
+[ "$(readlink /usr/local/bin/a4s)" != /opt/a4s/bin/a4s ] || rm /usr/local/bin/a4s
 systemctl daemon-reload
 systemctl reset-failed 'a4s*' 2>/dev/null
 rm -rf --one-file-system /opt/a4s /etc/a4s /etc/a4s-server /var/lib/a4s /var/lib/a4s-server \
