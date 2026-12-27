@@ -12,16 +12,18 @@
       "scratch": [{ "name": "tmp", "size_mb": 64 }],
       "policy": {
         "egress": [
-          { "to_workload": "model", "port": 8080 },
           { "to_workload": "search", "port": 8888 }
         ]
+      },
+      "models": {
+        "providers": [{ "name": "local", "workload": "model", "models": [{ "name": "*" }] }],
+        "budget": { "tokens_per_day": 5000000 }
       },
       "containers": [
         {
           "name": "researcher",
           "image": "ghcr.io/example/researcher:1.4@sha256:0000000000000000000000000000000000000000000000000000000000000000",
           "env": [
-            { "name": "OPENAI_BASE_URL", "value": "http://model.a4s.internal:8080/v1" },
             { "name": "SEARCH_URL", "value": "http://search.a4s.internal:8888" }
           ],
           "user": { "uid": 10001, "gid": 10001 },
