@@ -105,7 +105,7 @@ containerd, networking implementations, model SDKs, and transport libraries.
 
 Dependency direction:
 
-![The policy kernel uses only the Go standard library. For example, encoding/json encodes goal data.](assets/control-dependencies.svg)
+![The control package uses only the Go standard library. It can check the researcher’s network policy without calling a model.](assets/control-dependencies.svg)
 
 Preserve that property unless there is a compelling, recorded reason.
 
@@ -120,7 +120,7 @@ kernel keeps the property above: dependencies point inward, and nothing in
 | `diagnoser.go` | Model-backed diagnosis with deterministic fallback and provenance |
 | `anthropic.go` | Minimal Messages API client implementing `Completer` |
 
-![The reason package uses control.LogDiagnoser as a fallback. Only the Go standard library sits below control.](assets/reason-dependencies.svg)
+![The optional reason package imports control. If a model cannot explain a failed start, control.LogDiagnoser uses the event log. The kernel has no dependency on reason.](assets/reason-dependencies.svg)
 
 ### `server`
 
@@ -144,7 +144,7 @@ serves the authenticated operator API.
 | `node_loss_test.go` | Lost and retired nodes across restarts, and upkeep of met goals |
 | `approval_test.go` | Durable approval admission and restart survival |
 
-![The server imports control for policy, eventlog for history, obs for metrics and internal/secretfile for encrypted files.](assets/server-dependencies.svg)
+![The server uses control to check a model goal, eventlog to record decisions, obs to export metrics and internal/secretfile to find encrypted files.](assets/server-dependencies.svg)
 
 ### `recovery`
 
@@ -159,7 +159,7 @@ and the event log, and nothing about goals.
 | `transfer.go` | The receiver behind an SSH forced command, and the sender |
 | `restore.go` | Checking an archive in full, and putting it back in a new epoch |
 
-![Recovery uses eventlog to verify a backup, control to replay it, age to encrypt the archive and internal/fsutil to save the archive and its programs.](assets/recovery-dependencies.svg)
+![The recovery package uses age to encrypt the archive and internal/fsutil to save it. On restore, eventlog verifies the log and control rebuilds the world from events.](assets/recovery-dependencies.svg)
 
 ### `source`
 
@@ -177,7 +177,7 @@ slice with no shell, replaces the environment rather than inheriting it, and
 times every invocation out. The mirror is bare, so a repository cannot write a
 working tree onto the control plane.
 
-![The source package uses agentic-git/pkg/gitcmd to fetch Git changes and control.Goal to represent a submitted workload.](assets/source-dependencies.svg)
+![The source package uses agentic-git/pkg/gitcmd to fetch a commit and control.Goal to represent the researcher workload. The server checks the goal separately.](assets/source-dependencies.svg)
 
 ### `release`
 
@@ -229,7 +229,7 @@ work.
 
 Dependency direction:
 
-![The event log encodes control events, uses SQLite for durable storage and writes the backup manifest through internal/fsutil.](assets/eventlog-dependencies.svg)
+![The eventlog package encodes action.completed as a control event and persists it in SQLite. It uses internal/fsutil to write the backup manifest.](assets/eventlog-dependencies.svg)
 
 The anchor is a separate append-only file, not a row in the database. Storing the
 witness inside the thing it witnesses would defeat it.
@@ -287,7 +287,7 @@ The node package owns the host mutation trust boundary.
 
 Dependency direction:
 
-![The node uses control for actions, internal/fsutil for durable files and internal/secretfile for encrypted data. Its Linux adapters use the containerd v2 client and libcni.](assets/node-dependencies.svg)
+![The node reads control actions, saves state with internal/fsutil and retrieves the encrypted provider key with internal/secretfile. Linux adapters call containerd and libcni to run and connect the gateway.](assets/node-dependencies.svg)
 
 The generic container runtime translates a broad `control.Action` into a much
 smaller `ContainerBackend` interface. This makes the authority boundary easy to
@@ -360,14 +360,14 @@ field of every kind once and expects to hear of it. The ones that may pass quiet
 
 ## Main control call path
 
-![cmd simulate reads web-service.json and constructs an engine with a memory executor. The kernel tests proposed actions on a clone. The engine checks the returned evidence and updates the simulation. The goal is met at revision 8.](assets/control-call-path.svg)
+![In the local-agent.json simulation, the network planner proposes apply_policy first. The kernel checks the plan and the memory executor returns policy.applied. The placement plan starts one researcher. A probe confirms readiness at revision 9.](assets/control-call-path.svg)
 
 World revision increments once for every successfully executed memory action.
 Events observe the current revision at the instant they are recorded.
 
 ## Main node call path
 
-![The node loads keys, opens containerd, replays its ledger and enrolls. It checks a signed start request, starts the shop and saves the result for retries.](assets/node-call-path.svg)
+![After startup and enrollment, the node verifies the signed start_allocation request for researcher-0. The dispatcher loads the saved allocation and calls Launch. The node records the result for retries and returns evidence of a running container.](assets/node-call-path.svg)
 
 Alongside that, the supervisor keeps durable desired state true on its own
 interval, which is what lets workloads survive a control-plane outage.
