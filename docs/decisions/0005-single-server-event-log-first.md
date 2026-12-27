@@ -68,15 +68,14 @@ A witness failure after append still requires checking the anchor and replay.
 
 ## Goals in history (2026-12-22)
 
-A submitted goal is authority, and authority that lives only in memory is lost
-by the recovery this design depends on. History therefore records the whole
-goal document, its source, and its withdrawal, before either takes effect. The
-latest record for a goal is what the server drives. A goal is validated again
-on recovery, and one that fails is suspended and reported, because one bad
-document must not stop the others from being driven.
+A submitted goal is authority, and authority that exists only in memory is lost
+during recovery. History therefore records the whole goal document, its source,
+and its withdrawal, before either takes effect. The server drives the latest
+record for each goal. A goal is validated again on recovery. One that fails is
+suspended and reported, so that it does not stop the others.
 
-The scenario file is a statement made once and takes effect when it changes. A
-git source is a standing order and is applied on every commit and every start.
+A scenario file is applied when it changes. A git source is applied on every
+commit and every start.
 
 This raised the log schema to version 2. The tables are the same, but an older
 build would drop the goal while re-hashing and report intact history as corrupt.
@@ -94,8 +93,8 @@ in full at every start and is never compacted. Two things are now left out:
 Neither can change a rebuilt world except by letting readiness lapse, which a
 starting server measures before acting on. Dispatches, evidence and operator
 decisions are always recorded, and an authorization is always written before
-the dispatch it allowed. The cost is that silence in the log no longer shows
-that the server was running. Metrics show that.
+the dispatch it allowed. The cost is that a gap in the log no longer shows
+whether the server was running. Metrics show that.
 
 ## One anchor writer (2026-12-22)
 
