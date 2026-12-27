@@ -36,6 +36,8 @@ jobs:
           - {does: agent, host: ubuntu-24.04}
           # An agent on a cloud API, with a key that the provider rejects.
           - {does: cloud, host: ubuntu-24.04}
+          # Three replicas with a volume and a name each, and one replica on every node.
+          - {does: replicas, host: ubuntu-24.04}
           # GPU assignment, with substitute devices.
           - {does: gpu, host: ubuntu-24.04}
     runs-on: ${{ matrix.host }}
