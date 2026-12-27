@@ -2,9 +2,11 @@ package node
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/arcbjorn/a4s/control"
@@ -80,4 +82,39 @@ func TestALockedInWorkloadLearnsNoNamesOfTheWorld(t *testing.T) {
 	}
 	f = damaged
 	expect("with a damaged policy", map[string]bool{"10.42.0.5": false, "10.42.0.6": false})
+}
+
+// The upstream DNS servers of the host answer for every name. A workload that cannot connect to
+// external addresses must not reach them directly either.
+func TestALockedInWorkloadReachesOnlyTheDNSServerOfTheNode(t *testing.T) {
+	policy := &control.CompiledPolicy{Format: control.PolicyFormat, Node: "alpha", Workloads: []control.WorkloadRules{
+		{Workload: "agent", Egress: []control.Opening{{Workload: "model", Port: 8080}}},
+		{Workload: "silent"},
+		{Workload: "bot", Egress: []control.Opening{{CIDR: "0.0.0.0/0", Port: 443}}},
+	}}
+	for own, wants := range map[string]map[string]string{
+		"10.42.0.1": {
+			"agent": "ip daddr { 10.42.0.1 } udp dport 53 accept", "silent": "ip daddr { 10.42.0.1 } udp dport 53 accept",
+			"bot": "ip daddr { 10.42.0.1, 192.0.2.1 } udp dport 53 accept",
+		},
+		// A node without a DNS server of its own knows no names of workloads either.
+		"": {"agent": "", "silent": "", "bot": "ip daddr { 10.42.0.1, 192.0.2.1 } udp dport 53 accept"},
+	} {
+		f := newFilterFixture(t, FirewallConfig{Resolvers: []string{"10.42.0.1", "192.0.2.1"}, OwnResolver: own})
+		for i, name := range []string{"agent", "silent", "bot"} {
+			f.allocations = append(f.allocations, FilteredAllocation{ID: name + "-0", Workload: name, Address: fmt.Sprintf("10.42.0.%d", 5+i), Namespace: "/ns/" + name})
+		}
+		if _, err := f.Execute(context.Background(), applyAction(policy)); err != nil {
+			t.Fatal(err)
+		}
+		for name, want := range wants {
+			script := f.scripts["/ns/"+name]
+			if want == "" && strings.Contains(script, "dport 53") || !strings.Contains(script, want) || script == "" {
+				t.Errorf("own server %q, workload %s: want %q in\n%s", own, name, want, script)
+			}
+			if name != "bot" && strings.Contains(script, "192.0.2.1") {
+				t.Errorf("own server %q: %s reaches an upstream server", own, name)
+			}
+		}
+	}
 }
