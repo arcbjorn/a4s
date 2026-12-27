@@ -215,6 +215,32 @@ Values are in files encrypted with [sops](https://getsops.io). A goal references
   in containerd. But every process in the container can read them. A variable that `env` sets too is rejected.
 - Any other `version` names a secret that `a4s seal` encrypted for one node. It takes only `name` and `mount_path`.
 
+### Language models
+
+`models` permits a workload with `containers` to call language models through the
+[model gateway](node-runtime.md#model-gateway) of its node:
+
+```json
+"secrets": [{"name": "keys", "from": "keys.enc.yaml", "format": "map"}],
+"models": {
+  "providers": [
+    {"name": "anthropic", "models": [{"name": "claude-opus-5-6"}], "key": {"name": "keys", "key": "ANTHROPIC_API_KEY"}},
+    {"name": "local", "workload": "llama", "models": [{"name": "*"}]}
+  ],
+  "budget": {"tokens_per_day": 2000000}
+}
+```
+
+- A provider is a [known one](agents.md#choose-a-model), an address (`base_url`), or a workload.
+- The order matters: the first provider with an API format is the one that `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL`
+  names in the containers. For the Anthropic format, a workload is used only if no other provider has it. A variable
+  that the container sets itself has priority.
+- `key` selects an entry of `secrets`. The secret is decrypted on the node, and no container receives it unless it
+  mounts it.
+- `cost_millis_per_day` requires a `price` for every model of the workload.
+- The budget applies to all replicas of the workload on one node. Each node counts separately. Changing `models`
+  replaces the replicas and keeps the usage of the day.
+
 ### Placement and health
 
 Placement selects the matching node with the most free memory. With `route.node`, the gateway must be able to reach it.
@@ -368,7 +394,12 @@ A workload with a `policy` can use only the listed connections, in both directio
 - `to_cidr` requires a `port` or `any_port`, unless the range is within `10.0.0.0/8`, `172.16.0.0/12` or
   `192.168.0.0/16`. Only IPv4 ranges are supported.
 - A wide `to_cidr` excludes private networks, `100.64.0.0/10` (tailnet) and `169.254.0.0/16` (cloud metadata):
-  `0.0.0.0/0` means the internet. Without a `to_cidr` rule, the workload cannot resolve names outside a4s.
+  `0.0.0.0/0` means the internet. Without a `to_cidr` rule, the workload can resolve only the hosts in its `to_host`
+  rules.
+- `to_host` names one host, or all names below a domain with `*.example.com`, and requires a `port`. It opens the public
+  addresses that the [DNS server of the node](node-runtime.md#network-policy-enforcement) returns. The node must run
+  with `--dns`.
+- The model gateway needs no rule. A workload with [`models`](#language-models) can reach it.
 - Removing a rule also ends its connections. Denied outgoing connections fail immediately, incoming ones are dropped.
 
 ### Scheduled workloads
