@@ -3,10 +3,16 @@
 What changed in each version. There is no version 1 yet: a new minor number may change the form
 of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
-## Next
+## v0.5.0 (2026-12-27)
 
 **a4s is for AI agents and local models now**, on servers of your own, and for what those need beside them. Nothing that ran
 before stops: agents are ordinary workloads. [ADR 0009](docs/decisions/0009-agents-and-local-models-first.md) has the reasons.
+
+**From v0.4.0 there is nothing to do**, and no copy of a running app is replaced. Two things to know:
+
+- An app whose network policy names no address outside of a4s cannot look up names out there any more, see below. If one has to, give
+  it a `to_cidr`.
+- A host with a GPU hands it out once the installer has run again.
 
 - New: [a local model and an agent](docs/local-ai.md), which CI does with a real model on a new machine, and
   [running agents](docs/agents.md). The [roadmap](docs/roadmap.md) begins with budgets that hold. Those
