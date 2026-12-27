@@ -203,6 +203,20 @@ func TestWhatRanOnceNeverRunsAgain(t *testing.T) {
 		s.step()
 		time.Sleep(20 * time.Millisecond)
 	}
+	// Nor does it when a4s has lost the goals.
+	for _, goal := range s.plane.Server.Goals() {
+		if err := s.plane.Remove(goal.ID, "lost"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.until("they are gone", func() bool { return len(s.plane.Server.Goals()) == 0 })
+	for range 4 {
+		s.look()
+		s.step()
+	}
+	if goals := s.plane.Server.Goals(); len(goals) != 0 {
+		t.Errorf("%s was given to a4s again", goals[0].ID)
+	}
 	if first, second := s.runs("shop-migrate"), s.runs("shop-once"); first != 1 || second != 1 {
 		t.Errorf("the job ran %d times, and the pod %d times", first, second)
 	}
@@ -240,6 +254,49 @@ func TestTheNextPodOfANameIsAnotherOne(t *testing.T) {
 	}
 	s.ends["shop-once-0"] = 0
 	s.until("it is over", func() bool { return s.pod("shop", "once").Status.Phase == corev1.PodSucceeded })
+}
+
+// a4s still knows of a run and of a copy when their goal has gone. The next pod of that name has nothing to do
+// with either.
+func TestTheRestOfThePodBefore(t *testing.T) {
+	pod := onNode("shop", "once", "2", corev1.RestartPolicyNever)
+	pod.CreationTimestamp, pod.Status.Phase = metav1.Now(), corev1.PodPending
+	s := newStepped(t, pod)
+	s.look()
+	a, before := s.apps[0], time.Now().Add(-time.Minute)
+	a.held, a.state = true, server.GoalState{Goal: a.Goal, AcceptedAt: time.Now()}
+	world := control.World{ObservedAt: time.Now(), Jobs: map[string]*control.JobRun{"shop-once": {JobTerms: control.JobTerms{Slot: before, Completions: 1, Deadline: control.Duration(time.Hour)},
+		StartedAt: before, Succeeded: []int{0}}}}
+	show := func() corev1.PodStatus {
+		t.Helper()
+		if err := s.barePod(t.Context(), a, a.pod(), world, map[string]string{}); err != nil {
+			t.Fatal(err)
+		}
+		return s.pod("shop", "once").Status
+	}
+	if status := show(); status.Phase != corev1.PodPending {
+		t.Errorf("it has the end of the run before: %s", status.Phase)
+	}
+	world.Allocations = map[string]*control.Allocation{"shop-once-0": {ID: "shop-once-0", Workload: "shop-once", Phase: control.AllocationRunning, Address: "10.0.0.9", CreatedAt: before}}
+	if status := show(); status.Phase != corev1.PodPending || status.PodIP != "" {
+		t.Errorf("it is shown with the copy before: %+v", status)
+	}
+	world.Allocations["shop-once-0"].CreatedAt = time.Now()
+	if status := show(); status.Phase != corev1.PodRunning || status.PodIP != "10.0.0.9" {
+		t.Errorf("its own copy is not shown: %+v", status)
+	}
+}
+
+// The API answers a moment before it has made its first namespaces.
+func TestAnAPIThatHasJustBegun(t *testing.T) {
+	client := fake.NewClientset()
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		_, _ = client.CoreV1().Namespaces().Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kube-system", UID: "a"}}, metav1.CreateOptions{})
+	}()
+	if same, err := SameStore(t.Context(), client, newControlPlane(t), t.TempDir()+"/store", false); err != nil || !same {
+		t.Errorf("same %t, %v", same, err)
+	}
 }
 
 // The API lets a pod go at once that has ended. So one that is to run always never says that it has.
@@ -333,6 +390,16 @@ func TestANameStaysWithItsNamespace(t *testing.T) {
 	if goal, _ := s.plane.GoalState("shop-x-db"); goal.Goal.Kubernetes.Object != "Pod/x-db" || goal.Goal.Kubernetes.Namespace != "shop" {
 		t.Errorf("the goal says it is from %+v", goal.Goal.Kubernetes)
 	}
+
+	// It can still change, too.
+	service := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "data", Namespace: "shop"}, Spec: corev1.ServiceSpec{Selector: map[string]string{"app": "x-db"}, Ports: []corev1.ServicePort{{Port: 80}}}}
+	if _, err := s.client.CoreV1().Services("shop").Create(t.Context(), service, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s.until("its goal has the name of the Service", func() bool {
+		goal, _ := s.plane.GoalState("shop-x-db")
+		return len(goal.Goal.Workload.Names) == 1
+	})
 
 	// The app goes, and its data stays. That is not for the other one either.
 	s.mark("shop", "x-db")
