@@ -435,11 +435,11 @@ func (s InitStep) TimeoutLimit() int {
 
 // all lists every container of a group, the steps first.
 func (g ContainerGroup) all() []WorkloadContainer {
-	containers := make([]WorkloadContainer, 0, len(g.Init)+len(g.Containers))
-	for _, step := range g.Init {
-		containers = append(containers, step.WorkloadContainer)
+	steps := make([]WorkloadContainer, len(g.Init))
+	for i, step := range g.Init {
+		steps[i] = step.WorkloadContainer
 	}
-	return append(containers, g.Containers...)
+	return slices.Concat(steps, g.Containers)
 }
 
 // Step returns the init step with a name.
