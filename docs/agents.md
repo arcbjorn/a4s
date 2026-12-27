@@ -4,9 +4,6 @@ Run an AI agent as a workload: connect it to cloud or local models, limit what i
 it does. For a first example, follow [Run an agent on a cloud model](cloud-ai.md) or [Run a local model and an
 agent](local-ai.md).
 
-> **This page describes the `master` branch.** The model gateway, budgets and `to_host` rules are part of v0.6, which is
-> not released yet.
-
 An agent is any container image in which a model decides the next action. a4s requires no framework, SDK or library.
 
 ## Create a goal
