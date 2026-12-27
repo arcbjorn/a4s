@@ -378,6 +378,8 @@ func suggestFor(message string, world World) string {
 		return "bring the node back, or name another one as the node of the goal's route"
 	case strings.Contains(message, "until it does,") && strings.Contains(message, "still serves it"):
 		return "make the name lead to the new node; its gateway cannot get a certificate before"
+	case strings.Contains(message, "needs a gpu"), strings.Contains(message, "no gpu left"):
+		return "a4s gpus says on the node which it has; stop what holds one, ask for less memory_mb, or let both say shared"
 	case strings.Contains(message, "no healthy node"):
 		return "restore a healthy node that satisfies the placement constraints, or relax them"
 	case strings.Contains(message, "lacks capacity"):
