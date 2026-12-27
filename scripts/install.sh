@@ -12,6 +12,9 @@
 #                 user or node open, and ends none because its file is gone from git
 #   CPU_MILLIS    what all workloads may use together, in thousandths of a processor and in
 #   MEMORY_MB     megabytes; half a processor and 768 MB less than the host has if not said
+#   GPUS          which GPUs containers may get: auto, which is all that the files in /etc/cdi and
+#                 /var/run/cdi describe, none, or names as `a4s gpus` lists them, with spaces
+#                 between; NAME,16000 says how many megabytes one has that nobody could measure
 #   METRICS       where a scraper may read the metrics of the server, such as 100.64.0.7:7481,
 #   NODE_METRICS  and those of the node; nowhere if not said
 #   NODE_ID       the name of this node, that of the host if not said
@@ -57,7 +60,7 @@ for tool in curl nft iptables ip ss; do command -v $tool >/dev/null || missing="
 [ -z "$missing" ] || die "not installed:$missing. On Debian and Ubuntu: apt install curl nftables iptables iproute2"
 
 # What was said the last time goes on until somebody says something else.
-kept="NODE_ID ENVIRONMENT CPU_MILLIS MEMORY_MB SUBNET SERVICE_SUBNET DNS MEMORY_MAX METRICS NODE_METRICS GATEWAY_PORTS RECOVERY_KEY"
+kept="NODE_ID ENVIRONMENT CPU_MILLIS MEMORY_MB SUBNET SERVICE_SUBNET DNS MEMORY_MAX METRICS NODE_METRICS GATEWAY_PORTS RECOVERY_KEY GPUS"
 if [ -e /etc/a4s/install.env ]; then
 	while IFS='=' read -r name value; do
 		case " $kept " in *" $name "*) [ -n "${!name+said}" ] || printf -v "$name" %s "$value" ;; esac
@@ -83,6 +86,7 @@ METRICS=${METRICS:-}
 NODE_METRICS=${NODE_METRICS:-}
 GATEWAY_PORTS=${GATEWAY_PORTS:-80 443}
 case $GATEWAY_PORTS in *[!0-9\ ]*) die "GATEWAY_PORTS are numbers with a space between them, and not $GATEWAY_PORTS" ;; esac
+GPUS=${GPUS:-auto}
 RECOVERY_KEY=${RECOVERY_KEY:-}
 case $RECOVERY_KEY in "" | age1*) ;; *) die "RECOVERY_KEY is the public half of an age key, which begins with age1" ;; esac
 ENVIRONMENT=${ENVIRONMENT:-test}
@@ -199,6 +203,13 @@ policy="" ceiling=""
 [ -e /etc/a4s-server/workload-policy.json ] && policy=" --workload-policy /etc/a4s-server/workload-policy.json"
 [ -e /etc/a4s/container-ceiling.json ] && ceiling=" --container-ceiling /etc/a4s/container-ceiling.json"
 
+# The files of the vendors say which GPUs there are. The server counts them, and the node hands
+# out no others.
+inventory_gpus=$(/opt/a4s/bin/a4s gpus --json --only "$GPUS") || die "GPUS=\"$GPUS\" is not possible here"
+gpus=$(grep -o '"device":"[^"]*"' <<<"$inventory_gpus" | cut -d'"' -f4 | paste -sd, -) || true
+[ -z "$gpus" ] || [ -z "${inventory_stays:-}" ] ||
+	say "/etc/a4s-server/inventory.json stays as it is, so add this to its node: \"gpus\": $inventory_gpus"
+
 # The kernel takes a4s first when memory runs out, and not the neighbour.
 unit a4s.slice <<U
 [Unit]
@@ -298,7 +309,8 @@ U
 unit a4s-node.service <<U
 [Unit]
 Description=a4s node agent
-After=network-online.target a4s-containerd.service
+# Files about GPUs that are written at every boot come first. Without a GPU there is no such unit.
+After=network-online.target a4s-containerd.service nvidia-cdi-refresh.service
 Wants=network-online.target
 Requires=a4s-containerd.service
 [Service]
@@ -312,7 +324,7 @@ ExecStart=/opt/a4s/bin/a4s node --node-id $NODE_ID \\
     --log-dir /var/log/a4s/allocations --cni-bin /opt/a4s/cni --cni-conf /etc/a4s/cni \\
     --subnet $SUBNET --service-subnet $SERVICE_SUBNET --dns $DNS \\
     --controller-state /var/lib/a4s/controller.json --init-journal /var/lib/a4s/init-journal.jsonl \\
-    --open-host-firewall$ceiling${NODE_METRICS:+ --metrics $NODE_METRICS} \\
+    --open-host-firewall$ceiling${gpus:+ --gpus $gpus}${NODE_METRICS:+ --metrics $NODE_METRICS} \\
     --gateway-admin 127.0.0.1:2019 --gateway-upstreams /run/a4s-gateway \\
     --gateway-access-log-file /var/log/a4s/gateway/access.log --seccomp --log-format json
 StateDirectory=a4s
@@ -389,7 +401,8 @@ U
 
 [ -n "${inventory_stays:-}" ] || cat >/etc/a4s-server/inventory.json <<U
 {"world": {"revision": 0, "nodes": {"$NODE_ID": {"id": "$NODE_ID", "labels": {"host": "$NODE_ID"},
-  "capacity": {"cpu_millis": $CPU_MILLIS, "memory_mb": $MEMORY_MB}, "healthy": true}}}}
+  "capacity": {"cpu_millis": $CPU_MILLIS, "memory_mb": $MEMORY_MB},
+  "gpus": $inventory_gpus, "healthy": true}}}}
 U
 echo "{\"node\": \"$NODE_ID\", \"subnet\": \"$SUBNET\"}" >/etc/a4s/node.json
 chown -R a4s:a4s /etc/a4s-server
@@ -498,7 +511,7 @@ if [ -z "${ready:-}" ]; then
 	journalctl -u a4s-server -u a4s-node -u a4s-containerd -u a4s-caddy --since -2min --no-pager -o cat | tail -15 >&2
 	die "a4s was installed, and does not run as it should. The lines above are the last of its logs"
 fi
-say "$(/opt/a4s/bin/a4s version --short) runs on node $NODE_ID, for $ENVIRONMENT, with $CPU_MILLIS thousandths of a processor and $MEMORY_MB MB for workloads"
+say "$(/opt/a4s/bin/a4s version --short) runs on node $NODE_ID, for $ENVIRONMENT, with $CPU_MILLIS thousandths of a processor and $MEMORY_MB MB for workloads${gpus:+, and with GPU $gpus}"
 cat <<U
 
 Try it:
