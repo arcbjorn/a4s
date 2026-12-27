@@ -1,9 +1,13 @@
+# Tests of the code. Changes that affect only documents are checked by documents.yml.
 name: ci
 
 on:
   push:
     branches: [master, "ci/**"]
+    # Keep in step with scripts/check-ci.sh.
+    paths: ["**", "!**.md", "!docs/**"]
   pull_request:
+    paths: ["**", "!**.md", "!docs/**"]
 
 permissions:
   contents: read
@@ -31,16 +35,26 @@ jobs:
         run: go test -tags=architecture ./verification
 
   race:
-    name: race tests
+    name: race tests, ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The kernel takes as long as everything else together.
+        include:
+          - {part: kernel, packages: ./control}
+          - {part: rest, packages: "$(go list ./... | grep -v '/control$')", fills: "true"}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/go
-        with: {cache: race, fills: "true"}
-      # Every test, and of the random stories a tenth: the job above plays them all.
+        with:
+          cache: race
+          fills: ${{ matrix.fills || 'false' }}
+      # Every test, with a tenth of the random seeds. The job above runs all seeds.
       - name: race tests
-        run: go test -race -short ./...
+        run: go test -race -short ${{ matrix.packages }}
       - name: design checks
+        if: matrix.part == 'rest'
         run: go test -race -tags=architecture ./verification
 
   lint:
@@ -60,12 +74,11 @@ jobs:
           fi
       - name: modules are what they say, and tidy
         run: go mod verify && go mod tidy -diff
-      - name: whitespace
-        run: git diff --check
-      - name: go vet
-        run: go vet ./... && go vet -tags=architecture ./verification
-      - name: staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: go vet and staticcheck
+        run: |
+          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./... & staticcheck=$!
+          go vet ./... && go vet -tags=architecture ./verification
+          wait $staticcheck
       - name: shellcheck
         run: |
           curl -fsSLo shellcheck.tar.gz https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz
@@ -73,7 +86,7 @@ jobs:
           tar -xzf shellcheck.tar.gz && ./shellcheck-v0.12.0/shellcheck -S warning scripts/*.sh
 
   build:
-    name: linux cross-build
+    name: linux builds and firewall rules
     runs-on: ubuntu-latest
     env:
       GOOS: linux
@@ -82,46 +95,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/go
         with: {cache: build, fills: "true"}
-      # a4s runs as root on every node and inside of containers. What it needs to read
-      # Kubernetes objects belongs into the converter, which runs where somebody works.
+      # a4s runs as root on every node, so it must not contain what only the converter needs.
       - name: no Kubernetes package in a4s
         run: |
           if go list -deps ./cmd/a4s | grep -E '^(sigs\.)?k8s\.io/|/kube$'; then
             echo "these packages are linked into a4s; only cmd/a4s-convert may import kube"
             exit 1
           fi
-      # As in a release, so that the jobs that install a4s find most of it in the cache.
+      # With the flags of a release.
       - name: programs for amd64 and arm64
         run: |
           mkdir amd64 arm64
           GOARCH=arm64 go build -trimpath -o arm64/ ./cmd/... & other=$!
           GOARCH=amd64 go build -trimpath -o amd64/ ./cmd/...
           wait $other
-      - name: tests of the node
-        run: go test -c -o /tmp/a4s-node.test ./node
+      # Real packets against a real kernel, in network namespaces of their own.
+      - name: network policy and host firewall rules
+        run: ./scripts/check-nftables.sh
 
-  documents:
-    name: documents and examples
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/go
-        with: {cache: test}
-      - name: links, and pages that are made from the code
-        run: make docs
-      - name: validate and simulate all scenarios
-        run: |
-          go build -o /tmp/a4s ./cmd/a4s
-          for scenario in examples/*.json; do
-            # A file of the server and no goal.
-            [ "$scenario" = examples/workload-policy.json ] && continue
-            /tmp/a4s validate --file "$scenario"
-            /tmp/a4s simulate --file "$scenario"
-          done
-
-  # A server that cannot read what it wrote as the release before does not start.
-  replay:
-    name: history of the last release
+  # A server that cannot read the event log of the release before does not start.
+  release:
+    name: last release and known vulnerabilities
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,26 +123,10 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/go
         with: {cache: test}
-      - run: ./scripts/check-replay.sh
-
-  firewall:
-    name: isolated nftables check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/go
-        with: {cache: build}
-      - name: apply the compiler output in a disposable network namespace
-        run: ./scripts/check-nftables.sh
-
-  vulnerabilities:
-    name: known vulnerabilities
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/go
-        with: {cache: test}
-      # Fails only on a vulnerability the code can actually reach, in the
-      # module graph or the standard library of the pinned toolchain.
-      - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      # govulncheck fails only on a vulnerability that the code can reach, in a module or in the
+      # standard library of the pinned toolchain.
+      - name: read the event log of the last release, and govulncheck
+        run: |
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... & vulnerabilities=$!
+          ./scripts/check-replay.sh
+          wait $vulnerabilities
