@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/distribution/reference"
@@ -30,7 +31,7 @@ func (c *cli) newGoal(args []string) error {
 	name := flags.String("name", "", "`name` of the goal and its workload")
 	image := flags.String("image", "", "`image` with a tag, such as docker.io/library/caddy:2")
 	port := flags.Int("port", 0, "the TCP `port` the app listens on")
-	host := flags.String("host", "", "`name` under which it is served over HTTPS")
+	host := flags.String("host", "", "`name` under which it is served over HTTPS, with a port if that is not 443")
 	public := flags.Bool("public", false, "for everybody: its certificate comes from a public authority, and it needs an approval")
 	replicas := flags.Int("replicas", 1, "how many copies")
 	cpu := flags.Int("cpu", 100, "`thousandths` of a processor for each copy")
@@ -86,7 +87,13 @@ func (c *cli) newGoal(args []string) error {
 		goal.Workload.Volumes = []control.VolumeRef{{Name: at, MountPath: path}}
 	}
 	if *host != "" {
-		goal.Route = &control.RouteSpec{Host: *host, Port: 443, Exposure: "tailnet"}
+		name, at, named := strings.Cut(*host, ":")
+		goal.Route = &control.RouteSpec{Host: name, Port: 443, Exposure: "tailnet"}
+		if named {
+			if goal.Route.Port, err = strconv.Atoi(at); err != nil {
+				return fmt.Errorf("host is NAME or NAME:PORT, and not %q", *host)
+			}
+		}
 		if *public {
 			goal.Route.Exposure = "public"
 		}
