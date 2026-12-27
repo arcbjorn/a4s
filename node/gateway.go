@@ -316,6 +316,9 @@ func (g *CaddyGateway) render(snapshots []control.RouteSnapshot) ([]byte, error)
 		policies = append(policies, map[string]any{
 			"subjects": internalHosts, "issuers": []map[string]any{{"module": "internal"}},
 		})
+		// Left to itself, Caddy makes the whole host trust its authority, if it may: as root, or by
+		// sudo. Whoever could read its key could then pose as any site towards every program here.
+		apps["pki"] = map[string]any{"certificate_authorities": map[string]any{"local": map[string]any{"install_trust": false}}}
 	}
 	if len(policies) > 0 {
 		apps["tls"] = map[string]any{"automation": map[string]any{"policies": policies}}
