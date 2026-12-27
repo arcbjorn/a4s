@@ -50,6 +50,7 @@ func (c *cli) newGoal(args []string) error {
 	name := flags.String("name", "", "`name` of the goal and its workload")
 	image := flags.String("image", "", "`image` with a tag, such as docker.io/library/caddy:2")
 	port := flags.Int("port", 0, "TCP `port` that the workload listens on; omit it for a workload that accepts no connections")
+	ready := flags.String("ready", "", "HTTP `path` that answers once the workload is ready, such as /health (default: the port accepts connections)")
 	host := flags.String("host", "", "host `name` of the HTTPS route, optionally with a port")
 	public := flags.Bool("public", false, "expose the route to the internet, with a Let's Encrypt certificate; requires an approval")
 	replicas := flags.Int("replicas", 1, "number of replicas")
@@ -77,6 +78,9 @@ func (c *cli) newGoal(args []string) error {
 	}
 	if *once && *every != "" {
 		return errors.New("a job runs once or on a schedule, and not both")
+	}
+	if *ready != "" && (*port == 0 || *once || *every != "") {
+		return errors.New("--ready is for a service, and requires --port")
 	}
 	named, err := reference.ParseDockerRef(*image)
 	if err != nil {
@@ -149,8 +153,8 @@ func (c *cli) newGoal(args []string) error {
 			goal.Route.Exposure = "public"
 		}
 	}
-	if *port == 0 && goal.Workload.Schedule == nil {
-		if goal.Workload, err = withoutPort(goal.Workload); err != nil {
+	if (*port == 0 || *ready != "") && goal.Workload.Schedule == nil {
+		if goal.Workload, err = inContainers(goal.Workload, *ready); err != nil {
 			return err
 		}
 	}
@@ -192,12 +196,18 @@ func onlyThese(to, from []string, port int, internet bool) (*control.NetworkPoli
 	return policy, nil
 }
 
-// withoutPort puts a workload into the form with containers, which is the one that need not
-// listen anywhere. It counts as ready while its process runs.
-func withoutPort(short control.WorkloadSpec) (control.WorkloadSpec, error) {
+// inContainers puts a workload into the form with containers. Only that form can have no port, in
+// which case it is ready while its process runs, or an HTTP readiness probe.
+func inContainers(short control.WorkloadSpec, ready string) (control.WorkloadSpec, error) {
 	container := control.WorkloadContainer{Name: short.Name, Image: short.Image, Args: short.Args, Requests: short.Resources, GPU: short.GPU}
 	for _, each := range short.Env {
 		container.Env = append(container.Env, control.ContainerEnv{Name: each.Name, Value: each.Value})
+	}
+	if short.Port != 0 {
+		container.Ports = []control.ContainerPort{{Port: short.Port}}
+	}
+	if ready != "" {
+		container.Ready = &control.ProbeSpec{Kind: control.ProbeHTTP, Path: ready}
 	}
 	if short.User != "" {
 		uid, gid, _ := strings.Cut(short.User, ":")
