@@ -41,6 +41,9 @@ type ContainerGroup struct {
 	// Additional names of the workload below `cluster.local`, at most 16, for applications
 	// that were written for Kubernetes. Requires `containers`.
 	Services []ServiceAlias `json:"services,omitempty"`
+	// Language models that the containers can call through the model gateway of the node, which
+	// holds the API keys and enforces a budget. Requires `containers`.
+	Models *ModelAccess `json:"models,omitempty"`
 	// Arbitrary text of at most 256 bytes. Changing it replaces the replicas even if nothing
 	// else has changed. Requires `containers`.
 	Revision string `json:"revision,omitempty"`
