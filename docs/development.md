@@ -31,7 +31,7 @@ make race           # required for code changes, takes some minutes
 | linux builds and firewall rules | `a4s` links no Kubernetes package. All programs build for amd64 and arm64. Network policy and host firewall rules with real packets | `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/a4s`, and `./scripts/check-nftables.sh` as root or with Docker |
 | last release and known vulnerabilities | This source reads an event log of the last release and encodes it identically. No reachable vulnerabilities in dependencies and the Go toolchain | `make replay`, and `go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...` |
 | install, kubernetes | Installation, tutorials, recovery, GPU assignment, manifests and Helm charts | [On a disposable host](#tests-on-a-disposable-host) |
-| codeql | Security analysis, for pull requests and nightly | CI only |
+| codeql | Security analysis, for pull requests, nightly, and after a change to its workflow. Maintainers see the results on the Security tab | CI only |
 
 A change that affects only documents runs only the first job, and the install workflow if it changes
 `getting-started.md`, `local-ai.md` or `cloud-ai.md`. For a pull request, the kubernetes workflow runs only if the
