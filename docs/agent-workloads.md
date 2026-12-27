@@ -1,8 +1,8 @@
-# Agent budgets, tool grants and queues
+# Agent runtime: tool grants and queues
 
 > **Status: design, not enabled.** The kernel and the node library implement and test everything on this page, but `a4s
 > server` and `a4s node` do not use it. A goal with a `runtime` can be simulated, not run. For what works today, see
-> [Run agents](agents.md). The [roadmap](roadmap.md#1-enforced-agent-budgets) lists the remaining work.
+> [Run agents](agents.md). The [roadmap](roadmap.md#2-agents) lists the remaining work.
 
 The `runtime` field declares a workload whose cost is tokens. It adds a budget, a list of permitted tools, and a task
 queue to the CPU, memory and network limits that every workload has.
@@ -13,7 +13,7 @@ queue to the CPU, memory and network limits that every workload has.
 "runtime": {
   "name": "a4s.agent/v1",
   "provider": "anthropic",
-  "model": "claude-opus-5",
+  "model": "claude-opus-5-6",
   "queue": "intake",
   "budget": {"tokens": 200000, "cost_millis": 4000, "wall_seconds": 900, "tool_calls": 60},
   "tools": [{"name": "repo.read", "scope": "github.com/example/shop"}]
@@ -36,7 +36,8 @@ queue to the CPU, memory and network limits that every workload has.
 - Consumption never decreases. Negative or older reports are ignored.
 
 **Open issue:** the replica reports its own consumption. An agent that reports nothing is limited only by tool calls and
-wall time. [ADR 0010](decisions/0010-models-through-the-node.md) proposes a gateway that measures consumption instead.
+wall time. The [model gateway](agents.md#set-a-budget) measures tokens outside of the agent, but is not connected to
+this budget yet.
 
 ## Tool grants
 
@@ -111,7 +112,6 @@ go run ./cmd/a4s simulate examples/agent-workload.json
 ## Remaining work
 
 - Enable the runtime API, the meters, the queues and the provider checks in `a4s node`
-- Measure consumption outside of the agent
+- Use the token counts of the model gateway instead of the reports of the agent
 - Publish a reference image that implements the runtime API
-- Issue provider credentials per replica
 - Share a queue between nodes
