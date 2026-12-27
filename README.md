@@ -11,11 +11,11 @@ a4s runs services, databases, websites, scheduled jobs and AI agents in containe
 each workload in one JSON file. a4s starts it, checks that it works, restarts it after a crash or a reboot, and updates
 it when you submit a new version of the file or push it to Git.
 
-Every workload can use the internet by default, and nothing in your own network that you do not name. For agents, a4s
+A workload from `a4s new` can use the internet, and nothing in your own network that you do not name. For agents, a4s
 adds a gateway to cloud and local models that holds the API keys and enforces a daily budget.
 
 <p align="center">
-  <img src="docs/assets/workloads.svg" alt="Six types of workload run side by side: websites and APIs, AI agents, local models, databases, scheduled jobs and one-time tasks. By default each can reach the internet, or only the hosts that you name, and nothing in your own network that you do not name." width="840">
+  <img src="docs/assets/workloads.svg" alt="Six types of workload run side by side: websites and APIs, AI agents, local models, databases, scheduled jobs and one-time tasks. With the network policy that a4s new writes, each can reach the internet, or only the hosts that you name, and nothing in your own network that you do not name." width="840">
 </p>
 
 > **Status: alpha,** with one maintainer and one control plane without failover. [Project
@@ -49,8 +49,9 @@ adds a gateway to cloud and local models that holds the API keys and enforces a 
   responses and token counts only with simulated providers and a local model.
 - **Local models.** llama.cpp or any other server with a compatible API, through the same gateway.
 - **Budgets.** A daily limit on tokens or cost, enforced by the node and not by the agent. Each node counts separately.
-- **Network access.** Open to the internet and closed to your own network: other workloads, private addresses, cloud
-  metadata and the server. `--to api.github.com` limits an agent to single hosts, and `--offline` to none.
+- **Network access.** The policy of `a4s new` is open to the internet and closed to your own network: other workloads,
+  private addresses, cloud metadata and the server. `--to api.github.com` limits an agent to single hosts, and
+  `--offline` to none.
 
 **Control**
 
@@ -72,8 +73,8 @@ sudo a4s submit hello.json --wait
 curl -k https://hello.localhost
 ```
 
-An agent needs an API key and an image of your own. This one can use the internet and one model, and spend 2 million
-tokens per day:
+An agent needs an API key and an image of your own. This one can use one model and spend 2 million tokens per day. Since
+a4s 0.7 it can also use the internet:
 
 ```bash
 sudo a4s secret keys.enc.yaml --set ANTHROPIC_API_KEY
