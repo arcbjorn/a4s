@@ -62,7 +62,7 @@ func TestApproveNeedsExactlyOneDestination(t *testing.T) {
 	common := []string{"--goal", "g", "--scope", "public-route", "--key", "k", "--key-id", "op"}
 	for _, destination := range [][]string{nil, {"--server", "http://127.0.0.1:1", "--event-log", "/tmp/e.db"}} {
 		_, _, err := runCLI(t, append(append([]string{"approve"}, destination...), common...)...)
-		if err == nil || !strings.Contains(err.Error(), "give either server") {
+		if err == nil || !strings.Contains(err.Error(), "for a stopped one") {
 			t.Errorf("%v: %v", destination, err)
 		}
 	}
