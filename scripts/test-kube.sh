@@ -22,6 +22,8 @@ check() { # what, command...
 
 grants='"root": true, "capabilities": ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_BIND_SERVICE", "SETGID", "SETUID"]'
 export NODE_ID=one ENVIRONMENT=production CPU_MILLIS=${CPU_MILLIS:-3500} MEMORY_MB=${MEMORY_MB:-12000}
+# Some machines of GitHub have a program of their own on 443, and nothing here is asked there.
+[ -z "$(ss -Hltn 'sport = :443')" ] || export GATEWAY_PORTS=80
 bash scripts/install.sh "$parts" || exit 1
 echo "{\"grants\": [{\"goal\": \"*\", \"workload\": \"*\", $grants, \"replace_stateful\": true, \"end_stateful\": true}]}" >/etc/a4s-server/workload-policy.json
 echo "{$grants}" >/etc/a4s/container-ceiling.json
