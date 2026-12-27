@@ -172,16 +172,28 @@ type NodeEvacuation struct {
 	// given up on. They are removed once it answers and their replacements are
 	// serving.
 	Abandoned []string `json:"abandoned,omitempty"`
+	// Staying lists replicas that belong to this node, see Placement.EveryNode. A cordon does
+	// not move them. They run until the machine is turned off, and again once it is back.
+	Staying []string `json:"staying,omitempty"`
 }
 
 // Empty reports whether the node holds nothing that needs moving.
 func (e NodeEvacuation) Empty() bool { return len(e.Allocations) == 0 && len(e.Abandoned) == 0 }
 
-// PlanEvacuation reports what still runs on a node.
+// PlanEvacuation reports what still runs on a node. It takes the goals from the world, see
+// WithGoals.
 func PlanEvacuation(world World, nodeID string) NodeEvacuation {
 	evacuation := NodeEvacuation{Node: nodeID, Abandoned: AbandonedOn(world, nodeID)}
+	staying := make(map[string]bool)
+	for _, goal := range world.goals {
+		staying[goal.Workload.Name] = goal.everyNode()
+	}
 	for _, allocation := range world.Allocations {
 		if allocation.Node != nodeID || allocation.Phase == AllocationStopped {
+			continue
+		}
+		if staying[allocation.Workload] {
+			evacuation.Staying = append(evacuation.Staying, allocation.ID)
 			continue
 		}
 		evacuation.Allocations = append(evacuation.Allocations, allocation.ID)
@@ -189,6 +201,7 @@ func PlanEvacuation(world World, nodeID string) NodeEvacuation {
 			evacuation.Stateful = append(evacuation.Stateful, allocation.ID)
 		}
 	}
+	sort.Strings(evacuation.Staying)
 	sort.Strings(evacuation.Allocations)
 	sort.Strings(evacuation.Stateful)
 	return evacuation
