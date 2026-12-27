@@ -161,8 +161,12 @@ check "a chart answers behind its service" ask chart asks "wget -T 5 -qO- http:/
 check "logs" bash -c 'kubectl logs deploy/podinfo -n shop --tail=5 | grep -q .'
 check "nobody gets a shell" bash -c '! kubectl exec deploy/hand -n shop -- id'
 check "a part of a volume is on the disk of the node" test -s /var/lib/a4s/volumes/shop-disk/deep/inside/part
-check "a restart" bash -c 'before=$(kubectl get pod shop-hand-0 -n shop -o jsonpath="{.metadata.uid}"); kubectl rollout restart deploy/hand -n shop && sleep 2 &&
-	kubectl rollout status deploy/hand -n shop --timeout=120s && [ "$(kubectl get pod shop-hand-0 -n shop -o jsonpath="{.metadata.uid}")" != "$before" ]'
+# Several times: what is told of an app and what is asked of it cross each other here.
+for round in 1 2 3; do
+	check "restart $round" bash -c 'before=$(kubectl get pod shop-hand-0 -n shop -o jsonpath="{.metadata.uid}"); kubectl rollout restart deploy/hand -n shop && sleep 2 &&
+	kubectl rollout status deploy/hand -n shop --timeout=120s && [ "$(kubectl get pod shop-hand-0 -n shop -o jsonpath="{.metadata.uid}")" != "$before" ] ||
+	{ kubectl get deploy hand -n shop -o jsonpath="{.metadata.generation} {.metadata.resourceVersion} {.status}"; echo; a4s status shop-hand; exit 1; }'
+done
 check "an image that is not there says so" bash -c 'kubectl create deployment lost --image=ghcr.io/example/not-there:1 -n shop; sleep 5; kubectl describe deploy lost -n shop | grep -q NotAccepted'
 check "secrets are encrypted in the store" bash -c "! grep -a -q $phrase /var/lib/a4s-kube/objects.db*"
 check "no secret in the history of a4s" bash -c "! grep -a -q $phrase /var/lib/a4s-server/events.log*"
