@@ -147,6 +147,19 @@ func TestAJobThatRunsOnce(t *testing.T) {
 	if named.Workload.Containers[0].Env[0].Value != "one" {
 		t.Error("comparing two goals has changed one")
 	}
+	// A Job of a Kubernetes API runs once, whatever else changes about it, and another one of its name again.
+	job := goal.Clone()
+	job.Kubernetes, job.Workload.Revision = &KubernetesForm{Namespace: "shop", Live: true}, "one"
+	token := job.Clone()
+	token.Workload.Image = "b"
+	if token = token.AcceptedAfter(&job, begin.Add(time.Hour)); !token.AcceptedAt.Equal(job.AcceptedAt) {
+		t.Error("the same Job begins anew")
+	}
+	next := job.Clone()
+	next.Workload.Revision = "two"
+	if next = next.AcceptedAfter(&job, begin.Add(time.Hour)); next.AcceptedAt.Equal(job.AcceptedAt) {
+		t.Error("another Job is not run")
+	}
 	changed := goal.Clone()
 	changed.Workload.Image = "b"
 	if changed = changed.AcceptedAfter(&goal, begin.Add(time.Hour)); changed.AcceptedAt.Equal(goal.AcceptedAt) {
