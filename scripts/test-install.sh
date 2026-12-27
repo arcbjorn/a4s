@@ -129,9 +129,9 @@ agent)
 				lookup() { # name, flags...
 					local name=$1; shift
 					a4s new "$name" --once --image docker.io/library/busybox:1.37 --user 10001:10001 "$@" \
-						-- nslookup -type=a example.com "$upstream" >"$work/$name.json"
+						-- nslookup -type=a example.com "$upstream" >"$work/$name.json" 2>"$work/said"
 				}
-				lookup open && lookup closed --offline || fail "lookups" "a4s new"
+				lookup open && lookup closed --offline || fail "lookups" "a4s new says: $(cat "$work/said")"
 				check "with the internet it reaches the DNS server of the host" a4s submit "$work/open.json" --wait
 				check "and without it does not" fails 'closed failed: allocation "closed-0" exited' a4s submit "$work/closed.json" --wait
 				a4s new stranger --once --image docker.io/curlimages/curl:8.24.0 --to model:8080 \
@@ -202,10 +202,10 @@ U
 	app() { # name, flags...
 		local name=$1; shift
 		a4s new "$name" --image docker.io/library/busybox:1.37 --port 8080 --user 10001:10001 "$@" -- sh -c \
-			'echo "driver $DRIVER"; for each in /dev/gpu*; do (: <$each) && echo "$each opens"; done; trap "exit 0" TERM; httpd -f -p 8080 -h /tmp & wait' >"$work/$name.json"
+			'echo "driver $DRIVER"; for each in /dev/gpu*; do (: <$each) && echo "$each opens"; done; trap "exit 0" TERM; httpd -f -p 8080 -h /tmp & wait' >"$work/$name.json" 2>"$work/said"
 	}
 	opens() { [ "$(a4s logs "$1" --lines 50 | grep -o 'gpu[01] opens' | sort -u | tr '\n' ' ')" = "$2" ]; }
-	app none && app small --gpus 1 && app large --gpus 1 --gpu-memory 20000 && app late --gpus 1 || fail "goals" "a4s new"
+	app none && app small --gpus 1 && app large --gpus 1 --gpu-memory 20000 && app late --gpus 1 || fail "goals" "a4s new says: $(cat "$work/said")"
 	for name in none small large; do check "$name runs" a4s submit "$work/$name.json" --wait; done
 	check "who asks for none sees none" opens none ""
 	check "the smallest that will do" opens small "gpu0 opens "
