@@ -379,10 +379,7 @@ func checkCovered(goal Goal, world World, allocation *Allocation) error {
 			starting = id
 		}
 	}
-	others := servingAllocations(goal, world)
-	if allocation.ReadyAt(now) {
-		others--
-	}
+	others := servingWithout(goal, world, allocation)
 	if others >= max(1, disruptionFloor(goal)) {
 		return nil
 	}
@@ -433,10 +430,7 @@ func checkRelieved(goal Goal, world World, allocation *Allocation) error {
 	if goal.leaving() {
 		return checkUnrouted(goal, world)
 	}
-	others := servingAllocations(goal, world)
-	if allocation.ReadyAt(world.Now()) {
-		others--
-	}
+	others := servingWithout(goal, world, allocation)
 	if goal.Workload.Schedule != nil || others < 1 {
 		return nil
 	}
