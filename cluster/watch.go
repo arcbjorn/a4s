@@ -136,6 +136,15 @@ func (w *Watcher) Pods() []*corev1.Pod {
 	return pods
 }
 
+// Pod returns a pod that somebody created, as it is now, or nil.
+func (w *Watcher) Pod(namespace, name string) *corev1.Pod {
+	held, there, err := w.pods.GetStore().GetByKey(namespace + "/" + name)
+	if err != nil || !there {
+		return nil
+	}
+	return held.(*corev1.Pod)
+}
+
 // Notice says that something is different that the API does not know of.
 func (w *Watcher) Notice() {
 	select {
