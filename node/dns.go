@@ -148,8 +148,18 @@ func (r *Resolver) Lookup(name string) []string {
 		return []string{r.Models.String()}
 	}
 	r.mu.RLock()
-	workload, ok := r.zone.Aliases[strings.TrimSuffix(strings.ToLower(name), ".")]
+	plain := strings.TrimSuffix(strings.ToLower(name), ".")
+	workload, ok := r.zone.Aliases[plain]
+	shared := r.zone.Records[plain]
 	r.mu.RUnlock()
+	if !ok && len(shared) > 0 && strings.HasSuffix(plain, "."+control.ClusterDomain) {
+		// A name that several workloads have together.
+		addresses := make([]string, len(shared))
+		for i, endpoint := range shared {
+			addresses[i] = endpoint.Address
+		}
+		return addresses
+	}
 	if !ok {
 		if workload, ok = control.ParseServiceName(name); !ok {
 			return nil
@@ -170,6 +180,11 @@ func (r *Resolver) Lookup(name string) []string {
 		}
 	}
 	return addresses
+}
+
+// ListenEarly listens on a TCP address that the host may only get later, as the one of the bridge.
+func ListenEarly(ctx context.Context, address string) (net.Listener, error) {
+	return (&net.ListenConfig{Control: listenEarly}).Listen(ctx, "tcp4", address)
 }
 
 // ListenAndServe answers queries on the given address, over UDP and TCP, until closed.
