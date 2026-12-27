@@ -39,7 +39,7 @@ func TestManifestOfABuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Everything that install-beside.sh needs is there, for both machines.
+	// Everything that install.sh needs is there, for both machines.
 	for _, arch := range []string{"amd64", "arm64"} {
 		targets := map[string]bool{}
 		for _, part := range made.For("linux", arch) {
