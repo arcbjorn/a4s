@@ -60,6 +60,8 @@ In the goal that is:
 A workload with `containers` has `gpu` in the one that uses it. a4s takes the smallest that will do, so the large one is there
 for whoever needs it.
 
+![In the gpu-model simulation, the model needs one exclusive NVIDIA GPU with at least 20,000 MB. GPU 0 has 8,192 MB. Only GPU 1 fits, with 24,564 MB. The planner proposes GPU 1 and the kernel checks it. At runtime the node verifies the device and applies the vendor’s CDI settings at launch.](assets/gpu-placement.svg)
+
 Which copy has which GPU is decided by the kernel and part of the history. If none is free, the goal waits, and
 `a4s diagnose model` says who has them:
 
@@ -79,6 +81,8 @@ card as fit:
 **This is counted and not enforced.** A card does not keep a program from taking more than it said, and then its
 neighbour runs out of memory. So give the model server a limit of its own, such as its context size, and share only between
 programs that you trust. Everybody on a card has to say `shared`; one that does not has it alone.
+
+![On a 24,000 MB GPU an exclusive model keeps the entire device. With sharing enabled for both models, two requests of 9,000 MB leave 6,000 MB. An 8,000 MB request must wait. a4s accounts for reservations without enforcing memory limits on the card.](assets/gpu-sharing.svg)
 
 An NVIDIA card that can be divided in hardware (MIG) does enforce it. Each part is a GPU of its own here, with a name such as
 `nvidia.com/gpu=0:1`. Nothing measures how much memory a part has, so say it: `GPUS="nvidia.com/gpu=0:0,9728 nvidia.com/gpu=0:1,9728"`.
