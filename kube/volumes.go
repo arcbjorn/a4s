@@ -563,8 +563,18 @@ func (v *podVolumes) directory(a *app, volume *podVolume, target string) []contr
 		}
 	}
 	if len(mount.Files) == 0 {
-		a.on.change(volume.path, "it has no files, so it is not mounted")
-		return nil
+		if v.importer.options.Cluster == nil {
+			a.on.change(volume.path, "it has no files, so it is not mounted")
+			return nil
+		}
+		// The directory is there in Kubernetes. What belongs into it may come later, and is often
+		// made by the app itself.
+		for name, own := range v.byName {
+			if own != volume {
+				continue
+			}
+			return v.onDisk(name, target, "", true)
+		}
 	}
 	return []control.ContainerMount{mount}
 }
