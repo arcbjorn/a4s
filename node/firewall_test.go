@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,6 +91,38 @@ func TestPolicyIsInstalledWhereTheWorkloadRuns(t *testing.T) {
 	empty := &control.CompiledPolicy{Format: control.PolicyFormat, Node: "alpha"}
 	if _, err := f.Execute(context.Background(), applyAction(empty)); err != nil || f.scripts["/ns/api-0"] != unfilteredScript {
 		t.Fatalf("after the policy was dropped: %v\n%s", err, f.scripts["/ns/api-0"])
+	}
+}
+
+// The internet on every port does not include this host, but for its websites. Whoever names a
+// port or this address means it.
+func TestTheInternetIsNotThisHost(t *testing.T) {
+	own := []netip.Addr{netip.MustParseAddr("198.51.100.7"), netip.MustParseAddr("203.0.113.7")}
+	for _, each := range []struct {
+		opening control.Opening
+		want    []string
+	}{
+		{control.Opening{CIDR: "0.0.0.0/0"}, []string{"ip daddr { 198.51.100.7, 203.0.113.7 } tcp dport { 80, 443 } accept",
+			"ip daddr 0.0.0.0/0 ip daddr != { 198.51.100.7, 203.0.113.7 } accept"}},
+		{control.Opening{CIDR: "203.0.113.0/24"}, []string{"ip daddr 203.0.113.0/24 ip daddr != { 203.0.113.7 } accept"}},
+		{control.Opening{CIDR: "192.0.2.0/24"}, []string{"ip daddr 192.0.2.0/24 accept"}},
+		{control.Opening{CIDR: "203.0.113.7/32"}, []string{"ip daddr 203.0.113.7/32 accept"}},
+		{control.Opening{CIDR: "0.0.0.0/0", Port: 443}, []string{"ip daddr 0.0.0.0/0 tcp dport 443 accept"}},
+	} {
+		script, err := RenderRules(control.WorkloadRules{Workload: "api", Egress: []control.Opening{each.opening}}, RulePeers{Host: "10.42.0.1", Own: own})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range each.want {
+			if !strings.Contains(script, "\t\t"+line+"\n") {
+				t.Errorf("%+v: missing %q in\n%s", each.opening, line, script)
+			}
+		}
+	}
+	for _, address := range publicAddresses() {
+		if address.IsPrivate() || address.IsLoopback() || !address.Is4() {
+			t.Errorf("%s is no public address", address)
+		}
 	}
 }
 
