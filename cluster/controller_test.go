@@ -11,7 +11,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -313,6 +315,73 @@ func TestObjectsBecomeGoalsAndComeBackAsStatus(t *testing.T) {
 	eventually(t, "the job is gone", gone("shop-migrate"))
 	if gone("from-git")() {
 		t.Error("a goal of somebody else was taken away")
+	}
+}
+
+// Whoever waits for a restart asks for the pods next. At the moment in which the status says that
+// it is done, the new one has to be there, and not a moment later.
+func TestPodsAreThereBeforeItIsSaidThatAllIsWell(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	web := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "shop", UID: "1", Generation: 1, ResourceVersion: "1"}, Spec: appsv1.DeploymentSpec{
+		Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "web"}},
+		Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "web"}},
+			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "web", Image: "example.com/web:1", Ports: []corev1.ContainerPort{{ContainerPort: 8080}}}}}},
+	}}
+	client := fake.NewClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop"}}, web)
+	pods := corev1.SchemeGroupVersion.WithResource("pods")
+	copyShown := func() string {
+		held, err := client.Tracker().Get(pods, "shop", "shop-web-0")
+		if err != nil {
+			return ""
+		}
+		return held.(*corev1.Pod).Annotations[copyAnnotation]
+	}
+	var mu sync.Mutex
+	atTheEnd := map[int64]string{} // the pod in the moment in which each generation is done
+	client.PrependReactor("update", "deployments", func(action clienttest.Action) (bool, runtime.Object, error) {
+		sent := action.(clienttest.UpdateAction).GetObject().(*appsv1.Deployment)
+		if action.GetSubresource() == "status" && sent.Status.UpdatedReplicas == 1 {
+			mu.Lock()
+			defer mu.Unlock()
+			if _, known := atTheEnd[sent.Status.ObservedGeneration]; !known {
+				atTheEnd[sent.Status.ObservedGeneration] = copyShown()
+			}
+		}
+		return false, nil, nil
+	})
+	done := func(generation int64) string {
+		mu.Lock()
+		defer mu.Unlock()
+		return atTheEnd[generation]
+	}
+	controller := newController(t, client, newControlPlane(t))
+	watcher, err := NewWatcher(ctx, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- controller.Run(ctx, watcher) }()
+	defer func() { cancel(); <-ended }()
+
+	seen := map[string]bool{}
+	for generation := int64(1); generation <= 6; generation++ {
+		if generation > 1 {
+			held, err := client.AppsV1().Deployments("shop").Get(ctx, "web", metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			held.Generation, held.ResourceVersion = generation, strconv.FormatInt(generation, 10)
+			held.Spec.Template.Annotations = map[string]string{"kubectl.kubernetes.io/restartedAt": strconv.FormatInt(generation, 10)}
+			if _, err := client.AppsV1().Deployments("shop").Update(ctx, held, metav1.UpdateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		eventually(t, "generation "+strconv.FormatInt(generation, 10)+" is done", func() bool { return done(generation) != "" })
+		shown := done(generation)
+		if seen[shown] {
+			t.Fatalf("generation %d is done, and the pod is still that of %s", generation, shown)
+		}
+		seen[shown] = true
 	}
 }
 
