@@ -358,10 +358,10 @@ ProbeSpec describes how a4s determines whether a container serves.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `kind` | string | Required. Condition for success. `http`: a GET request returns status 200 to 399. `tcp`: a connection opens. `exec`: a command exits with code 0. `process`: the process runs. One of `tcp`, `http`, `exec`, `process`. |
-| `port` | string | The `name` of the container port, for `http` and `tcp`. Default: the first port. |
-| `path` | string | Absolute path of the request, for `http`. Default: `/`. |
-| `headers` | list of [ProbeHeader](#probeheader) | Request headers, for `http`, at most 8. |
+| `kind` | string | Required. Condition for success. `http`: a GET request returns status 200 to 399. `https`: the same over TLS, with any certificate. `tcp`: a connection opens. `exec`: a command exits with code 0. `process`: the process runs. One of `tcp`, `http`, `exec`, `process`. |
+| `port` | string | The `name` of the container port, for `http`, `https` and `tcp`. Default: the first port. |
+| `path` | string | Absolute path of the request, for `http` and `https`. Default: `/`. |
+| `headers` | list of [ProbeHeader](#probeheader) | Request headers, for `http` and `https`, at most 8. |
 | `command` | list of string | Program and arguments, for `exec`, at most 64 entries. It runs in the container, as its user and within its limits. |
 | `period_seconds` | integer | Not supported yet. A goal that sets it is rejected: the server decides how often it probes. |
 | `timeout_seconds` | integer | Time limit of one probe, in seconds, 1 to 30. Default: 3. |
