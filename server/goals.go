@@ -269,7 +269,7 @@ func (s *Server) stand(event control.Event, goal control.Goal) error {
 	at := time.Now().UTC()
 	goal = goal.AcceptedAfter(previous, at)
 	if last, known := s.last[goal.ID]; known {
-		goal = goal.Succeeds(&last)
+		goal = goal.Apart(&last).Succeeds(&last)
 	} else {
 		goal = goal.Succeeds(nil)
 	}
