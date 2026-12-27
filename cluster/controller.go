@@ -258,6 +258,14 @@ func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
 		if a.problem != "" {
 			continue
 		}
+		if pod := a.pod(); pod != nil && pod.Spec.NodeName == "" {
+			// Only one that is on a node is deleted in two steps. Any other is gone at once, and
+			// whoever creates the next one in its place must not find that this one still runs.
+			if err := c.bind(ctx, pod); err != nil {
+				failures = append(failures, err)
+			}
+			continue
+		}
 		if wish := a.Goal.Clone(); !there || !held.Equal(wish) {
 			if err := c.Server.Submit(wish); err != nil {
 				a.problem = err.Error()
@@ -296,7 +304,8 @@ func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
 	if world.ObservedAt.IsZero() {
 		world.ObservedAt = c.Now()
 	}
-	failures = append(failures, c.showNode(ctx, world), c.showPods(ctx, world, watcher), c.showClaims(ctx, watcher))
+	failures = append(failures, c.showNode(ctx, world), c.showPods(ctx, world, watcher), c.showClaims(ctx, watcher),
+		c.finishPods(ctx, goals, world, watcher))
 	for _, a := range c.apps {
 		if unknown[a] {
 			continue
