@@ -62,5 +62,5 @@ text of the CLI.
 - Link text names the target. Never "here" or "this page".
 - Wrap lines at 120 characters.
 
-CI executes the `bash` blocks of [getting started](getting-started.md) and [local AI](local-ai.md) on new machines, and
-checks all links. Run `make docs` before you commit.
+CI executes the `bash` blocks of [getting started](getting-started.md), [cloud models](cloud-ai.md) and
+[local models](local-ai.md) on new machines, and checks all links. Run `make docs` before you commit.
