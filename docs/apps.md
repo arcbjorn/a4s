@@ -80,6 +80,55 @@ sudo a4s approve --goal shop --scope public-route --revoke
 An approval applies to the current version of the goal and expires after one hour, or after `--lifetime`. Submit the
 change first, then approve it. `a4s diagnose` names the missing approval.
 
+## Run several replicas
+
+`"replicas": 3` runs three interchangeable replicas. a4s stops at most one at a time, and distributes requests to the
+ready ones.
+
+### Give each replica its own volume
+
+Databases that replicate themselves, such as PostgreSQL or MongoDB, need a volume and a name for each replica. Set
+`each` for every volume, or use `--replicas` together with `--volume`:
+
+```bash
+a4s new db --image IMAGE --port 5432 --replicas 3 --volume db-data:/data --from db --to db:5432 > db.json
+```
+
+```json
+"replicas": 3,
+"volumes": [{"name": "db-data", "mount_path": "/data", "each": true}]
+```
+
+| Replica | Volume | Name, also from other nodes | Host name |
+| --- | --- | --- | --- |
+| 0 | `db-data` | `db-0.db.a4s.internal` | `db-0` |
+| 1 | `db-data-1` | `db-1.db.a4s.internal` | `db-1` |
+| 2 | `db-data-2` | `db-2.db.a4s.internal` | `db-2` |
+
+- a4s runs the replicas. **Replication between them is up to the database**, which has to be configured for it.
+- `db.a4s.internal` leads to all ready replicas. The name of a replica leads to it as long as it runs, ready or not.
+- Replicas go to different nodes while there is room. To require it, set `"placement": {"max_per_domain": 1}`.
+- A workload with one replica keeps its volume when you add replicas. With fewer replicas, the volumes of the others
+  remain and are used again later. Removing a replica requires [approval](#update-a-stateful-workload), like an update.
+- A replica stays with the node that has its volume. If the node fails, the other replicas continue.
+- `"start_order": "by_replica"` starts a replica for the first time only when all replicas with a lower number are
+  ready.
+- From other nodes, only the first port of the first container can be reached.
+
+### Run one replica on each node
+
+For agents that collect logs or metrics, use `--every-node`, or in the goal:
+
+```json
+"replicas": 1,
+"placement": {"every_node": true}
+```
+
+- Nodes that you add later get a replica automatically. `allowed_nodes` and `required_labels` limit the nodes.
+- The goal is met when every node that answers runs its replica. A node that fails does not block updates on the others.
+- A cordon does not stop the replica. An update on a cordoned node waits until the node is back in service.
+- A node that has no room is named in `a4s status`. The other nodes get their replicas.
+
 ## Update a workload
 
 Submit the changed goal. a4s starts the new version, waits until it is ready, switches traffic, and stops the old
