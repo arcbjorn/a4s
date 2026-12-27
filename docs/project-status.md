@@ -1,6 +1,7 @@
 # Project status
 
-Version `0.6.0-dev`, API `v1alpha1`. This page describes the `master` branch.
+API `v1alpha1`. This page describes the `master` branch. The [changelog](../CHANGELOG.md) lists what each release
+contains.
 
 a4s is **alpha** software with one maintainer. "Supported" means that a feature is complete and tested as described in
 the last column. Cloud models, budgets and rules for host names are new and have not run in production. Formats can
