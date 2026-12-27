@@ -241,15 +241,17 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 	}
 	// A goal may have been refused for what one that is going still holds: a workload whose
 	// goal got another id. It is submitted again until that is over.
-	if len(result.Leaving) == 0 || len(result.Rejected) == 0 {
-		r.applied = commit
-	}
-	r.waiting, r.present = result.Held, present
+	settled := len(result.Leaving) == 0 || len(result.Rejected) == 0
+	// First on the disk and then here: a commit that could not be written down is read again.
 	if historian, ok := r.Submitter.(Historian); ok {
 		if err := historian.RecordCommit(commit); err != nil {
 			return result, fmt.Errorf("remember commit %s: %w", shortCommit(commit), err)
 		}
 	}
+	if settled {
+		r.applied = commit
+	}
+	r.waiting, r.present = result.Held, present
 	return result, nil
 }
 
