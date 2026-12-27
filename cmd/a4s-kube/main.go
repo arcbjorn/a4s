@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -53,6 +54,7 @@ func run(args []string) error {
 	sops := flags.String("sops", "/opt/a4s/bin/sops", "the sops program, which encrypts secrets for the node")
 	sealTo := flags.String("seal-to", "", "age public key of the node; several are separated by commas")
 	logs := flags.String("logs", "/var/log/a4s/allocations", "directory with the output of the containers")
+	pods := flags.String("api-for-containers", "", "address and port of this node, on the bridge of the containers, where apps with a service account reach the Kubernetes API; empty gives nobody access")
 	listen := flags.String("listen", "127.0.0.1:10250", "where the Kubernetes API asks for logs")
 	certificate := flags.String("tls-cert", "", "certificate to show there")
 	key := flags.String("tls-key", "", "its private key")
@@ -129,9 +131,23 @@ func run(args []string) error {
 		Options: kube.Cluster{
 			Network: *network, Nodes: []string{*nodeID}, Image: images.Facts,
 			Requests: control.Resources{CPUMillis: *requestCPU, MemoryMB: *requestMemory}, Limits: control.Resources{MemoryMB: *limitMemory},
+			API: *pods, Accounts: watcher.Accounts,
 		},
-		Seal: &cluster.Sealer{Command: *sops, Recipients: strings.Split(*sealTo, ","), Path: filepath.Join(*state, "sealed.json")},
-		Node: *nodeID, NodeAddress: host, KubeletPort: int32(port), Log: log,
+		Authority: string(config.CAData),
+		Seal:      &cluster.Sealer{Command: *sops, Recipients: strings.Split(*sealTo, ","), Path: filepath.Join(*state, "sealed.json")},
+		Node:      *nodeID, NodeAddress: host, KubeletPort: int32(port), Log: log,
+	}
+	if *pods != "" {
+		api, err := url.Parse(config.Host)
+		if err != nil || api.Port() == "" || len(config.CAData) == 0 {
+			return errors.New("the kubeconfig has to name the API with its port, and to hold its authority")
+		}
+		go func() {
+			// Whatever the reason is, the apps that do not use the API go on without it.
+			if err := cluster.Forward(ctx, *pods, api.Host, log); err != nil {
+				log.Error("no app reaches the Kubernetes API", slog.Any("error", err))
+			}
+		}()
 	}
 	ended := make(chan error, 2)
 	go func() {
