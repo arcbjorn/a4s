@@ -29,14 +29,17 @@ of files and options, and its section says what to do. See [releasing](docs/rele
 
 ### Fixed
 
-Except for the network rule, these concern the Kubernetes add-on.
+- **A job with `once` did not run and was reported as complete** if its goal was accepted in the same second as the
+  version before it, for example when a script submits two short jobs in a row.
+- With a network rule for the range of the containers, which add-on workloads without an egress policy have, a workload
+  could connect to ports of the node on that network, unless a host firewall blocked them.
+
+In the Kubernetes add-on:
 
 - **A workload could take over the goal and the volume of another namespace** if both resulted in the same name, such as
   `x-db` in `shop` and `db` in `shop-x`. The first one now keeps the name, the volume and the logs.
 - A workload whose name matched a goal from Git showed the status and logs of that goal.
 - A Job that was deleted and created again was reported as complete before it ran.
-- With a network rule for the range of the containers, which add-on workloads without an egress policy have, a workload
-  could connect to ports of the node on that network, unless a host firewall blocked them.
 - The status of pods was written again every few seconds without a change.
 - `a4s-kube` stopped once with an error if it started before the API had created its first namespaces.
 
