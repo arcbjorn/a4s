@@ -52,6 +52,11 @@ type reconcilerConfig struct {
 
 const (
 	reconcileInterval = 5 * time.Second
+	// startInterval applies until the known nodes are back after a start of the server.
+	startInterval = 500 * time.Millisecond
+	// firstLook is when a goal that has just changed is driven again if it is not met yet. The pause
+	// doubles each time, until it reaches the interval of all goals.
+	firstLook = 250 * time.Millisecond
 	// stopLimit is how long a stopping server waits for actions that nobody can take
 	// back. It is less than what systemd gives it.
 	stopLimit = 20 * time.Second
@@ -102,6 +107,11 @@ type reconciler struct {
 	follows chan followedImage
 	asking  bool
 	accepts releaseManifest
+	// hurried is the next pause of each goal that has just changed. again are the goals that changed
+	// while they were driven, and soon announces that a pause is over.
+	hurried map[string]time.Duration
+	again   map[string]bool
+	soon    chan string
 }
 
 func newReconciler(config reconcilerConfig, logger *slog.Logger, instance *server.Server,
@@ -120,6 +130,7 @@ func newReconciler(config reconcilerConfig, logger *slog.Logger, instance *serve
 		results: make(chan driven, config.Repairs+config.Deployments),
 		follows: make(chan followedImage, 1),
 		accepts: openReleaseManifest(config.Releases, logger),
+		hurried: make(map[string]time.Duration), again: make(map[string]bool), soon: make(chan string, 64),
 	}
 }
 
@@ -133,9 +144,9 @@ func (r *reconciler) prober() control.Prober {
 // reported and retried rather than terminating the server, because the cause is usually a
 // node that has not connected yet.
 func (r *reconciler) loop(ctx context.Context) error {
-	ticker := time.NewTicker(reconcileInterval)
+	ticker := time.NewTicker(startInterval)
 	defer ticker.Stop()
-	started, settled := time.Now(), false
+	started, settled, starting := time.Now(), false, true
 	// Nothing was checked yet. That is worth a call once it has gone on for a while.
 	r.metrics.SetGauge("a4s_goals_checked_timestamp_seconds", started.Unix())
 	for {
@@ -151,6 +162,16 @@ func (r *reconciler) loop(ctx context.Context) error {
 		case followed := <-r.follows:
 			r.asking = false
 			r.answered(followed)
+		case id := <-r.instance.Changed():
+			r.hasten(id)
+			if settled && len(r.registry.Nodes()) > 0 {
+				r.start(ctx)
+			}
+		case id := <-r.soon:
+			if _, hurried := r.hurried[id]; hurried && settled && len(r.registry.Nodes()) > 0 {
+				r.due(id)
+				r.start(ctx)
+			}
 		case <-ticker.C:
 			// A tick and a shutdown can be ready together. The sessions are
 			// being closed by then, and recording that as every node having
@@ -165,6 +186,10 @@ func (r *reconciler) loop(ctx context.Context) error {
 			recordGPUs(r.metrics, r.instance.World())
 			if !settled && settling(time.Since(started), r.instance.World(), connected) {
 				continue
+			}
+			if starting {
+				starting = false
+				ticker.Reset(reconcileInterval)
 			}
 			// Reachability is recorded before reconciling, so this round's
 			// placement decisions are made against what the control plane can
@@ -205,6 +230,8 @@ func (r *reconciler) tick(ctx context.Context) {
 	maps.DeleteFunc(r.waiting, func(id string, _ time.Time) bool { return gone(id) })
 	maps.DeleteFunc(r.ended, func(id string, _ driven) bool { return gone(id) })
 	maps.DeleteFunc(r.took, func(id string, _ int64) bool { return gone(id) })
+	maps.DeleteFunc(r.hurried, func(id string, _ time.Duration) bool { return gone(id) })
+	maps.DeleteFunc(r.again, func(id string, _ bool) bool { return gone(id) })
 	r.start(ctx)
 	r.follow(goals)
 	r.accepts.keep(goals)
@@ -221,6 +248,60 @@ func (r *reconciler) tick(ctx context.Context) {
 		// There is nothing to be late with.
 		r.metrics.SetGauge("a4s_goals_checked_timestamp_seconds", now.Unix())
 	}
+}
+
+// hasten makes a goal due that has just changed, or all of them if something was released that any
+// of them may wait for.
+func (r *reconciler) hasten(id string) {
+	if id != "" {
+		r.hurried[id] = firstLook
+		r.due(id)
+		return
+	}
+	for _, goal := range r.instance.Goals() {
+		r.due(goal.ID)
+	}
+}
+
+// due has a goal driven as soon as there is room. One that is being driven follows itself, because
+// the present run may have begun before the change.
+func (r *reconciler) due(id string) {
+	if _, busy := r.running[id]; busy {
+		r.again[id] = true
+		return
+	}
+	if _, waits := r.waiting[id]; !waits {
+		r.waiting[id] = time.Now()
+	}
+}
+
+// lookAgain has a goal that has just changed driven again shortly, for as long as there is something
+// to wait for: a replica that starts, an init step, or a job that runs.
+func (r *reconciler) lookAgain(result driven) {
+	id := result.goal.ID
+	if r.again[id] {
+		delete(r.again, id)
+		r.due(id)
+		return
+	}
+	pause, hurried := r.hurried[id]
+	if !hurried {
+		return
+	}
+	state, standing := r.instance.GoalState(id)
+	waits := standing && (result.err != nil || state.Job.Active(time.Now()))
+	if !waits || pause >= reconcileInterval {
+		delete(r.hurried, id)
+		return
+	}
+	r.hurried[id] = 2 * pause
+	time.AfterFunc(pause, func() {
+		// Without room for it, the goal is driven at the next interval.
+		select {
+		case r.soon <- id:
+		default:
+		}
+	})
 }
 
 // start gives the free places to the goals that have waited longest.
@@ -294,6 +375,7 @@ func (r *reconciler) wait() {
 func (r *reconciler) finish(result driven) {
 	id, err := result.goal.ID, result.err
 	delete(r.running, id)
+	defer r.lookAgain(result)
 	r.ended[id], r.took[id] = result, result.took.Milliseconds()
 	// An image is judged by what became of the goal that names it, and not of the version
 	// before, which may have been driven until now.
