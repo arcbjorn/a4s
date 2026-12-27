@@ -66,7 +66,7 @@ first supervision pass runs when the node starts and does not need the server.
 One lock covers every step that changes an allocation, so the supervisor cannot
 bring back a workload that the server is deleting at that moment.
 
-![After verification a new start request goes to the container backend. A matching retry returns the saved result. Reusing the key for different work fails.](assets/node-dispatch.svg)
+![A node checks the signed start request for researcher-0. A new key allows dispatch after safety checks. A valid retry with the same key and work returns the stored result. Reusing the key for different work fails.](assets/node-dispatch.svg)
 
 ## Several containers
 
@@ -239,7 +239,7 @@ to an address that the caller's node has set aside for the service. The node its
 answers there, on the service's port, and carries each connection to a node with a
 ready copy:
 
-![When shop-db has no local copy, node A answers DNS with its own service address, here 10.43.0.3. Shop connects on TCP 5432. The nodes authenticate each other, and node B checks the caller before forwarding to PostgreSQL.](assets/service-connection.svg)
+![The researcher looks up search.a4s.internal. With no local copy, node A returns its own service address, here 10.43.0.3. It forwards TCP 8888 to node B, which checks access and selects a ready copy.](assets/service-connection.svg)
 
 - Any TCP protocol works, and the caller connects to the port the service declares.
   UDP is not carried.
@@ -276,7 +276,7 @@ port. See [start the node](install.md#a-node).
 The gateway of a node forwards to copies on other nodes the same way. For each of them
 the node opens a socket, which Caddy connects to as if the copy were there:
 
-![A visitor opens shop.example.com over HTTPS. Caddy on node A uses a local socket for the chosen copy. Node B authenticates the gateway and checks the named replica and port before sending traffic to shop on port 8080.](assets/gateway-connection.svg)
+![For an approved route, Caddy on node A accepts HTTPS for chat.example.com and connects to a socket for one replica. Node B authenticates the gateway and checks the route, replica and port before forwarding to llama.cpp.](assets/gateway-connection.svg)
 
 - The node with the copy lets the gateway of another node in only if the server told it
   that this gateway serves a route to the workload, and only to the copy that is named
