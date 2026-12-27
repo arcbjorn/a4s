@@ -63,6 +63,13 @@ func (c *cli) cordon(args []string) error {
 		return fmt.Errorf("decode evacuation: %w", err)
 	}
 	fmt.Fprintf(c.stdout, "node %s will accept no new allocations\n", *node)
+	if len(evacuation.Staying) > 0 {
+		fmt.Fprintf(c.stdout, "staying, because they run on every node: %s\n", strings.Join(evacuation.Staying, ", "))
+	}
+	if evacuation.Empty() && len(evacuation.Staying) > 0 {
+		fmt.Fprintln(c.stdout, "nothing else is running on it; it is drained")
+		return nil
+	}
 	if evacuation.Empty() {
 		fmt.Fprintln(c.stdout, "nothing is running on it; it is drained")
 		return nil
