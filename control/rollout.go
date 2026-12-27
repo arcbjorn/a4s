@@ -270,10 +270,10 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 			return proposal, nil
 		}
 		return proposal, err
-	} else if available-1 < floor {
+	} else if left := servingWithout(goal, world, candidate); left < floor {
 		return proposal, fmt.Errorf(
 			"stopping %q would leave %d ready replicas, below the availability floor of %d",
-			candidate.ID, available-1, floor)
+			candidate.ID, left, floor)
 	}
 
 	if err := checkCovered(goal, world, candidate); err != nil {
