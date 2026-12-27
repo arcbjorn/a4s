@@ -483,6 +483,57 @@ func TestOneWriter(t *testing.T) {
 	}
 }
 
+// A job that saves the data of the second pod of a database, by the name of its claim.
+func TestTheClaimOfAnotherPod(t *testing.T) {
+	text := `
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: db, namespace: shop}
+spec:
+  replicas: 3
+  selector: {matchLabels: {app: db}}
+  template:
+    metadata: {labels: {app: db}}
+    spec:
+      securityContext: {runAsUser: 1000, runAsGroup: 1000}
+      containers: [{name: db, image: "example.com/db:1@sha256:` + strings.Repeat("a", 64) + `", ports: [{containerPort: 5432}], volumeMounts: [{name: data, mountPath: /data}],
+        resources: {limits: {cpu: 100m, memory: 64Mi}}}]
+  volumeClaimTemplates: [{metadata: {name: data}, spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}}]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: save, namespace: shop}
+spec:
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        metadata: {labels: {app: save}}
+        spec:
+          restartPolicy: Never
+          securityContext: {runAsUser: 1000, runAsGroup: 1000}
+          containers: [{name: save, image: "example.com/save:1@sha256:` + strings.Repeat("b", 64) + `", volumeMounts: [{name: data, mountPath: /data, readOnly: true}],
+            resources: {limits: {cpu: 100m, memory: 64Mi}}}]
+          volumes: [{name: data, persistentVolumeClaim: {claimName: data-db-1}}]
+`
+	goals, findings := goalsFrom(t, text, Options{})
+	fine(t, findings)
+	db, save := goals[0].Workload, goals[1].Workload
+	if db.Schedule != nil {
+		db, save = save, db
+	}
+	if ref := db.Volumes[0]; ref.Name != "shop-data-db-0" || !ref.Each || !slices.Equal(ref.Readers, []string{"shop-save"}) || db.StartOrder != control.StartOrderByReplica {
+		t.Errorf("the database has %+v", ref)
+	}
+	if ref := save.Volumes[0]; ref.Name != "shop-data-db-0-1" || !ref.Shared || !ref.ReadOnly || ref.Each {
+		t.Errorf("the job has %+v", ref)
+	}
+	if _, findings = goalsFrom(t, strings.Replace(text, ", readOnly: true", "", 1), Options{}); !says(findings, Refused, "one writer") {
+		t.Error("a second writer was taken")
+	}
+}
+
 func TestDirectoryOfFiles(t *testing.T) {
 	config := `{apiVersion: v1, kind: ConfigMap, metadata: {name: conf, namespace: shop}, data: {a.conf: A, b.conf: B}}`
 	w, _, findings := oneGoal(t, deploymentYAML("volumeMounts: [{name: c, mountPath: /etc/app/}]", "volumes: [{name: c, configMap: {name: conf}}]", config), Options{})
