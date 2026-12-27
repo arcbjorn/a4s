@@ -59,7 +59,7 @@ compromised node or controller.
 
 ## Trust boundaries
 
-![The coordinator proposes a plan. The kernel applies trusted policy and signs typed actions. The dispatcher checks the enrolled node identity, keys and ledger. Independent probes supply evidence.](assets/trust-boundaries.svg)
+![Operators supply approvals separately from the goal. An agent proposes a public route. The kernel checks the current world, grants and approval before issuing a signed action. The node verifies it, applies the change and returns evidence. Independent probes check reachability.](assets/trust-boundaries.svg)
 
 ### Agents
 
