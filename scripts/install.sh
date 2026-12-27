@@ -497,9 +497,9 @@ if [ ! -e /usr/local/bin/a4s ] || [ -L /usr/local/bin/a4s ]; then
 fi
 
 # It is there when the server answers and the node is connected to it.
-for _ in $(seq 30); do
+for _ in $(seq 120); do
 	case "$(/opt/a4s/bin/a4s status --json 2>/dev/null)" in *'"connected":'[1-9]*) ready=yes; break ;; esac
-	sleep 1
+	sleep 0.25
 done
 if [ -z "${ready:-}" ]; then
 	systemctl --no-pager --lines=0 status a4s-containerd a4s-caddy a4s-server a4s-node | grep -E '^.? ?a4s|Active:' >&2 || true
