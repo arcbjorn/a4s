@@ -259,6 +259,30 @@ func TestFirewallFiltersContainerTraffic(t *testing.T) {
 	}
 	l.expect(revoked, true, "host", "tcp", "10.77.0.5:8000")
 
+	// With the internet comes nothing of what is around: not the network of the host, not where
+	// a cloud provider hands out credentials, and of the host itself only its websites.
+	l.ip("addr", "add", "203.0.113.7/32", "dev", "a4s0")
+	l.ip("addr", "add", "169.254.169.254/32", "dev", "a4s0")
+	l.serve("host", "203.0.113.7:80")
+	l.in("other", func() error {
+		l.ip("addr", "add", "198.51.100.9/32", "dev", "eth0")
+		return nil
+	})
+	l.in("api", func() error {
+		l.ip("route", "add", "198.51.100.9/32", "via", "10.77.0.7")
+		return nil
+	})
+	apply(control.NetworkPolicy{Workload: "api", Egress: []control.EgressRule{{ToCIDR: "0.0.0.0/0", AnyPort: true}}})
+	const open = "open to the internet"
+	l.expect(open, true, "api", "tcp", "198.51.100.9:80")
+	l.expect(open, true, "api", "udp", labHost+":53")
+	l.expect(open, true, "api", "tcp", "203.0.113.7:80")
+	l.expect(open, true, "host", "tcp", "203.0.113.7:2222")
+	l.expect(open, false, "api", "tcp", "203.0.113.7:2222")
+	l.expect(open, false, "api", "tcp", "169.254.169.254:2222")
+	l.expect(open, false, "api", "tcp", labHost+":2222")
+	l.expect(open, false, "api", "tcp", "10.77.0.7:80")
+
 	apply()
 	l.expect("after the policy was dropped", true, "other", "tcp", "10.77.0.5:8000")
 
