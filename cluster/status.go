@@ -83,11 +83,71 @@ func (c *Controller) stands(a *app, world control.World) standing {
 	return now
 }
 
-// report writes to an object how its app is, if that is something new. It changes a copy: what
-// the API did not take must not look later as if it had.
+// report writes to an object how its app is, if that is something new.
+//
+// The API refuses it if the object is another one by now. That happens to every round that
+// begins before the watcher has seen what the last one wrote. Nobody tells of that either: it is
+// no change of what is wanted. So the object is read again here, or it would be refused for ever.
 func (c *Controller) report(ctx context.Context, a *app, world control.World) error {
 	now := c.stands(a, world)
 	c.tell(ctx, a, now)
+	for range 3 {
+		err := c.writeStatus(ctx, a, now, world)
+		if !apierrors.IsConflict(err) {
+			if apierrors.IsNotFound(err) {
+				return nil // it was deleted in the meantime, and the watcher brings that
+			}
+			return err
+		}
+		if same, err := c.readAgain(ctx, a); err != nil || !same {
+			return err
+		}
+	}
+	return nil // the next round goes on with it
+}
+
+// readAgain gets the object of an app as it is now. It is of no use if somebody wants something
+// else of it by now: the watcher brings that, and what is known is not about it.
+func (c *Controller) readAgain(ctx context.Context, a *app) (bool, error) {
+	var fresh metav1.Object
+	var err error
+	name, options := a.typed.GetName(), metav1.GetOptions{}
+	switch known := a.typed.(type) {
+	case *appsv1.Deployment:
+		fresh, err = readOne(known, c.Kube.AppsV1().Deployments(known.Namespace).Get, ctx, name, options)
+	case *appsv1.StatefulSet:
+		fresh, err = readOne(known, c.Kube.AppsV1().StatefulSets(known.Namespace).Get, ctx, name, options)
+	case *batchv1.Job:
+		fresh, err = readOne(known, c.Kube.BatchV1().Jobs(known.Namespace).Get, ctx, name, options)
+	case *batchv1.CronJob:
+		fresh, err = readOne(known, c.Kube.BatchV1().CronJobs(known.Namespace).Get, ctx, name, options)
+	}
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if fresh == nil || fresh.GetUID() != a.typed.GetUID() || fresh.GetGeneration() != a.typed.GetGeneration() {
+		return false, nil
+	}
+	a.typed = fresh
+	return true, nil
+}
+
+func readOne[T interface {
+	runtime.Object
+	metav1.Object
+}](known T, get func(context.Context, string, metav1.GetOptions) (T, error), ctx context.Context, name string, options metav1.GetOptions) (metav1.Object, error) {
+	fresh, err := get(ctx, name, options)
+	if err != nil {
+		return nil, err
+	}
+	return withKind(fresh, known), nil
+}
+
+// writeStatus changes a copy: what the API did not take must not look later as if it had.
+func (c *Controller) writeStatus(ctx context.Context, a *app, now standing, world control.World) error {
 	var err error
 	options := metav1.UpdateOptions{FieldManager: "a4s"}
 	switch object := a.typed.(type) {
@@ -134,10 +194,6 @@ func (c *Controller) report(ctx context.Context, a *app, world control.World) er
 				a.typed = withKind(fresh, object)
 			}
 		}
-	}
-	if apierrors.IsNotFound(err) || apierrors.IsConflict(err) {
-		// It was changed or deleted in the meantime, and the watcher brings that.
-		return nil
 	}
 	return err
 }
