@@ -845,12 +845,15 @@ func (p *podMaker) probe(container *corev1.Container, w control.WorkloadSpec) {
 	switch {
 	case w.Engine == "postgres":
 		handler.Exec = &corev1.ExecAction{Command: []string{"pg_isready", "--quiet", "--host=127.0.0.1", fmt.Sprintf("--port=%d", port)}}
-	case ready.Kind == control.ProbeHTTP:
+	case ready.Kind == control.ProbeHTTP || ready.Kind == control.ProbeHTTPS:
 		path := ready.Path
 		if path == "" {
 			path = "/"
 		}
 		handler.HTTPGet = &corev1.HTTPGetAction{Path: path, Port: name}
+		if ready.Kind == control.ProbeHTTPS {
+			handler.HTTPGet.Scheme = corev1.URISchemeHTTPS
+		}
 		for _, header := range ready.Headers {
 			handler.HTTPGet.HTTPHeaders = append(handler.HTTPGet.HTTPHeaders, corev1.HTTPHeader{Name: header.Name, Value: header.Value})
 		}
