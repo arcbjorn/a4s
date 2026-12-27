@@ -2,6 +2,7 @@ package control
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 )
@@ -189,6 +190,7 @@ func newZones(world World, goals []Goal) *zones {
 	}
 	made.named.Allocations = named
 	made.directory = BuildDirectory(made.named, WorkloadPorts(goals))
+	maps.Copy(made.directory, replicaServices(made.named, goals, WorkloadPorts(goals)))
 	made.peers, made.aliases = servicePeers(made.named), serviceAliases(goals)
 	return made
 }
