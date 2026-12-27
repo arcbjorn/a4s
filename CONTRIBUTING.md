@@ -16,7 +16,7 @@ Leave out real hostnames, addresses, keys and account names. This repository is 
 
 ## Make a change
 
-You need [Go](https://go.dev/dl/) 1.26.12 or later. Linux is only needed for tests with containers.
+You need [Go](https://go.dev/dl/) 1.27 or later. Linux is only needed for tests with containers.
 
 ```bash
 git clone https://github.com/arcbjorn/a4s && cd a4s
