@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="384" viewBox="0 0 840 384"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">One gateway for cloud and local models</title>
+  <desc id="description">An agent without a key sends a request to the model gateway on its node. The gateway checks the model and the budget, adds the key and forwards the request to a cloud provider or a local model. The agent has no direct route to the internet.</desc>
+  <style>
+    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
+    .ink { fill: #0d2540; }
+    .blue { fill: #1055b2; }
+    .s-line { stroke: #b6cadd; }
+    .sky { fill: #e4efff; }
+    .s-blue { stroke: #1055b2; }
+    .muted { fill: #3b556e; }
+    .s-flow { stroke: #2567bd; }
+    .flow { fill: #2567bd; }
+    .night { fill: #0b1c31; }
+    .s-mint { stroke: #63efd4; }
+    .white { fill: #ffffff; }
+    .lit { fill: #e7f2ff; }
+    .s-safe { stroke: #028374; }
+    .safe { fill: #028374; }
+    .teal { fill: #006959; }
+    .sea { fill: #dcf6ef; }
+    .s-teal { stroke: #006959; }
+    .s-deny { stroke: #bd532c; }
+    .s-warn { stroke: #9f3b1a; }
+    .warn { fill: #9f3b1a; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #0d1929; stroke: #32465c; }
+      .ink { fill: #eef6ff; }
+      .blue { fill: #8ec6ff; }
+      .s-line { stroke: #425f79; }
+      .sky { fill: #163661; }
+      .s-blue { stroke: #8ec6ff; }
+      .muted { fill: #b9cee1; }
+      .s-flow { stroke: #81bfff; }
+      .flow { fill: #81bfff; }
+      .s-safe { stroke: #61e4cd; }
+      .safe { fill: #61e4cd; }
+      .teal { fill: #60ecd0; }
+      .sea { fill: #103837; }
+      .s-teal { stroke: #60ecd0; }
+      .s-deny { stroke: #ffab7b; }
+      .s-warn { stroke: #ffbb94; }
+      .warn { fill: #ffbb94; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="838" height="382" rx="14"/>
+  <text class="ink" x="28" y="45" font-size="23" font-weight="700">One gateway for cloud and local models</text>
+  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">a4s node</text>
+  <path class="s-line" d="M26 68h788" fill="none" stroke-width="1"/>
+  <g aria-label="Path of a model request">
+    <rect class="sky" x="28" y="123" width="187" height="122" rx="11"/>
+    <path class="s-blue" transform="translate(107.5 138) scale(1.1667)" d="M5 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M12 2v4 M8 12v2 M16 12v2 M1 11v4 M23 11v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="121" y="191" font-size="18" font-weight="700" text-anchor="middle">Agent</text>
+    <text class="muted" x="121" y="219" font-size="15" text-anchor="middle">No API key</text>
+    <path class="s-flow" d="M216 184L286 184" fill="none" stroke-width="2"/>
+    <path class="flow" d="M292 184l-9 -5l0 10Z"/>
+    <rect class="night" x="295" y="91" width="235" height="186" rx="11"/>
+    <path class="s-mint" transform="translate(399 105) scale(1.125)" d="M13 14a6 6 0 1 0-3-3l-8 8v3h4v-3h3v-2h1z M16 7h1" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="white" x="412" y="157" font-size="18" font-weight="700" text-anchor="middle">Model gateway</text>
+    <text class="lit" x="412" y="187" font-size="15" text-anchor="middle">Permits listed models</text>
+    <text class="lit" x="412" y="211" font-size="15" text-anchor="middle">Enforces the budget</text>
+    <text class="lit" x="412" y="235" font-size="15" text-anchor="middle">Adds the API key</text>
+    <text class="lit" x="412" y="259" font-size="15" text-anchor="middle">Counts tokens</text>
+    <path class="s-safe" d="M531 132L614 132" fill="none" stroke-width="2"/>
+    <path class="safe" d="M620 132l-9 -5l0 10Z"/>
+    <text class="teal" x="575" y="119" font-size="15" font-weight="700" text-anchor="middle">HTTPS</text>
+    <rect class="sea" x="623" y="91" width="189" height="84" rx="11"/>
+    <path class="s-teal" transform="translate(638 119) scale(1.0833)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M2 12h20 M12 2c-6 6-6 14 0 20 6-6 6-14 0-20" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="676" y="128" font-size="17" font-weight="700">Cloud model</text>
+    <text class="muted" x="676" y="152" font-size="14">Provider API</text>
+    <path class="s-safe" d="M531 234L614 234" fill="none" stroke-width="2"/>
+    <path class="safe" d="M620 234l-9 -5l0 10Z"/>
+    <rect class="sea" x="623" y="193" width="189" height="84" rx="11"/>
+    <path class="s-teal" transform="translate(638 221) scale(1.0833)" d="M7 7h10v10H7z M10 2v3 M14 2v3 M10 19v3 M14 19v3 M2 10h3 M2 14h3 M19 10h3 M19 14h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="676" y="230" font-size="17" font-weight="700">Local model</text>
+    <text class="muted" x="676" y="254" font-size="14">Workload</text>
+  </g>
+  <path class="s-deny" d="M121 246V286Q121 296 131 296H283" fill="none" stroke-width="2" stroke-dasharray="6 4"/>
+  <path class="s-warn" transform="translate(290.5 285.5) scale(0.875)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M8.5 8.5l7 7 M8.5 15.5l7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="warn" x="320" y="302" font-size="16" font-weight="700">Internet blocked, except for listed hosts</text>
+  <path class="s-line" d="M26 324h788" fill="none" stroke-width="1"/>
+  <path class="s-teal" transform="translate(31 341) scale(0.9167)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="teal" x="65" y="358" font-size="16" font-weight="700">The OpenAI and Anthropic SDKs work without changes to the agent.</text>
+</svg>
