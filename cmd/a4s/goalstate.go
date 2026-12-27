@@ -82,8 +82,27 @@ func (c *cli) awaitGoal(ctx context.Context, client *operatorClient, goalID stri
 			return err
 		}
 		word, why := stateWord(state)
+		if schedule := state.Goal.Workload.Schedule; schedule != nil && schedule.Once {
+			// Nothing is wrong before it has run either, and that is not what is waited for.
+			run := state.Job
+			if run != nil && run.Slot.Before(state.AcceptedAt.Truncate(time.Second)) {
+				run = nil // that was the version before this one
+			}
+			switch {
+			case run.Done():
+				fmt.Fprintf(c.stdout, "%s has run; a4s logs %s has what it printed\n", goalID, goalID)
+				return nil
+			case run.Failure(time.Now()) != "":
+				return fmt.Errorf("%s failed: %s; a4s logs %s has what it printed", goalID, run.Failure(time.Now()), goalID)
+			}
+			word = "working"
+		}
 		if word == "met" {
-			fmt.Fprintf(c.stdout, "%s is met: %s\n", goalID, servesWhat(state, time.Now()))
+			met := goalID + " is met"
+			if where := servesWhat(state, time.Now()); where != "-" {
+				met += ": " + where
+			}
+			fmt.Fprintln(c.stdout, met)
 			return nil
 		}
 		if word == "suspended" {
@@ -144,6 +163,10 @@ func servesWhat(state server.GoalState, now time.Time) string {
 	}
 	route := state.Goal.Route
 	if route == nil {
+		name := state.Goal.Workload.Name
+		if port := control.WorkloadPorts([]control.Goal{state.Goal})[name]; port > 0 {
+			return name + "." + control.ServiceDomain + ":" + strconv.Itoa(port) // for the other apps
+		}
 		return "-"
 	}
 	switch route.Port {
