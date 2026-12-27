@@ -585,6 +585,9 @@ func validateServices(w WorkloadSpec) error {
 			return fmt.Errorf("two services are called %q", service.Name)
 		}
 		names[service.Name] = true
+		if slices.ContainsFunc(w.Services, func(other ServiceAlias) bool { return other.names(w.Name, service.Name) }) {
+			return fmt.Errorf("service %q has the name of a single replica", service.Name)
+		}
 		if len(service.Ports) > maxServicePorts {
 			return fmt.Errorf("service %q has more than %d ports", service.Name, maxServicePorts)
 		}
