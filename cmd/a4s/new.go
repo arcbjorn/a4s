@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,9 +67,12 @@ func (c *cli) newGoal(args []string) error {
 	on := flags.String("node", "", "run only on this `node`; required in production")
 	once := flags.Bool("once", false, "run as a job, once")
 	every := flags.String("every", "", "run as a job on a cron `schedule` in UTC, such as \"0 6 * * *\"")
-	internet := flags.Bool("internet", false, "allow connections to the internet on ports 80 and 443")
-	var to, from, env listFlag
-	flags.Var(&to, "to", "allow connections to `workload:port`; repeatable")
+	internet := flags.Bool("internet", false, "allow connections to the whole internet on ports 80 and 443")
+	keys := flags.String("keys", "", "`file` beside the goal, encrypted with sops, that holds the API keys of the model providers as ANTHROPIC_API_KEY, OPENAI_API_KEY and so on")
+	tokens := flags.Int64("tokens-per-day", 0, "maximum `number` of model tokens per day; requires --model")
+	var to, from, env, models listFlag
+	flags.Var(&models, "model", "language model that the workload can call, as `provider/model`; the provider is "+strings.Join(control.KnownModelProviders(), ", ")+", or a workload that serves models; repeatable")
+	flags.Var(&to, "to", "allow connections to `destination`: WORKLOAD:PORT, or HOST or HOST:PORT for a host name on the internet; repeatable")
 	flags.Var(&from, "from", "allow connections from `workload`; repeatable")
 	flags.Var(&env, "env", "environment variable, as `NAME=value`; not for secrets; repeatable")
 	if err := parse(flags, args, "name"); err != nil {
@@ -153,16 +158,30 @@ func (c *cli) newGoal(args []string) error {
 			goal.Route.Exposure = "public"
 		}
 	}
-	if (*port == 0 || *ready != "") && goal.Workload.Schedule == nil {
+	access, err := modelAccess(models, *keys, *tokens)
+	if err != nil {
+		return err
+	}
+	if (*port == 0 || *ready != "") && goal.Workload.Schedule == nil || access != nil {
 		if goal.Workload, err = inContainers(goal.Workload, *ready); err != nil {
 			return err
 		}
 	}
-	if err := validateAlone(goal); err != nil {
+	if goal.Workload.Models = access; access != nil && *keys != "" {
+		goal.Workload.Secrets = []control.SecretRef{{Name: keysSecret, From: *keys, Format: control.SecretMap}}
+	}
+	complete, err := goal.Inlined(func(string) ([]byte, error) { return []byte("{}"), nil })
+	if err != nil {
+		return err
+	}
+	if err := validateAlone(complete); err != nil {
 		return err
 	}
 	if err := writeGoal(c.stdout, goal); err != nil {
 		return err
+	}
+	if access != nil && *keys != "" {
+		c.missingKeys(access, *keys)
 	}
 	if strings.HasPrefix(runsAs, "0") {
 		fmt.Fprintf(c.stderr, "a4s: %s runs as root in its container; a server for production refuses that, and --user names another one\n", *image)
@@ -170,17 +189,82 @@ func (c *cli) newGoal(args []string) error {
 	return nil
 }
 
+// keysSecret is what the secret with the keys is called in a goal.
+const keysSecret = "keys"
+
+// modelAccess is the part of a goal about language models, in the order in which they were
+// given: the first provider of a format is the one that clients of that format use.
+func modelAccess(models []string, keys string, tokens int64) (*control.ModelAccess, error) {
+	if len(models) == 0 {
+		if keys != "" || tokens != 0 {
+			return nil, errors.New("--keys and --tokens-per-day require --model")
+		}
+		return nil, nil
+	}
+	access := &control.ModelAccess{}
+	if tokens != 0 {
+		access.Budget = &control.ModelBudget{TokensPerDay: tokens}
+	}
+	for _, each := range models {
+		name, model, ok := strings.Cut(each, "/")
+		if !ok || name == "" || model == "" {
+			return nil, fmt.Errorf("model is PROVIDER/MODEL, such as anthropic/claude-opus-5-6, and not %q", each)
+		}
+		at := slices.IndexFunc(access.Providers, func(known control.ModelProvider) bool { return known.Name == name })
+		if at < 0 {
+			provider := control.ModelProvider{Name: name}
+			if !slices.Contains(control.KnownModelProviders(), name) {
+				provider.Workload = name
+			} else if keys == "" {
+				return nil, fmt.Errorf("--keys is required: %s needs an API key", name)
+			} else {
+				provider.Key = &control.SecretKey{Name: keysSecret, Key: strings.ToUpper(name) + "_API_KEY"}
+			}
+			access.Providers, at = append(access.Providers, provider), len(access.Providers)
+		}
+		access.Providers[at].Models = append(access.Providers[at].Models, control.ModelGrant{Name: model})
+	}
+	return access, nil
+}
+
+// missingKeys says which entries a key file still needs. Their names are not encrypted. It is no
+// error, because a goal can be written before its keys are there.
+func (c *cli) missingKeys(access *control.ModelAccess, file string) {
+	content, err := os.ReadFile(file)
+	if err != nil {
+		content = nil
+	}
+	for _, provider := range access.Providers {
+		if provider.Key == nil {
+			continue
+		}
+		entry := regexp.MustCompile(`(?m)^\s*"?` + regexp.QuoteMeta(provider.Key.Key) + `"?\s*[:=]`)
+		if !entry.Match(content) {
+			fmt.Fprintf(c.stderr, "a4s: %s has no entry %s yet; set it with: sudo a4s secret %s --set %s\n", file, provider.Key.Key, file, provider.Key.Key)
+		}
+	}
+}
+
 // onlyThese is a policy that opens what was said, and nothing else. The other side has to open
 // it as well.
 func onlyThese(to, from []string, port int, internet bool) (*control.NetworkPolicy, error) {
 	policy := &control.NetworkPolicy{}
 	for _, each := range to {
-		workload, at, _ := strings.Cut(each, ":")
+		name, at, given := strings.Cut(each, ":")
+		// The name of a workload has no dot, and one on the internet has.
+		onInternet := strings.Contains(name, ".")
+		if onInternet && !given {
+			at = "443"
+		}
 		number, err := strconv.Atoi(at)
 		if err != nil || number < 1 {
-			return nil, fmt.Errorf("to is workload:port, and not %q", each)
+			return nil, fmt.Errorf("to is WORKLOAD:PORT, HOST or HOST:PORT, and not %q", each)
 		}
-		policy.Egress = append(policy.Egress, control.EgressRule{ToWorkload: workload, Port: number})
+		rule := control.EgressRule{ToWorkload: name, Port: number}
+		if onInternet {
+			rule = control.EgressRule{ToHost: strings.ToLower(name), Port: number}
+		}
+		policy.Egress = append(policy.Egress, rule)
 	}
 	if internet {
 		for _, at := range []int{80, 443} {
@@ -224,7 +308,7 @@ func inContainers(short control.WorkloadSpec, ready string) (control.WorkloadSpe
 	for _, each := range short.Volumes {
 		container.Mounts = append(container.Mounts, control.ContainerMount{Volume: each.Name, Path: each.MountPath})
 	}
-	long := control.WorkloadSpec{Name: short.Name, Replicas: short.Replicas, Stateful: short.Stateful, Policy: short.Policy}
+	long := control.WorkloadSpec{Name: short.Name, Replicas: short.Replicas, Stateful: short.Stateful, Policy: short.Policy, Schedule: short.Schedule}
 	long.Containers = []control.WorkloadContainer{container}
 	for _, each := range short.Volumes {
 		long.Volumes = append(long.Volumes, control.VolumeRef{Name: each.Name})
@@ -235,7 +319,7 @@ func inContainers(short control.WorkloadSpec, ready string) (control.WorkloadSpe
 // unsaid leaves out what is written although it says nothing. A quote inside of a value has a
 // backslash in front, so nothing that somebody gave is taken for one of these.
 var unsaid = strings.NewReplacer(`"image":"",`, "", `"port":0,`, "", `"resources":{"cpu_millis":0,"memory_mb":0},`, "",
-	`,"mount_path":""`, "", `"cron":"",`, "", `,"constraints":{}`, "")
+	`,"mount_path":""`, "", `"version":"",`, "", `"workload":"",`, "", `"workload":""}`, "}", `"cron":"",`, "", `,"constraints":{}`, "")
 
 // writeGoal writes a goal as a person would, with where its schema is.
 func writeGoal(out io.Writer, goal control.Goal) error {
