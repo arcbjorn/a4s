@@ -429,8 +429,13 @@ func (i *importer) cronJob(object *Object, c *batchv1.CronJob) {
 
 // job is one that runs as soon as it is there, and then never again.
 func (i *importer) job(object *Object, j *batchv1.Job) {
+	made := string(j.UID)
 	a := i.newApp(object, &j.ObjectMeta, &j.Spec.Template, "spec.template")
 	a.job = true
+	if i.options.Cluster != nil {
+		// One that was deleted and made again is another job, and runs as well.
+		a.workload().Revision = made
+	}
 	a.workload().Schedule = &control.Schedule{Once: true}
 	// The API server fills these in to find the pods of the job.
 	if manual := take(&j.Spec.ManualSelector); manual == nil || !*manual {
