@@ -17,6 +17,11 @@ import (
 type Placement struct {
 	// Maximum number of replicas in one failure domain. Default: 0, no limit.
 	MaxPerDomain int `json:"max_per_domain,omitempty"`
+	// Runs one replica on each node that `constraints` allows, also on nodes that are added
+	// later. Requires `replicas` to be 1. A replica stays with its node: it is not replaced
+	// elsewhere, and a cordon does not stop it. The goal is met when all nodes that answer run
+	// it. Default: `false`.
+	EveryNode bool `json:"every_node,omitempty"`
 }
 
 // Validate checks a placement constraint is expressible.
@@ -146,6 +151,9 @@ func checkSpread(goal Goal, world World, action Action) error {
 // caused it. Refusing at admission puts the error where the mistake is.
 func validateSpread(goal Goal, world World) error {
 	if err := goal.Workload.Placement.Validate(); err != nil {
+		return err
+	}
+	if err := validateReplicas(goal.Workload); err != nil {
 		return err
 	}
 	ceiling := goal.MaxPerDomain()
