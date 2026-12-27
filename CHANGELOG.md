@@ -3,10 +3,16 @@
 What changed in each version. There is no version 1 yet: a new minor number may change the form
 of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
-## Unreleased
+## v0.7.0 (2026-12-27)
+
+Several replicas with a volume each, one replica on every node, and new goals that can use the internet. This is the
+first step of [ADR 0013](docs/decisions/0013-building-blocks-of-kubernetes-in-goals.md): the building blocks of
+Kubernetes in goals.
 
 ### Upgrade notes
 
+- Upgrading from v0.6.1 replaces no running container. v0.4.0 and v0.5.0 can be upgraded directly: the notes of the
+  versions in between then apply too.
 - **`a4s new` allows the internet by default.** Until now it allowed only what you listed. Add `--offline`, or name the
   hosts with `--to`, to keep the previous behavior. This changes only goals that you create from now on.
 - **A rule with `any_port` no longer includes the server itself.** A workload with `0.0.0.0/0` and `any_port` could
@@ -34,6 +40,7 @@ of files and options, and its section says what to do. See [releasing](docs/rele
   with 100 workloads on 10 nodes, instead of 130. See [scale](docs/project-status.md#control-plane-and-nodes).
 - `a4s new` asks a registry again if it fails for a moment.
 - A stopped replica with a volume is replaced once this is approved. Until now it stayed stopped.
+- A cordon leaves replicas with a volume where they are, and says so. Volumes cannot be moved.
 - `a4s status` and `a4s submit --wait` say why a goal is blocked, such as the name of a missing approval.
 
 ## v0.6.1 (2026-12-27)
