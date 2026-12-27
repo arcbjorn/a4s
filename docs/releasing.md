@@ -1,68 +1,66 @@
 # Releasing
 
-How a version of a4s is made, and why a host can believe it. For how a host gets one, see
-[upgrading](upgrading.md).
+How a maintainer publishes a version of a4s, and what makes a release trustworthy. [Upgrading](upgrading.md) covers how
+a host installs one.
 
-## What a release is
+## Publish a release
 
-One signed file, `release.dsse`, and what it lists:
-
-| Part | Made by | Where from |
-| --- | --- | --- |
-| `a4s`, `a4s-convert` | this repository | the release |
-| containerd, runc, CNI plugins, Caddy, sops | their projects | their own releases, by address and checksum in [`release/parts.json`](../release/parts.json) |
-
-It is a [DSSE](https://github.com/secure-systems-lab/dsse) envelope around a manifest: the
-version, the commit, and for each part its address, size, SHA-256 and the files it becomes.
-Also in a release: the manifest without its envelope, `SHA256SUMS`, an inventory of the
-modules in `a4s` (CycloneDX), the install scripts, and a build provenance of GitHub for each file
-(`gh attestation verify <file> --repo arcbjorn/a4s`).
-
-## Two machines have to agree
-
-1. A maintainer's machine builds the release and signs the manifest. The key is never on
-   GitHub.
-2. The signature goes into the message of the tag.
-3. The workflow of the tag makes sure that this very code [went through CI](../scripts/check-ci.sh), builds the same
-   commit again and compares: the signature only fits
-   if every file is the same, byte for byte. If not, nothing is published.
-
-So a stolen GitHub account cannot publish what a host would take, and a changed compiler on
-the maintainer's machine shows as a build that does not fit. Builds are reproducible for that:
-the exact Go of `.go-version`, no paths, no build time but that of the commit.
-
-## Making one
+1. Add a section `## v0.6.0 (DATE)` to `CHANGELOG.md`. It becomes the release notes. Push it to `master`.
+2. Wait until the `ci`, `install` and `kubernetes` workflows have passed for this code.
+3. Run the script, first with `--dry-run`, which builds and signs but pushes no tag:
 
 ```bash
-# 1. CHANGELOG.md: a section "## v0.3.0 (date)" with what somebody has to know. Push it.
-# 2. When the checks of that commit are green:
-./scripts/release.sh v0.3.0 --key /path/to/release-1 --dry-run
-./scripts/release.sh v0.3.0 --key /path/to/release-1
+./scripts/release.sh v0.6.0 --key /path/to/release-1 --dry-run
+./scripts/release.sh v0.6.0 --key /path/to/release-1
 ```
 
-CI has the last release write a history and this one read it (`scripts/check-replay.sh`), and compares
-every field of an event with it. A field that was written once is written the same way for good.
+The script stops if the working tree has changes, `HEAD` is not `origin/master`, the tag exists, the changelog section
+is missing, or a [workflow did not pass](../scripts/check-ci.sh).
 
-- `--from v0.2.4`: hosts have to run at least that version before. Without it, any version with
-  the same or the last minor number will do.
-- `--security`: it closes a known hole. Hosts report `a4s_update_security` until they run it.
-- `v0.3.0-rc.1` is a preview. The channel `stable` does not follow it; a host can name it.
-- **A release is never made twice.** Whatever is wrong with one is put right by the next number.
+| Option | Effect |
+| --- | --- |
+| `--from v0.4.2` | Oldest version that can update directly. Default: the same or the previous minor version |
+| `--security` | Marks a fixed vulnerability. Hosts report `a4s_update_security` until they run the release |
+| `--key-id release-2` | Name of the signing key. Default: `release-1` |
 
-Version numbers: a new minor number may change the form of the event log or need new options. A
-patch does neither, and can be installed without reading anything.
+| Version | Meaning |
+| --- | --- |
+| `v0.6.0` | Can change the event log format or need new options. The changelog says what to do |
+| `v0.6.1` | Changes neither, and needs no preparation |
+| `v0.6.0-rc.1` | Preview. The `stable` channel ignores it. A host can request it by name |
 
-A new version of another project's part is a change of `release/parts.json` and a new release.
-Take the checksum from that project and compare it with the file.
+A version is never published twice. Fix a faulty release with the next patch version.
 
-## The keys
+## How a release is verified
 
-`release/keys/` has the public keys that every a4s is built with. There are two: one signs, and
-the other one waits somewhere else.
+| File | Contents |
+| --- | --- |
+| `release.dsse` | Signed manifest in a [DSSE](https://github.com/secure-systems-lab/dsse) envelope: version, commit, and the URL, size and SHA-256 of each part |
+| `a4s`, `a4s-convert`, `a4s-kube` | Binaries built from this repository |
+| `release.json`, `SHA256SUMS`, `a4s.cdx.json` | Manifest without signature, checksums, module inventory (CycloneDX) |
+| `install.sh`, `uninstall.sh`, `install-kube.sh`, `remove-kube.sh` | Scripts |
 
-- **One is lost or stolen:** sign the next release with the other one, and in it replace the
-  first by a new one. Every host still knows the second.
-- **Both are lost:** hosts take nothing more by themselves. The next version has to be installed
-  by hand on each, with `scripts/upgrade.sh`.
+containerd, runc, the CNI plugins, Caddy, sops and the Kubernetes add-on are not in the release. The manifest pins them
+by URL and SHA-256 from [`release/parts.json`](../release/parts.json).
 
-`a4s keygen --out release-3` makes a key.
+1. A maintainer's machine builds the release and signs the manifest. GitHub never has the key.
+2. The tag message carries the signature.
+3. The [release workflow](../.github/workflows/release.yml) rebuilds the same commit and publishes only if the signature
+   matches its own build. It needs no key, and adds a provenance attestation for each file.
+
+Neither a stolen GitHub account nor a compromised compiler on the maintainer's machine can publish an accepted release
+alone. Builds are reproducible: pinned Go version, no local paths, and the commit time as build time.
+
+## Update a bundled program
+
+Change its version, URL, size and SHA-256 in `release/parts.json` and publish a release. Compare the checksum of the
+project with the downloaded file.
+
+## Manage the signing keys
+
+Every binary contains the public keys in `release/keys/`. One key signs, the other is stored offline in another place.
+
+| Event | Action |
+| --- | --- |
+| One key is lost or stolen | Create a key with `a4s keygen --out release-3`. Replace the lost `.pub` file in `release/keys/`, and sign that release with the remaining key |
+| Both keys are lost | Hosts accept no further release. Install the next version on each host with `scripts/upgrade.sh` |
