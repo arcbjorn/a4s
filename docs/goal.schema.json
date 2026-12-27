@@ -896,6 +896,10 @@
     "Placement": {
       "additionalProperties": false,
       "properties": {
+        "every_node": {
+          "description": "Runs one replica on each node that constraints allows, also on nodes that are added later. Requires replicas to be 1. A replica stays with its node: it is not replaced elsewhere, and a cordon does not stop it. The goal is met when all nodes that answer run it. Default: false.",
+          "type": "boolean"
+        },
         "max_per_domain": {
           "description": "Maximum number of replicas in one failure domain. Default: 0, no limit.",
           "type": "integer"
@@ -1304,6 +1308,10 @@
             "$ref": "#/$defs/ServicePort"
           },
           "type": "array"
+        },
+        "replicas": {
+          "description": "Also gives each replica a name below this one: with db, replica 1 is db-1.NAME. The same works with the name of the workload. Requires volumes with each.",
+          "type": "string"
         }
       },
       "type": "object"
@@ -1411,9 +1419,17 @@
     "VolumeRef": {
       "additionalProperties": false,
       "properties": {
+        "as": {
+          "description": "Set by the control plane for a volume that each made: the name in the goal. Rejected in a submitted goal.",
+          "type": "string"
+        },
         "checksum": {
           "description": "Set by the control plane when it restores a snapshot. Has no effect in a goal.",
           "type": "string"
+        },
+        "each": {
+          "description": "Gives each replica a volume of its own. Replica 0 has the volume NAME, replica 1 the volume NAME-1, and so on. Required for every volume of a workload with several replicas or with every_node. each replica can then be reached by its own name, such as db-1.db.a4s.internal. Default: false.",
+          "type": "boolean"
         },
         "mount_path": {
           "description": "Absolute path in the container. Required in the short form. With containers, set the path in mounts instead.",
@@ -1804,6 +1820,10 @@
             "$ref": "#/$defs/ServiceAlias"
           },
           "type": "array"
+        },
+        "start_order": {
+          "description": "Order in which replicas start for the first time. by_replica starts a replica when all replicas with a lower number are ready, as some databases need it to form a cluster. A replica that already has a volume does not wait. Requires volumes with each. Default: no order.",
+          "type": "string"
         },
         "stateful": {
           "description": "Marks a workload that keeps data. Requires volumes and exactly one replica. A workload with volumes is treated as stateful even if this is false.",
