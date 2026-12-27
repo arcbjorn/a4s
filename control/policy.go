@@ -550,6 +550,9 @@ func validateCreateAllocation(goal Goal, world World, action Action) error {
 	if !node.Used.Add(action.Resources).Fits(node.Capacity) {
 		return fmt.Errorf("node %q lacks capacity", action.Node)
 	}
+	if err := checkGPUs(goal, world, *node, action); err != nil {
+		return err
+	}
 	if err := checkJobCreate(goal, world, action); err != nil {
 		return err
 	}
@@ -1340,7 +1343,7 @@ func cloneWorld(world World) World {
 		Epoch:       world.Epoch,
 		Repairs:     cloneRepairs(world.Repairs),
 		// Never written to, so the kernel's simulation can share them.
-		goals: world.goals, limits: world.limits, promised: world.promised,
+		goals: world.goals, limits: world.limits, promised: world.promised, gpuClaims: world.gpuClaims,
 	}
 	for workload, image := range world.KnownGood {
 		clone.KnownGood[workload] = image
