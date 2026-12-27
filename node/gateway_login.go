@@ -328,13 +328,13 @@ func probe(ctx context.Context, client *http.Client, url, host string, login *ac
 		return status(answer), err
 	}
 	if !challenged(answer, host) {
-		return 0, fmt.Errorf("the gateway does not ask for the password, it answers %d", answer.StatusCode)
+		return 0, fmt.Errorf("the gateway lets everybody in without a login, it answers %d", answer.StatusCode)
 	}
 	if answer, err = head(ctx, client, url, login); err != nil {
 		return 0, err
 	}
 	if challenged(answer, host) {
-		return 0, errors.New("the gateway refuses the password it was given")
+		return 0, errors.New("the gateway refuses the login that it was given")
 	}
 	return answer.StatusCode, nil
 }
