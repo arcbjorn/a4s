@@ -254,6 +254,8 @@ func (r random) grouped(w *control.WorkloadSpec, job bool) {
 		if r.chance(30) {
 			first.Ready.Kind, first.Ready.Path = control.ProbeTCP, ""
 		} else if r.chance(30) {
+			first.Ready.Kind = control.ProbeHTTPS
+		} else if r.chance(30) {
 			first.Ready.Headers = []control.ProbeHeader{{Name: "Host", Value: "shop.example.com"}, {Name: "Accept", Value: r.header()}}
 		} else if r.chance(30) {
 			first.Ready.Kind, first.Ready.Path, first.Ready.Port = control.ProbeExec, "", ""
