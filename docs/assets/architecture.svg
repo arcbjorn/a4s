@@ -1,67 +1,130 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="470" viewBox="0 0 880 470" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
-  <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"/>
-    </marker>
-    <marker id="arrow-loop" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#a78bfa"/>
-    </marker>
-  </defs>
-
-  <!-- stage 1: inputs -->
-  <rect x="265" y="20" width="300" height="52" rx="10" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
-  <text x="415" y="42" text-anchor="middle" font-size="14" font-weight="600" fill="#64748b">goal + policies + observations</text>
-  <text x="415" y="60" text-anchor="middle" font-size="11.5" fill="#94a3b8">operator intent and observed world revision</text>
-
-  <path d="M 415 72 L 415 106" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
-
-  <!-- stage 2: agents -->
-  <rect x="235" y="108" width="360" height="66" rx="10" fill="none" stroke="#38bdf8" stroke-width="1.5"/>
-  <text x="415" y="132" text-anchor="middle" font-size="14" font-weight="600" fill="#0ea5e9">control agents propose</text>
-  <text x="415" y="152" text-anchor="middle" font-size="11.5" fill="#94a3b8">placement · network · rollout · storage · recovery</text>
-  <text x="415" y="167" text-anchor="middle" font-size="11" fill="#94a3b8">bounded typed plans, no ambient root</text>
-
-  <path d="M 415 174 L 415 208" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
-
-  <!-- stage 3: kernel (deterministic gate) -->
-  <rect x="215" y="210" width="400" height="72" rx="10" fill="none" stroke="#f59e0b" stroke-width="2.5"/>
-  <text x="415" y="234" text-anchor="middle" font-size="14" font-weight="700" fill="#d97706">deterministic policy kernel</text>
-  <text x="415" y="254" text-anchor="middle" font-size="11.5" fill="#94a3b8">simulate whole plan · check constraints · require approvals</text>
-  <text x="415" y="270" text-anchor="middle" font-size="11" fill="#94a3b8">rejects stale revisions — not an agent</text>
-
-  <path d="M 415 282 L 415 316" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
-
-  <!-- stage 4: capabilities -->
-  <rect x="265" y="318" width="300" height="52" rx="10" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
-  <text x="415" y="340" text-anchor="middle" font-size="14" font-weight="600" fill="#64748b">typed node capabilities</text>
-  <text x="415" y="358" text-anchor="middle" font-size="11.5" fill="#94a3b8">signed, node-bound envelopes · idempotency keys</text>
-
-  <path d="M 415 370 L 415 404" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
-
-  <!-- stage 5: runtime -->
-  <rect x="265" y="406" width="300" height="46" rx="10" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
-  <text x="415" y="434" text-anchor="middle" font-size="13.5" font-weight="600" fill="#64748b">containerd · CNI · volumes · gateway</text>
-
-  <!-- evidence feedback loop -->
-  <path d="M 565 429 L 700 429 L 700 46 L 565 46"
-        fill="none" stroke="#a78bfa" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-loop)"/>
-  <text x="714" y="230" font-size="12.5" font-weight="600" fill="#8b5cf6">external</text>
-  <text x="714" y="247" font-size="12.5" font-weight="600" fill="#8b5cf6">evidence</text>
-  <text x="714" y="266" font-size="11" fill="#94a3b8">verified from</text>
-  <text x="714" y="280" font-size="11" fill="#94a3b8">fresh probes,</text>
-  <text x="714" y="294" font-size="11" fill="#94a3b8">not from the</text>
-  <text x="714" y="308" font-size="11" fill="#94a3b8">actor</text>
-
-  <!-- hash-chained event log spine -->
-  <path d="M 150 46 L 150 429" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5 4"/>
-  <circle cx="150" cy="46" r="3" fill="#94a3b8"/>
-  <circle cx="150" cy="141" r="3" fill="#94a3b8"/>
-  <circle cx="150" cy="246" r="3" fill="#94a3b8"/>
-  <circle cx="150" cy="344" r="3" fill="#94a3b8"/>
-  <circle cx="150" cy="429" r="3" fill="#94a3b8"/>
-  <text x="132" y="218" text-anchor="end" font-size="12.5" font-weight="600" fill="#64748b">hash-chained</text>
-  <text x="132" y="235" text-anchor="end" font-size="12.5" font-weight="600" fill="#64748b">event log</text>
-  <text x="132" y="254" text-anchor="end" font-size="11" fill="#94a3b8">every transition</text>
-  <text x="132" y="268" text-anchor="end" font-size="11" fill="#94a3b8">appended and</text>
-  <text x="132" y="282" text-anchor="end" font-size="11" fill="#94a3b8">replayable</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="502" viewBox="0 0 880 502"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">How a4s turns a goal into a verified result</title>
+  <desc id="description">Agents propose a plan for a specific world revision. The deterministic kernel checks the plan. Nodes execute signed actions, and fresh probe evidence feeds the next observation. A hash-chained log records every transition.</desc>
+  <style>
+    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
+    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
+    .s-blue { stroke: #1554ac; }
+    .ink { fill: #102747; }
+    .muted { fill: #405875; }
+    .card { fill: #ffffff; stroke: #b9cbdf; }
+    .night { fill: #142e52; stroke: #142e52; }
+    .s-glow { stroke: #6aefd4; }
+    .glow { fill: #6aefd4; }
+    .white { fill: #ffffff; }
+    .light { fill: #deebff; }
+    .mintBox { fill: #e5f7f2; stroke: #80cbbd; }
+    .s-teal { stroke: #006c62; }
+    .s-flow { stroke: #1b62c7; }
+    .flow { fill: #1b62c7; }
+    .blue { fill: #1554ac; }
+    .s-back { stroke: #087f71; }
+    .back { fill: #087f71; }
+    .teal { fill: #006c62; }
+    .s-coast { stroke: #acbfd6; }
+    .s-line { stroke: #526b90; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #0e1828; stroke: #33475e; }
+      .blueBox { fill: #152c4d; stroke: #38649b; }
+      .s-blue { stroke: #8dbfff; }
+      .ink { fill: #f2f6ff; }
+      .muted { fill: #c2d0e3; }
+      .card { fill: #18263a; stroke: #445971; }
+      .night { fill: #213f68; stroke: #577cab; }
+      .mintBox { fill: #0e3234; stroke: #24766d; }
+      .s-teal { stroke: #5ce0c7; }
+      .s-flow { stroke: #78adff; }
+      .flow { fill: #78adff; }
+      .blue { fill: #8dbfff; }
+      .s-back { stroke: #4ed4bc; }
+      .back { fill: #4ed4bc; }
+      .teal { fill: #5ce0c7; }
+      .s-coast { stroke: #46617f; }
+      .s-line { stroke: #8ca7c8; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="878" height="500" rx="13"/>
+  <g aria-label="Goal and context">
+    <rect class="blueBox" x="24" y="24" width="248" height="158" rx="12"/>
+    <path class="s-blue" transform="translate(44 42) scale(1.25)" d="M20 12a8 8 0 1 1-8-8 M16 12a4 4 0 1 1-4-4 M12 12l8-8 M16 8V5l4-4v3h3l-4 4z" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="44" y="103" font-size="20" font-weight="700">Goal and context</text>
+    <text class="muted" x="44" y="127" font-size="15">Operator intent, policies</text>
+    <text class="muted" x="44" y="147" font-size="15">and observations at a</text>
+    <text class="muted" x="44" y="167" font-size="15">specific world revision.</text>
+  </g>
+  <g aria-label="Control agents">
+    <rect class="card" x="316" y="24" width="248" height="158" rx="12"/>
+    <path class="s-blue" transform="translate(336 42) scale(1.25)" d="M10 3h4v4h-4z M12 7v5 M4 16v-4h16v4 M12 12v4 M2 16h4v5H2z M10 16h4v5h-4z M18 16h4v5h-4z" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="336" y="103" font-size="20" font-weight="700">Control agents</text>
+    <text class="muted" x="336" y="127" font-size="15">Propose bounded plans for</text>
+    <text class="muted" x="336" y="147" font-size="15">placement, rollout, storage,</text>
+    <text class="muted" x="336" y="167" font-size="15">networking and recovery.</text>
+  </g>
+  <g aria-label="Policy kernel">
+    <rect class="night" x="608" y="24" width="248" height="158" rx="12"/>
+    <path class="s-glow" transform="translate(628 42) scale(1.25)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="glow" x="672" y="62" font-size="15" font-weight="700">Deterministic</text>
+    <text class="white" x="628" y="103" font-size="20" font-weight="700">Policy kernel</text>
+    <text class="light" x="628" y="127" font-size="15">Simulates the whole plan,</text>
+    <text class="light" x="628" y="147" font-size="15">rejects stale revisions and</text>
+    <text class="light" x="628" y="167" font-size="15">checks required approvals.</text>
+  </g>
+  <g aria-label="Signed actions">
+    <rect class="card" x="608" y="242" width="248" height="158" rx="12"/>
+    <path class="s-blue" transform="translate(628 260) scale(1.25)" d="M3 9V3h6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="628" y="321" font-size="20" font-weight="700">Signed actions</text>
+    <text class="muted" x="628" y="345" font-size="15">Each typed capability is</text>
+    <text class="muted" x="628" y="365" font-size="15">bound to one node and</text>
+    <text class="muted" x="628" y="385" font-size="15">carries an idempotency key.</text>
+  </g>
+  <g aria-label="Node runtime">
+    <rect class="card" x="316" y="242" width="248" height="158" rx="12"/>
+    <path class="s-blue" transform="translate(336 260) scale(1.25)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="336" y="321" font-size="20" font-weight="700">Node runtime</text>
+    <text class="muted" x="336" y="345" font-size="15">Executes approved actions</text>
+    <text class="muted" x="336" y="365" font-size="15">via containerd, CNI, volumes</text>
+    <text class="muted" x="336" y="385" font-size="15">and the gateway.</text>
+  </g>
+  <g aria-label="Verification">
+    <rect class="mintBox" x="24" y="242" width="248" height="158" rx="12"/>
+    <path class="s-teal" transform="translate(44 260) scale(1.25)" d="M2 12h5l3-9 4 18 3-9h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="44" y="321" font-size="20" font-weight="700">Verification</text>
+    <text class="muted" x="44" y="345" font-size="15">Independent probes check</text>
+    <text class="muted" x="44" y="365" font-size="15">whether the observed state</text>
+    <text class="muted" x="44" y="385" font-size="15">meets the goal.</text>
+  </g>
+  <path class="s-flow" d="M273 103L306 103" fill="none" stroke-width="2"/>
+  <path class="flow" d="M312 103l-8 -5l0 10Z"/>
+  <path class="s-flow" d="M565 103L598 103" fill="none" stroke-width="2"/>
+  <path class="flow" d="M604 103l-8 -5l0 10Z"/>
+  <path class="s-flow" d="M732 183L732 232" fill="none" stroke-width="2"/>
+  <path class="flow" d="M732 238l5 -8l-10 0Z"/>
+  <text class="blue" x="747" y="217" font-size="15" font-weight="700">Approved</text>
+  <path class="s-flow" d="M607 321L574 321" fill="none" stroke-width="2"/>
+  <path class="flow" d="M568 321l8 5l0 -10Z"/>
+  <path class="s-back" d="M315 321L282 321" fill="none" stroke-width="2"/>
+  <path class="back" d="M276 321l8 5l0 -10Z"/>
+  <path class="s-back" d="M148 241L148 192" fill="none" stroke-width="2" stroke-dasharray="5 4"/>
+  <path class="back" d="M148 186l-5 8l10 0Z"/>
+  <text class="teal" x="163" y="217" font-size="15" font-weight="700">Fresh evidence</text>
+  <g aria-label="Durable history">
+    <path class="s-coast" d="M24 423H856" fill="none" stroke-width="1"/>
+    <path class="s-blue" transform="translate(42 448) scale(1.1667)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="92" y="455" font-size="18" font-weight="700">Hash-chained event log</text>
+    <text class="muted" x="92" y="477" font-size="15">Every transition is recorded and can be replayed.</text>
+    <path class="s-line" d="M540 462H820" fill="none" stroke-width="2"/>
+    <rect class="blueBox" x="531" y="453" width="18" height="18" rx="4"/>
+    <circle class="blue" cx="540" cy="462" r="3"/>
+    <rect class="blueBox" x="587" y="453" width="18" height="18" rx="4"/>
+    <circle class="blue" cx="596" cy="462" r="3"/>
+    <rect class="night" x="643" y="453" width="18" height="18" rx="4"/>
+    <circle class="glow" cx="652" cy="462" r="3"/>
+    <rect class="blueBox" x="699" y="453" width="18" height="18" rx="4"/>
+    <circle class="blue" cx="708" cy="462" r="3"/>
+    <rect class="blueBox" x="755" y="453" width="18" height="18" rx="4"/>
+    <circle class="blue" cx="764" cy="462" r="3"/>
+    <rect class="mintBox" x="811" y="453" width="18" height="18" rx="4"/>
+    <circle class="teal" cx="820" cy="462" r="3"/>
+  </g>
 </svg>
