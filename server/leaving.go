@@ -186,7 +186,7 @@ func (s *Server) leave(id, actor, because string) (bool, error) {
 		s.forget(id)
 		return false, err
 	}
-	s.goals[id], s.leaving[id] = goal, true
+	s.goals[id], s.leaving[id], s.shared = goal, true, nil
 	delete(s.suspended, id)
 	s.runs.Forget(id)
 	s.retries.Forget(id)
