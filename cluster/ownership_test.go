@@ -426,6 +426,14 @@ func TestANameStaysWithItsNamespace(t *testing.T) {
 	if goals := s.plane.Server.Goals(); len(goals) != 0 {
 		t.Errorf("the data of another namespace went to %s", goals[0].Kubernetes.Object)
 	}
+	add(data(onNode("shop-x", "other", "3", corev1.RestartPolicyAlways), "db"))
+	for range 5 {
+		s.look()
+		s.step()
+	}
+	if goals := s.plane.Server.Goals(); len(goals) != 0 {
+		t.Errorf("the data of another namespace went to %s, which has another name", goals[0].Kubernetes.Object)
+	}
 	// Deleting the one that never ran is confirmed.
 	s.mark("shop-x", "db")
 	s.until("the second one is gone too", func() bool { return s.pod("shop-x", "db") == nil })
@@ -634,6 +642,31 @@ func TestAPodShowsNothingOfAGoalFromGit(t *testing.T) {
 	s.until("it is gone", func() bool { return s.pod("shop", "web") == nil })
 	if len(s.plane.Server.Goals()) != 1 {
 		t.Error("the goal from Git went with it")
+	}
+
+	// Nor does a Deployment of that name.
+	one, labels := int32(1), map[string]string{"app": "web"}
+	web := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "shop", UID: "2", Generation: 1}, Spec: appsv1.DeploymentSpec{
+		Replicas: &one, Selector: &metav1.LabelSelector{MatchLabels: labels},
+		Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels}, Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "a", Image: "example.com/web:1"}}}}}}
+	if _, err := s.client.AppsV1().Deployments("shop").Create(t.Context(), web, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	shown := func() appsv1.DeploymentStatus {
+		held, err := s.client.AppsV1().Deployments("shop").Get(t.Context(), "web", metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return held.Status
+	}
+	s.until("it says why not", func() bool {
+		return slices.ContainsFunc(shown().Conditions, func(c appsv1.DeploymentCondition) bool { return strings.Contains(c.Message, "does not come from here") })
+	})
+	if status := shown(); status.Replicas != 0 || status.ReadyReplicas != 0 {
+		t.Errorf("status %+v", status)
+	}
+	if _, known := s.pods.log("shop", "shop-web-0", "a"); known || s.pod("shop", "shop-web-0") != nil {
+		t.Error("it shows the copy of the goal from Git")
 	}
 }
 
