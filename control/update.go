@@ -316,14 +316,13 @@ func (g Goal) trusts(image string) int {
 func (g Goal) Undone(now time.Time) Goal {
 	state := *g.Updated
 	failed := RefusedImage{ImageVersion: ImageVersion{Image: g.RunsImage(), Version: state.Version}, At: now.UTC(), Times: 1}
-	refused := make([]RefusedImage, 0, len(state.Refused)+1)
-	for _, earlier := range state.Refused {
-		if earlier.Image == failed.Image {
-			failed.Times += earlier.Times
-			continue
+	refused := slices.DeleteFunc(slices.Clone(state.Refused), func(earlier RefusedImage) bool {
+		if earlier.Image != failed.Image {
+			return false
 		}
-		refused = append(refused, earlier)
-	}
+		failed.Times += earlier.Times
+		return true
+	})
 	refused = append(refused, failed)
 	state.Refused = refused[max(0, len(refused)-keptRefusals):]
 	g = g.running(state.Before.Image)
