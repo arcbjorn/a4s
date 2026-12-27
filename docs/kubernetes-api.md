@@ -1,132 +1,125 @@
-# A Kubernetes API in front of a4s
+# Kubernetes API add-on
 
-With this add-on, `kubectl`, Helm and other tools that talk to Kubernetes work with a4s. The API is
-the original one: an unmodified `kube-apiserver` keeps the objects and answers. Behind it there is
-no scheduler, no kubelet and no controller for workloads. `a4s-kube` takes their place: it
-makes a [goal](control-protocol.md) from each workload, and writes back what became of it.
+This optional add-on lets `kubectl`, Helm and other Kubernetes clients manage workloads on a4s. An unmodified
+`kube-apiserver` stores the objects. The adapter `a4s-kube` submits a [goal](control-protocol.md#goals) for each
+workload and writes the result back. No scheduler, kubelet or workload controller of Kubernetes runs.
 
 ![Kubernetes stores the web Deployment in namespace shop. The adapter submits shop-web. The a4s kernel refuses to run the container as root without a grant. The Deployment stays at 0/1 and kubectl describe shows NotAccepted.](assets/kubernetes-api.svg)
 
-It is for a host from the [installer](install.md), takes about 200 MB of memory with a handful of apps, and is not
-installed unless you ask for it. To move manifests over once, [`a4s convert`](kubernetes.md) is enough and needs none
-of this.
+**This is not a certified Kubernetes distribution.** See [unsupported features](#unsupported-features). After code
+changes, CI installs published charts with real containers: Gitea, Grafana, Nextcloud, podinfo, Uptime Kuma,
+Vaultwarden, the blackbox exporter, and once a week Metabase. To convert manifests once, use
+[`a4s convert`](kubernetes.md).
 
-**This is not a Kubernetes distribution, and it is not certified as one.** Tools for Kubernetes work, and
-so do most apps that do not talk to Kubernetes themselves. [What does not work](#what-does-not-work) is
-listed. On every change, CI [installs charts as they are published](../.github/workflows/kubernetes.yml), with real
-containers: Gitea, Grafana, Nextcloud, podinfo, Uptime Kuma, Vaultwarden and the blackbox exporter, and once a week
-Metabase.
+## Install
 
-## Installing it
+You need a host from the [installer](install.md) and about 200 MB of memory.
 
 ```bash
-a4s update fetch --add-on kube --into kube-parts      # gets the parts of the release, checked
+a4s update fetch --add-on kube --into kube-parts      # downloads and verifies the programs
 curl -fsSLO https://github.com/arcbjorn/a4s/releases/latest/download/install-kube.sh
 sudo bash install-kube.sh kube-parts
-sudo KUBECONFIG=/etc/a4s-kube/admin.kubeconfig kubectl get nodes
+sudo KUBECONFIG=/etc/a4s-kube/admin.kubeconfig /opt/a4s/bin/kubectl get nodes
 ```
 
-`a4s update` keeps it up to date with everything else. `remove-kube.sh --yes`, from the same place, takes it away again, with
-the apps that came from it. Their volumes stay.
+| Variable | Description | Default |
+| --- | --- | --- |
+| `ADDRESS`, `PORT` | Address and port of the API | `127.0.0.1`, `6443` |
+| `MORE_NAMES` | Additional certificate names, such as `DNS:kube.example.com` | None |
+| `SERVICE_RANGE` | Range for the cluster IPs of Services, which do not respond | `10.250.0.0/16` |
+| `MEMORY_MAX` | Memory limit of all four services together | `1G` |
 
-The API listens on `127.0.0.1:6443`. `ADDRESS=100.64.0.7 ./install-kube.sh kube-parts` makes it another address of
-the host. Whoever has a certificate for it can start apps, so that belongs on a private network. RBAC works
-as in Kubernetes, for other users than the admin.
+Set them for the script, as in `sudo ADDRESS=192.0.2.10 bash install-kube.sh kube-parts`. Repeat them when you run it
+again, which keeps the keys and objects. **Expose the API only on a private network:** every client with write access
+can start workloads.
 
-## What a cluster admin may do, and a4s decides
+`a4s update` updates the add-on together with a4s. To remove it, download `remove-kube.sh` from the same release and run
+it with `sudo bash remove-kube.sh --yes`. It deletes the API with its objects and ends all workloads that came from it.
+Their volumes remain.
 
-The API decides who may write an object. Whether that runs is for the kernel of a4s to decide, exactly
-as for a goal from git. What it refuses is written to the object:
+## Use kubectl and Helm
 
-```console
-$ kubectl get deploy web
-NAME   READY   UP-TO-DATE   AVAILABLE
-web    0/1     0            0
-$ kubectl describe deploy web
-...
-  Warning  NotAccepted  container "web" runs as root, which workload "shop-web" of goal "shop-web" is not granted
+```bash
+sudo -i
+export PATH=$PATH:/opt/a4s/bin KUBECONFIG=/etc/a4s-kube/admin.kubeconfig
+helm install podinfo podinfo --repo https://stefanprodan.github.io/podinfo -n shop --create-namespace --wait
+kubectl logs deploy/podinfo -n shop
 ```
 
-`kubectl rollout status` and `helm install --wait` fail in that case and do not wait for nothing.
+Helm is not included. RBAC works as in Kubernetes and controls who can write an object. The a4s kernel decides whether
+the workload runs, with the same rules as for a goal from Git. If it rejects the workload, `kubectl describe` shows the
+reason, and `kubectl rollout status` and `helm install --wait` fail:
 
-- **Root and capabilities** need a [grant](control-protocol.md#grants-for-single-workloads), and many
-  images start as root. A name in the workload policy can end in `*`, so one entry can be for a namespace:
+```text
+Warning  NotAccepted  container "web" runs as root, which workload "shop-web" of goal "shop-web" is not granted
+```
 
-  ```json
-  {"grants": [{"goal": "shop-*", "workload": "shop-*", "root": true,
-    "capabilities": ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_BIND_SERVICE", "SETGID", "SETUID"],
-    "replace_stateful": true, "end_stateful": true}]}
-  ```
+| Workload | Requirement |
+| --- | --- |
+| Runs as root, as many images do, or adds capabilities | A [grant](control-protocol.md#workload-grants), and the container ceiling of the node |
+| Has an Ingress | The approval `public-route` |
+| Has volumes | For each update and for removal, the approval `destroy-stateful`, or the grants `replace_stateful` and `end_stateful` |
 
-  These are what root has in a container of Kubernetes, as far as a4s has them. The
-  `--container-ceiling` of the node has to allow them too.
-- **An Ingress** is a public route, and waits for `a4s approve --scope public-route`.
-- **An app with volumes** is only replaced or ended with an approval each time. With `replace_stateful` an update
-  needs none, and with `end_stateful` neither does deleting it. Without the second one, an app that was deleted here
-  goes on running until somebody approves its end with `--scope destroy-stateful`. Its volumes stay in any case.
+A deleted workload with volumes runs until its removal is approved. Goal and workload names start with the namespace,
+except in `default`, so one grant can cover a namespace. These are the capabilities of root in a Kubernetes container
+that a4s supports:
 
-Goals that came from here have `"live": true` under `kubernetes`. `a4s-kube` touches no others, so goals from git
-and apps from Kubernetes go side by side.
+```json
+{"grants": [{"goal": "shop-*", "workload": "shop-*", "root": true,
+  "capabilities": ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_BIND_SERVICE", "SETGID", "SETUID"],
+  "replace_stateful": true, "end_stateful": true}]}
+```
 
-## What becomes of a manifest
+## Supported features
 
-The table in [goals and Kubernetes objects](kubernetes.md#what-becomes-what) counts here too. These things are
-different, because nobody reads what comes out:
+The [mapping](kubernetes.md#mapping) of `a4s convert` applies, with these differences:
 
-| In Kubernetes | Here |
-|---|---|
-| Names of Services | They stay: `store`, `store.shop` and `store.shop.svc.cluster.local` lead to the app, and so does the port of the Service. They have no address of their own |
-| A tag | What it stood for when it was first seen. It means another image once the manifest names another tag |
-| No user | Who the image says |
-| A volume from a ConfigMap, a Secret, or `projected` | The same directory, links included |
-| No requests or limits | 50 millicores and 128 MiB; at most 512 MiB, or twice what is requested. `--default-*` of `a4s-kube` changes that |
-| No NetworkPolicy | The other apps and the internet can be reached, but nothing else of the host or its networks |
-| Secrets | Encrypted for the node, in memory there. In the store of the API they are encrypted as well |
-| A password written into `env` | It is put into a secret, because goals are kept in history |
-| `kubectl rollout restart`, a changed annotation of the template | New copies |
-| `replicas: 0` | The goal is taken away, and comes back later. Volumes stay |
-| Pods | They are shown, with their logs. Changing or deleting one does nothing; use `rollout restart` |
-| A PersistentVolumeClaim that is deleted | The volume stays on the node |
+| Feature | Behavior |
+| --- | --- |
+| Service | `store`, `store.shop` and `store.shop.svc.cluster.local` resolve to the workload, with the ports of the Service |
+| Image tag | Resolved to a digest once, and again only when the manifest names another tag |
+| No `runAsUser` | The user of the image |
+| No requests or limits | 50 millicores and 128 MiB. Memory limit: 512 MiB, or twice the request if that is more |
+| No NetworkPolicy, or for one direction only | The rest is open: other workloads and the internet, but no other private addresses |
+| `httpGet` with `https`, `grpc` probe | A TCP connection to the port |
+| Secret | Encrypted in the store of the API and for the node, in memory on the node. Values must be text |
+| Credential as a literal in `env` | Moved to a secret, because goals are stored in plain text |
+| `kubectl rollout restart`, changed template annotation | Replaces the replicas |
+| `replicas: 0` | Removes the goal |
+| Pod | Read-only view with logs. To restart a workload, use `kubectl rollout restart` |
+| Deleted PersistentVolumeClaim | The volume remains on the node, as after every removal |
 
-## What does not work
+## Unsupported features
 
-| Kubernetes | Why, or what instead |
-|---|---|
-| `kubectl exec`, `attach`, `port-forward`, `cp` | a4s lets nobody into a running container |
-| Operators, custom resources with a controller | They are stored, and most need rights or pods that a4s does not give |
-| An app that asks the Kubernetes API | No container gets a token |
-| DaemonSet, bare pods, ReplicaSet | A Deployment |
-| A StatefulSet with claims and several replicas | One app for each |
-| LoadBalancer, NodePort | An Ingress |
-| UDP | a4s leads TCP |
-| Privileged containers, the network or processes of the host | `add_capabilities` and `host_paths`, with a grant |
-| Autoscaling, quotas, priorities | The number of copies in the manifest |
-| More than one node | Everything runs on the node of this host |
-| Aggregated APIs, admission webhooks in the cluster | |
+Unsupported kinds are stored without effect. A workload that uses an unsupported field reports it in its events.
 
-An object of a kind that is not carried out is kept and does nothing. A workload that asks for something from
-this list says so in its events.
+| Feature | Alternative or reason |
+| --- | --- |
+| `kubectl exec`, `attach`, `port-forward`, `cp`, `logs --previous` | a4s gives no access to running containers and keeps one log for each |
+| Operators, and workloads that call the Kubernetes API | Containers receive no token |
+| DaemonSet, ReplicaSet, standalone Pod | Use a Deployment |
+| StatefulSet with claims and several replicas | Use one StatefulSet for each replica |
+| Service of type `LoadBalancer` or `NodePort` | Reachable only inside. Use an Ingress |
+| UDP ports | Only TCP is supported |
+| Privileged containers, host network, host processes | Use added capabilities and `hostPath`, with a grant |
+| Autoscaling, quotas, priorities | Set `replicas` |
+| Several nodes | All workloads run on the node of this host |
+| Aggregated APIs, admission webhooks in the cluster | The API server cannot reach Services |
 
-## If its store is lost
+## Back up and restore
 
-The objects are in `/var/lib/a4s-kube/objects.db`, a SQLite file. `sqlite3 objects.db ".backup copy.db"` copies it while it is
-used. Its keys are in `/etc/a4s-kube`; without `encryption.yaml` the Secrets in a copy cannot be read. Put both into
-the archive of [`a4s recovery`](recovery.md), or keep the manifests in git, where they belong anyway.
+The objects are in the SQLite file `/var/lib/a4s-kube/objects.db`, the keys in `/etc/a4s-kube`. Copy the file with
+`sqlite3 objects.db ".backup copy.db"` and add both to the [recovery archive](recovery.md), or keep the manifests in
+Git. Without `encryption.yaml`, the Secrets in a copy cannot be read.
 
-An empty store does not end the apps. `a4s-kube` knows its store again, and with another one it takes no goal
-away: it says so in its log, and apps that are applied again are taken over as they run. When everything is back,
-start it once with `--new-store`, and it ends what is not there any more.
+If the store is lost or replaced, `a4s-kube` detects it and removes no goals. It adopts workloads that you apply again
+without a restart. When all objects are back, start `a4s-kube` once with the additional option `--new-store` to remove
+the goals that no longer have an object.
 
-## How it is confined
+## Security
 
-- All four programs run as the user `a4s-kube`, without capabilities, and cannot write outside of
-  `/var/lib/a4s-kube`. The store listens on a socket that only this user can open.
-- `a4s-kube` has an operator key of its own, `kube`. It can submit and remove goals, like any operator. It cannot sign
-  approvals: they need the key of a person. Remove `/etc/a4s-server/operators/kube.pub` and restart
-  the server to end its access at once.
-- `kube-controller-manager` runs with four controllers that clean up: namespaces, dependents of
-  deleted objects, service accounts, and finished jobs. None of them makes pods.
-- No container gets a token for the API.
-
-**Whoever controls this API can start anything that the workload policy lets through.** Grants for `*` hand
-that decision to the API. On a host with other apps, give them to single namespaces.
+- All four services run as the user `a4s-kube`, without capabilities, and can write only to `/var/lib/a4s-kube`.
+- `a4s-kube` changes only the goals that it created (`kubernetes.live`). Goals from Git can run on the same host.
+- `a4s-kube` signs no approvals, but the server accepts them from its operator key, `/etc/a4s-kube/operator`. Protect
+  this file. [Security](security.md#kubernetes-add-on) describes how to revoke it and what a grant for `*` means.
+- `kube-controller-manager` runs only for namespaces, garbage collection, service accounts and finished Jobs.
