@@ -49,6 +49,8 @@ type Resolver struct {
 	Upstreams []netip.AddrPort
 	// Clients are the addresses that may ask for such names.
 	Clients netip.Prefix
+	// Outside says which of them do. Nil means all, see Firewall.AsksOutside.
+	Outside func(client netip.Addr) bool
 	// Logger is told when no upstream answers. Optional.
 	Logger *slog.Logger
 	// StatePath, when set, is where the zone is kept across a restart. The
@@ -209,7 +211,7 @@ func (r *Resolver) serve(conn net.PacketConn) error {
 			// useful reply to a message whose header could not be parsed.
 			continue
 		}
-		if client := clientAddress(from); refused(response) && r.passes(client) {
+		if client := clientAddress(from); r.beyond(response, client) {
 			if !r.intake.enter(client) {
 				continue
 			}
