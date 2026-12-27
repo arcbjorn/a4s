@@ -215,7 +215,7 @@ EgressRule allows connections to one destination. Exactly one of `to_workload`, 
 | `to_host` | string | Host name on the internet to connect to, such as `api.github.com`, or `*.example.com` for all names below a domain. Requires `port`. The node opens the addresses that its DNS server returns for the name. Other names on the same address, as on a CDN, are then reachable too. |
 | `to_cidr` | string | IPv4 range to connect to. `0.0.0.0/0` is the internet: a wide range excludes the private, tailnet (`100.64.0.0/10`) and link-local addresses in it. Allow those with a range of their own. |
 | `port` | integer | TCP port to connect to. Default: any port. A host name requires `port`. A range outside `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` requires `port` or `any_port`. |
-| `any_port` | bool | Allows all ports and protocols of `to_cidr`. A range then excludes the public addresses of the node, except their TCP ports 80 and 443. Cannot be combined with `port`. Default: `false`. |
+| `any_port` | bool | Allows all ports and protocols of `to_cidr`. A range then excludes the public addresses on the interfaces of the node, except their TCP ports 80 and 443. Cannot be combined with `port`. Default: `false`. |
 
 ## Schedule
 
