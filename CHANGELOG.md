@@ -5,41 +5,51 @@ of files and options, and its section says what to do. See [releasing](docs/rele
 
 ## v0.5.0 (2026-12-27)
 
-**a4s is for AI agents and local models now**, on servers of your own, and for what those need beside them. Nothing that ran
-before stops: agents are ordinary workloads. [ADR 0009](docs/decisions/0009-agents-and-local-models-first.md) has the reasons.
+a4s now focuses on AI agents and local models. Existing workloads are not affected. See
+[ADR 0009](docs/decisions/0009-agents-and-local-models-first.md).
 
-**From v0.4.0 there is nothing to do**, and no copy of a running app is replaced. Two things to know:
+### Upgrade notes
 
-- An app whose network policy names no address outside of a4s cannot look up names out there any more, see below. If one has to, give
-  it a `to_cidr`.
-- A host with a GPU hands it out once the installer has run again.
+- Upgrading from v0.4.0 requires no action and replaces no running container.
+- **Changed:** a workload whose network policy lists no external address can no longer resolve external names. If it
+  needs to, add a `to_cidr` rule.
+- To use GPUs, run the installer again after the upgrade.
+- **If you installed a4s without the setting `METRICS`,** `a4s update apply` stops with "has no --metrics". Run the
+  installer again to upgrade. Later upgrades work with `a4s update`.
 
-- New: [a local model and an agent](docs/local-ai.md), which CI does with a real model on a new machine, and
-  [running agents](docs/agents.md). The [roadmap](docs/roadmap.md) begins with budgets that hold. Those
-  are not there yet, and the documents say so.
-- **GPUs.** A goal asks for one with [`gpu`](docs/gpus.md): how many, whose, how much memory, alone or shared. The kernel chooses the
-  device and never gives one away twice, and the node puts in what the files of the vendor say (CDI), again for every
-  start. `a4s gpus` lists what a host has, the installer has the setting `GPUS`, and `nvidia.com/gpu` in a manifest becomes a goal
-  that says the same. CI tests this with devices that stand in for GPUs. Nobody has tried it on a real card yet.
-- **A workload that may reach no address looks up no names any more.** A question for a name can carry data out, and that was
-  open to workloads that were closed otherwise. It concerns those whose policy has no `to_cidr`. Names of other workloads
-  work as before.
-- `a4s new` writes goals for agents: `--to` and `--from` for who calls whom, `--env`, arguments after `--`, `--once` and
-  `--every` for jobs, and no `--port` for one that listens nowhere.
-- `a4s logs GOAL` prints what an app on this host wrote, with `--follow`. Characters that a terminal would obey are shown.
-- `a4s submit --wait` waits for a job with `once` until it has run, and fails if the job does.
-- `a4s status` shows the internal name of an app without a route.
-- The Kubernetes libraries are those of 1.38, like the API server of the add-on. Building a4s needs Go 1.27.
-- The client of containerd is 2.3.9.
-- With the Kubernetes API, the pods of a new version are shown before `kubectl rollout status` returns. For a moment
-  the ones before could still be seen.
-- A release is only made of code that went through all of CI. A last commit that only changed documents could hide that
-  charts had not been tried.
+### Added
+
+- **GPUs.** The goal field [`gpu`](docs/gpus.md) requests GPUs by count, kind and memory, exclusively or shared. `a4s
+  gpus` lists the GPUs of a host, and the installer has the setting `GPUS`. `nvidia.com/gpu` in Kubernetes manifests is
+  converted. Tested in CI with substitute devices, not yet on real GPUs.
+- **`a4s logs`** shows the output of a workload, with `--follow`. Control characters are escaped.
+- **`a4s new`** has the flags `--to`, `--from`, `--env`, `--once`, `--every` and `--gpus`, accepts container arguments
+  after `--`, and no longer requires a port.
+- **Metric** `a4s_gpu_copies`.
+- **Documentation:** tutorial [Run a local model and an agent](docs/local-ai.md), guides for [agents](docs/agents.md)
+  and [GPUs](docs/gpus.md). All pages were rewritten and shortened.
+
+### Changed
+
+- **Security:** workloads without external egress can no longer use DNS to send data out. The DNS server of the node
+  answers external names with `NXDOMAIN`, and the firewall blocks the upstream DNS servers of the host.
+- The installer serves metrics on `127.0.0.1:7481` and `127.0.0.1:7482` by default.
+- Command help, installer messages and the column names of `a4s status` use consistent terms.
+- `a4s submit --wait` waits until a job with `once` has completed, and fails if the job fails.
+- `a4s status` shows the internal address of workloads without a route.
+- Building from source requires Go 1.27. The containerd client is 2.3.9, and the Kubernetes libraries are 1.38.
+
+### Fixed
+
+- `a4s update` did not work on hosts installed with default settings, because the updater requires metrics.
+- The JSON Schema rejected the probe kind `process`.
+- `kubectl rollout status` could return before the pods of the new version were visible.
+- A release could be published from a commit whose chart tests had not run.
 
 ## v0.4.0 (2026-12-27)
 
-**One command installs a4s, and five minutes later an app is served over HTTPS.** See
-[getting started](docs/getting-started.md). CI does what that page says, on new machines with Ubuntu 22.04 and 24.04, on amd64
+**One command installs a4s, and five minutes later an app is served over HTTPS.** See [getting
+started](docs/getting-started.md). CI does what that page says, on new machines with Ubuntu 22.04 and 24.04, on amd64
 and arm64.
 
 **From v0.3.0 there is nothing to do.** No copy of a running app is replaced.
