@@ -71,7 +71,7 @@ a4s separates who proposes a change, who authorizes it and who executes it:
 
 ## Trust boundaries
 
-![An operator defines the researcher’s network policy. A control planner proposes the steps. The kernel checks grants and the current world, then the node verifies the signed actions and installs the rules before the workload starts. Only the model in this example has access to the host GPU driver. The researcher cannot change its own permissions.](assets/trust-boundaries.svg)
+![A user or Git sets the access rules of a workload. A control planner proposes the steps. The kernel checks grants, approvals and capacity. The node verifies the signed actions and installs the network rules before the workload starts. An agent reaches the internet and its models, a website its database, and a local model its GPU. None of them can change its own permissions.](assets/trust-boundaries.svg)
 
 | Component | Trusted to | Not trusted to | If compromised |
 | --- | --- | --- | --- |
@@ -194,7 +194,8 @@ untrusted sources in a virtual machine.
 | --- | --- | --- |
 | Network policy | A workload with a [policy](control-protocol.md#network-policy) can use only the listed connections, in both directions. Both sides have to allow a connection | Without a policy, nothing is filtered. Production requires one |
 | Enforcement | Rules are active in the network namespace of the replica before its process starts, also after a reboot without the server. A node without nftables receives no workload that has a policy | |
-| Address ranges | `0.0.0.0/0` excludes private, tailnet and link-local addresses, including cloud metadata services | |
+| Default | Goals from `a4s new` can connect to the internet, and to nothing in the own network that they do not list. See [ADR 0014](decisions/0014-internet-open-own-network-closed.md) | The internet includes every place to send data to. [Limit agents](agents.md#limit-network-access) that hold private data |
+| Address ranges | `0.0.0.0/0` excludes private, tailnet and link-local addresses, including cloud metadata services. With `any_port`, a range also excludes the public addresses of the node, except ports 80 and 443 | Other servers of yours count as internet |
 | Host names | A `to_host` rule opens the public addresses that the DNS server of the node returned to this replica, for at least one hour after the last lookup. Private addresses in an answer are ignored | Other hosts on the same address are reachable too, as on a shared CDN. The owner of the name decides where it leads |
 | Public routes | Exposure needs an approval. A gateway serves only replicas that the kernel computed and the node confirmed | |
 | Tailnet routes | The gateway answers only Tailscale address ranges and the node itself | It relies on the source address of the connection |
