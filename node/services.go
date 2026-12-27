@@ -668,19 +668,27 @@ func (s *Services) newPeer(id string, known control.ServicePeer, call serviceCal
 			SendPingTimeout: pingAfter, PingTimeout: pingTimeout,
 			MaxReceiveBufferPerStream: serviceStreamBuffer, MaxReceiveBufferPerConnection: servicePeerBuffer,
 		},
-		TLSClientConfig: &tls.Config{
-			MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{s.certificate},
-			// As on the other side: the key is what is verified, below.
-			InsecureSkipVerify: true,
-			VerifyConnection: func(state tls.ConnectionState) error {
-				if peerKey(state) != known.Identity {
-					return fmt.Errorf("what answers at %s is not node %q", known.Address, id)
-				}
-				return nil
-			},
-		},
+		TLSClientConfig: selfSignedPeer(id, known, s.certificate),
 	}
 	return peer
+}
+
+// selfSignedPeer is how this node connects to another one. There is no authority in a cluster, and every
+// node has a certificate that it signed itself, so the usual check has nothing to go by and is turned off.
+// What is checked instead is the key: the server says which one the other node has, and TLS makes it prove
+// that it holds it.
+func selfSignedPeer(id string, known control.ServicePeer, own tls.Certificate) *tls.Config {
+	return &tls.Config{
+		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{own},
+		InsecureSkipVerify: true,
+		VerifyConnection: func(state tls.ConnectionState) error {
+			// A key of another kind reads as none, and none is no key that anybody could be known by.
+			if key := peerKey(state); key == "" || key != known.Identity {
+				return fmt.Errorf("what answers at %s is not node %q", known.Address, id)
+			}
+			return nil
+		},
+	}
 }
 
 // refusal is an answer of the other node, which is there and says no.
