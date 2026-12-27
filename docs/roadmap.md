@@ -14,6 +14,9 @@ the scope of the project.
 | Clean-up | Unused images and logs are removed automatically |
 | Supply chain | Signed images can be required without manual steps |
 | Compatibility | Goals of one version are accepted by all later versions |
+| Kubernetes workloads | Operators, DaemonSets and StatefulSets with several replicas run through the [add-on](kubernetes-api.md), see [ADR 0012](decisions/0012-pods-as-the-unit-of-the-add-on.md) |
+| Scale | 2,000 workloads on 100 nodes, measured in CI. Goals without a change cost nothing, and a restart does not read the whole event log |
+| Failover | A second control plane takes over without an operator |
 
 ## 2. Agents
 
@@ -42,8 +45,7 @@ the scope of the project.
 
 ## Later
 
-Distributed tracing, secret rotation without replacing replicas, IPv6 in container networks, automatic failover, and
-operators behind the [Kubernetes API](kubernetes-api.md).
+Distributed tracing, secret rotation without replacing replicas, and IPv6 in container networks.
 
 ## Proposing work
 
