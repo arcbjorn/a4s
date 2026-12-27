@@ -1,6 +1,7 @@
 package update
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -76,6 +77,8 @@ type Plan struct {
 	manifest release.Manifest
 	staged   string
 	setup    setup
+	before   Baseline
+	gateway  []byte
 }
 
 // setup is what the units of this host say about where things are.
@@ -207,7 +210,7 @@ func (u Updater) plan(ctx context.Context, manifest release.Manifest) (Plan, err
 		}
 	}
 	if now, err := u.health(ctx, plan.setup); err == nil {
-		plan.Unmet = slices.Sorted(maps.Keys(now.unmet))
+		plan.Unmet = those(now.goals, false)
 	}
 	return plan, nil
 }
@@ -307,11 +310,39 @@ func (u Updater) health(ctx context.Context, s setup) (health, error) {
 	if err != nil {
 		return health{}, err
 	}
-	return readHealth(raw), nil
+	return readHealth(raw)
 }
 
-// ErrWentBack says that the new version did not come through and the old one runs again.
-var ErrWentBack = errors.New("went back to the version before")
+// baseline looks at what is well before anything is touched, and at the configuration of the
+// gateway, which holds none on a disk.
+func (u Updater) baseline(ctx context.Context, s setup) (Baseline, []byte, error) {
+	now, err := u.health(ctx, s)
+	if err != nil {
+		return Baseline{}, nil, err
+	}
+	before := Baseline{Goals: those(now.goals, true), Nodes: those(now.nodes, true), Routes: those(now.routes, true), Active: s.active}
+	if s.gatewayAdmin == "" || !slices.Contains(s.active, u.Units.Gateway) {
+		return before, nil, nil
+	}
+	// It holds what visitors have to log in with.
+	if err := localAddress(s.gatewayAdmin); err != nil {
+		return before, nil, err
+	}
+	config, err := u.System.Get(ctx, "http://"+s.gatewayAdmin+"/config/")
+	if err != nil {
+		return before, nil, fmt.Errorf("ask the gateway for its configuration: %w", err)
+	}
+	before.Hosts = hostsOf(config)
+	return before, config, nil
+}
+
+var (
+	// ErrWentBack says that the new version did not come through, and that the old one runs
+	// again with everything that was well before.
+	ErrWentBack = errors.New("went back to the version before")
+	// ErrNotBack says that the old one is not as it was, either. That is for a person.
+	ErrNotBack = errors.New("the version before is not back as it was")
+)
 
 // Apply installs a release. When it returns ErrWentBack, everything is as it was.
 func (u Updater) Apply(ctx context.Context, manifest release.Manifest) (Plan, error) {
@@ -320,13 +351,24 @@ func (u Updater) Apply(ctx context.Context, manifest release.Manifest) (Plan, er
 		return Plan{}, err
 	}
 	defer unlock()
-	if err := u.finish(ctx); err != nil {
+	if undone, err := u.finish(ctx); err != nil {
 		return Plan{}, err
+	} else if undone != nil {
+		return Plan{}, fmt.Errorf("an update to %s was interrupted, and has been undone now; start it once more if it is still wanted", undone.To)
 	}
-	return u.apply(ctx, manifest)
+	status, err := ReadStatus(filepath.Join(u.State, StatusFile))
+	if err != nil {
+		u.Logger.Warn("starting with a new status", "error", err)
+	}
+	plan, err := u.apply(ctx, manifest, status.Attempt)
+	if err == nil {
+		// Somebody decided this, so a version that was held back is not any more.
+		err = u.remember(func(status *Status) { status.came(plan.To, u.System.Now()) })
+	}
+	return plan, err
 }
 
-func (u Updater) apply(ctx context.Context, manifest release.Manifest) (Plan, error) {
+func (u Updater) apply(ctx context.Context, manifest release.Manifest, attempt int) (Plan, error) {
 	// Options that somebody changed in the units count from now on.
 	if err := u.System.Systemctl(ctx, "daemon-reload"); err != nil {
 		return Plan{}, err
@@ -338,8 +380,7 @@ func (u Updater) apply(ctx context.Context, manifest release.Manifest) (Plan, er
 	if plan.Problem != "" {
 		return plan, errors.New(plan.Problem)
 	}
-	before, err := u.health(ctx, plan.setup)
-	if err != nil {
+	if plan.before, plan.gateway, err = u.baseline(ctx, plan.setup); err != nil {
 		return plan, fmt.Errorf("the server that runs cannot be asked, so there would be nothing to compare with: %w", err)
 	}
 	if err := u.try(ctx, plan); err != nil {
@@ -350,13 +391,13 @@ func (u Updater) apply(ctx context.Context, manifest release.Manifest) (Plan, er
 	// From here on an interruption must not leave half of it: whoever asked may be gone, and
 	// a host that shuts down finds the record when it is back.
 	ctx = context.WithoutCancel(ctx)
-	back, err := u.prepareBack(plan)
+	back, err := u.prepareBack(plan, attempt)
 	if err != nil {
 		return plan, err
 	}
 	err = u.replace(ctx, plan, back)
 	if err == nil {
-		err = u.comeThrough(ctx, plan, before)
+		err = u.comeThrough(ctx, plan.setup, plan.To, plan.before)
 	}
 	if err != nil {
 		u.Logger.Error("update did not come through", "to", plan.To, "error", err)
@@ -423,7 +464,7 @@ func (u Updater) replace(ctx context.Context, plan Plan, back *wayBack) error {
 		}
 	}
 	if slices.Contains(plan.Restarts, u.Units.Gateway) {
-		if err := u.restartGateway(ctx, plan.setup.gatewayAdmin); err != nil {
+		if err := u.restartGateway(ctx, plan.setup.gatewayAdmin, plan.gateway); err != nil {
 			return err
 		}
 	}
@@ -452,42 +493,35 @@ func (u Updater) start(ctx context.Context, node bool) error {
 
 // restartGateway gives the gateway its configuration right back. It starts with none, and
 // the node would hand it out again only when it is there itself: sites would be away for
-// as long as that takes.
-func (u Updater) restartGateway(ctx context.Context, admin string) error {
-	var config []byte
-	if admin != "" {
-		// The configuration holds what visitors have to log in with.
-		if err := localAddress(admin); err != nil {
-			return err
-		}
-		config, _ = u.System.Get(ctx, "http://"+admin+"/config/")
-	}
+// as long as that takes. One that does not take it is no gateway for this host.
+func (u Updater) restartGateway(ctx context.Context, admin string, config []byte) error {
 	if err := u.System.Systemctl(ctx, "restart", u.Units.Gateway); err != nil {
 		return err
 	}
-	if len(config) == 0 || !json.Valid(config) {
-		return nil
+	if admin == "" || !json.Valid(config) || string(bytes.TrimSpace(config)) == "null" {
+		return nil // it had none
 	}
-	for range 20 {
-		if u.System.Post(ctx, "http://"+admin+"/load", config) == nil {
+	if err := localAddress(admin); err != nil {
+		return err
+	}
+	var last error
+	for range 100 {
+		if last = u.System.Post(ctx, "http://"+admin+"/load", config); last == nil {
 			return nil
 		}
 		if err := u.System.Sleep(ctx, 100*time.Millisecond); err != nil {
 			return err
 		}
 	}
-	// The node does it as well, a little later.
-	u.Logger.Warn("the gateway did not take its configuration back")
-	return nil
+	return fmt.Errorf("the gateway does not take its configuration back: %w", last)
 }
 
-// comeThrough waits until everything that was good before is good again.
-func (u Updater) comeThrough(ctx context.Context, plan Plan, before health) error {
-	deadline := u.System.Now().Add(cmp.Or(u.Patience, DefaultPatience))
+// comeThrough waits until everything that was good before is good again, with this version.
+func (u Updater) comeThrough(ctx context.Context, s setup, version string, before Baseline) error {
 	begin := u.System.Now()
-	var last error
+	deadline := begin.Add(cmp.Or(u.Patience, DefaultPatience))
 	for {
-		last = u.good(ctx, plan, before)
+		last := u.good(ctx, s, version, before)
 		if last == nil && u.System.Now().Sub(begin) >= settle {
 			return nil
 		}
@@ -500,21 +534,31 @@ func (u Updater) comeThrough(ctx context.Context, plan Plan, before health) erro
 	}
 }
 
-func (u Updater) good(ctx context.Context, plan Plan, before health) error {
-	for _, unit := range plan.setup.active {
+func (u Updater) good(ctx context.Context, s setup, version string, before Baseline) error {
+	for _, unit := range before.Active {
 		if !u.System.Active(ctx, unit) {
 			return fmt.Errorf("%s does not run", unit)
 		}
 	}
-	now, err := u.health(ctx, plan.setup)
+	now, err := u.health(ctx, s)
 	if err != nil {
 		return err
 	}
-	if got, err := release.ParseVersion(now.version); err != nil || got.String() != plan.To {
+	if got, err := release.ParseVersion(now.version); err != nil || got.String() != version {
 		return fmt.Errorf("the server says it is %q", now.version)
 	}
-	if lost := now.worse(before); len(lost) > 0 {
-		slices.Sort(lost)
+	var hosts []string
+	if len(before.Hosts) > 0 {
+		config, err := u.System.Get(ctx, "http://"+s.gatewayAdmin+"/config/")
+		if err != nil {
+			return fmt.Errorf("ask the gateway for its configuration: %w", err)
+		}
+		hosts = hostsOf(config)
+	}
+	if lost := before.lost(now, hosts); len(lost) > 0 {
+		if len(lost) > 8 {
+			lost = append(lost[:8], fmt.Sprintf("and %d more", len(lost)-8))
+		}
 		return errors.New(strings.Join(lost, ", "))
 	}
 	return nil
