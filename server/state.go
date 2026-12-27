@@ -1,7 +1,9 @@
 package server
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 
 	"github.com/arcbjorn/a4s/control"
 )
@@ -19,23 +21,60 @@ type GoalState struct {
 	// Status is what the last run found out. It is nil before the first one, and about an
 	// older version for as long as its generation is another than the goal's.
 	Status *control.GoalStatus `json:"status,omitempty"`
+	// Serving of Wanted copies serve, and Nodes are where there are any.
+	Serving int      `json:"serving"`
+	Wanted  int      `json:"wanted"`
+	Nodes   []string `json:"nodes,omitempty"`
+	// Job is the latest run, for a goal with a schedule.
+	Job *control.JobRun `json:"job,omitempty"`
 }
 
 // GoalState returns the state of one goal that is driven or suspended.
 func (s *Server) GoalState(goalID string) (GoalState, bool) {
-	world := s.projector.World()
+	return s.goalState(goalID, s.View())
+}
+
+func (s *Server) goalState(goalID string, world control.World) (GoalState, bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	goal, driven := s.goals[goalID]
 	state := GoalState{Leaving: s.leaving[goalID], Status: world.Goals[goalID]}
-	if held, suspended := s.suspended[goalID]; !driven {
+	held, suspended := s.suspended[goalID]
+	s.mu.Unlock()
+	if !driven {
 		if !suspended {
 			return GoalState{}, false
 		}
 		goal, state.Suspended = held.goal, held.reason
 	}
-	state.Goal, state.Generation = goal.Clone(), goal.Generation
+	state.Goal, state.Generation, state.Job = goal.Clone(), goal.Generation, world.Jobs[goal.Workload.Name]
+	state.Serving, state.Wanted, state.Nodes = control.Copies(goal, world)
 	return state, true
+}
+
+// GoalStates returns the state of every goal that is driven or suspended, by name.
+func (s *Server) GoalStates() []GoalState {
+	s.mu.Lock()
+	names := slices.Collect(maps.Keys(s.goals))
+	for name := range s.suspended {
+		if _, driven := s.goals[name]; !driven {
+			names = append(names, name)
+		}
+	}
+	s.mu.Unlock()
+	slices.Sort(names)
+	world := s.View()
+	states := make([]GoalState, 0, len(names))
+	for _, name := range names {
+		// One that ended in the meantime has none.
+		if state, there := s.goalState(name, world); there {
+			states = append(states, state)
+		}
+	}
+	return states
+}
+
+func (a *API) goalStates(writer http.ResponseWriter, _ *http.Request, _ RequestEnvelope) {
+	writeJSON(writer, http.StatusOK, a.server.GoalStates())
 }
 
 func (a *API) goalState(writer http.ResponseWriter, request *http.Request, _ RequestEnvelope) {
