@@ -29,6 +29,9 @@ jobs:
       - uses: ./.github/actions/go
         with: {cache: test, fills: "true"}
       - name: tests
+        env:
+          # Everybody reads the same world. This finds whoever writes to it.
+          A4S_CHECK_SHARED_WORLD: "1"
         run: go test ./...
       # The acceptance cases of the design review. They all pass, and stay that way.
       - name: design checks
