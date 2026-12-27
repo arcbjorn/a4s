@@ -5,8 +5,18 @@ of files and options, and its section says what to do. See [releasing](docs/rele
 
 ## Unreleased
 
+### Upgrade notes
+
+- **`a4s new` allows the internet by default.** Until now it allowed only what you listed. Add `--offline`, or name the
+  hosts with `--to`, to keep the previous behavior. Goals that exist do not change.
+- **A rule with `any_port` no longer includes the server itself.** A workload with `0.0.0.0/0` and `any_port` could
+  connect to every port of the public addresses of its node. Now only TCP ports 80 and 443 are open. To allow others,
+  add a rule for the address.
+
 ### Changed
 
+- New goals can connect to the internet, and to nothing in your own network that they do not name. See
+  [ADR 0014](docs/decisions/0014-internet-open-own-network-closed.md). `--internet` now allows all ports.
 - The control plane needs much less CPU time with many workloads. One check of an idle workload takes 4 milliseconds
   with 100 workloads on 10 nodes, instead of 130. See [scale](docs/project-status.md#control-plane-and-nodes).
 
