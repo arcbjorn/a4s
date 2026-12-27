@@ -86,6 +86,8 @@ The [mapping](kubernetes.md#mapping) of `a4s convert` applies, with these differ
 | Credential as a literal in `env` | Moved to a secret, because goals are stored in plain text |
 | `kubectl rollout restart`, changed template annotation | Replaces the replicas |
 | `replicas: 0` | Removes the goal |
+| StatefulSet | Replicas have the names `db-1.db-headless` and `db-1.db-headless.shop.svc.cluster.local`, and a volume each |
+| DaemonSet | One replica on the node of the add-on |
 | Pod | Read-only view with logs. To restart a workload, use `kubectl rollout restart` |
 | Deleted PersistentVolumeClaim | The volume remains on the node, as after every removal |
 
@@ -97,8 +99,7 @@ Unsupported kinds are stored without effect. A workload that uses an unsupported
 | --- | --- |
 | `kubectl exec`, `attach`, `port-forward`, `cp`, `logs --previous` | a4s gives no access to running containers and keeps one log for each |
 | Operators, and workloads that call the Kubernetes API | Containers receive no token |
-| DaemonSet, ReplicaSet, standalone Pod | Use a Deployment |
-| StatefulSet with claims and several replicas | Use one StatefulSet for each replica |
+| ReplicaSet, standalone Pod | Use a Deployment |
 | Service of type `LoadBalancer` or `NodePort` | Reachable only inside. Use an Ingress |
 | UDP ports | Only TCP is supported |
 | Privileged containers, host network, host processes | Use added capabilities and `hostPath`, with a grant |
