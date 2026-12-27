@@ -295,6 +295,10 @@ a control-plane outage. That autonomy is deliberately narrow:
 - A workload with containers names who each of them runs as, and has a read-only root unless it
   says otherwise. One in the short form still runs as its image says, which can be root.
 - Namespaced cgroup.
+- No device of the host, but for the [GPUs](gpus.md) that the server chose. Those have to be in the
+  inventory of the server and in `--gpus` of the node, and what comes with them is what the files of the vendor
+  say. The files have to belong to root and be writable for nobody else, since hooks in them run as root. A
+  container with a GPU reaches the driver in the kernel of the host.
 - Existing containers require a4s ownership, workload, and image labels.
 - Allocation log path is constrained beneath the configured directory.
 
