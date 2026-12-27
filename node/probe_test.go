@@ -122,6 +122,39 @@ func TestHTTPProbeUsesStatusCode(t *testing.T) {
 }
 
 // A redirect is the workload's answer, not an instruction to measure elsewhere.
+// A copy with a certificate that nobody knows is asked all the same, and what counts is its answer.
+func TestHTTPSProbeTakesAnyCertificate(t *testing.T) {
+	status := http.StatusOK
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/readyz" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(status)
+	}))
+	defer server.Close()
+	observer := observerWithState(BackendState{Exists: true, Running: true})
+	observer.Endpoints["web-0"] = strings.TrimPrefix(server.URL, "https://")
+	ask := func(kind string) bool {
+		t.Helper()
+		ready, _, err := observer.ObserveReadiness(control.ProbeTarget{Kind: kind, Allocation: "web-0", Path: "/readyz"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ready
+	}
+	if !ask(control.ProbeHTTPS) {
+		t.Error("it is not ready")
+	}
+	if ask(control.ProbeHTTP) {
+		t.Error("it is ready for whoever does not speak TLS")
+	}
+	status = http.StatusServiceUnavailable
+	if ask(control.ProbeHTTPS) {
+		t.Error("its answer does not count")
+	}
+}
+
 func TestHTTPProbeDoesNotFollowRedirects(t *testing.T) {
 	var reached atomic.Bool
 	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
