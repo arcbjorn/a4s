@@ -49,8 +49,14 @@ type Resolver struct {
 	Upstreams []netip.AddrPort
 	// Clients are the addresses that may ask for such names.
 	Clients netip.Prefix
-	// Outside says which of them do. Nil means all, see Firewall.AsksOutside.
-	Outside func(client netip.Addr) bool
+	// Outside says about which names they do. Nil means all, see Firewall.Asks.
+	Outside func(client netip.Addr, name string) Verdict
+	// Learn is told where a name leads before the client is, see Firewall.Learn. Optional.
+	Learn func(ctx context.Context, client netip.Addr, name string, addresses []netip.Addr) error
+	// Models is the address of the model gateway of this node, and invalid without one.
+	Models netip.Addr
+	// learnReport is when a failure of Learn was last logged.
+	learnReport atomic.Int64
 	// Logger is told when no upstream answers. Optional.
 	Logger *slog.Logger
 	// StatePath, when set, is where the zone is kept across a restart. The
@@ -138,6 +144,9 @@ func (r *Resolver) Zone() control.ServiceZone {
 // and there is nothing between them and the caller. Otherwise it is the one
 // address behind which this node passes connections on.
 func (r *Resolver) Lookup(name string) []string {
+	if strings.TrimSuffix(strings.ToLower(name), ".") == ModelGatewayName && r.Models.IsValid() {
+		return []string{r.Models.String()}
+	}
 	r.mu.RLock()
 	workload, ok := r.zone.Aliases[strings.TrimSuffix(strings.ToLower(name), ".")]
 	r.mu.RUnlock()
@@ -218,7 +227,7 @@ func (r *Resolver) serve(conn net.PacketConn) error {
 			query := append([]byte(nil), buffer[:read]...)
 			go func() {
 				defer r.intake.leave(client)
-				_, _ = conn.WriteTo(r.passOn("udp", query), from)
+				_, _ = conn.WriteTo(r.passOn("udp", query, client), from)
 			}()
 			continue
 		}
