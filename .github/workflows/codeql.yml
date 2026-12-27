@@ -4,6 +4,10 @@ name: codeql
 
 on:
   pull_request:
+  push:
+    # A change to the analysis itself shows its result at once.
+    branches: [master]
+    paths: [.github/workflows/codeql.yml]
   schedule:
     - cron: "10 3 * * *"
   workflow_dispatch:
@@ -30,5 +34,8 @@ jobs:
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.language == 'go' && 'autobuild' || 'none' }}
+          build-mode: ${{ matrix.language == 'go' && 'manual' || 'none' }}
+      # Left to itself, it would run `make` and with it every test.
+      - if: matrix.language == 'go'
+        run: go build ./...
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
