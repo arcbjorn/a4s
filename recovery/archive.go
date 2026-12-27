@@ -2,6 +2,7 @@ package recovery
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"crypto/ed25519"
@@ -13,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -176,7 +178,7 @@ func Create(config Config, key ed25519.PrivateKey, build string, now time.Time) 
 		return Receipt{}, Manifest{}, err
 	}
 	receipt := Receipt{Name: name, TakenAt: now, SHA256: hex.EncodeToString(digest.Sum(nil)), Bytes: counted.count}
-	if err := noteCreated(config, receipt); err != nil {
+	if err := errors.Join(noteNeeded(config.Directory, name, manifest.Binaries), noteCreated(config, receipt)); err != nil {
 		return receipt, manifest, err
 	}
 	return receipt, manifest, prune(config)
@@ -447,7 +449,9 @@ func write(out io.Writer, recipients []age.Recipient, key ed25519.PrivateKey, ma
 	return errors.Join(archive.Close(), packed.Close(), sealed.Close())
 }
 
-// storeBinary keeps a program under its digest, unless it is there already.
+// storeBinary keeps a program under its digest. One that is there already is read, because a
+// file of the right name may be empty or damaged, and nobody would find out before the day it
+// is needed.
 func storeBinary(directory, path string) (Binary, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -456,7 +460,7 @@ func storeBinary(directory, path string) (Binary, error) {
 	sum := sha256.Sum256(content)
 	binary := Binary{Path: path, Size: int64(len(content)), SHA256: hex.EncodeToString(sum[:])}
 	target := filepath.Join(directory, binary.Object())
-	if _, err := os.Lstat(target); err == nil {
+	if _, err := readBinary(target, binary); err == nil {
 		return binary, nil
 	}
 	err = fsutil.WriteAtomic(target, 0o600, func(file io.Writer) error {
@@ -467,6 +471,63 @@ func storeBinary(directory, path string) (Binary, error) {
 		return packed.Close()
 	})
 	return binary, err
+}
+
+// readBinary unpacks a stored program and checks that it is the one an archive names.
+func readBinary(object string, binary Binary) ([]byte, error) {
+	file, err := os.Open(object)
+	if err != nil {
+		return nil, fmt.Errorf("open stored binary: %w", err)
+	}
+	defer file.Close()
+	packed, err := gzip.NewReader(bufio.NewReader(file))
+	if err != nil {
+		return nil, fmt.Errorf("unpack stored binary: %w", err)
+	}
+	content, err := io.ReadAll(io.LimitReader(packed, binary.Size+1))
+	if err != nil {
+		return nil, fmt.Errorf("unpack stored binary: %w", err)
+	}
+	if sum := sha256.Sum256(content); hex.EncodeToString(sum[:]) != binary.SHA256 {
+		return nil, fmt.Errorf("%s is not the program the archive names for %s", object, binary.Path)
+	}
+	return content, nil
+}
+
+// neededFile says which programs each archive in the directory needs. An archive says so
+// itself, but only to somebody with the recovery key, and that is not on this machine.
+const neededFile = "programs.json"
+
+func readNeeded(directory string) map[string][]string {
+	needed := make(map[string][]string)
+	raw, err := os.ReadFile(filepath.Join(directory, neededFile))
+	if err != nil || json.Unmarshal(raw, &needed) != nil || needed == nil {
+		return map[string][]string{} // then nothing is known, and no program is removed
+	}
+	return needed
+}
+
+// noteNeeded writes down what a new archive needs, and forgets those that are gone.
+func noteNeeded(directory, archive string, binaries []Binary) error {
+	needed := readNeeded(directory)
+	names, err := Archives(directory)
+	if err != nil {
+		return err
+	}
+	maps.DeleteFunc(needed, func(name string, _ []string) bool { return !slices.Contains(names, name) })
+	objects := make([]string, len(binaries))
+	for i, binary := range binaries {
+		objects[i] = binary.Object()
+	}
+	needed[archive] = objects
+	raw, err := json.MarshalIndent(needed, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := fsutil.WriteFileAtomic(filepath.Join(directory, neededFile), append(raw, '\n'), 0o600); err != nil {
+		return fmt.Errorf("note what %s needs: %w", archive, err)
+	}
+	return nil
 }
 
 func noteCreated(config Config, receipt Receipt) error {
@@ -531,14 +592,17 @@ func prune(config Config) error {
 		}
 		names = names[1:]
 	}
-	wanted := make(map[string]bool)
-	for _, path := range config.Binaries {
-		content, err := os.ReadFile(path)
-		if err != nil {
-			return fmt.Errorf("read binary: %w", err)
+	// Every archive that stays keeps its programs, and not only the newest: an older one is
+	// opened when that is damaged, and is of little use without the version that made it.
+	needed, wanted := readNeeded(config.Directory), make(map[string]bool)
+	for _, name := range names {
+		objects, known := needed[name]
+		if !known {
+			return nil // an older version made it, and did not say
 		}
-		sum := sha256.Sum256(content)
-		wanted["release-"+hex.EncodeToString(sum[:])+".gz"] = true
+		for _, object := range objects {
+			wanted[object] = true
+		}
 	}
 	objects, err := filepath.Glob(filepath.Join(config.Directory, "release-*.gz"))
 	if err != nil {
