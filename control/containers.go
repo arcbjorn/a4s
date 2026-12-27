@@ -43,23 +43,33 @@ type ContainerGroup struct {
 
 // WorkloadContainer is one container.
 type WorkloadContainer struct {
-	Name  string `json:"name"`
+	// Name is that of the container, in its logs and measurements.
+	Name string `json:"name"`
+	// Image is what runs, by its digest.
 	Image string `json:"image"`
 	// Attestation and RollbackAttestation are as on a workload in the short form.
-	Attestation         *SignedAttestation `json:"attestation,omitempty"`
+	Attestation *SignedAttestation `json:"attestation,omitempty"`
+	// RollbackAttestation is that of the image an approved rollback goes to.
 	RollbackAttestation *SignedAttestation `json:"rollback_attestation,omitempty"`
 	// Command replaces the entrypoint of the image and Args its default arguments.
-	Command []string         `json:"command,omitempty"`
-	Args    []string         `json:"args,omitempty"`
-	WorkDir string           `json:"workdir,omitempty"`
-	Env     []ContainerEnv   `json:"env,omitempty"`
-	Ports   []ContainerPort  `json:"ports,omitempty"`
-	User    *ContainerUser   `json:"user,omitempty"`
-	Mounts  []ContainerMount `json:"mounts,omitempty"`
+	Command []string `json:"command,omitempty"`
+	// Args replace the default arguments of the image.
+	Args []string `json:"args,omitempty"`
+	// WorkDir is the directory it starts in, instead of that of the image.
+	WorkDir string `json:"workdir,omitempty"`
+	// Env are variables it starts with.
+	Env []ContainerEnv `json:"env,omitempty"`
+	// Ports are the TCP ports it listens on.
+	Ports []ContainerPort `json:"ports,omitempty"`
+	// User is who it runs as, instead of whom the image names.
+	User *ContainerUser `json:"user,omitempty"`
+	// Mounts put volumes, configs, secrets and scratch at a path.
+	Mounts []ContainerMount `json:"mounts,omitempty"`
 	// Requests is what a node has to have left for the container, and Limits is what it
 	// can use at most. Without limits it can use what it requests.
 	Requests Resources `json:"requests"`
-	Limits   Resources `json:"limits,omitzero"`
+	// Limits are what it can use at most.
+	Limits Resources `json:"limits,omitzero"`
 	// WritableRoot lets the container write to the files of its image. What it writes is
 	// gone with the container.
 	WritableRoot bool `json:"writable_root,omitempty"`
@@ -68,14 +78,17 @@ type WorkloadContainer struct {
 	// ShmMB is the size of /dev/shm. It counts toward the memory limit.
 	ShmMB int `json:"shm_mb,omitempty"`
 	// StopSignal asks the process to end: TERM, INT, or QUIT.
-	StopSignal     string `json:"stop_signal,omitempty"`
-	PreStopSeconds int    `json:"pre_stop_seconds,omitempty"`
+	StopSignal string `json:"stop_signal,omitempty"`
+	// PreStopSeconds is how long to wait before the process is asked to end, so that nobody is
+	// sent there any more.
+	PreStopSeconds int `json:"pre_stop_seconds,omitempty"`
 	// Ready says how it is found out that the container serves. Without it that is a
 	// connection to the port of the service, or a process that runs.
 	Ready *ProbeSpec `json:"ready,omitempty"`
 	// Startup and Live are not supported yet.
 	Startup *ProbeSpec `json:"startup,omitempty"`
-	Live    *ProbeSpec `json:"live,omitempty"`
+	// Live is not supported yet.
+	Live *ProbeSpec `json:"live,omitempty"`
 }
 
 // InitStep is a container that has to end well before the workload starts.
@@ -88,7 +101,8 @@ type InitStep struct {
 	// one that a person has to look at first if it did not end well.
 	Rerun string `json:"rerun,omitempty"`
 	// MaxAttempts is how often a step is tried that may run again.
-	MaxAttempts    int `json:"max_attempts,omitempty"`
+	MaxAttempts int `json:"max_attempts,omitempty"`
+	// TimeoutSeconds is how long one attempt may take.
 	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
 }
 
@@ -96,22 +110,29 @@ type InitStep struct {
 // one that every workload has. Only names below ClusterDomain can be given, so that no goal
 // can take a name that somebody else has in the world.
 type ServiceAlias struct {
-	Name  string        `json:"name"`
+	// Name is the further name, below cluster.local.
+	Name string `json:"name"`
+	// Ports lead to a port that a container listens on.
 	Ports []ServicePort `json:"ports,omitempty"`
 }
 
 // ServicePort is a port that a copy answers on although no container listens there. The
 // connection goes to the one it names.
 type ServicePort struct {
+	// Port is the one that others ask for.
 	Port int `json:"port"`
-	To   int `json:"to"`
+	// To is the one that a container listens on.
+	To int `json:"to"`
 }
 
 // ContainerEnv is a variable with a value, with one from a secret, or with something that
 // is only known once the copy exists.
 type ContainerEnv struct {
-	Name   string     `json:"name"`
-	Value  string     `json:"value,omitempty"`
+	// Name is that of the variable.
+	Name string `json:"name"`
+	// Value is its value, readable for everybody who can read the goal.
+	Value string `json:"value,omitempty"`
+	// Secret has the value come from a secret.
 	Secret *SecretKey `json:"secret,omitempty"`
 	// From is "copy" for the name of the copy, "address" for its address, or "node" for the
 	// node it is on. "nothing" sets the variable to an empty text, which some programs tell
@@ -121,6 +142,7 @@ type ContainerEnv struct {
 
 // SecretKey is one entry of a secret that the workload names under secrets.
 type SecretKey struct {
+	// Name is one of those under secrets of the workload.
 	Name string `json:"name"`
 	// Key is the entry of a secret in the format "map". One in the format "raw" has none.
 	Key string `json:"key,omitempty"`
@@ -128,27 +150,38 @@ type SecretKey struct {
 
 // ContainerPort is a TCP port that a container listens on.
 type ContainerPort struct {
+	// Name lets a probe refer to the port.
 	Name string `json:"name,omitempty"`
-	Port int    `json:"port"`
+	// Port is its number.
+	Port int `json:"port"`
 }
 
 // ContainerUser is who the process runs as, in numbers. The image can name somebody else,
 // and nobody would know before it runs.
 type ContainerUser struct {
-	UID    *int  `json:"uid"`
-	GID    *int  `json:"gid"`
+	// UID is the number of the user.
+	UID *int `json:"uid"`
+	// GID is the number of its group.
+	GID *int `json:"gid"`
+	// Groups are further groups.
 	Groups []int `json:"groups,omitempty"`
 }
 
 // ContainerMount puts one thing the workload has at a path. Exactly one source is named.
 type ContainerMount struct {
-	Volume   string `json:"volume,omitempty"`
-	Config   string `json:"config,omitempty"`
-	Secret   string `json:"secret,omitempty"`
-	Scratch  string `json:"scratch,omitempty"`
+	// Volume names a volume of the workload.
+	Volume string `json:"volume,omitempty"`
+	// Config names one of the configs.
+	Config string `json:"config,omitempty"`
+	// Secret names one of the secrets.
+	Secret string `json:"secret,omitempty"`
+	// Scratch names one of the scratch directories.
+	Scratch string `json:"scratch,omitempty"`
+	// HostPath names one of the host paths.
 	HostPath string `json:"host_path,omitempty"`
 	// Key is the entry of a secret in the format "map".
-	Key  string `json:"key,omitempty"`
+	Key string `json:"key,omitempty"`
+	// Path is where it is in the container.
 	Path string `json:"path"`
 	// SubPath is a directory or file inside of a volume, or of scratch on the disk, that is
 	// mounted in place of all of it. One that is not there is made as a directory.
@@ -169,15 +202,19 @@ type MountedFile struct {
 	Name string `json:"name"`
 	// Config or Secret says what is in it, and Key which entry of a secret.
 	Config string `json:"config,omitempty"`
+	// Secret names the secret that the file is made of.
 	Secret string `json:"secret,omitempty"`
-	Key    string `json:"key,omitempty"`
+	// Key is the entry of that secret.
+	Key string `json:"key,omitempty"`
 	// Executable is for a script that comes from a secret.
 	Executable bool `json:"executable,omitempty"`
 }
 
 // Config is a text file, by the name that mounts use for it.
 type Config struct {
-	Name    string `json:"name"`
+	// Name is what mounts call it.
+	Name string `json:"name"`
+	// Content is what is in it.
 	Content string `json:"content"`
 	// From names a file beside the goal instead, see Goal.Inlined.
 	From string `json:"from,omitempty"`
@@ -191,28 +228,38 @@ type Config struct {
 // again whenever it starts. On the disk it belongs to the copy: every container and init
 // step of it sees the same files, and they stay until the copy is replaced.
 type ScratchVolume struct {
-	Name   string `json:"name"`
-	SizeMB int    `json:"size_mb"`
-	OnDisk bool   `json:"on_disk,omitempty"`
+	// Name is what mounts call it.
+	Name string `json:"name"`
+	// SizeMB is how much it may hold in memory.
+	SizeMB int `json:"size_mb"`
+	// OnDisk puts it on the disk of the node, for all containers of a copy.
+	OnDisk bool `json:"on_disk,omitempty"`
 }
 
 // HostPath is a directory or file of the node.
 type HostPath struct {
-	Name  string `json:"name"`
-	Path  string `json:"path"`
-	Write bool   `json:"write,omitempty"`
+	// Name is what mounts call it.
+	Name string `json:"name"`
+	// Path is where it is on the node.
+	Path string `json:"path"`
+	// Write lets containers change it. Without that they can only read.
+	Write bool `json:"write,omitempty"`
 }
 
 // DNSConfig is how a container looks up names. Search is tried behind a name with few dots
 // in it. Servers is not supported.
 type DNSConfig struct {
+	// Servers is not supported: the name server is that of the node.
 	Servers []string `json:"servers,omitempty"`
-	Search  []string `json:"search,omitempty"`
+	// Search are endings that are tried behind a short name.
+	Search []string `json:"search,omitempty"`
 }
 
 // VolumeOwner is who the directory of a volume belongs to when it is made.
 type VolumeOwner struct {
+	// UID is the number of the user.
 	UID int `json:"uid"`
+	// GID is the number of the group.
 	GID int `json:"gid"`
 	// Mode is in octal, like "0750".
 	Mode string `json:"mode,omitempty"`
@@ -224,6 +271,7 @@ type ProbeSpec struct {
 	Kind string `json:"kind"`
 	// Port is the name of one of the container's ports, or empty for its first.
 	Port string `json:"port,omitempty"`
+	// Path is what an http probe asks for.
 	Path string `json:"path,omitempty"`
 	// Headers go along with an http probe.
 	Headers []ProbeHeader `json:"headers,omitempty"`
@@ -232,17 +280,21 @@ type ProbeSpec struct {
 	// takes it from there, and nobody can send it another one.
 	Command []string `json:"command,omitempty"`
 	// PeriodSeconds is not supported yet: how often is up to the server.
-	PeriodSeconds  int `json:"period_seconds,omitempty"`
+	PeriodSeconds int `json:"period_seconds,omitempty"`
+	// TimeoutSeconds is how long one probe may take.
 	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
 	// Failures is how many probes in a row have to fail before a copy that was ready is
 	// not any more, and Successes how many have to succeed before one is.
-	Failures  int `json:"failures,omitempty"`
+	Failures int `json:"failures,omitempty"`
+	// Successes is how many in a row have to succeed before a copy is ready.
 	Successes int `json:"successes,omitempty"`
 }
 
 // ProbeHeader is one header of an http probe.
 type ProbeHeader struct {
-	Name  string `json:"name"`
+	// Name is that of the header.
+	Name string `json:"name"`
+	// Value is what it says.
 	Value string `json:"value"`
 }
 
