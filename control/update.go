@@ -68,14 +68,18 @@ type UpdateState struct {
 }
 
 type ImageVersion struct {
-	Image   string `json:"image"`
+	// Image is the image with its digest.
+	Image string `json:"image"`
+	// Version is the tag it had, if there was one.
 	Version string `json:"version,omitempty"`
 }
 
 type RefusedImage struct {
 	ImageVersion
-	At    time.Time `json:"at"`
-	Times int       `json:"times"`
+	// At is when it was undone the last time.
+	At time.Time `json:"at"`
+	// Times is how often that happened.
+	Times int `json:"times"`
 }
 
 // ResolvedImage is what a node found in a registry.
