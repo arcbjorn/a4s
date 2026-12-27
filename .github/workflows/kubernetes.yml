@@ -31,7 +31,8 @@ jobs:
         test:
           - apps
           - sets
-          - operators
+          - operators cert-manager
+          - operators cloudnative-pg
           - charts podinfo kuma vault
           - charts grafana gitea
           - charts nextcloud blackbox
