@@ -17,17 +17,16 @@ import (
 // It is bounded and looked through all the same, because it is written into history with
 // the rest of the goal and cannot be taken out of there again.
 
-// KubernetesForm is what a goal keeps of the Kubernetes objects it stands for.
+// KubernetesForm holds the Kubernetes objects that a goal was converted from. It does not
+// affect any decision.
 type KubernetesForm struct {
-	// Namespace is the one that its objects are in, or go to. a4s has no namespaces: the
-	// names of its workloads and volumes are one list, and this keeps the two apart that
-	// only differ in it.
+	// Kubernetes namespace of the objects. a4s has no namespaces.
 	Namespace string `json:"namespace,omitempty"`
-	// Objects are the ones the goal was made from, without what a server adds to them.
-	// A goal that was written by hand has none.
+	// Original objects, without the fields that a cluster adds. At most 64, with 256 KiB
+	// together. A Secret must not contain values.
 	Objects []json.RawMessage `json:"objects,omitempty"`
-	// Live says that the goal follows an object in a Kubernetes API in front of a4s, and is
-	// submitted and taken away with it. Whoever keeps the two together touches no other goal.
+	// Set by the Kubernetes API add-on for a goal that follows an object in that API. The
+	// add-on changes and removes only such goals.
 	Live bool `json:"live,omitempty"`
 }
 
