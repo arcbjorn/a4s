@@ -47,12 +47,12 @@ func (c *cli) check(args []string) error {
 	flags := c.flagSet("check")
 	directory := flags.String("goals", "", "directory of goal documents")
 	inventoryPath := flags.String("inventory", "", "file with the node inventory")
-	environmentName := flags.String("environment", string(control.Production), "what the control plane is for: production or test")
-	workloadPolicy := flags.String("workload-policy", "", "the file of the same name that the server is given (empty grants nothing)")
-	copies := flags.String("copies", "", "comma-separated workloads whose data is itself a copy, such as a backup store, and needs no backup")
-	against := flags.String("against", "", "directory with the goals from before, to find what a change takes away")
-	allow := flags.Bool("allow-disruptive", false, "report what a change takes away and do not fail for it")
-	releaseFile := flags.String("git-release", "", "the file that says which release of a4s the host should run")
+	environmentName := flags.String("environment", string(control.Production), "environment of the control plane: production or test")
+	workloadPolicy := flags.String("workload-policy", "", "workload policy file of the server")
+	copies := flags.String("copies", "", "comma-separated workloads that need no backup, such as a backup store")
+	against := flags.String("against", "", "directory with the previous goals, to report what a change removes")
+	allow := flags.Bool("allow-disruptive", false, "do not fail if a change removes something")
+	releaseFile := flags.String("git-release", "", "file with the wanted a4s release")
 	jsonOutput := flags.Bool("json", false, "emit JSON")
 	if err := flags.Parse(args); err != nil {
 		return err
