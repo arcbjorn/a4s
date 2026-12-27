@@ -3,10 +3,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/arcbjorn/a4s/control"
 	a4snode "github.com/arcbjorn/a4s/node"
@@ -119,6 +125,55 @@ func TestWhereTheModelGatewayIs(t *testing.T) {
 	}
 	if modelsURL(netip.AddrPort{}, true) != "" {
 		t.Error("a node without a gateway names one")
+	}
+}
+
+// Somebody who looks right after a request sees it.
+func TestUsageIsWrittenAtOnce(t *testing.T) {
+	path := t.TempDir() + "/usage.json"
+	meter, err := a4snode.OpenModelMeter(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(writer, `{"usage":{"prompt_tokens":28,"completion_tokens":19}}`)
+	}))
+	defer provider.Close()
+	access := &control.ModelAccess{Providers: []control.ModelProvider{{Name: "llama", Workload: "llama", Models: []control.ModelGrant{{Name: "*"}}}}}
+	gateway := a4snode.NewModelGateway(a4snode.ModelGatewayConfig{
+		Meter: meter,
+		Caller: func(netip.Addr) (a4snode.DesiredAllocation, bool) {
+			return a4snode.DesiredAllocation{ID: "agent-0", Workload: "agent", Group: &control.ContainerGroup{Models: access}}, true
+		},
+		Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", provider.Listener.Addr().String())
+		},
+	})
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := listener.Addr().String()
+	_ = listener.Close()
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go serveModels(ctx, slog.New(slog.DiscardHandler), gateway, meter, at)
+	defer gateway.Close()
+	// The first second passes, in which nothing is used.
+	time.Sleep(1200 * time.Millisecond)
+	response, err := http.Post("http://"+at+"/llama/v1/chat/completions", "application/json", strings.NewReader(`{"model":"qwen3"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+	for begun := time.Now(); ; time.Sleep(5 * time.Millisecond) {
+		if out := mustRun(t, "usage", "--file", path); strings.Contains(out, "llama/qwen3") {
+			return
+		}
+		if time.Since(begun) > 500*time.Millisecond {
+			t.Fatal("the request is not there half a second later")
+		}
 	}
 }
 
