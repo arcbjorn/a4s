@@ -59,7 +59,7 @@ compromised node or controller.
 
 ## Trust boundaries
 
-![An operator defines the researcher’s network policy. A control planner proposes the steps. The kernel checks grants and the current world, then the node verifies the signed actions and installs the rules before the workload starts. The workload cannot expand its own permissions.](assets/trust-boundaries.svg)
+![An operator defines the researcher’s network policy. A control planner proposes the steps. The kernel checks grants and the current world, then the node verifies the signed actions and installs the rules before the workload starts. Only the model in this example has access to the host GPU driver. The researcher cannot change its own permissions.](assets/trust-boundaries.svg)
 
 ### Agents
 
