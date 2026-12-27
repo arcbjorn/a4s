@@ -1,23 +1,32 @@
 # a4s
 
 [![ci](https://github.com/arcbjorn/a4s/actions/workflows/ci.yml/badge.svg)](https://github.com/arcbjorn/a4s/actions/workflows/ci.yml)
+[![install](https://github.com/arcbjorn/a4s/actions/workflows/install.yml/badge.svg)](https://github.com/arcbjorn/a4s/actions/workflows/install.yml)
+[![Release](https://img.shields.io/github/v/release/arcbjorn/a4s)](https://github.com/arcbjorn/a4s/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-a4s runs containers on your own Linux servers. You say what should run, agents
-propose how to get there, and a deterministic kernel checks every step before
-it happens.
+**Run containers on your own Linux servers, and always know why something runs.**
 
-It covers the ground of a small Kubernetes installation: placement, rollouts,
-networking, HTTPS, secrets, volumes, scheduled jobs and recovery. It is one binary
-beside containerd and Caddy.
+You write down what should run. Agents propose how to get there, a deterministic kernel checks every step before it
+happens, and nothing counts as done until it was measured. It covers the ground of a small Kubernetes installation:
+placement, rollouts, networking, HTTPS, secrets, volumes, scheduled jobs and recovery. It is one binary beside
+containerd and Caddy: together they take about 160 MB of memory with 25 apps.
 
-**`kubectl` and Helm work with it**, if you want them to: an add-on puts an
-[original Kubernetes API in front](docs/kubernetes-api.md). Without it,
-[`a4s convert`](docs/kubernetes.md) turns manifests into goals and goals into manifests.
+```console
+$ curl -fsSL https://github.com/arcbjorn/a4s/releases/latest/download/install.sh | sudo bash
+$ a4s new hello --image ghcr.io/stefanprodan/podinfo:6.17.0 --port 9898 --host hello.localhost > hello.json
+$ sudo a4s submit hello.json --wait
+submitted goal hello
+hello is met: https://hello.localhost
+$ sudo a4s status
+GOAL    STATE   COPIES   NODE    SERVES
+hello   met     1/1      vm-1    https://hello.localhost
+```
 
-> **Status: alpha.** The API is `v1alpha1` and can change. Read
-> [project status](docs/project-status.md) and the
-> [security model](docs/security.md) before you give it anything that matters.
+[Getting started](docs/getting-started.md) goes on from there. CI runs that page on new machines, for every change.
+
+> **Alpha.** The API is `v1alpha1` and can change. Read [what works and what does not](docs/project-status.md)
+> before you give it anything that matters.
 
 ## How it works
 
@@ -54,25 +63,7 @@ too, is held to the same checks, and is never needed to start, converge or recov
 | Recovery | Crashes and reboots are handled without the server. The controller is backed up encrypted and can be rebuilt |
 | Operations | Goals from Git, Prometheus metrics, `a4s diagnose` and `a4s explain` |
 
-## Try it
-
-You need Go 1.26.12 or later. Nothing here touches your machine: the simulator runs the
-real kernel against servers in memory.
-
-```bash
-git clone https://github.com/arcbjorn/a4s && cd a4s
-go run ./cmd/a4s validate --file examples/web-service.json
-go run ./cmd/a4s simulate --file examples/web-service.json
-```
-
-To run containers, take a Linux machine that you can lose, with cgroup v2 and
-containerd 2.x, and follow [getting started](docs/getting-started.md).
-Or install a [release](https://github.com/arcbjorn/a4s/releases) with everything it needs,
-[in four commands](docs/operations.md#install-beside-something-else). It
-[updates itself](docs/upgrading.md#a4s-updates-itself), and goes back if something that worked
-before does not work after.
-
-A goal looks like this:
+## A goal
 
 ```json
 {
@@ -81,7 +72,7 @@ A goal looks like this:
   "objective": "Keep the shop reachable.",
   "workload": {
     "name": "shop",
-    "image": "ghcr.io/example/shop@sha256:<64 hex digits>",
+    "image": "ghcr.io/example/shop:2.4@sha256:<64 hex digits>",
     "replicas": 2,
     "port": 8080,
     "resources": {"cpu_millis": 250, "memory_mb": 128},
@@ -92,7 +83,19 @@ A goal looks like this:
 }
 ```
 
-More are in [examples](examples).
+One file has all of an app. `a4s new` writes the first version, a [JSON Schema](docs/goal.schema.json) completes it in
+your editor, and [every field](docs/goal-reference.md) is explained. Submit it, or let the server read a Git repository:
+then a push is a deployment, and `git revert` the way back. There are more [examples](examples).
+
+**If you know `kubectl` and Helm**, use them: an add-on puts an [original Kubernetes API](docs/kubernetes-api.md) in
+front, and [`a4s convert`](docs/kubernetes.md) turns manifests into goals and back.
+
+**To look at it without a server**, run the real kernel against servers in memory:
+
+```bash
+git clone https://github.com/arcbjorn/a4s && cd a4s
+go run ./cmd/a4s simulate examples/web-service.json
+```
 
 ## Compared with Kubernetes
 
@@ -106,26 +109,31 @@ More are in [examples](examples).
 | Size | Any | A few servers, with one controller and no consensus |
 | Ecosystem | Vast | [Helm charts and `kubectl`](docs/kubernetes-api.md), for apps that do not need Kubernetes itself. No operators |
 
-Choose Kubernetes if you need operators, a highly available control plane or more than a
-handful of servers.
+**Take something else** if you need operators, a highly available control plane or more than a handful of servers:
+Kubernetes, or K3s for a small one. For a few containers on one machine that never change, Docker Compose or Podman
+with systemd is less to learn.
 
 ## Documentation
 
-- [Getting started](docs/getting-started.md) and [operations](docs/operations.md)
-- [Control protocol](docs/control-protocol.md): every field of a goal
-- [Architecture](docs/architecture.md) and [decision records](docs/decisions/README.md)
-- [Security model](docs/security.md) and [recovery](docs/recovery.md)
-- [Upgrading](docs/upgrading.md) and [releasing](docs/releasing.md)
-- [Kubernetes API](docs/kubernetes-api.md) and [converting manifests](docs/kubernetes.md)
-- [Project status](docs/project-status.md), [roadmap](docs/roadmap.md) and
-  [support matrix](docs/support-matrix.md)
-- [All documents](docs/index.md)
+| | |
+| --- | --- |
+| Use it | [Getting started](docs/getting-started.md), [installing](docs/install.md), [running apps](docs/apps.md), [every field of a goal](docs/goal-reference.md) |
+| Keep it running | [Operations](docs/operations.md), [upgrading](docs/upgrading.md), [recovery](docs/recovery.md) |
+| Kubernetes | [`kubectl` and Helm](docs/kubernetes-api.md), [converting manifests](docs/kubernetes.md) |
+| Understand it | [Architecture](docs/architecture.md), [security model](docs/security.md), [control protocol](docs/control-protocol.md), [decisions](docs/decisions/README.md) |
+| Where it stands | [Project status](docs/project-status.md), [roadmap](docs/roadmap.md), [changelog](CHANGELOG.md) |
+
+## Trust
+
+- **Releases are signed and reproducible.** A maintainer signs, GitHub builds the same commit again, and it is only
+  published if both are the same byte for byte. [How](docs/releasing.md)
+- **Updates go back by themselves** if anything that worked does not work after. [How](docs/upgrading.md#what-an-update-does)
+- **Security holes** are reported as [SECURITY.md](SECURITY.md) says, and not in an issue.
 
 ## Contributing
 
-Bug reports, questions and patches are welcome. Start with
-[CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities as
-[SECURITY.md](SECURITY.md) says and not in an issue.
+Bug reports, questions and patches are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has how, and `make check` runs what
+a change has to pass.
 
 ## License
 
