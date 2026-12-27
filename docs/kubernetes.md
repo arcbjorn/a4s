@@ -91,7 +91,7 @@ sides is rejected. `--onto` also reuses earlier decisions: goal IDs, secret vers
 
 | Kubernetes | a4s |
 | --- | --- |
-| Deployment, StatefulSet, CronJob, Job | One goal each, with the ID `NAMESPACE-NAME`, or `NAME` in `default` or if it already starts with the namespace |
+| Deployment, StatefulSet, DaemonSet, CronJob, Job | One goal each, with the ID `NAMESPACE-NAME`, or `NAME` in `default` or if it already starts with the namespace |
 | Container, init container | `containers`, `init` with `run: per_allocation` and up to 10 attempts |
 | `env`, `envFrom`, `$(VAR)`, `fieldRef` | `env`, resolved as by the kubelet |
 | `requests`, `limits` | The same. Memory is rounded up to MiB |
@@ -100,6 +100,8 @@ sides is rejected. `--onto` also reuses earlier decisions: goal IDs, secret vers
 | `startupProbe`, `livenessProbe` | Time limits in `health`. Without a `livenessProbe`, `restart` is `never` |
 | ConfigMap, Secret | `configs` with one entry for each file, `secrets` by name and entry |
 | PersistentVolumeClaim | Volume of the goal that writes to it. Others mount it with `shared`. Size and storage class are ignored |
+| StatefulSet with `volumeClaimTemplates` and several replicas | `replicas`, and `each` for the volumes. `podManagementPolicy: OrderedReady` becomes `start_order` |
+| DaemonSet | `placement` with `every_node` |
 | `emptyDir` | `scratch` with `on_disk`. With `medium: Memory`, `scratch` in memory for one container. At `/dev/shm`, `shm_mb` |
 | `subPath`, `projected` volume | `sub_path`, a mount with `files` |
 | `hostPath`, added capabilities, user 0 | The same. Each needs a [grant](control-protocol.md#workload-grants) |
@@ -136,7 +138,7 @@ error unless `--skip` lists it. After an error, nothing is written. A difference
 | --- | --- |
 | `grpc` probe, `httpGet` with `https` | `httpGet` with `http`, `tcpSocket` or `exec` |
 | Two workloads that write to one claim | `readOnly: true` for the one that only reads |
-| StatefulSet with claims and several replicas | One workload for each replica |
+| `updateStrategy: OnDelete` | None. a4s updates a replica when its goal changes |
 | `emptyDir` in memory that containers share | Remove `medium: Memory` |
 | Only ingress network policies for a workload | Add an egress policy. An a4s policy restricts both directions |
 | `preStop`, `postStart` | The stop signal, an init container. A `sleep` in `preStop` is dropped with a warning |
