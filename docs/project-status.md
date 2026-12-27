@@ -8,6 +8,20 @@ has one maintainer and few users, so nobody can promise how it behaves on a host
 
 ## What works
 
+### For agents and local models
+
+| Area | State | Tested by CI with |
+| --- | --- | --- |
+| [An agent that reaches what its goal names](agents.md#what-it-may-reach), and looks up no names beyond that | Works | [the tutorial](local-ai.md), on a new machine |
+| [A local model](local-ai.md) on the processor, closed off once it has its files | Works | the same, with llama.cpp and a real model |
+| Agents as jobs, once or on a schedule | Works | the same |
+| Keys that only the right node can open | Works | real containers |
+| Budgets in tokens and money, permission for tools, queues of tasks | Library only: [the design](agent-workloads.md) is tested, and the server and the node do not turn it on | unit tests |
+| GPUs | Not there. A container gets no device | |
+| A sandbox with a kernel of its own | Not there. Containers share that of the host | |
+
+### For everything that runs here
+
 | Area | State | Tested by CI with |
 | --- | --- | --- |
 | Goals, plans, policy, approvals, the event log | Works | unit, race and property tests; the history of the last release is read again |
@@ -22,11 +36,15 @@ has one maintainer and few users, so nobody can promise how it behaves on a host
 | [`kubectl` and Helm](kubernetes-api.md) | Works on one node | apps of its own and seven published charts, and an eighth by the week |
 | Several nodes | Works, with less practice | the real protocol in one process; by hand on hosts |
 | A [standby](operations.md#running-a-standby) of the server | Works by hand | the real protocol in one process |
-| [Agent workloads](agent-workloads.md), database workloads | Library only: the server and the node do not turn them on yet | unit tests |
+| Database workloads | Library only: the server and the node do not turn them on yet | unit tests |
 | Built-in volume snapshots | Library only. Use a [job](apps.md#backing-up-the-data-of-an-app) | unit tests |
 
 ## What is missing
 
+- **What agents need most:** budgets that hold, GPUs and a tighter sandbox. They are the first three steps of the
+  [roadmap](roadmap.md).
+- **Rules about names.** A network policy knows addresses. "Only api.example.com" cannot be said.
+- **A key that may only read.** Every operator key can also change things.
 - **High availability of the server.** One server owns the event log. While it is away, apps go on running and are
   restarted by their node; nothing new is decided. Nobody elects a standby.
 - **Moving data to another node.** A workload with a volume stays where its volume is.
@@ -80,5 +98,6 @@ What is planned is in the [roadmap](roadmap.md). What is missing for security is
 
 Every change goes through unit and race tests, [design checks](development.md#design-checks) that span packages, two
 linters, a scan for known vulnerabilities, firewall rules against a real kernel, and the history of the last release.
-New machines follow [getting started](getting-started.md) command by command, and another one is lost and rebuilt.
+New machines follow [getting started](getting-started.md) and [a local model and an agent](local-ai.md) command by
+command, and another one is lost and rebuilt.
 Published Helm charts are installed with real containers. [Development](development.md) says how to run each of them.
