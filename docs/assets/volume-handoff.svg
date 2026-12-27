@@ -1,74 +1,76 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="426" viewBox="0 0 840 426"
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="420" viewBox="0 0 840 420"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">Handing a PostgreSQL volume to another node</title>
-  <desc id="description">After PostgreSQL releases pg-data, node A verifies a snapshot and node B must match its checksum. Ownership stays on A until B adopts the exact snapshot in a separate proposal. A failed transfer leaves A in control.</desc>
+  <title id="title">Moving agent memory between nodes</title>
+  <desc id="description">Proposed handoff for researcher-memory. The source remains the owner while a verified snapshot is transferred and checked. Only adoption moves ownership. Today, the workload stays on the node with its volume.</desc>
   <style>
-    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #ffffff; stroke: #ccd7e4; }
-    .ink { fill: #12283f; }
-    .blue { fill: #124fb5; }
-    .s-coast { stroke: #acbfd6; }
-    .mist { fill: #f2f6fa; }
-    .s-ink { stroke: #12283f; }
-    .muted { fill: #405875; }
-    .haze { fill: #e9f1ff; }
-    .s-blue { stroke: #124fb5; }
-    .reverse { fill: #ffffff; }
-    .teal { fill: #006957; }
-    .s-flow { stroke: #1b62c7; }
-    .flow { fill: #1b62c7; }
-    .s-teal { stroke: #006957; }
+    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
+    .ink { fill: #0d2540; }
+    .sand { fill: #ffecdf; }
+    .s-warn { stroke: #9f3b1a; }
+    .warn { fill: #9f3b1a; }
+    .mist { fill: #edf2f8; }
+    .s-blue { stroke: #1055b2; }
+    .muted { fill: #3b556e; }
+    .s-line { stroke: #b6cadd; }
+    .blue { fill: #1055b2; }
+    .rvs { fill: #ffffff; }
+    .teal { fill: #006959; }
+    .s-flow { stroke: #2567bd; }
+    .flow { fill: #2567bd; }
+    .s-teal { stroke: #006959; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #101925; stroke: #384856; }
-      .ink { fill: #f2f6ff; }
-      .blue { fill: #8dbfff; }
-      .s-coast { stroke: #46617f; }
-      .mist { fill: #182739; }
-      .s-ink { stroke: #f2f6ff; }
-      .muted { fill: #c7d7e9; }
-      .haze { fill: #172f52; }
-      .s-blue { stroke: #8dbfff; }
-      .reverse { fill: #101925; }
-      .teal { fill: #5ce0c7; }
-      .s-flow { stroke: #78adff; }
-      .flow { fill: #78adff; }
-      .s-teal { stroke: #5ce0c7; }
+      .paper { fill: #0d1929; stroke: #32465c; }
+      .ink { fill: #eef6ff; }
+      .sand { fill: #42271f; }
+      .s-warn { stroke: #ffbb94; }
+      .warn { fill: #ffbb94; }
+      .mist { fill: #16273c; }
+      .s-blue { stroke: #8ec6ff; }
+      .muted { fill: #b9cee1; }
+      .s-line { stroke: #425f79; }
+      .blue { fill: #8ec6ff; }
+      .rvs { fill: #091523; }
+      .teal { fill: #60ecd0; }
+      .s-flow { stroke: #81bfff; }
+      .flow { fill: #81bfff; }
+      .s-teal { stroke: #60ecd0; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="424" rx="13"/>
-  <text class="ink" x="28" y="44" font-size="23" font-weight="700">Move a PostgreSQL volume safely</text>
-  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">pg-data</text>
-  <path class="s-coast" d="M26 65h788" fill="none" stroke-width="1"/>
-  <rect class="mist" x="27" y="89" width="340" height="65" rx="8"/>
-  <path class="s-ink" transform="translate(47 109)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="86" y="128" font-size="18" font-weight="700">Node A</text>
-  <text class="muted" x="346" y="127" font-size="15" text-anchor="end">Current owner</text>
-  <rect class="haze" x="473" y="89" width="340" height="65" rx="8"/>
-  <path class="s-blue" transform="translate(493 109)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="532" y="128" font-size="18" font-weight="700">Node B</text>
-  <text class="muted" x="792" y="127" font-size="15" text-anchor="end">Declared target</text>
-  <path class="s-coast" d="M52 201V279 M498 201V279" fill="none" stroke-width="2"/>
-  <circle class="blue" cx="52" cy="200" r="15"/>
-  <text class="reverse" x="52" y="205" font-size="15" font-weight="700" text-anchor="middle">1</text>
-  <text class="ink" x="82" y="203" font-size="18" font-weight="700">Quiesce</text>
-  <text class="muted" x="82" y="228" font-size="16">Confirm no writer holds pg-data.</text>
+  <rect class="paper" x="1" y="1" width="838" height="418" rx="14"/>
+  <text class="ink" x="28" y="44" font-size="23" font-weight="700">Moving agent memory between nodes</text>
+  <rect class="sand" x="26" y="66" width="788" height="45" rx="8"/>
+  <path class="s-warn" transform="translate(40 78) scale(0.8333)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="warn" x="72" y="94" font-size="16" font-weight="700">Design only. Today, a workload stays on the node that holds its volume.</text>
+  <rect class="mist" x="27" y="133" width="340" height="50" rx="8"/>
+  <path class="s-blue" transform="translate(46 147) scale(0.9167)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="82" y="165" font-size="18" font-weight="700">Node A</text>
+  <text class="muted" x="346" y="164" font-size="15" text-anchor="end">Owner</text>
+  <rect class="mist" x="473" y="133" width="340" height="50" rx="8"/>
+  <path class="s-blue" transform="translate(492 147) scale(0.9167)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="528" y="165" font-size="18" font-weight="700">Node B</text>
+  <text class="muted" x="792" y="164" font-size="15" text-anchor="end">Target</text>
+  <path class="s-line" d="M52 218V286 M498 218V286" fill="none" stroke-width="2"/>
+  <circle class="blue" cx="52" cy="214" r="15"/>
+  <text class="rvs" x="52" y="219" font-size="15" font-weight="700" text-anchor="middle">1</text>
+  <text class="ink" x="82" y="217" font-size="18" font-weight="700">Quiesce</text>
+  <text class="muted" x="82" y="241" font-size="15">Wait for the writer to detach.</text>
   <circle class="blue" cx="52" cy="282" r="15"/>
-  <text class="reverse" x="52" y="287" font-size="15" font-weight="700" text-anchor="middle">2</text>
+  <text class="rvs" x="52" y="287" font-size="15" font-weight="700" text-anchor="middle">2</text>
   <text class="ink" x="82" y="285" font-size="18" font-weight="700">Snapshot</text>
-  <text class="muted" x="82" y="310" font-size="16">Verify the saved snapshot.</text>
-  <circle class="blue" cx="498" cy="200" r="15"/>
-  <text class="reverse" x="498" y="205" font-size="15" font-weight="700" text-anchor="middle">3</text>
-  <text class="ink" x="528" y="203" font-size="18" font-weight="700">Transfer</text>
-  <text class="muted" x="528" y="228" font-size="16">Match the source checksum.</text>
+  <text class="muted" x="82" y="309" font-size="15">Verify the snapshot.</text>
+  <circle class="blue" cx="498" cy="214" r="15"/>
+  <text class="rvs" x="498" y="219" font-size="15" font-weight="700" text-anchor="middle">3</text>
+  <text class="ink" x="528" y="217" font-size="18" font-weight="700">Transfer</text>
+  <text class="muted" x="528" y="241" font-size="15">Match the source checksum.</text>
   <circle class="teal" cx="498" cy="282" r="15"/>
-  <text class="reverse" x="498" y="287" font-size="15" font-weight="700" text-anchor="middle">4</text>
+  <text class="rvs" x="498" y="287" font-size="15" font-weight="700" text-anchor="middle">4</text>
   <text class="ink" x="528" y="285" font-size="18" font-weight="700">Adopt</text>
-  <text class="muted" x="528" y="310" font-size="16">Advance the owner generation.</text>
-  <path class="s-flow" d="M367 282H400Q420 282 420 262V220Q420 200 440 200" fill="none" stroke-width="2"/>
-  <path class="s-flow" d="M440 200L472 200" fill="none" stroke-width="2"/>
-  <path class="flow" d="M478 200l-8 -5l0 10Z"/>
-  <path class="s-coast" d="M26 343h788" fill="none" stroke-width="1"/>
-  <path class="s-teal" transform="translate(30.5 370.5) scale(1.0417)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="70" y="379" font-size="17" font-weight="700">Node A owns the data until node B adopts it in a separate proposal.</text>
-  <text class="muted" x="70" y="403" font-size="15">Quiesce, transfer and adoption each require a live move-volume approval.</text>
+  <text class="muted" x="528" y="309" font-size="15">Advance the volume generation.</text>
+  <path class="s-flow" d="M336 282H400Q420 282 420 262V234Q420 214 440 214" fill="none" stroke-width="2"/>
+  <path class="s-flow" d="M440 214L472 214" fill="none" stroke-width="2"/>
+  <path class="flow" d="M478 214l-9 -5l0 10Z"/>
+  <path class="s-line" d="M26 341h788" fill="none" stroke-width="1"/>
+  <path class="s-teal" transform="translate(31 369) scale(1)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="70" y="376" font-size="17" font-weight="700">Node A retains ownership until node B adopts the verified snapshot.</text>
+  <text class="muted" x="70" y="400" font-size="15">Quiesce, transfer and adoption each require a live move-volume approval.</text>
 </svg>
