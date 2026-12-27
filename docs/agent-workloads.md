@@ -1,8 +1,15 @@
-# Agent workloads
+# Agent workloads: budgets, tools and queues
 
-This document defines the second meaning of "agent" in a4s and the rules that
-bound it. Read [the architecture](architecture.md) first: it describes control
-agents, which are a different thing entirely.
+> **Not switched on yet.** The kernel, the node library and their tests have everything on this
+> page. The programs `a4s server` and `a4s node` do not use it, so a goal with a `runtime` can be simulated and
+> not run. [Running agents](agents.md) is about what works today, and the
+> [roadmap](roadmap.md#1-agents-that-cannot-overspend) about the way from here to there.
+
+This is the design for workloads whose cost is tokens: who counts them, what happens
+at the ceiling, which tools an agent may use, and how it gets its tasks. It
+defines the second meaning of "agent" in a4s and the rules that bound it. Read
+[the architecture](architecture.md) first: it describes control agents, which are a
+different thing entirely.
 
 ## Two kinds of agent, one word
 
@@ -447,11 +454,13 @@ budget reserved, `grant_tools`, `start_allocation`, then independent
 
 ## What is not built yet
 
-- An agent image. The node serves `a4s.agent/v1` and enforces every rule behind
-  it, but no published image implements the loop yet. Writing one needs no new
-  a4s work.
-- Model-provider calls from inside the runtime. a4s bounds and meters them; it
-  does not proxy them, so the image talks to its provider directly.
+- The wiring. `a4s node` serves no `a4s.agent/v1` socket, measures no providers and
+  keeps no queue, although the code for each is there.
+- **Spend that is measured.** Consumption is what the runtime reports about itself.
+  It can stay silent, and then a ceiling holds only for tool calls that ask first and
+  for wall time. Calls to a model have to go through the node for the count to be worth
+  something, and then the agent needs no key either.
+- An agent image that implements the loop.
 - A cluster-wide queue. Delivery is node-local, so two nodes running the same
   agent workload each serve their own tasks. Sharing one backlog needs a broker
   the node can reach, and nothing requires it yet.
