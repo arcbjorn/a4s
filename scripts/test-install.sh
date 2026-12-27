@@ -97,9 +97,11 @@ recover)
 	systemctl stop a4s-node a4s-server a4s-caddy a4s-containerd
 	check "it is put back" a4s recovery restore "${opened[@]}" --replace --reason "the machine was lost"
 	systemctl daemon-reload && systemctl start a4s-containerd a4s-caddy a4s-server a4s-node
-	for _ in $(seq 90); do case "$(a4s status hello 2>/dev/null)" in *"1 of 1 copies serve"*) break ;; esac; sleep 1; done
-	check "the app runs again, and nobody submitted it" has "met: " a4s submit "$work/hello.json" --wait
-	check "it answers" has podinfo curl -sk https://hello.localhost:8443
+	# Nobody submits anything. The image is not on this machine, and history says that the app runs.
+	begin=$SECONDS
+	for _ in $(seq 100); do case "$(curl -sk -m 5 https://hello.localhost:8443)" in *podinfo*) break ;; esac; sleep 2; done
+	check "the app is back by itself after $((SECONDS - begin)) s" has podinfo curl -sk https://hello.localhost:8443
+	check "and a4s says so" has "met: " a4s submit "$work/hello.json" --wait
 	check "history goes on where it was" test "$(a4s events --limit 1 | awk '{print $1}')" -gt "$events"
 	check "the approval is still there" has approval a4s events --goal hello --kind approval.granted
 	bash scripts/uninstall.sh --yes
