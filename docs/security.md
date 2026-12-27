@@ -650,9 +650,13 @@ Still to add before production:
   the server. The kernel places no copy of a filtered workload on a node that has
   not reported the current policy.
 - The node's name server passes names on for its containers and the host only, takes only an
-  answer to the question it asked, and never sends out a name in the a4s zone. Every
-  workload may look names up, one without any `egress` too. Whoever controls it can send
-  small amounts of data out inside such names.
+  answer to the question it asked, and never sends out a name in the a4s zone.
+- **A name is a way out as well.** A question for one travels to the server of whoever owns it, and
+  what is asked can carry data. So a workload whose policy opens no address, but only other
+  workloads or nothing, hears that there are no names beyond the a4s zone. That needs the name
+  server of the node, which is there after an ordinary installation. A workload with any
+  address in its `egress` can look up every name, and whoever controls it can send small
+  amounts of data out inside of them, even if it may connect to that one address only.
 - `--open-host-firewall` adds accept rules to the host's own firewall, for the addresses of
   the containers on their bridge only: to each other, to their name servers, to the services
   the node stands in for, and to public addresses. It is off by default, takes nothing from
