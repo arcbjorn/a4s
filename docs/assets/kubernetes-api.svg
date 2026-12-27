@@ -1,81 +1,83 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="444" viewBox="0 0 820 444"
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="550" viewBox="0 0 840 550"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">The optional Kubernetes API</title>
-  <desc id="description">Clients talk to an unmodified kube-apiserver backed by SQLite through kine. The a4s-kube adapter submits goals and returns status, pods, events and logs. The a4s server checks plans and the node runs them.</desc>
+  <title id="title">Why a Kubernetes Deployment can be accepted but stay at zero ready replicas</title>
+  <desc id="description">Kubernetes stores the web Deployment in namespace shop. The a4s server refuses the shop-web goal because it lacks a root grant. The adapter reports NotAccepted and kubectl shows 0/1 ready.</desc>
   <style>
-    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
-    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
-    .s-blue { stroke: #1554ac; }
-    .ink { fill: #102747; }
+    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #ffffff; stroke: #ccd7e4; }
+    .ink { fill: #12283f; }
+    .blue { fill: #124fb5; }
+    .s-coast { stroke: #acbfd6; }
+    .reverse { fill: #ffffff; }
     .muted { fill: #405875; }
-    .card { fill: #ffffff; stroke: #b9cbdf; }
-    .night { fill: #142e52; stroke: #142e52; }
+    .sand { fill: #fff1e0; }
+    .s-warn { stroke: #9d400e; }
+    .warn { fill: #9d400e; }
+    .s-stop { stroke: #b8541b; }
+    .stop { fill: #b8541b; }
+    .night { fill: #102b48; stroke: #102b48; }
     .s-glow { stroke: #6aefd4; }
     .white { fill: #ffffff; }
+    .glow { fill: #6aefd4; }
     .light { fill: #deebff; }
-    .s-flow { stroke: #1b62c7; }
-    .flow { fill: #1b62c7; }
-    .s-back { stroke: #087f71; }
-    .back { fill: #087f71; }
-    .blue { fill: #1554ac; }
-    .teal { fill: #006c62; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #0e1828; stroke: #33475e; }
-      .blueBox { fill: #152c4d; stroke: #38649b; }
-      .s-blue { stroke: #8dbfff; }
+      .paper { fill: #101925; stroke: #384856; }
       .ink { fill: #f2f6ff; }
-      .muted { fill: #c2d0e3; }
-      .card { fill: #18263a; stroke: #445971; }
-      .night { fill: #213f68; stroke: #577cab; }
-      .s-flow { stroke: #78adff; }
-      .flow { fill: #78adff; }
-      .s-back { stroke: #4ed4bc; }
-      .back { fill: #4ed4bc; }
       .blue { fill: #8dbfff; }
-      .teal { fill: #5ce0c7; }
+      .s-coast { stroke: #46617f; }
+      .reverse { fill: #101925; }
+      .muted { fill: #c7d7e9; }
+      .sand { fill: #39291c; }
+      .s-warn { stroke: #ffb47c; }
+      .warn { fill: #ffb47c; }
+      .s-stop { stroke: #ffad7d; }
+      .stop { fill: #ffad7d; }
+      .night { fill: #142f4d; stroke: #456788; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="818" height="442" rx="13"/>
-  <rect class="blueBox" x="24" y="20" width="772" height="61" rx="8"/>
-  <path class="s-blue" transform="translate(46.5 37.5) scale(1.0417)" d="M2 4h20v16H2z M6 9l3 3-3 3 M12 15h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="88" y="57" font-size="18" font-weight="700">Kubernetes clients</text>
-  <text class="muted" x="310" y="56" font-size="16">kubectl, Helm, Argo CD and agents</text>
-  <rect class="card" x="24" y="105" width="772" height="61" rx="8"/>
-  <path class="s-blue" transform="translate(46.5 122.5) scale(1.0417)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="88" y="142" font-size="18" font-weight="700">kube-apiserver</text>
-  <text class="muted" x="310" y="141" font-size="16">Unmodified API with objects in SQLite through kine</text>
-  <rect class="blueBox" x="24" y="190" width="772" height="61" rx="8"/>
-  <path class="s-blue" transform="translate(46.5 207.5) scale(1.0417)" d="M3 10a9 9 0 0 1 16-4l2 3 M21 3v6h-6 M21 14a9 9 0 0 1-16 4l-2-3 M3 21v-6h6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="88" y="227" font-size="18" font-weight="700">a4s-kube</text>
-  <text class="muted" x="310" y="226" font-size="16">Converts workload objects into goals</text>
-  <rect class="night" x="24" y="275" width="772" height="61" rx="8"/>
-  <path class="s-glow" transform="translate(46.5 292.5) scale(1.0417)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="white" x="88" y="312" font-size="18" font-weight="700">a4s server</text>
-  <text class="light" x="310" y="311" font-size="16">Policy, grants, approvals and plans</text>
-  <rect class="card" x="24" y="360" width="772" height="61" rx="8"/>
-  <path class="s-blue" transform="translate(46.5 377.5) scale(1.0417)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="88" y="397" font-size="18" font-weight="700">a4s node</text>
-  <text class="muted" x="310" y="396" font-size="16">containerd, nftables, volumes and Caddy</text>
-  <path class="s-flow" d="M60 82L60 96" fill="none" stroke-width="2"/>
-  <path class="flow" d="M60 102l5 -8l-10 0Z"/>
-  <path class="s-back" d="M755 104L755 90" fill="none" stroke-width="2"/>
-  <path class="back" d="M755 84l-5 8l10 0Z"/>
-  <path class="s-flow" d="M60 167L60 181" fill="none" stroke-width="2"/>
-  <path class="flow" d="M60 187l5 -8l-10 0Z"/>
-  <path class="s-back" d="M755 189L755 175" fill="none" stroke-width="2"/>
-  <path class="back" d="M755 169l-5 8l10 0Z"/>
-  <path class="s-flow" d="M60 252L60 266" fill="none" stroke-width="2"/>
-  <path class="flow" d="M60 272l5 -8l-10 0Z"/>
-  <path class="s-back" d="M755 274L755 260" fill="none" stroke-width="2"/>
-  <path class="back" d="M755 254l-5 8l10 0Z"/>
-  <path class="s-flow" d="M60 337L60 351" fill="none" stroke-width="2"/>
-  <path class="flow" d="M60 357l5 -8l-10 0Z"/>
-  <path class="s-back" d="M755 359L755 345" fill="none" stroke-width="2"/>
-  <path class="back" d="M755 339l-5 8l10 0Z"/>
-  <text class="blue" x="88" y="183" font-size="14" font-weight="700">Objects</text>
-  <text class="teal" x="732" y="183" font-size="14" font-weight="700" text-anchor="end">Status, pods, events and logs</text>
-  <text class="blue" x="88" y="268" font-size="14" font-weight="700">Goals</text>
-  <text class="teal" x="732" y="268" font-size="14" font-weight="700" text-anchor="end">Observed state</text>
-  <text class="blue" x="88" y="353" font-size="14" font-weight="700">Signed actions</text>
-  <text class="teal" x="732" y="353" font-size="14" font-weight="700" text-anchor="end">Evidence</text>
+  <rect class="paper" x="1" y="1" width="838" height="548" rx="13"/>
+  <text class="ink" x="28" y="44" font-size="23" font-weight="700">Why a Deployment stays at 0/1</text>
+  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">shop / web</text>
+  <path class="s-coast" d="M26 65h788" fill="none" stroke-width="1"/>
+  <g aria-label="Object to goal">
+    <path class="s-coast" d="M53 109V335" fill="none" stroke-width="2"/>
+    <circle class="blue" cx="53" cy="110" r="15"/>
+    <text class="reverse" x="53" y="115" font-size="15" font-weight="700" text-anchor="middle">1</text>
+    <text class="ink" x="86" y="110" font-size="18" font-weight="700">kubectl</text>
+    <text class="muted" x="86" y="134" font-size="15">Submit Deployment web in namespace shop.</text>
+    <circle class="blue" cx="53" cy="184" r="15"/>
+    <text class="reverse" x="53" y="189" font-size="15" font-weight="700" text-anchor="middle">2</text>
+    <text class="ink" x="86" y="184" font-size="18" font-weight="700">kube-apiserver</text>
+    <text class="muted" x="86" y="208" font-size="15">Store the object in SQLite through kine.</text>
+    <circle class="blue" cx="53" cy="258" r="15"/>
+    <text class="reverse" x="53" y="263" font-size="15" font-weight="700" text-anchor="middle">3</text>
+    <text class="ink" x="86" y="258" font-size="18" font-weight="700">a4s-kube</text>
+    <text class="muted" x="86" y="282" font-size="15">Translate the object into the goal shop-web.</text>
+    <circle class="ink" cx="53" cy="332" r="15"/>
+    <text class="reverse" x="53" y="337" font-size="15" font-weight="700" text-anchor="middle">4</text>
+    <text class="ink" x="86" y="332" font-size="18" font-weight="700">a4s server</text>
+    <text class="muted" x="86" y="356" font-size="15">The policy check finds a request to run as root.</text>
+  </g>
+  <g aria-label="Status back to the API">
+    <rect class="sand" x="519" y="163" width="294" height="194" rx="11"/>
+    <path class="s-warn" transform="translate(535 183)" d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M9 9l6 6 M9 15l6-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="warn" x="569" y="201" font-size="18" font-weight="700">No root grant</text>
+    <text class="ink" x="540" y="235" font-size="16">The server rejects the goal.</text>
+    <text class="ink" x="540" y="257" font-size="16">The adapter reports the</text>
+    <text class="ink" x="540" y="279" font-size="16">reason as an event.</text>
+    <text class="warn code" x="540" y="326" font-size="17" font-weight="700">NotAccepted</text>
+    <path class="s-stop" d="M461 332L509 332" fill="none" stroke-width="2"/>
+    <path class="stop" d="M515 332l-8 -5l0 10Z"/>
+    <path class="s-stop" d="M518 185L468 185" fill="none" stroke-width="2" stroke-dasharray="5 4"/>
+    <path class="stop" d="M462 185l8 5l0 -10Z"/>
+  </g>
+  <rect class="night" x="26" y="391" width="788" height="62" rx="10"/>
+  <path class="s-glow" transform="translate(42 410)" d="M2 4h20v16H2z M6 9l3 3-3 3 M12 15h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="white code" x="84" y="428" font-size="16" font-weight="700">kubectl -n shop get deploy web</text>
+  <text class="glow code" x="474" y="428" font-size="16" font-weight="700">READY  0/1</text>
+  <text class="light" x="791" y="428" font-size="16" font-weight="700" text-anchor="end">No replica starts.</text>
+  <g aria-label="When the workload is authorized">
+    <text class="ink" x="30" y="490" font-size="17" font-weight="700">With an approved workload</text>
+    <text class="muted" x="30" y="518" font-size="16">The node starts the app. The adapter returns status, pods, events and logs to the API.</text>
+  </g>
 </svg>
