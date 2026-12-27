@@ -14,6 +14,11 @@ import (
 	"github.com/arcbjorn/a4s/internal/fsutil"
 )
 
+const keysUsage = `a4s keys init --keyset FILE --key-id control-1 --out PATH
+  a4s keys rotate --keyset FILE --key-id control-2 --out PATH
+  a4s keys retire --keyset FILE --key-id control-1
+  a4s keys list --keyset FILE [--json]`
+
 // keys manages controller signing key custody.
 //
 // Rotation is deliberately three steps rather than one. A key that stops
@@ -21,9 +26,6 @@ import (
 // every node has seen the new keyset; only then is retiring it safe. Collapsing
 // that into a single command would make the unsafe path the easy one.
 func (c *cli) keys(args []string) error {
-	if len(args) == 0 {
-		return fmt.Errorf("keys requires a subcommand: init, rotate, retire, or list")
-	}
 	switch args[0] {
 	case "init":
 		return c.keysInit(args[1:])
