@@ -30,6 +30,7 @@ jobs:
       matrix:
         test:
           - apps
+          - sets
           - charts podinfo kuma vault
           - charts grafana gitea
           - charts nextcloud blackbox
