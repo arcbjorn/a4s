@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,7 +65,7 @@ func TestValidateRejectsInvalidScenario(t *testing.T) {
 
 func TestValidateReportsMissingFile(t *testing.T) {
 	_, _, err := runCLI(t, "validate", "--file", filepath.Join(t.TempDir(), "absent.json"))
-	if err == nil || !strings.Contains(err.Error(), "read scenario") {
+	if err == nil || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("want a read error, got %v", err)
 	}
 }
@@ -229,8 +230,8 @@ func TestDiagnoseDeterministic(t *testing.T) {
 }
 
 func TestDiagnoseRequiresFlags(t *testing.T) {
-	_, _, err := runCLI(t, "diagnose", "--goal", "g")
-	if err == nil || !strings.Contains(err.Error(), "event-log and goal are required") {
+	_, _, err := runCLI(t, "diagnose")
+	if err == nil || !strings.Contains(err.Error(), "goal is required") {
 		t.Fatalf("want a missing-flag error, got %v", err)
 	}
 }
