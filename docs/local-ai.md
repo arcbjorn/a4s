@@ -1,8 +1,8 @@
 # Run a local model and an agent
 
-Run a language model on your own server, remove its internet access, and run an agent that can call the model and
-nothing else. This takes about 10 minutes, mostly for downloads. You need no GPU and no account. To use a model over an
-API instead, see [Run an agent on a cloud model](cloud-ai.md).
+Run a language model on your own server, take it offline after the download, and run an agent that can call the model
+and nothing else. This takes about 10 minutes, mostly for downloads. You need no GPU and no account. To use a model over
+an API instead, see [Run an agent on a cloud model](cloud-ai.md).
 
 CI runs these steps on a new machine, with a build of this source.
 
@@ -24,7 +24,7 @@ to the container:
 
 ```bash
 a4s new model --image ghcr.io/ggml-org/llama.cpp:server-v1.1.0 --port 8080 --ready /health \
-  --from agent --internet \
+  --from agent \
   --cpu 1000 --memory 1500 --user 10001:10001 --volume models:/models --env LLAMA_CACHE=/models \
   -- -hf ggml-org/Qwen3-0.6B-GGUF:Q4_0 --ctx-size 4096 --parallel 1 --reasoning off > model.json
 sudo a4s submit model.json --wait --timeout 10m
@@ -39,16 +39,17 @@ model is met: model.a4s.internal:8080
 | --- | --- |
 | `--ready /health` | The goal is met when this path returns a success status. llama.cpp returns an error while it loads the model |
 | `--from agent` | Only the workload `agent` can connect to the model |
-| `--internet` | The model can connect to ports 80 and 443, to download 409 MB from Hugging Face |
 | `--volume models:/models` | The download is kept across restarts |
 
-## 2. Remove internet access
+By default a workload can connect to the internet, which the model needs to download 409 MB from Hugging Face.
 
-Create the goal again without `--internet` and submit it:
+## 2. Take the model offline
+
+Create the goal again with `--offline` and submit it:
 
 ```bash
 a4s new model --image ghcr.io/ggml-org/llama.cpp:server-v1.1.0 --port 8080 --ready /health \
-  --from agent \
+  --from agent --offline \
   --cpu 1000 --memory 1500 --user 10001:10001 --volume models:/models --env LLAMA_CACHE=/models \
   -- -hf ggml-org/Qwen3-0.6B-GGUF:Q4_0 --ctx-size 4096 --parallel 1 --reasoning off > model.json
 sudo a4s submit model.json --wait
@@ -56,14 +57,15 @@ sudo a4s submit model.json --wait
 
 Only the network policy changed, so the model keeps running. After a restart it loads the file from its volume.
 
-![At first, llama.cpp downloads the model from Hugging Face into the models volume. Resubmitting the model goal without --internet removes outbound access. The model stays up and reloads the file from /models after a restart.](assets/model-download.svg)
+![At first, llama.cpp downloads the model from Hugging Face into the models volume. Resubmitting the model goal with --offline removes outbound access. The model stays up and reloads the file from /models after a restart.](assets/model-download.svg)
 
 ## 3. Run an agent
 
 This agent is a single `curl` request that runs once. A real agent uses the same goal with its own image.
 
 ```bash
-a4s new agent --once --image docker.io/curlimages/curl:8.24.0 --model model/qwen3 --tokens-per-day 100000 \
+a4s new agent --once --image docker.io/curlimages/curl:8.24.0 --model model/qwen3 --offline \
+  --tokens-per-day 100000 \
   -- --silent http://models.node.a4s.internal:7470/model/v1/chat/completions \
   --data '{"model": "qwen3", "messages": [{"role": "user", "content": "In one sentence: why should an agent not have the keys to a server?"}]}' > agent.json
 sudo a4s submit agent.json --wait
@@ -81,7 +83,8 @@ YYYY-MM-DD   agent      model/qwen3   1          28      0        19       -
 
 The request goes to the **model gateway** of the server, which checks the model and the budget, forwards the request and
 counts the tokens. `--model model/qwen3` names the workload that serves the model, then the model. The connection
-requires permission on both sides: `--model` in the agent's goal and `--from agent` in the model's goal.
+requires permission on both sides: `--model` in the agent's goal and `--from agent` in the model's goal. With
+`--offline` the agent can reach nothing else.
 
 The same goal works with a cloud model: replace `model/qwen3` with a provider and add a key, as in [Run an agent on a
 cloud model](cloud-ai.md).
@@ -91,7 +94,8 @@ cloud model](cloud-ai.md).
 Run the agent again with a limit that it has already exceeded today:
 
 ```bash
-a4s new agent --once --image docker.io/curlimages/curl:8.24.0 --model model/qwen3 --tokens-per-day 10 \
+a4s new agent --once --image docker.io/curlimages/curl:8.24.0 --model model/qwen3 --offline \
+  --tokens-per-day 10 \
   -- --silent http://models.node.a4s.internal:7470/model/v1/chat/completions \
   --data '{"model": "qwen3", "messages": [{"role": "user", "content": "One more question."}]}' > agent.json
 sudo a4s submit agent.json --wait
@@ -109,7 +113,7 @@ The log also contains the answer of the first run.
 Let the agent connect to the internet, by name and by address:
 
 ```bash
-a4s new agent --once --image docker.io/curlimages/curl:8.24.0 --model model/qwen3 \
+a4s new agent --once --image docker.io/curlimages/curl:8.24.0 --model model/qwen3 --offline \
   -- --silent --show-error --max-time 5 https://example.com https://1.1.1.1 > agent.json
 sudo a4s submit agent.json --wait || sudo a4s logs agent --lines 2
 ```
