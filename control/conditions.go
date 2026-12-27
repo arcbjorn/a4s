@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -125,6 +126,21 @@ func goalStatus(goal Goal, world World, outcome error) GoalStatus {
 	}
 	status.Conditions[ConditionBlocked] = blocked
 	return status
+}
+
+// Copies counts the copies of a goal that serve and those it wants, and says on which nodes
+// it has any. A job wants none: it has runs.
+func Copies(goal Goal, world World) (serving, wanted int, nodes []string) {
+	for _, allocation := range world.Allocations {
+		if allocation.Workload == goal.Workload.Name && !slices.Contains(nodes, allocation.Node) {
+			nodes = append(nodes, allocation.Node)
+		}
+	}
+	slices.Sort(nodes)
+	if goal.Workload.Schedule != nil {
+		return 0, 0, nodes
+	}
+	return servingAllocations(goal, world), desiredReplicas(goal, world), nodes
 }
 
 func runningCopies(goal Goal, world World) int {
