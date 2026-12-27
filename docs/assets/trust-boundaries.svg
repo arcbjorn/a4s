@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="808" height="556" viewBox="0 0 808 556"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">Trust boundaries from input to evidence</title>
+  <desc id="description">The coordinator proposes a plan. The kernel applies trusted policy and signs typed actions. The dispatcher checks the enrolled node identity, keys and ledger. Independent probes supply evidence.</desc>
+  <style>
+    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
+    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
+    .s-blue { stroke: #1554ac; }
+    .ink { fill: #102747; }
+    .card { fill: #ffffff; stroke: #b9cbdf; }
+    .night { fill: #142e52; stroke: #142e52; }
+    .s-glow { stroke: #6aefd4; }
+    .white { fill: #ffffff; }
+    .mintBox { fill: #e5f7f2; stroke: #80cbbd; }
+    .s-teal { stroke: #006c62; }
+    .s-flow { stroke: #1b62c7; }
+    .flow { fill: #1b62c7; }
+    .blue { fill: #1554ac; }
+    .s-stop { stroke: #b8541b; }
+    .stop { fill: #b8541b; }
+    .warn { fill: #9d400e; }
+    .s-back { stroke: #087f71; }
+    .back { fill: #087f71; }
+    .teal { fill: #006c62; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #0e1828; stroke: #33475e; }
+      .blueBox { fill: #152c4d; stroke: #38649b; }
+      .s-blue { stroke: #8dbfff; }
+      .ink { fill: #f2f6ff; }
+      .card { fill: #18263a; stroke: #445971; }
+      .night { fill: #213f68; stroke: #577cab; }
+      .mintBox { fill: #0e3234; stroke: #24766d; }
+      .s-teal { stroke: #5ce0c7; }
+      .s-flow { stroke: #78adff; }
+      .flow { fill: #78adff; }
+      .blue { fill: #8dbfff; }
+      .s-stop { stroke: #ffad7d; }
+      .stop { fill: #ffad7d; }
+      .warn { fill: #ffb47c; }
+      .s-back { stroke: #4ed4bc; }
+      .back { fill: #4ed4bc; }
+      .teal { fill: #5ce0c7; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="806" height="554" rx="13"/>
+  <rect class="blueBox" x="26" y="20" width="416" height="50" rx="8"/>
+  <path class="s-blue" transform="translate(45 33)" d="M2 4h20v16H2z M6 9l3 3-3 3 M12 15h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="85" y="51" font-size="17" font-weight="700">Operator, Git or external API</text>
+  <rect class="card" x="26" y="98" width="416" height="50" rx="8"/>
+  <path class="s-blue" transform="translate(45 111)" d="M12 2l10 5-10 5L2 7z M2 12l10 5 10-5 M2 17l10 5 10-5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="85" y="129" font-size="17" font-weight="700">Goals, approvals and observations</text>
+  <rect class="card" x="26" y="176" width="416" height="50" rx="8"/>
+  <path class="s-blue" transform="translate(45 189)" d="M10 3h4v4h-4z M12 7v5 M4 16v-4h16v4 M12 12v4 M2 16h4v5H2z M10 16h4v5h-4z M18 16h4v5h-4z" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="85" y="207" font-size="17" font-weight="700">Agent coordinator</text>
+  <rect class="night" x="26" y="254" width="416" height="50" rx="8"/>
+  <path class="s-glow" transform="translate(45 267)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="white" x="85" y="285" font-size="17" font-weight="700">Deterministic policy kernel</text>
+  <rect class="card" x="26" y="332" width="416" height="50" rx="8"/>
+  <path class="s-blue" transform="translate(45 345)" d="M3 9V3h6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="85" y="363" font-size="17" font-weight="700">Node dispatcher</text>
+  <rect class="card" x="26" y="410" width="416" height="50" rx="8"/>
+  <path class="s-blue" transform="translate(45 423)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="85" y="441" font-size="17" font-weight="700">containerd, CNI, volumes, gateway</text>
+  <rect class="mintBox" x="26" y="488" width="416" height="50" rx="8"/>
+  <path class="s-teal" transform="translate(45 501)" d="M2 12h5l3-9 4 18 3-9h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="85" y="519" font-size="17" font-weight="700">Signed evidence</text>
+  <path class="s-flow" d="M57 71L57 89" fill="none" stroke-width="2"/>
+  <path class="flow" d="M57 95l5 -8l-10 0Z"/>
+  <text class="blue" x="85" y="89" font-size="15" font-weight="700">Authentication</text>
+  <path class="s-flow" d="M57 149L57 167" fill="none" stroke-width="2"/>
+  <path class="flow" d="M57 173l5 -8l-10 0Z"/>
+  <path class="s-stop" d="M57 227L57 245" fill="none" stroke-width="2"/>
+  <path class="stop" d="M57 251l5 -8l-10 0Z"/>
+  <text class="warn" x="85" y="245" font-size="15" font-weight="700">Untrusted proposal</text>
+  <path class="s-flow" d="M57 305L57 323" fill="none" stroke-width="2"/>
+  <path class="flow" d="M57 329l5 -8l-10 0Z"/>
+  <text class="blue" x="85" y="323" font-size="15" font-weight="700">Signed, typed envelope</text>
+  <path class="s-flow" d="M57 383L57 401" fill="none" stroke-width="2"/>
+  <path class="flow" d="M57 407l5 -8l-10 0Z"/>
+  <text class="blue" x="85" y="401" font-size="15" font-weight="700">Narrow runtime capability</text>
+  <path class="s-back" d="M57 461L57 479" fill="none" stroke-width="2"/>
+  <path class="back" d="M57 485l5 -8l-10 0Z"/>
+  <text class="teal" x="85" y="479" font-size="15" font-weight="700">Independent probes</text>
+  <g aria-label="Trusted inputs">
+    <text class="ink" x="502" y="233" font-size="18" font-weight="700">Trusted inputs</text>
+    <rect class="blueBox" x="500" y="248" width="284" height="62" rx="8"/>
+    <path class="s-blue" transform="translate(518 267)" d="M4 4h16v17H4z M4 9h16 M9 9v12 M12 13h5 M12 17h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="557" y="274" font-size="16">Policy and current</text>
+    <text class="ink" x="557" y="296" font-size="16">world projection</text>
+    <path class="s-flow" d="M499 279L452 279" fill="none" stroke-width="2"/>
+    <path class="flow" d="M446 279l8 5l0 -10Z"/>
+    <rect class="blueBox" x="500" y="326" width="284" height="62" rx="8"/>
+    <path class="s-blue" transform="translate(518 345)" d="M13 14a6 6 0 1 0-3-3l-8 8v3h4v-3h3v-2h1z M16 7h1" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="557" y="352" font-size="16">Enrolled node identity,</text>
+    <text class="ink" x="557" y="374" font-size="16">keys and ledger</text>
+    <path class="s-flow" d="M499 357L452 357" fill="none" stroke-width="2"/>
+    <path class="flow" d="M446 357l8 5l0 -10Z"/>
+  </g>
+</svg>
