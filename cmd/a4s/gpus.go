@@ -19,9 +19,9 @@ import (
 // same in the form that the inventory of a server has.
 func (c *cli) gpus(args []string) error {
 	flags := c.flagSet("gpus")
-	only := flags.String("only", "auto", "`names` with spaces between them, each with its megabytes after a comma where nothing knows them; auto for all, none for none")
-	jsonOutput := flags.Bool("json", false, "as the inventory of a server has them")
-	directories := flags.String("cdi", strings.Join(a4snode.GPUDirectories, ","), "`directories` with the files of the vendors")
+	only := flags.String("only", "auto", "GPU `names` separated by spaces, optionally with memory as NAME,MEGABYTES; auto for all, none for none")
+	jsonOutput := flags.Bool("json", false, "print JSON in the format of the inventory")
+	directories := flags.String("cdi", strings.Join(a4snode.GPUDirectories, ","), "CDI `directories`, separated by commas")
 	if err := parse(flags, args, "only"); err != nil {
 		return err
 	}
@@ -42,14 +42,14 @@ func (c *cli) gpus(args []string) error {
 		return json.NewEncoder(c.stdout).Encode(inventory)
 	}
 	if len(chosen) == 0 {
-		fmt.Fprintln(c.stdout, `No GPU is described on this host. The toolkit of its vendor writes a file about each into /etc/cdi or /var/run/cdi:
-  NVIDIA: nvidia-container-toolkit, and nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml if it is older than 1.18
-  AMD:    amd-container-toolkit, and amd-ctk cdi generate
-Then run the installer of a4s again.`)
+		fmt.Fprintln(c.stdout, `No GPUs found. Install the container toolkit of the GPU vendor, which creates CDI files in /etc/cdi or /var/run/cdi:
+  NVIDIA: NVIDIA Container Toolkit. Before version 1.18, also run: nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+  AMD:    AMD Container Toolkit, then run: amd-ctk cdi generate
+Then run the a4s installer again.`)
 		return nil
 	}
 	table := tabwriter.NewWriter(c.stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(table, "GPU\tMEMORY\tALSO\tDESCRIBED BY")
+	fmt.Fprintln(table, "GPU\tMEMORY\tALIASES\tCDI FILE")
 	for _, each := range chosen {
 		memory := "unknown"
 		if each.MemoryMB > 0 {
