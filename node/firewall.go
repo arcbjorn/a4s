@@ -95,6 +95,9 @@ type Firewall struct {
 	// admission is the same for Admits, which must not wait while rules are being
 	// installed.
 	admission atomic.Pointer[admission]
+	// outside are the addresses of the containers that may look up names of the world, see
+	// AsksOutside. It must not wait either.
+	outside atomic.Pointer[map[netip.Addr]bool]
 	// installed is the script each namespace was last given, by allocation.
 	installed map[string]string
 }
@@ -133,6 +136,10 @@ func (f *Firewall) Restore(nodeID string) error {
 		return f.damaged
 	}
 	f.hold(policy)
+	if f.config.Allocations != nil {
+		// What runs already asks for names at once, and not only after the first look at it.
+		f.learnOutside(f.config.Allocations())
+	}
 	return nil
 }
 
@@ -341,6 +348,36 @@ func (f *Firewall) Admits(caller, from, workload string, port int) error {
 	return fmt.Errorf("the network policy of %s does not let %s connect to port %d", workload, caller, port)
 }
 
+// AsksOutside reports whether a container may have a name of the world looked up.
+//
+// A question for a name travels as far as the name server of whoever owns it, and can carry
+// what the asker wants to get out. So one whose policy lets it reach no address outside of a4s
+// gets no answer about the world either: it could not go there, and has no other use for it. An
+// address that nobody knows gets none.
+func (f *Firewall) AsksOutside(client netip.Addr) bool {
+	held := f.admission.Load()
+	if held == nil || f.config.DryRun || f.config.Absent {
+		return true
+	}
+	outside := f.outside.Load()
+	return held.damaged == nil && outside != nil && (*outside)[client.Unmap()]
+}
+
+func (f *Firewall) learnOutside(allocations []FilteredAllocation) {
+	outside := make(map[netip.Addr]bool)
+	for _, allocation := range allocations {
+		address, err := netip.ParseAddr(allocation.Address)
+		if err != nil {
+			continue
+		}
+		rules, policed := f.policy.For(allocation.Workload)
+		if !policed || slices.ContainsFunc(rules.Egress, func(opening control.Opening) bool { return opening.CIDR != "" }) {
+			outside[address.Unmap()] = true
+		}
+	}
+	f.outside.Store(&outside)
+}
+
 // Policed reports how many workloads the policy names.
 func (f *Firewall) Policed() int {
 	f.mu.Lock()
@@ -353,6 +390,7 @@ func (f *Firewall) sync(ctx context.Context) error {
 		return nil
 	}
 	allocations := f.config.Allocations()
+	f.learnOutside(allocations)
 	addresses := map[string][]string{}
 	present := map[string]bool{}
 	for _, allocation := range allocations {
