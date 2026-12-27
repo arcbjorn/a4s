@@ -28,9 +28,10 @@ type group struct {
 func groups() []group {
 	return []group{
 		{"Apps", []command{
-			{"new", "write a goal for an image", "a4s new NAME --image IMAGE[:TAG] [--port N] [--host NAME] > NAME.json", (*cli).newGoal},
+			{"new", "write a goal for an image", "a4s new NAME --image IMAGE[:TAG] [--port N] [--to WORKLOAD:PORT] [--internet] [-- ARGUMENT...] > NAME.json", (*cli).newGoal},
 			{"submit", "hand a goal to the server", "a4s submit FILE [--wait]", (*cli).submit},
 			{"status", "what runs, and what does not", "a4s status [GOAL]", (*cli).status},
+			{"logs", "what an app on this host printed", "a4s logs GOAL [--lines N] [--follow]", (*cli).logs},
 			{"diagnose", "why a goal is not met", "a4s diagnose GOAL\n  a4s diagnose --event-log PATH --goal ID", (*cli).diagnose},
 			{"events", "what has happened", "a4s events [--goal ID] [--since 1h] [--limit N]", (*cli).remoteEvents},
 			{"approve", "allow a dangerous step of one goal", "a4s approve --goal ID --scope SCOPE [--reason TEXT]\n  a4s approve --scopes", (*cli).approve},
@@ -116,7 +117,7 @@ func (c *cli) run(args []string) error {
 }
 
 func overview(out io.Writer) {
-	fmt.Fprint(out, `a4s runs containers on your own servers. Agents propose, and a kernel decides.
+	fmt.Fprint(out, `a4s runs AI agents, models and other apps on your own servers. Whatever thinks may only propose, and a kernel decides.
 
 Usage: a4s COMMAND [flags]
 `)
@@ -210,7 +211,6 @@ var elsewhere = map[string]string{
 	"apply": "a4s submit", "deploy": "a4s submit", "run": "a4s submit", "create": "a4s new",
 	"get": "a4s status", "ps": "a4s status", "list": "a4s status", "ls": "a4s status", "describe": "a4s status GOAL",
 	"delete": "a4s remove", "rm": "a4s remove", "stop": "a4s remove", "drain": "a4s cordon", "upgrade": "a4s update",
-	"logs": "a file on the node, /var/log/a4s/allocations/GOAL-0.log",
 }
 
 // similar suggests a command for a word that is none.
