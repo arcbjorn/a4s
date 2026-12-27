@@ -18,13 +18,16 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
+	clienttest "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/arcbjorn/a4s/control"
@@ -499,5 +502,48 @@ func TestLab(t *testing.T) {
 	cancel()
 	if err := <-ended; err != nil {
 		t.Error(err)
+	}
+}
+
+// Deleted and made again at once, an object arrives as a change of the one before.
+func TestAnObjectThatWasMadeAgainIsNews(t *testing.T) {
+	before := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "demo", UID: "one", Generation: 1, ResourceVersion: "1"}}
+	after := before.DeepCopy()
+	after.ResourceVersion = "2"
+	if !sameWish(before, after) {
+		t.Error("a change of the status is taken for one of the object")
+	}
+	after.UID = "two"
+	if sameWish(before, after) {
+		t.Error("another object is taken for the same one")
+	}
+}
+
+// The API refuses a status when the object has changed since it was read. It is written the
+// next time.
+func TestAStatusThatWasRefusedIsWrittenAgain(t *testing.T) {
+	object := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "demo", Namespace: "shop", Generation: 1, ResourceVersion: "1"}}
+	client := fake.NewClientset(object.DeepCopy())
+	writes := 0
+	client.PrependReactor("update", "deployments", func(action clienttest.Action) (bool, runtime.Object, error) {
+		if action.GetSubresource() != "status" {
+			return false, nil, nil
+		}
+		if writes++; writes > 1 {
+			return false, nil, nil
+		}
+		return true, nil, apierrors.NewConflict(schema.GroupResource{Group: "apps", Resource: "deployments"}, "demo", errors.New("changed"))
+	})
+	c := newController(t, client, newControlPlane(t))
+	c.Now, c.told = time.Now, map[string]string{}
+	shown := &app{typed: object, problem: "not like this", AppGoal: kube.AppGoal{Object: &kube.Object{APIVersion: "apps/v1", Kind: "Deployment", Name: "demo", Namespace: "shop"}}}
+	for range 3 {
+		if err := c.report(t.Context(), shown, control.World{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored, err := client.AppsV1().Deployments("shop").Get(t.Context(), "demo", metav1.GetOptions{})
+	if err != nil || stored.Status.ObservedGeneration != 1 || writes != 2 {
+		t.Errorf("err %v, %d writes, status %+v", err, writes, stored.Status)
 	}
 }
