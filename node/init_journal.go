@@ -309,7 +309,7 @@ func stepSpec(step control.InitStep) (string, error) {
 }
 
 func (s *InitSteps) run(ctx context.Context, spec ContainerSpec) error {
-	if _, err := s.Runtime.backend.Create(ctx, spec); err != nil {
+	if _, err := s.Runtime.build(ctx, spec); err != nil {
 		return fmt.Errorf("build container: %w", err)
 	}
 	_, err := s.Runtime.startBound(ctx, spec)
