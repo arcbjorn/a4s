@@ -83,7 +83,8 @@ func (c *Controller) stands(a *app, world control.World) standing {
 	return now
 }
 
-// report writes to an object how its app is, if that is something new.
+// report writes to an object how its app is, if that is something new. It changes a copy: what
+// the API did not take must not look later as if it had.
 func (c *Controller) report(ctx context.Context, a *app, world control.World) error {
 	now := c.stands(a, world)
 	c.tell(ctx, a, now)
@@ -91,7 +92,8 @@ func (c *Controller) report(ctx context.Context, a *app, world control.World) er
 	options := metav1.UpdateOptions{FieldManager: "a4s"}
 	switch object := a.typed.(type) {
 	case *appsv1.Deployment:
-		before := object.DeepCopy()
+		before := object
+		object = object.DeepCopy()
 		c.deploymentStatus(object, now)
 		if !reflect.DeepEqual(before.Status, object.Status) {
 			var fresh *appsv1.Deployment
@@ -100,7 +102,8 @@ func (c *Controller) report(ctx context.Context, a *app, world control.World) er
 			}
 		}
 	case *appsv1.StatefulSet:
-		before := object.DeepCopy()
+		before := object
+		object = object.DeepCopy()
 		c.setStatus(object, now)
 		if !reflect.DeepEqual(before.Status, object.Status) {
 			var fresh *appsv1.StatefulSet
@@ -109,7 +112,8 @@ func (c *Controller) report(ctx context.Context, a *app, world control.World) er
 			}
 		}
 	case *batchv1.Job:
-		before := object.DeepCopy()
+		before := object
+		object = object.DeepCopy()
 		c.jobStatus(object, a, now, world)
 		if !reflect.DeepEqual(before.Status, object.Status) {
 			var fresh *batchv1.Job
@@ -118,7 +122,8 @@ func (c *Controller) report(ctx context.Context, a *app, world control.World) er
 			}
 		}
 	case *batchv1.CronJob:
-		before := object.DeepCopy()
+		before := object
+		object = object.DeepCopy()
 		if run := world.Jobs[a.Goal.Workload.Name]; run != nil {
 			object.Status.LastScheduleTime = moment(run.Slot)
 			object.Status.LastSuccessfulTime = moment(run.Completed)
