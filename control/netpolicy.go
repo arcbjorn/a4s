@@ -10,59 +10,51 @@ import (
 	"sort"
 )
 
-// NetworkPolicy is the typed network intent for one workload.
+// NetworkPolicy lists the connections of a workload. All others are denied, except
+// connections of the workload to itself, from its node, and to the name server of the node.
 //
-// It is deliberately not a rule list. An agent proposing raw nftables rules
-// would be proposing arbitrary kernel configuration, and no reviewer could tell
-// an intended rule from a mistake. Declaring intent in terms a4s understands
-// means the kernel can check it and the node can compile it, so the thing that
-// gets authorized is the thing a human can reason about.
+// It is deliberately not a list of nftables rules. A reviewer could not tell an intended rule
+// from a mistake, and the kernel could not check it. Declared intent can be checked by the
+// kernel and compiled by the node.
 //
-// What a4s itself requires is always open: the workload talking to itself, the
-// node it runs on connecting to it, for probes and for the gateway, and the
-// node's resolvers. Rules with a port are about TCP.
+// Rules with a port are about TCP.
 type NetworkPolicy struct {
-	// Workload names what this policy applies to.
+	// Name of the workload that the policy applies to. Default, and only accepted value: the
+	// workload of the goal.
 	Workload string `json:"workload"`
-	// Ingress lists who may connect to this workload. An empty list denies all
-	// inbound traffic, which is the correct default: a workload nobody declared
-	// a caller for should not be reachable.
+	// Sources that may connect to the workload. Default: none.
 	Ingress []IngressRule `json:"ingress,omitempty"`
-	// Egress lists where this workload may connect. An empty list denies all
-	// outbound traffic except what a4s itself requires.
+	// Destinations that the workload may connect to. Default: none.
 	Egress []EgressRule `json:"egress,omitempty"`
 }
 
-// IngressRule permits inbound traffic from one source.
+// IngressRule allows connections from one source. Exactly one of `from_workload` and
+// `from_cidr` is required.
 type IngressRule struct {
-	// FromWorkload permits the copies of a named a4s workload that run on the
-	// same node. This is the common case, and it is expressed by name rather
-	// than by address so the rule survives replacement and rescheduling. A copy
-	// on another node arrives through the gateway.
+	// Workload whose replicas may connect, on any node.
 	FromWorkload string `json:"from_workload,omitempty"`
-	// FromCIDR permits a literal network range, for traffic that does not
-	// originate from an a4s workload.
+	// IPv4 range that may connect, such as `192.0.2.0/24`. For a workload on another node,
+	// the address of that node counts.
 	FromCIDR string `json:"from_cidr,omitempty"`
-	// Port is the destination port being opened. Zero means every port the
-	// workload declares, which is narrower than it sounds: a workload declares
-	// exactly one.
+	// TCP port to open. Default: the port of the workload.
 	Port int `json:"port,omitempty"`
 }
 
-// EgressRule permits outbound traffic to one destination.
+// EgressRule allows connections to one destination. Exactly one of `to_workload` and
+// `to_cidr` is required.
 type EgressRule struct {
-	// ToWorkload permits connecting to the copies of a named a4s workload that
-	// run on the same node.
+	// Workload to connect to. If it has a network policy, its `ingress` must allow the
+	// connection too.
 	ToWorkload string `json:"to_workload,omitempty"`
-	// ToCIDR permits a literal destination range. A range wider than a private
-	// one does not include it: "anywhere" means the internet, and an address
-	// inside the machine room has to be named.
+	// IPv4 range to connect to. `0.0.0.0/0` is the internet: a wide range excludes the
+	// private, tailnet (`100.64.0.0/10`) and link-local addresses in it. Allow those with a
+	// range of their own.
 	ToCIDR string `json:"to_cidr,omitempty"`
-	// Port is the destination port. Zero means any port, which is why a rule
-	// naming a CIDR without a port is refused for anything but a private range.
+	// TCP port to connect to. Default: any port. A range outside `10.0.0.0/8`,
+	// `172.16.0.0/12` and `192.168.0.0/16` requires Port or AnyPort.
 	Port int `json:"port,omitempty"`
-	// AnyPort says that no port was left out by mistake, and opens every one of a range
-	// outside of private networks, for every protocol.
+	// Allows all ports and protocols of ToCIDR. Cannot be combined with Port. Default:
+	// `false`.
 	AnyPort bool `json:"any_port,omitempty"`
 }
 
