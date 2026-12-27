@@ -17,6 +17,7 @@ import (
 func (s *Services) Dial(ctx context.Context, caller, workload string) (net.Conn, error) {
 	s.mu.Lock()
 	records := s.zone.Records[control.ServiceName(workload)]
+	callee, _, _ := control.SplitReplicaName(workload)
 	_, port := s.remote(workload)
 	s.next++
 	turn := s.next
@@ -33,7 +34,7 @@ func (s *Services) Dial(ctx context.Context, caller, workload string) (net.Conn,
 		endpoint := local[(i+turn)%len(local)]
 		if s.config.Admits != nil {
 			// A copy here sees the node, which its own rules let through.
-			if err := s.config.Admits(caller, "", workload, endpoint.Port); err != nil {
+			if err := s.config.Admits(caller, "", callee, endpoint.Port); err != nil {
 				return nil, err
 			}
 		}
@@ -45,7 +46,7 @@ func (s *Services) Dial(ctx context.Context, caller, workload string) (net.Conn,
 		failures = append(failures, err)
 	}
 	if port > 0 {
-		call := serviceCall{workload: workload, port: port, caller: caller}
+		call := s.callFor(workload, caller)
 		for _, id := range s.candidates(workload) {
 			near, far := net.Pipe()
 			// The stream outlives this call, and ends when the connection is closed.
