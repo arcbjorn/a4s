@@ -19,7 +19,7 @@ has one maintainer and few users, so nobody can promise how it behaves on a host
 | Goals from git, images that update themselves | Works | a git repository and a registry in the test |
 | [Installing](install.md), [updating and going back](upgrading.md) | Works | new machines, and a simulated power cut at every step |
 | [Rebuilding a lost controller](recovery.md) | Works | a machine that is wiped and rebuilt |
-| [`kubectl` and Helm](kubernetes-api.md) | Works on one node | eight published charts |
+| [`kubectl` and Helm](kubernetes-api.md) | Works on one node | apps of its own and seven published charts, and an eighth by the week |
 | Several nodes | Works, with less practice | the real protocol in one process; by hand on hosts |
 | A [standby](operations.md#running-a-standby) of the server | Works by hand | the real protocol in one process |
 | [Agent workloads](agent-workloads.md), database workloads | Library only: the server and the node do not turn them on yet | unit tests |
