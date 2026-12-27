@@ -79,7 +79,8 @@ func sameWish(before, after metav1.Object) bool {
 	if version := before.GetResourceVersion(); version != "" && version == after.GetResourceVersion() {
 		return true // the same thing was only listed again
 	}
-	if after.GetGeneration() == 0 {
+	// Deleted and made again within a moment, it arrives as a change, and starts to count anew.
+	if before.GetUID() != after.GetUID() || after.GetGeneration() == 0 {
 		return false
 	}
 	return before.GetGeneration() == after.GetGeneration() && (before.GetDeletionTimestamp() == nil) == (after.GetDeletionTimestamp() == nil)
