@@ -18,6 +18,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -35,10 +37,39 @@ type Wanted struct {
 	Channel string `json:"channel,omitempty"`
 	// Window is when an update may begin. Without one, that is at once.
 	Window *Window `json:"window,omitempty"`
+	// After lets another host go first.
+	After *Promotion `json:"after,omitempty"`
 	// Attempt is raised to try a version once more that went back. Without that, one that
 	// did not come through is left alone.
 	Attempt int `json:"attempt,omitempty"`
 }
+
+// Promotion holds a version back until another host has shown that it works: that one runs
+// it, has not gone back, has every goal met, and has done so for a while. A version that is
+// good for one host can still be wrong for another, but most mistakes show on the first.
+type Promotion struct {
+	// Metrics is where the server of that host serves its metrics.
+	Metrics string `json:"metrics"`
+	// For is how long it has to have run there, such as "3h".
+	For string `json:"for"`
+}
+
+func (p *Promotion) validate() error {
+	if p == nil {
+		return nil
+	}
+	address, err := url.Parse(p.Metrics)
+	if err != nil || address.Scheme != "http" && address.Scheme != "https" || address.Host == "" || address.User != nil || address.RawQuery != "" || address.Path != "/metrics" {
+		return errors.New("after needs the address of the metrics of another host, such as http://100.64.0.7:7481/metrics")
+	}
+	if while, err := time.ParseDuration(p.For); err != nil || while < 0 || while > 30*24*time.Hour {
+		return fmt.Errorf("after has to say for how long, such as 3h, and not %q", p.For)
+	}
+	return nil
+}
+
+// clock is a time of the day that can be compared as text.
+var clock = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 
 // Window is a time of the day in UTC, on some days or on all.
 type Window struct {
@@ -85,6 +116,9 @@ func (w Wanted) validate() error {
 			return fmt.Errorf("write the version as %s", version)
 		}
 	}
+	if err := w.After.validate(); err != nil {
+		return err
+	}
 	if w.Window == nil {
 		return nil
 	}
@@ -94,8 +128,8 @@ func (w Wanted) validate() error {
 		}
 	}
 	for _, at := range []string{w.Window.Start, w.Window.End} {
-		if _, err := time.Parse("15:04", at); err != nil {
-			return fmt.Errorf("the window has a time %q; write it as 02:30", at)
+		if !clock.MatchString(at) {
+			return fmt.Errorf("the window has a time %q; write it with four digits, as 02:30", at)
 		}
 	}
 	if w.Window.Start == w.Window.End {
