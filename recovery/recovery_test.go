@@ -42,6 +42,7 @@ func newController(t *testing.T) controller {
 	if err != nil {
 		t.Fatal(err)
 	}
+	//lint:ignore SA1019 the usual kind, see parseRecipient
 	identity, err := age.GenerateX25519Identity()
 	if err != nil {
 		t.Fatal(err)
@@ -409,6 +410,27 @@ func TestAnArchiveKeepsItsProgram(t *testing.T) {
 	}
 	if err := restores(latest); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestARecipientCanBeOfEitherKind(t *testing.T) {
+	c := newController(t)
+	identity, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.config.Recipients = []string{identity.Recipient().String()}
+	receipt, _, err := Create(c.config, c.key, "one", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := Open(filepath.Join(c.config.Directory, receipt.Name), t.TempDir(), []age.Identity{identity}, c.public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive.Close()
+	if _, err := parseRecipient("age1pq1nonsense"); err == nil {
+		t.Error("nonsense was taken for a key")
 	}
 }
 
