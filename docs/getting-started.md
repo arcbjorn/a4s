@@ -30,7 +30,6 @@ sudo a4s status
 
 ```text
 There are no goals yet. a4s new writes one, and a4s submit hands it over.
-revision 0 from 1 events: 0 goals, 1 nodes, 0 allocations, 0 routes
 ```
 
 ## 2. Run an app
@@ -73,8 +72,8 @@ sudo a4s status
 ```
 
 ```text
-GOAL    STATE   COPIES   NODE    SERVES
-hello   met     2/2      vm-1    https://hello.localhost
+GOAL    STATE   COPIES   NODE   SERVES
+hello   met     2/2      vm-1   https://hello.localhost
 ```
 
 A goal has [many more fields](goal-reference.md). An editor that knows JSON Schema completes them, because
