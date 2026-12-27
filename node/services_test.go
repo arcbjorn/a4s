@@ -337,8 +337,11 @@ func TestRetiredNodeIsCutOff(t *testing.T) {
 	}
 	delete(p.peers, "alpha")
 	p.publish()
-	if err := exchange(open); err == nil {
-		t.Fatal("the connection of a retired node goes on")
+	// It is cut by another goroutine, a moment later.
+	for begin := time.Now(); exchange(open) == nil; time.Sleep(time.Millisecond) {
+		if time.Since(begin) > time.Second {
+			t.Fatal("the connection of a retired node goes on")
+		}
 	}
 	p.refused(web, "a retired node")
 }
