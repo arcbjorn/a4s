@@ -144,38 +144,7 @@ query over evidence, not a status string written by a controller.
 
 ## Architecture
 
-```text
-                         operator / Git / API
-                                  |
-                                  v
-                    +---------------------------+
-                    |         a4s server        |
-                    |                           |
-                    | goal + event log (SQLite) |
-                    | materialized world view   |
-                    | agent coordinator         |
-                    | deterministic policy      |
-                    | plan simulation + leases  |
-                    +-------------+-------------+
-                                  |
-                    signed typed action stream
-                                  |
-              Tailscale transport + node identity
-                  +---------------+---------------+
-                  |                               |
-          +-------v--------+              +-------v--------+
-          | a4s node: main |              | a4s node: edge |
-          |                |              |                |
-          | action executor|              | action executor|
-          | containerd/runc|              | containerd/runc|
-          | CNI + nftables |              | CNI + nftables |
-          | volume manager |              | volume manager |
-          | probes + logs  |              | probes + logs  |
-          | local gateway  |              | local gateway  |
-          +-------+--------+              +-------+--------+
-                  |                               |
-                  +---------- evidence -----------+
-```
+![An operator, Git or the API sends goals to the a4s server. The server sends signed, typed actions to main and edge over Tailscale. Each node executes actions locally and returns evidence.](assets/server-and-nodes.svg)
 
 ### a4s server
 
@@ -263,13 +232,7 @@ an address of that node, which carries the connection to a node with a ready cop
 The nodes speak mutual TLS with their enrollment keys, over Tailscale. This avoids Flannel VXLAN over
 the Tailscale WireGuard mesh.
 
-```text
-allocation -> node bridge -> a4s node (service address)
-                              |
-                         Tailscale node IP
-                              |
-remote allocation <- remote a4s node (judges the caller)
-```
+![A local allocation connects through the bridge to a service address. The nodes use their Tailscale addresses and mutual TLS. The remote node checks the caller before forwarding to the allocation.](assets/allocation-routing.svg)
 
 The network agent proposes service endpoints and policy. The kernel compiles
 approved intent into gateway routes and nftables rules. Workloads receive DNS
