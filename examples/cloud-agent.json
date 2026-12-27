@@ -1,0 +1,68 @@
+{
+  "goal": {
+    "api_version": "a4s.io/v1alpha1",
+    "id": "researcher",
+    "objective": "Answer questions with a cloud model, a search engine and the GitHub API.",
+    "workload": {
+      "name": "researcher",
+      "replicas": 1,
+      "stateful": true,
+      "node_loss": "wait",
+      "volumes": [{ "name": "researcher-memory" }],
+      "secrets": [
+        {
+          "name": "keys",
+          "version": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "format": "map"
+        }
+      ],
+      "scratch": [{ "name": "tmp", "size_mb": 64 }],
+      "policy": {
+        "egress": [
+          { "to_workload": "search", "port": 8888 },
+          { "to_host": "api.github.com", "port": 443 }
+        ]
+      },
+      "models": {
+        "providers": [
+          {
+            "name": "anthropic",
+            "models": [
+              {
+                "name": "claude-opus-5-6",
+                "price": { "input": 4000, "cached_input": 200, "cache_write": 5000, "output": 20000 }
+              }
+            ],
+            "key": { "name": "keys", "key": "ANTHROPIC_API_KEY" }
+          }
+        ],
+        "budget": { "cost_millis_per_day": 10000 }
+      },
+      "containers": [
+        {
+          "name": "researcher",
+          "image": "ghcr.io/example/researcher:1.4@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "env": [
+            { "name": "SEARCH_URL", "value": "http://search.a4s.internal:8888" }
+          ],
+          "user": { "uid": 10001, "gid": 10001 },
+          "mounts": [
+            { "volume": "researcher-memory", "path": "/memory" },
+            { "scratch": "tmp", "path": "/tmp" }
+          ],
+          "requests": { "cpu_millis": 250, "memory_mb": 512 }
+        }
+      ]
+    }
+  },
+  "world": {
+    "revision": 1,
+    "nodes": {
+      "one": {
+        "id": "one",
+        "capacity": { "cpu_millis": 4000, "memory_mb": 16000 },
+        "healthy": true
+      }
+    }
+  }
+}
