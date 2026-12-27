@@ -8,19 +8,10 @@ CI runs these steps on a new machine, with a build of this source.
 
 ## Prerequisites
 
-- A server that meets the [requirements](getting-started.md#prerequisites)
-- a4s 0.6, which is not released yet. The latest release does not have the model gateway. Until then, build a4s from
-  source as shown below
+- a4s 0.6 or later, on a server that meets the [requirements](getting-started.md#prerequisites)
 - 2 CPUs, 3 GB of memory and 5 GB of free disk space
 
-If a4s is not installed, build and install it. This requires Git and [Go](https://go.dev/dl/) 1.27:
-
-```bash
-git clone https://github.com/arcbjorn/a4s && cd a4s
-./scripts/get-parts.sh parts && sudo ./scripts/install.sh parts
-```
-
-After the release of v0.6, use the installer instead:
+If a4s is not installed:
 
 ```bash
 curl -fsSL https://github.com/arcbjorn/a4s/releases/latest/download/install.sh | sudo bash
