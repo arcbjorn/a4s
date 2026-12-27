@@ -31,8 +31,8 @@ table says what else should work. Which versions of a4s go together is in
 
 | Target | Server | Node | Notes |
 | --- | --- | --- | --- |
-| linux/amd64 | supported | supported | The primary target. Node features require a Linux kernel. |
-| linux/arm64 | supported | supported | Built and unit-tested in CI, and verified against a live containerd by hand. |
+| linux/amd64 | supported | supported | CI installs it on Ubuntu 22.04 and 24.04 and runs apps there. |
+| linux/arm64 | supported | supported | The same on Ubuntu 24.04. |
 | darwin/arm64 | supported | unsupported | The operator CLI and server run; the container runtime refuses to start. |
 | darwin/amd64 | supported | unsupported | As above. |
 | windows | unsupported | unsupported | Not built and not tested. |
