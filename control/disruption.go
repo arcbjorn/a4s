@@ -308,7 +308,12 @@ func waitsByChoice(outcome error) bool {
 func replicaSlots(goal Goal, world World) []string {
 	seen := make(map[string]bool)
 	var slots []string
-	for replica := 0; replica < authorizedReplicas(goal, world); replica++ {
+	for replica := 0; replica < authorizedReplicas(goal, world) && !goal.everyNode(); replica++ {
+		id := AllocationID(goal.Workload.Name, replica)
+		seen[id] = true
+		slots = append(slots, id)
+	}
+	for _, replica := range placesByNode(goal, world) {
 		id := AllocationID(goal.Workload.Name, replica)
 		seen[id] = true
 		slots = append(slots, id)
