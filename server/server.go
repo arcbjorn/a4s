@@ -91,6 +91,9 @@ type Server struct {
 	// workload may still be running, and its names and firewall rules stay as
 	// they were for as long as it does.
 	retired map[string]control.Goal
+	// shared is what sharing found, until one of the three above changes. It is given to many
+	// at a time and never written to.
+	shared []control.Goal
 	// last is the last version of every goal there ever was, withdrawn ones included. The
 	// generation of the next one goes on from it.
 	last map[string]control.Goal
