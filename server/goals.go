@@ -282,6 +282,7 @@ func (s *Server) stand(event control.Event, goal control.Goal) error {
 	}
 	s.runs.Forget(goal.ID)
 	s.retries.Forget(goal.ID)
+	s.announce(goal.ID)
 	return err
 }
 
