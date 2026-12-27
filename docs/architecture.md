@@ -3,7 +3,7 @@
 a4s separates proposing a change from authorizing and executing it. Planners propose, a deterministic kernel authorizes,
 nodes execute, and probes verify. This page describes the components, the data flow and the behavior on failure.
 
-![In this example, the server sends signed actions to two enrolled nodes and receives evidence. The researcher on CPU-only node A calls the model and search service on node B over mutual TLS. Only the model has access to the GPU.](assets/server-and-nodes.svg)
+![The server sends signed actions to two enrolled nodes and receives evidence. Node A runs an agent, a website and a backup job. Node B has a GPU and runs a local model and a database. Workloads call each other across the nodes over mutual TLS.](assets/server-and-nodes.svg)
 
 ## Design goals
 
