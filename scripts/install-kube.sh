@@ -4,7 +4,7 @@
 #
 #   install-kube.sh <directory with the parts>
 #
-# For a host from install-beside.sh. The parts come from
+# For a host from install.sh. The parts come from
 # `a4s update fetch --add-on kube --into <directory>`, which gets and checks them:
 # kube-apiserver, kube-controller-manager, kubectl, kine and a4s-kube.
 #
@@ -31,7 +31,7 @@ die() { echo "install-kube: $*" >&2; exit 1; }
 parts=$(cd "$1" && pwd)
 programs="kube-apiserver kube-controller-manager kubectl kine a4s-kube"
 for program in $programs; do [ -s "$parts/bin/$program" ] || die "$parts/bin/$program is missing"; done
-[ -e /etc/a4s/node.json ] && [ -d /etc/a4s-server/operators ] || die "there is no a4s from install-beside.sh here"
+[ -e /etc/a4s/node.json ] && [ -d /etc/a4s-server/operators ] || die "there is no a4s from install.sh here"
 [ -x /opt/a4s/bin/sops ] || die "a4s has no sops here, and Secrets need it"
 command -v openssl >/dev/null || die "openssl is not installed"
 [ "$ADDRESS" = 127.0.0.1 ] || echo "install-kube: the API will listen on $ADDRESS:$PORT. Whoever holds a certificate for it can start apps." >&2
