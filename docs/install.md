@@ -35,6 +35,7 @@ Settings are variables in front of `bash`: `curl ... | sudo ENVIRONMENT=producti
 | `CPU_MILLIS`, `MEMORY_MB` | What all workloads may use together, in thousandths of a processor and in megabytes | half a processor and 768 MB less than the host has |
 | `NODE_ID` | The name of the node | that of the host |
 | `RECOVERY_KEY` | The public half of an age key. With it the whole controller is packed every day, see [recovery](recovery.md) | no archives |
+| `GPUS` | Which [GPUs](gpus.md) containers may get: `none`, or names as `a4s gpus` lists them, with spaces between | `auto`, which is all that the files of the vendors describe |
 | `METRICS`, `NODE_METRICS` | Where Prometheus may read the metrics of the server and the node, such as `100.64.0.7:7481` | nowhere |
 | `GATEWAY_PORTS` | The ports for visitors, which have to be free. Where something else has 443, say `8443` and give routes that port | `80 443` |
 | `SUBNET`, `SERVICE_SUBNET` | The networks of containers and services | `172.30.42.0/24`, `172.30.43.0/24` |
@@ -127,7 +128,8 @@ after every node holds the new keyset; see [upgrading](upgrading.md).
 ### The server
 
 The inventory says which nodes there are and what they have. It is part of what history is read with, so keep it
-together with the event log. Each node has an entry:
+together with the event log. Each node has an entry. One with [GPUs](gpus.md) lists them as `"gpus": [{"device": "nvidia.com/gpu=0", "memory_mb": 24564}]`, and
+its node agent is told the same names with `--gpus`:
 
 ```json
 {"world": {"revision": 0, "nodes": {
