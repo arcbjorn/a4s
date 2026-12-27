@@ -278,6 +278,11 @@ func TestANewGoalForAnAgent(t *testing.T) {
 	if !slices.Equal(model.Workload.Args, []string{"--offline"}) || model.Workload.User != "10001:10001" {
 		t.Errorf("workload %+v", model.Workload)
 	}
+	// A model server listens before it has loaded its model, so an open port says nothing.
+	served := written("model", "--image", "x", "--port", "8080", "--ready", "/health", "--from", "bot").Workload
+	if probe := served.Containers[0].Ready; probe == nil || probe.Kind != control.ProbeHTTP || probe.Path != "/health" || served.Containers[0].Ports[0].Port != 8080 {
+		t.Errorf("container %+v", served.Containers[0])
+	}
 	card := control.GPURequest{Count: 1, Kind: "nvidia.com/gpu", MemoryMB: 8000, Shared: true}
 	if got := written("model", "--image", "x", "--port", "1", "--gpu-kind", "nvidia.com/gpu", "--gpu-memory", "8000", "--gpu-shared").Workload.GPU; got == nil || *got != card {
 		t.Errorf("gpu %+v", got)
@@ -294,7 +299,7 @@ func TestANewGoalForAnAgent(t *testing.T) {
 	for _, args := range [][]string{
 		{"--once", "--every", "0 6 * * *"}, {"--every", "daily"}, {"--to", "model"}, {"--to", "model:http"}, {"--to", "model:0"},
 		{"--from", "bot"}, {"--env", "MODEL"}, {"--user", "me"}, {"--host", "a.example.com"},
-		{"--gpus", "-1"}, {"--gpu-shared"},
+		{"--gpus", "-1"}, {"--gpu-shared"}, {"--ready", "/health"}, {"--port", "1", "--ready", "health"}, {"--port", "1", "--once", "--ready", "/health"},
 	} {
 		if out, _, err := runCLI(t, append([]string{"new", "ask", "--image", "x"}, args...)...); err == nil {
 			t.Errorf("%v was taken: %s", args, out)
