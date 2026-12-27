@@ -13,9 +13,31 @@ import (
 
 func (c *cli) validate(args []string) error {
 	flags := c.flagSet("validate")
-	file := flags.String("file", "scenario.json", "goal and observed world scenario")
-	if err := flags.Parse(args); err != nil {
+	file := flags.String("file", "", "goal, or scenario with a goal and the world it is for")
+	if err := parse(flags, args, "file"); err != nil {
 		return err
+	}
+	if *file == "" {
+		return fmt.Errorf("file is required")
+	}
+	raw, err := os.ReadFile(*file)
+	if err != nil {
+		return err
+	}
+	var parts map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &parts); err != nil {
+		return fmt.Errorf("%s: %w", *file, err)
+	}
+	if parts["world"] == nil {
+		goal, err := loadGoal(*file)
+		if err == nil {
+			err = validateAlone(goal)
+		}
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(c.stdout, "valid goal %q; whether a server has room for it and allows it, a4s check says\n", goal.ID)
+		return nil
 	}
 	scenario, err := loadScenario(*file)
 	if err != nil {
@@ -32,7 +54,7 @@ func (c *cli) simulate(args []string) error {
 	maxRounds := flags.Int("max-rounds", 10, "maximum reconciliation rounds")
 	eventLog := flags.String("event-log", "", "absolute path for durable event records")
 	workloadPolicy := flags.String("workload-policy", "", "file with what the server grants to single workloads")
-	if err := flags.Parse(args); err != nil {
+	if err := parse(flags, args, "file"); err != nil {
 		return err
 	}
 	scenario, err := loadScenario(*file)
@@ -77,6 +99,21 @@ func (c *cli) simulate(args []string) error {
 		fmt.Fprintf(c.stdout, "\nworld revision %d: %d allocations, %d routes\n", world.Revision, len(world.Allocations), len(world.Routes))
 	}
 	return runErr
+}
+
+// validateAlone checks what a goal says, and nothing about any servers.
+func validateAlone(goal control.Goal) error {
+	room := control.Resources{CPUMillis: 1 << 30, MemoryMB: 1 << 30}
+	world := control.World{Nodes: map[string]*control.Node{}}
+	names := append([]string{"any"}, goal.Constraints.AllowedNodes...)
+	if goal.Route != nil && goal.Route.Node != "" {
+		names = append(names, goal.Route.Node)
+	}
+	for _, name := range names {
+		world.Nodes[name] = &control.Node{ID: name, Healthy: true, Capacity: room}
+	}
+	scenario := control.Scenario{Goal: goal, World: world}
+	return scenario.NormalizeAndValidate()
 }
 
 func loadScenario(path string) (*control.Scenario, error) {
