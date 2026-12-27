@@ -504,6 +504,39 @@ func TestSyncTellsWhichGoalsThereAre(t *testing.T) {
 	}
 }
 
+// forgetful cannot write down a commit the first time.
+type forgetful struct {
+	busy
+	saves int
+	saved string
+}
+
+func (f *forgetful) AppliedCommit() string     { return f.saved }
+func (f *forgetful) AcceptsCommit(string) bool { return false }
+func (f *forgetful) RecordCommit(commit string) error {
+	if f.saves++; f.saves == 1 {
+		return errRefused{}
+	}
+	f.saved = commit
+	return nil
+}
+
+func TestACommitThatWasNotWrittenDownIsReadAgain(t *testing.T) {
+	git, remote := upstream(t, map[string]string{"goals/web.json": goalJSON("web", 1)})
+	submitter := &forgetful{}
+	repository := newRepository(t, git, remote, submitter)
+	if _, err := repository.Sync(context.Background()); err == nil || repository.Applied() != "" {
+		t.Fatalf("err %v, applied %q", err, repository.Applied())
+	}
+	result, err := repository.Sync(context.Background())
+	if err != nil || submitter.saved != result.Commit || repository.Applied() != result.Commit {
+		t.Fatalf("err %v, saved %q, applied %q", err, submitter.saved, repository.Applied())
+	}
+	if result, err = repository.Sync(context.Background()); err != nil || result.Changed || submitter.saves != 2 {
+		t.Errorf("err %v, %+v, %d writes", err, result, submitter.saves)
+	}
+}
+
 // A goal gets another id. The new one is refused for as long as the old one holds the
 // workload, so the commit is read again until it is accepted.
 func TestSyncWaitsForWhatIsLeaving(t *testing.T) {
