@@ -229,14 +229,14 @@ func TestNameServerThatDeclinesIsPassedBy(t *testing.T) {
 	// "No such name" is an answer, and nobody else is asked.
 	knows, other := newUpstream(t, says(3, 0)), newUpstream(t, says(0, 1))
 	resolver, _ := forwarding(t, nil, knows.address, other.address)
-	if answer := resolver.passOn("udp", buildQuery(t, "example.com", 1)); answer[3]&0x0f != 3 || len(other.names()) != 0 {
+	if answer := resolver.passOn("udp", buildQuery(t, "example.com", 1), netip.Addr{}); answer[3]&0x0f != 3 || len(other.names()) != 0 {
 		t.Errorf("no such name: %v, and the other was asked %q", answer, other.names())
 	}
 	// If all decline, the client hears that and does not wait.
 	declines := newUpstream(t, says(2, 0))
 	resolver, _ = forwarding(t, nil, declines.address, declines.address)
 	begun := time.Now()
-	if answer := resolver.passOn("udp", buildQuery(t, "example.com", 1)); answer[3]&0x0f != 2 || time.Since(begun) > dnsPatience/2 {
+	if answer := resolver.passOn("udp", buildQuery(t, "example.com", 1), netip.Addr{}); answer[3]&0x0f != 2 || time.Since(begun) > dnsPatience/2 {
 		t.Errorf("all declined: %v after %s", answer, time.Since(begun))
 	}
 	if asked := len(declines.names()); asked != 2 {
@@ -254,7 +254,7 @@ func TestLostQuestionIsRepeated(t *testing.T) {
 	})
 	resolver, _ := forwarding(t, nil, host.address)
 	begun := time.Now()
-	if answer := resolver.passOn("udp", buildQuery(t, "example.com", 1)); answerCount(answer) != 1 || time.Since(begun) > dnsPatience+time.Second {
+	if answer := resolver.passOn("udp", buildQuery(t, "example.com", 1), netip.Addr{}); answerCount(answer) != 1 || time.Since(begun) > dnsPatience+time.Second {
 		t.Errorf("%d answers after %s", answerCount(answer), time.Since(begun))
 	}
 }
@@ -270,7 +270,7 @@ func TestOutageOfTheNameServersIsSaid(t *testing.T) {
 	resolver, client := forwarding(t, &logs, gone)
 	query := buildQuery(t, "example.com", 28)
 	for range 2 {
-		answer := resolver.passOn("udp", query)
+		answer := resolver.passOn("udp", query, netip.Addr{})
 		// The client must not take it for "no such name".
 		if len(answer) != len(query) || !bytes.Equal(answer[:2], query[:2]) || answer[2]&0x80 == 0 || answer[3]&0x0f != 2 || !bytes.Equal(answer[12:], query[12:]) {
 			t.Fatalf("answer %v to %v", answer, query)
@@ -301,7 +301,7 @@ func TestLongAnswersComeOverTCP(t *testing.T) {
 	resolver, client := forwarding(t, nil, host.address)
 	// What is cut must not promise records that are not there.
 	query := buildQuery(t, "huge.example", 1)
-	if cut := resolver.passOn("udp", query); len(cut) != len(query) || cut[2]&0x02 == 0 || answerCount(cut) != 0 {
+	if cut := resolver.passOn("udp", query, netip.Addr{}); len(cut) != len(query) || cut[2]&0x02 == 0 || answerCount(cut) != 0 {
 		t.Errorf("a cut answer of %d bytes, flags %x, %d records", len(cut), cut[2:4], answerCount(cut))
 	}
 	// The second one comes in a datagram that is longer than what this node takes.
@@ -336,7 +336,7 @@ func TestForeignAnswersAreIgnored(t *testing.T) {
 	for i := range 3 {
 		query := buildQuery(t, "example.com", 1)
 		query[0], query[1] = 7, byte(i)
-		answer := resolver.passOn("udp", query)
+		answer := resolver.passOn("udp", query, netip.Addr{})
 		if answerCount(answer) != 1 || !bytes.Equal(answer[:2], query[:2]) {
 			t.Errorf("answer %v to %v", answer, query)
 		}
@@ -351,7 +351,9 @@ func TestForeignAnswersAreIgnored(t *testing.T) {
 func TestOnlyContainersMayAskForOutsideNames(t *testing.T) {
 	resolver := NewResolver("alpha")
 	resolver.Clients = netip.MustParsePrefix("10.42.0.0/24")
-	if resolver.passes(netip.MustParseAddr("10.42.0.7")) {
+	question := buildQuery(t, "example.com", 1)
+	passes := func(client netip.Addr) bool { return resolver.passes(question, client) == LookupAll }
+	if passes(netip.MustParseAddr("10.42.0.7")) {
 		t.Error("nothing is passed on without a name server")
 	}
 	resolver.Upstreams = []netip.AddrPort{netip.MustParseAddrPort("192.0.2.1:53")}
@@ -359,16 +361,21 @@ func TestOnlyContainersMayAskForOutsideNames(t *testing.T) {
 		"10.42.0.7": true, "::ffff:10.42.0.7": true, "10.42.0.1": true, "127.0.0.1": true, "::1": true,
 		"10.42.1.7": false, "203.0.113.9": false, "2001:db8::7": false,
 	} {
-		if got := resolver.passes(netip.MustParseAddr(address)); got != want {
+		if got := passes(netip.MustParseAddr(address)); got != want {
 			t.Errorf("%s: %t, want %t", address, got, want)
 		}
 	}
-	if resolver.passes(netip.Addr{}) {
+	if passes(netip.Addr{}) {
 		t.Error("nobody in particular may ask")
 	}
 	locked := netip.MustParseAddr("10.42.0.7")
-	resolver.Outside = func(client netip.Addr) bool { return client != locked }
-	if resolver.passes(locked) || !resolver.passes(netip.MustParseAddr("10.42.0.8")) || !resolver.passes(netip.MustParseAddr("127.0.0.1")) {
+	resolver.Outside = func(client netip.Addr, _ string) Verdict {
+		if client == locked {
+			return LookupNothing
+		}
+		return LookupAll
+	}
+	if passes(locked) || !passes(netip.MustParseAddr("10.42.0.8")) || !passes(netip.MustParseAddr("127.0.0.1")) {
 		t.Error("who may ask is not up to the network policy")
 	}
 	// What each of them hears, in the last four bits of the flags.
