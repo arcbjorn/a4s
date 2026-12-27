@@ -35,6 +35,9 @@ func (s *Scenario) NormalizeAndValidate() error {
 	if err := validateGroup(s.Goal.Workload); err != nil {
 		return err
 	}
+	if err := validateGPUs(s.Goal.Workload); err != nil {
+		return err
+	}
 	// The rest is asked of both forms alike. The goal itself stays as it was written.
 	effective := s.Goal.Effective()
 	w := effective.Workload
@@ -182,6 +185,9 @@ func (w *World) validate() error {
 		}
 		if node.Capacity.CPUMillis < 1 || node.Capacity.MemoryMB < 1 {
 			return fmt.Errorf("node %q capacity must be positive", id)
+		}
+		if err := validateNodeGPUs(*node); err != nil {
+			return err
 		}
 	}
 	// Approvals are checked for shape only. One belonging to another goal is
