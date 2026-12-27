@@ -1,91 +1,83 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="588" viewBox="0 0 840 588"
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="538" viewBox="0 0 840 538"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">The homepage with and without route approval</title>
-  <desc id="description">In the web-service simulation, one replica is ready at revision 5. With public-route approval the node publishes the zone and route. A probe confirms reachability at revision 8. Without approval the route is denied and the goal stays blocked at revision 5.</desc>
+  <title id="title">From a model goal to a ready service</title>
+  <desc id="description">In the local-model simulation the kernel approves a policy change before placement. The node starts the model with the models volume, a probe records readiness, and the service name is published. The goal is met at revision 10.</desc>
   <style>
     .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #ffffff; stroke: #ccd7e4; }
-    .ink { fill: #12283f; }
-    .blue { fill: #124fb5; }
-    .s-coast { stroke: #acbfd6; }
-    .reverse { fill: #ffffff; }
-    .muted { fill: #405875; }
-    .night { fill: #102b48; stroke: #102b48; }
-    .s-glow { stroke: #6aefd4; }
+    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
+    .ink { fill: #0d2540; }
+    .blue { fill: #1055b2; }
+    .s-line { stroke: #b6cadd; }
+    .rvs { fill: #ffffff; }
+    .muted { fill: #3b556e; }
+    .teal { fill: #006959; }
+    .sand { fill: #ffecdf; }
+    .s-warn { stroke: #9f3b1a; }
+    .warn { fill: #9f3b1a; }
+    .mist { fill: #edf2f8; }
+    .night { fill: #0b1c31; }
+    .s-mint { stroke: #63efd4; }
+    .mint { fill: #63efd4; }
     .white { fill: #ffffff; }
-    .light { fill: #deebff; }
-    .s-back { stroke: #007664; }
-    .s-stop { stroke: #b8541b; }
-    .back { fill: #007664; }
-    .sea { fill: #e1f7f1; }
-    .s-teal { stroke: #006957; }
-    .teal { fill: #006957; }
-    .stop { fill: #b8541b; }
-    .sand { fill: #fff1e0; }
-    .s-warn { stroke: #9d400e; }
-    .warn { fill: #9d400e; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #101925; stroke: #384856; }
-      .ink { fill: #f2f6ff; }
-      .blue { fill: #8dbfff; }
-      .s-coast { stroke: #46617f; }
-      .reverse { fill: #101925; }
-      .muted { fill: #c7d7e9; }
-      .night { fill: #142f4d; stroke: #456788; }
-      .s-back { stroke: #4ed4bc; }
-      .s-stop { stroke: #ffad7d; }
-      .back { fill: #4ed4bc; }
-      .sea { fill: #0d3634; }
-      .s-teal { stroke: #5ce0c7; }
-      .teal { fill: #5ce0c7; }
-      .stop { fill: #ffad7d; }
-      .sand { fill: #39291c; }
-      .s-warn { stroke: #ffb47c; }
-      .warn { fill: #ffb47c; }
+      .paper { fill: #0d1929; stroke: #32465c; }
+      .ink { fill: #eef6ff; }
+      .blue { fill: #8ec6ff; }
+      .s-line { stroke: #425f79; }
+      .rvs { fill: #091523; }
+      .muted { fill: #b9cee1; }
+      .teal { fill: #60ecd0; }
+      .sand { fill: #42271f; }
+      .s-warn { stroke: #ffbb94; }
+      .warn { fill: #ffbb94; }
+      .mist { fill: #16273c; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="586" rx="13"/>
-  <text class="ink" x="28" y="44" font-size="23" font-weight="700">A ready replica can still be unreachable</text>
-  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">web-service.json</text>
-  <path class="s-coast" d="M26 65h788" fill="none" stroke-width="1"/>
-  <g aria-label="Common steps">
-    <path class="s-coast" d="M49 103V217" fill="none" stroke-width="2"/>
-    <circle class="blue" cx="49" cy="103" r="15"/>
-    <text class="reverse" x="49" y="108" font-size="15" font-weight="700" text-anchor="middle">1</text>
-    <text class="ink" x="79" y="109" font-size="17" font-weight="700">Accept the goal</text>
-    <text class="muted" x="264" y="108" font-size="16">One homepage replica with a public HTTPS route.</text>
-    <circle class="blue" cx="49" cy="154" r="15"/>
-    <text class="reverse" x="49" y="159" font-size="15" font-weight="700" text-anchor="middle">2</text>
-    <text class="ink" x="79" y="160" font-size="17" font-weight="700">Check the plan</text>
-    <text class="muted" x="264" y="159" font-size="16">Authenticate the agent and simulate its plan at revision 0.</text>
-    <circle class="blue" cx="49" cy="205" r="15"/>
-    <text class="reverse" x="49" y="210" font-size="15" font-weight="700" text-anchor="middle">3</text>
-    <text class="ink" x="79" y="211" font-size="17" font-weight="700">Start the app</text>
-    <text class="muted" x="264" y="210" font-size="16">Record each action, its result and the readiness check.</text>
-    <rect class="night" x="29" y="239" width="782" height="58" rx="9"/>
-    <path class="s-glow" transform="translate(43 256)" d="M2 12h5l3-9 4 18 3-9h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="84" y="274" font-size="17" font-weight="700">Revision 5</text>
-    <text class="light" x="204" y="274" font-size="17">Replica ready. May the node publish a public route?</text>
-  </g>
-  <path class="s-back" d="M420 297V313H219V321" fill="none" stroke-width="2"/>
-  <path class="s-stop" d="M420 313H620V321" fill="none" stroke-width="2"/>
-  <path class="s-back" d="M219 318L219 331" fill="none" stroke-width="2"/>
-  <path class="back" d="M219 337l5 -8l-10 0Z"/>
-  <rect class="sea" x="29" y="340" width="381" height="172" rx="11"/>
-  <path class="s-teal" transform="translate(46 360)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="82" y="378" font-size="19" font-weight="700">Approval granted</text>
-  <text class="ink" x="51" y="411" font-size="16">The node publishes the zone and route.</text>
-  <text class="ink" x="51" y="434" font-size="16">A probe confirms the site responds.</text>
-  <text class="teal code" x="51" y="483" font-size="17" font-weight="700">goal.achieved</text>
-  <text class="teal" x="387" y="483" font-size="15" font-weight="700" text-anchor="end">Revision 8</text>
-  <path class="s-stop" d="M620 318L620 331" fill="none" stroke-width="2"/>
-  <path class="stop" d="M620 337l5 -8l-10 0Z"/>
-  <rect class="sand" x="430" y="340" width="381" height="172" rx="11"/>
-  <path class="s-warn" transform="translate(447 360)" d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M9 9l6 6 M9 15l6-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="warn" x="483" y="378" font-size="19" font-weight="700">Approval missing</text>
-  <text class="ink" x="452" y="411" font-size="16">The kernel denies the proposal.</text>
-  <text class="ink" x="452" y="434" font-size="16">The running app has no public route.</text>
-  <text class="warn code" x="452" y="483" font-size="17" font-weight="700">goal.blocked</text>
-  <text class="warn" x="788" y="483" font-size="15" font-weight="700" text-anchor="end">Revision 5</text>
-  <text class="ink" x="420" y="550" font-size="17" font-weight="700" text-anchor="middle">In both runs the app is ready. Only the approved route serves visitors.</text>
+  <rect class="paper" x="1" y="1" width="838" height="536" rx="14"/>
+  <text class="ink" x="28" y="45" font-size="23" font-weight="700">From a model goal to a ready service</text>
+  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">examples/local-model.json</text>
+  <path class="s-line" d="M26 68h788" fill="none" stroke-width="1"/>
+  <path class="s-line" d="M49 103V413" fill="none" stroke-width="2"/>
+  <circle class="blue" cx="49" cy="105" r="15"/>
+  <text class="rvs" x="49" y="110" font-size="15" font-weight="700" text-anchor="middle">1</text>
+  <text class="ink" x="80" y="106" font-size="17" font-weight="700">Submit the model goal</text>
+  <text class="muted" x="80" y="129" font-size="15">One copy, local storage and no outbound access.</text>
+  <circle class="blue" cx="49" cy="165" r="15"/>
+  <text class="rvs" x="49" y="170" font-size="15" font-weight="700" text-anchor="middle">2</text>
+  <text class="ink" x="80" y="166" font-size="17" font-weight="700">Authorize the plan</text>
+  <text class="muted" x="80" y="189" font-size="15">Check the planner’s grants and simulate each step.</text>
+  <circle class="blue" cx="49" cy="225" r="15"/>
+  <text class="rvs" x="49" y="230" font-size="15" font-weight="700" text-anchor="middle">3</text>
+  <text class="ink" x="80" y="226" font-size="17" font-weight="700">Install network policy</text>
+  <text class="muted" x="80" y="249" font-size="15">Only the researcher may connect to the model.</text>
+  <circle class="blue" cx="49" cy="285" r="15"/>
+  <text class="rvs" x="49" y="290" font-size="15" font-weight="700" text-anchor="middle">4</text>
+  <text class="ink" x="80" y="286" font-size="17" font-weight="700">Start llama.cpp</text>
+  <text class="muted" x="80" y="309" font-size="15">Attach the models volume and start the container.</text>
+  <circle class="teal" cx="49" cy="345" r="15"/>
+  <text class="rvs" x="49" y="350" font-size="15" font-weight="700" text-anchor="middle">5</text>
+  <text class="ink" x="80" y="346" font-size="17" font-weight="700">Check readiness</text>
+  <text class="muted" x="80" y="369" font-size="15">The probe reports allocation.ready.</text>
+  <circle class="teal" cx="49" cy="405" r="15"/>
+  <text class="rvs" x="49" y="410" font-size="15" font-weight="700" text-anchor="middle">6</text>
+  <text class="ink" x="80" y="406" font-size="17" font-weight="700">Publish the service name</text>
+  <text class="muted" x="80" y="429" font-size="15">The node reports zone.published.</text>
+  <rect class="sand" x="536" y="97" width="278" height="125" rx="9"/>
+  <path class="s-warn" transform="translate(553.5 119.5) scale(0.9583)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M8.5 8.5l7 7 M8.5 15.5l7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="warn" x="588" y="137" font-size="17" font-weight="700">If a plan is denied</text>
+  <text class="ink" x="556" y="168" font-size="15">Record the denial and try</text>
+  <text class="ink" x="556" y="188" font-size="15">another plan or mark the</text>
+  <text class="ink" x="556" y="208" font-size="15">goal blocked.</text>
+  <rect class="mist" x="536" y="245" width="278" height="177" rx="9"/>
+  <text class="ink" x="556" y="278" font-size="16" font-weight="700">World revision</text>
+  <text class="blue code" x="556" y="312" font-size="16" font-weight="700">2</text>
+  <text class="ink" x="601" y="312" font-size="16">Policy applied</text>
+  <text class="teal code" x="556" y="350" font-size="16" font-weight="700">9</text>
+  <text class="ink" x="601" y="350" font-size="16">Replica ready</text>
+  <text class="teal code" x="556" y="388" font-size="16" font-weight="700">10</text>
+  <text class="ink" x="601" y="388" font-size="16">Name published</text>
+  <rect class="night" x="26" y="455" width="788" height="61" rx="10"/>
+  <path class="s-mint" transform="translate(43.5 474.5) scale(0.9583)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="mint code" x="81" y="492" font-size="17" font-weight="700">goal.achieved</text>
+  <text class="white code" x="791" y="492" font-size="17" font-weight="700" text-anchor="end">model.a4s.internal:8080</text>
 </svg>
