@@ -29,11 +29,27 @@ check='
   A4S_NETNS_TEST=1 ./node.test -test.v -test.run "$2"
 '
 
-tests="^TestFirewallFiltersContainerTraffic$ ^TestHostFirewallLetsContainersThrough$"
+# Side by side, each in its own namespace: most of the time they wait for packets that must not arrive.
+tests='^TestFirewallFiltersContainerTraffic$
+^TestHostFirewallLetsContainersThrough$/^iptables-nft$
+^TestHostFirewallLetsContainersThrough$/^iptables-legacy$'
+
+run='
+  failed=0 number=0 running=""
+  for test in $2; do
+    number=$((number + 1))
+    unshare --net -- sh -ec "$1" sh "$3" "$test" >"$3/$number.log" 2>&1 & running="$running $!"
+  done
+  for each in $running; do wait "$each" || failed=1; done
+  cat "$3"/*.log
+  # A pattern that matches nothing passes as well.
+  [ "$(cat "$3"/*.log | grep -c "^--- PASS")" = 3 ] || failed=1
+  exit $failed
+'
 
 if [ "$(id -u)" = "0" ] && command -v nft >/dev/null 2>&1 && command -v iptables >/dev/null 2>&1 &&
     command -v ip >/dev/null 2>&1 && command -v unshare >/dev/null 2>&1; then
-  for test in $tests; do unshare --net -- sh -ec "$check" sh "$work" "$test"; done
+  sh -c "$run" sh "$check" "$tests" "$work"
   exit 0
 fi
 
@@ -43,6 +59,6 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 
 docker run --rm --privileged -v "$work":/work alpine:3 sh -ec '
-  apk add --no-cache nftables iptables iproute2 util-linux >/dev/null
-  for test in $2; do unshare --net -- sh -ec "$1" sh /work "$test"; done
-' sh "$check" "$tests"
+  apk add --no-cache nftables iptables iptables-legacy iproute2 util-linux >/dev/null
+  sh -c "$1" sh "$2" "$3" /work
+' sh "$run" "$check" "$tests"
