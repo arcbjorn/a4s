@@ -14,6 +14,17 @@ of files and options, and its section says what to do. See [releasing](docs/rele
   add a rule for the address. This includes workloads of the Kubernetes add-on without an egress policy.
 - **Upgrade all nodes before you submit goals from the new `a4s new`.** The node agent enforces this exclusion, and an
   older one ignores it.
+- **Upgrade all nodes before you use `each` with several replicas.** Older nodes reject these goals.
+
+### Added
+
+- **A volume for each replica.** With `each`, a workload with volumes can have several replicas. Every replica has its
+  own volume and its own name, such as `db-1.db.a4s.internal`. `start_order` starts them one after the other. See
+  [several replicas](docs/apps.md#run-several-replicas).
+- **One replica on each node** with `"placement": {"every_node": true}`, also on nodes that are added later.
+- **Kubernetes:** DaemonSets, and StatefulSets with `volumeClaimTemplates` and several replicas, in `a4s convert` and in
+  the add-on.
+- **`a4s new`:** `--every-node`, `--replicas` together with `--volume`, and several nodes in `--node`.
 
 ### Changed
 
@@ -22,6 +33,7 @@ of files and options, and its section says what to do. See [releasing](docs/rele
 - The control plane needs much less CPU time with many workloads. One check of an idle workload takes 4 milliseconds
   with 100 workloads on 10 nodes, instead of 130. See [scale](docs/project-status.md#control-plane-and-nodes).
 - `a4s new` asks a registry again if it fails for a moment.
+- A stopped replica with a volume is replaced once this is approved. Until now it stayed stopped.
 
 ## v0.6.1 (2026-12-27)
 
