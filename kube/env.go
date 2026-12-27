@@ -183,6 +183,14 @@ func (i *importer) serviceVariables(namespace string) map[string]string {
 
 // itself is what a container can be told about its own pod.
 func (a *app) itself(name, field string) (control.ContainerEnv, bool) {
+	if a.bare {
+		if field == "metadata.name" {
+			return control.ContainerEnv{Name: name, Value: a.object.Name}, true
+		}
+		if told, is := a.about(name, field); is {
+			return told, true
+		}
+	}
 	switch field {
 	case "metadata.name":
 		return control.ContainerEnv{Name: name, From: control.EnvFromCopy}, true
