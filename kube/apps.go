@@ -93,6 +93,9 @@ type app struct {
 	// one. With several copies, each has a volume of its own.
 	templates map[string]string
 	each      bool
+	// account is the service account that the pod runs as, if it has one of its own.
+	account                string
+	mountsToken, usesToken bool
 	// sources are the objects that the goal is made from.
 	sources []*Object
 	// configs says which entry of which ConfigMap a config is from.
