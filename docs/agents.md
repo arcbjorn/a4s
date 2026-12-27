@@ -65,6 +65,8 @@ the service allows. Then taking it away hits one agent.
 
 ### Keep the key of the provider away from it
 
+![In this optional setup, a researcher can reach only a separate gateway workload on port 4000. The gateway holds the provider credential and calls the hosted API. The agent has no direct route to the provider.](assets/provider-gateway.svg)
+
 An agent that calls a hosted model needs a key that costs money and a way out to the internet. It should have neither.
 Put a gateway for models in between, such as [LiteLLM](https://docs.litellm.ai/docs/proxy/users) or
 [agentgateway](https://agentgateway.dev/docs/):
