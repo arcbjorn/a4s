@@ -5,11 +5,11 @@
 
 ## Context
 
-A node that stops answering may be dead or merely cut off, and the control plane
-cannot tell which. Until now it replaced nothing, on the grounds that relocating
-on silence is how one workload becomes two. That protected data, and it also left
-every stateless replica on a dead machine assigned to it forever, with its goal
-blocked while other nodes had room.
+A node that stops answering may have failed or be cut off, and the control plane
+cannot tell which. Until now it replaced nothing, because relocating on silence
+can run a workload twice. That protected data, but it also left every stateless
+replica of a failed node assigned to it forever, with its goal blocked while other
+nodes had capacity.
 
 Other orchestrators separate the two cases. Kubernetes evicts pods from an
 unreachable node after five minutes and replaces them, unless they belong to a
@@ -53,16 +53,15 @@ it.
 Benefits:
 
 - Losing a machine no longer needs an operator for work that can run anywhere.
-- A cut-off node is cleaned up when it returns, without being asked to decide
-  anything itself.
+- A cut-off node is cleaned up when it returns, and makes no decision itself.
 - The rule for data is unchanged and is enforced by the kernel, not by an agent.
 
 Costs:
 
 - During a partition two copies of a stateless replica can run at once. Work that
-  must never run twice has to say so with `node_loss`. An agent workload can
-  spend two budgets for that time, so abandoned copies count toward the cluster
-  ceilings. Taking a machine that is gone for good out of the inventory ends that.
+  must never run twice has to set `node_loss`. An agent workload can spend two
+  budgets for that time, so abandoned copies count toward the cluster ceilings.
+  Removing a permanently lost node from the inventory ends that.
 - An abandoned copy keeps running with its credentials and network access until
   its node returns. Nothing can be sent to a node that is not listening.
 - A public route needs a live `public-route` approval to move to another node.
@@ -75,9 +74,9 @@ Costs:
 
 ## Alternatives considered
 
-- **Wait for an operator to declare the node lost.** Safe, and what a4s did in
-  effect. It turns every hardware failure into a page for work that has no reason
-  to wait.
+- **Wait for an operator to declare the node lost.** Safe, and in effect the
+  previous behavior. Every hardware failure would need an operator, even for work
+  that can run anywhere.
 - **Refuse a returning node until it is enrolled again.** Simple to reason about,
   but it makes every long network fault a manual job on every node behind it.
 - **Have the node stop its own work when it is cut off.** This would bound the
