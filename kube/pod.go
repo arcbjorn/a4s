@@ -3,6 +3,7 @@ package kube
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -230,6 +231,7 @@ func (i *importer) container(a *app, path string, c *corev1.Container, defaults 
 	if i.options.Cluster != nil {
 		i.hideInline(a, made.Name, made.Env)
 	}
+	made.GPU = a.gpus(at("resources"), c.Resources)
 	made.Requests, made.Limits = a.resources(at("resources"), take(&c.Resources))
 
 	for index, port := range take(&c.Ports) {
@@ -369,6 +371,32 @@ func millis(quantity resource.Quantity) int { return int(quantity.MilliValue()) 
 // megabytes rounds up, so that nothing gets less than it asked for.
 func megabytes(quantity resource.Quantity) int {
 	return int((quantity.Value() + mebibyte - 1) / mebibyte)
+}
+
+// gpuSuffix is how the plugins of the vendors call what they hand out. a4s calls it the same.
+const gpuSuffix = "/gpu"
+
+// gpus takes GPUs out of the resources, such as nvidia.com/gpu: 1. The API server has seen to it
+// that a request says the same as the limit.
+func (a *app) gpus(path string, r corev1.ResourceRequirements) *control.GPURequest {
+	var asked *control.GPURequest
+	for _, list := range []corev1.ResourceList{r.Limits, r.Requests} {
+		for _, name := range slices.Sorted(maps.Keys(list)) {
+			if !strings.HasSuffix(string(name), gpuSuffix) {
+				continue
+			}
+			quantity := list[name]
+			delete(list, name)
+			switch count := int(quantity.Value()); {
+			case count < 1:
+			case asked == nil:
+				asked = &control.GPURequest{Count: count, Kind: string(name)}
+			case asked.Kind != string(name) || asked.Count != count:
+				a.on.refuse(path+".limits", "a container gets GPUs of one kind, and as many as it requests")
+			}
+		}
+	}
+	return asked
 }
 
 func (a *app) resources(path string, r corev1.ResourceRequirements) (requests, limits control.Resources) {
