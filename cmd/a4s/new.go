@@ -55,7 +55,8 @@ func (c *cli) newGoal(args []string) error {
 	ready := flags.String("ready", "", "HTTP `path` that answers once the workload is ready, such as /health (default: the port accepts connections)")
 	host := flags.String("host", "", "host `name` of the HTTPS route, optionally with a port")
 	public := flags.Bool("public", false, "expose the route to the internet, with a Let's Encrypt certificate; requires an approval")
-	replicas := flags.Int("replicas", 1, "number of replicas")
+	replicas := flags.Int("replicas", 1, "number of replicas; with --volume, each has a volume of its own")
+	everyNode := flags.Bool("every-node", false, "run one replica on each node")
 	cpu := flags.Int("cpu", 100, "CPU limit of each replica, in `thousandths` of a CPU")
 	memory := flags.Int("memory", 128, "memory limit of each replica, in `megabytes`")
 	gpus := flags.Int("gpus", 0, "number of GPUs of each replica")
@@ -64,7 +65,7 @@ func (c *cli) newGoal(args []string) error {
 	gpuShared := flags.Bool("gpu-shared", false, "allow other shared workloads on the same GPU; requires --gpu-memory")
 	volume := flags.String("volume", "", "mount a persistent volume, as `name:/path`")
 	user := flags.String("user", "", "`uid:gid` of the process (default: the user of the image)")
-	on := flags.String("node", "", "run only on this `node`; required in production")
+	on := flags.String("node", "", "run only on this `node`, or on several, separated by commas; required in production")
 	once := flags.Bool("once", false, "run as a job, once")
 	every := flags.String("every", "", "run as a job on a cron `schedule` in UTC, such as \"0 6 * * *\"")
 	internet := flags.Bool("internet", false, "allow connections to the whole internet; the default, unless --to names a host")
@@ -136,7 +137,10 @@ func (c *cli) newGoal(args []string) error {
 		goal.Workload.Schedule = &control.Schedule{Cron: *every}
 	}
 	if *on != "" {
-		goal.Constraints.AllowedNodes = []string{*on}
+		goal.Constraints.AllowedNodes = strings.Split(*on, ",")
+	}
+	if *everyNode {
+		goal.Workload.Placement = &control.Placement{EveryNode: true}
 	}
 	runsAs := cmp.Or(*user, fmt.Sprintf("%d:%d", facts.UID, facts.GID))
 	if !strings.HasPrefix(runsAs, "0") {
@@ -148,7 +152,7 @@ func (c *cli) newGoal(args []string) error {
 			return fmt.Errorf("volume is name:/path, and not %q", *volume)
 		}
 		goal.Workload.Stateful = goal.Workload.Schedule == nil
-		goal.Workload.Volumes = []control.VolumeRef{{Name: at, MountPath: path}}
+		goal.Workload.Volumes = []control.VolumeRef{{Name: at, MountPath: path, Each: goal.Workload.Schedule == nil && (*replicas > 1 || *everyNode)}}
 	}
 	if *host != "" {
 		name, at, named := strings.Cut(*host, ":")
@@ -317,8 +321,9 @@ func inContainers(short control.WorkloadSpec, ready string) (control.WorkloadSpe
 	}
 	long := control.WorkloadSpec{Name: short.Name, Replicas: short.Replicas, Stateful: short.Stateful, Policy: short.Policy, Schedule: short.Schedule}
 	long.Containers = []control.WorkloadContainer{container}
+	long.Placement = short.Placement
 	for _, each := range short.Volumes {
-		long.Volumes = append(long.Volumes, control.VolumeRef{Name: each.Name})
+		long.Volumes = append(long.Volumes, control.VolumeRef{Name: each.Name, Each: each.Each})
 	}
 	return long, nil
 }
