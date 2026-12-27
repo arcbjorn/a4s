@@ -44,7 +44,7 @@ func deadline(object metav1.Object) time.Duration {
 func (c *Controller) stands(a *app, world control.World) standing {
 	var now standing
 	for _, allocation := range world.Allocations {
-		if !a.foreign && allocation.Workload == a.Goal.Workload.Name && allocation.Phase != control.AllocationStopped {
+		if a.held && allocation.Workload == a.Goal.Workload.Name && allocation.Phase != control.AllocationStopped {
 			now.copies = append(now.copies, allocation)
 			if allocation.ReadyAt(world.ObservedAt) {
 				now.ready++
@@ -198,7 +198,7 @@ func (c *Controller) writeStatus(ctx context.Context, a *app, now standing, worl
 	case *batchv1.CronJob:
 		before := object
 		object = object.DeepCopy()
-		if run := world.Jobs[a.Goal.Workload.Name]; run != nil && !a.foreign {
+		if run := world.Jobs[a.Goal.Workload.Name]; run != nil && a.held {
 			object.Status.LastScheduleTime = moment(run.Slot)
 			object.Status.LastSuccessfulTime = moment(run.Completed)
 		}
