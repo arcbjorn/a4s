@@ -104,9 +104,7 @@ containerd, networking implementations, model SDKs, and transport libraries.
 
 Dependency direction:
 
-```text
-control -> Go standard library only
-```
+![The control package depends only on the Go standard library.](assets/control-dependencies.svg)
 
 Preserve that property unless there is a compelling, recorded reason.
 
@@ -121,9 +119,7 @@ kernel keeps the property above: dependencies point inward, and nothing in
 | `diagnoser.go` | Model-backed diagnosis with deterministic fallback and provenance |
 | `anthropic.go` | Minimal Messages API client implementing `Completer` |
 
-```text
-reason -> control -> Go standard library only
-```
+![The reason package depends on control. Control uses only the Go standard library.](assets/reason-dependencies.svg)
 
 ### `server`
 
@@ -147,9 +143,7 @@ serves the authenticated operator API.
 | `node_loss_test.go` | Lost and retired nodes across restarts, and upkeep of met goals |
 | `approval_test.go` | Durable approval admission and restart survival |
 
-```text
-server -> control, eventlog, obs, internal/secretfile
-```
+![The server package imports control, eventlog, obs and internal/secretfile.](assets/server-dependencies.svg)
 
 ### `recovery`
 
@@ -164,9 +158,7 @@ and the event log, and nothing about goals.
 | `transfer.go` | The receiver behind an SSH forced command, and the sender |
 | `restore.go` | Checking an archive in full, and putting it back in a new epoch |
 
-```text
-recovery -> control, eventlog, internal/fsutil, age
-```
+![Recovery uses control, eventlog, internal/fsutil and age.](assets/recovery-dependencies.svg)
 
 ### `source`
 
@@ -184,9 +176,7 @@ slice with no shell, replaces the environment rather than inheriting it, and
 times every invocation out. The mirror is bare, so a repository cannot write a
 working tree onto the control plane.
 
-```text
-source -> control, agentic-git/pkg/gitcmd
-```
+![Source depends on control and agentic-git/pkg/gitcmd.](assets/source-dependencies.svg)
 
 ### `release`
 
@@ -238,9 +228,7 @@ work.
 
 Dependency direction:
 
-```text
-eventlog -> control, internal/fsutil
-```
+![Eventlog depends on control and internal/fsutil.](assets/eventlog-dependencies.svg)
 
 The anchor is a separate append-only file, not a row in the database. Storing the
 witness inside the thing it witnesses would defeat it.
@@ -298,11 +286,7 @@ The node package owns the host mutation trust boundary.
 
 Dependency direction:
 
-```text
-node -> control, internal/fsutil, internal/secretfile
-node/containerd_linux -> containerd v2 client
-node/cni_linux        -> libcni
-```
+![The node package uses control, internal/fsutil and internal/secretfile. The Linux adapters use the containerd v2 client and libcni respectively.](assets/node-dependencies.svg)
 
 The generic container runtime translates a broad `control.Action` into a much
 smaller `ContainerBackend` interface. This makes the authority boundary easy to
@@ -373,44 +357,14 @@ field of every kind once and expects to hear of it. The ones that may pass quiet
 
 ## Main control call path
 
-```text
-cmd simulate
-  -> loadScenario
-  -> NewMemoryExecutor
-  -> NewEngine
-  -> Engine.Run
-       -> Agent.Propose
-       -> Kernel.Authorize
-            -> validateAction
-            -> applyAction on cloned world
-       -> record action.dispatched
-       -> Executor.Execute
-            -> applyAction on real memory world
-       -> record action.completed
-       -> verifyChecks
-       -> goalAchieved
-```
+![cmd simulate builds a memory executor and calls Engine.Run. The agent proposes, the kernel checks a cloned world and the executor updates the in-memory world. Dispatch and completion events bracket execution, followed by verification.](assets/control-call-path.svg)
 
 World revision increments once for every successfully executed memory action.
 Events observe the current revision at the instant they are recorded.
 
 ## Main node call path
 
-```text
-cmd node
-  -> load trusted controller keyset or public key
-  -> OpenContainerd and health check
-  -> OpenFileLedger and replay
-  -> enroll with the server and agree session keys   (or read stdin)
-  -> receive SignedAction over the encrypted channel
-  -> Dispatcher.Dispatch
-       -> Verify signature, node, and time window
-       -> check idempotency ledger
-       -> ContainerRuntime.Execute
-            -> ContainerBackend Pull/Create/Start
-       -> append and sync successful result
-  -> return DispatchResult per message
-```
+![cmd node loads trusted keys and opens containerd and the ledger. It receives a signed action, checks the signature and ledger, calls the backend, syncs a successful result and returns a DispatchResult per message.](assets/node-call-path.svg)
 
 Alongside that, the supervisor keeps durable desired state true on its own
 interval, which is what lets workloads survive a control-plane outage.
