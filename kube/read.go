@@ -163,6 +163,9 @@ func Read(from io.Reader, namespace string, skip []string) ([]*Object, []Finding
 			report.on(object.String()).refuse("", "it is there twice")
 		}
 		seen[object.key()] = true
+		if object.Kind == "Pod" && object.typed != nil && !controlled(object.typed) {
+			report.on(object.String()).refuse("", "nothing makes this pod again when it is gone; write a Deployment")
+		}
 	}
 	return objects, report.sorted(), nil
 }
@@ -237,10 +240,6 @@ func readObject(raw []byte, namespace string, skip []string, report *report) ([]
 	unknown, err := kjson.UnmarshalStrict(raw, object.typed)
 	if err != nil {
 		on.refuse("", "%v", err)
-		return nil, nil
-	}
-	if object.Kind == "Pod" && !controlled(object.typed) {
-		on.refuse("", "nothing makes this pod again when it is gone; write a Deployment")
 		return nil, nil
 	}
 	for _, each := range unknown {
