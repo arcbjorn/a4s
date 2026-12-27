@@ -52,6 +52,9 @@ type FirewallConfig struct {
 	Models netip.AddrPort
 	// HostsPath, when set, is where the addresses of hosts are kept, see Learn.
 	HostsPath string
+	// Own lists the public addresses of this host, which are no part of the internet for its
+	// containers. Default: those of its interfaces.
+	Own func() []netip.Addr
 	// Allocations lists what this node runs, or is about to.
 	Allocations func() []FilteredAllocation
 	// Services tells where workloads here reach a service that runs on other
@@ -131,6 +134,9 @@ func NewFirewall(config FirewallConfig) *Firewall {
 	}
 	if config.Timeout <= 0 {
 		config.Timeout = DefaultFirewallTimeout
+	}
+	if config.Own == nil {
+		config.Own = publicAddresses
 	}
 	return &Firewall{
 		config: config, enter: inNetworkNamespace, source: hostAddressTowards,
@@ -459,7 +465,7 @@ func (f *Firewall) script(allocation FilteredAllocation, addresses map[string][]
 			services[opening.Workload] = address
 		}
 	}
-	peers := RulePeers{Host: host, Resolvers: f.resolvers(rules), Addresses: addresses, Services: services}
+	peers := RulePeers{Host: host, Resolvers: f.resolvers(rules), Addresses: addresses, Services: services, Own: f.config.Own()}
 	if allocation.Models {
 		peers.Models = f.config.Models
 	}
@@ -540,6 +546,8 @@ type RulePeers struct {
 	Services  map[string]netip.AddrPort
 	// Models is the model gateway, if the allocation may use it.
 	Models netip.AddrPort
+	// Own are the public addresses of this host.
+	Own []netip.Addr
 }
 
 // RenderRules writes the nftables script for one allocation's namespace.
@@ -588,6 +596,12 @@ func RenderRules(rules control.WorkloadRules, peers RulePeers) (string, error) {
 			(opening.Port == 0 || opening.Port == int(service.Port())) {
 			out = append(out, fmt.Sprintf("ip daddr %s tcp dport %d accept", service.Addr(), service.Port()))
 		}
+		if own := ownWithin(opening, peers.Own); len(own) > 0 {
+			// What listens on this host may be hidden from the internet by a firewall in front
+			// of it, which a container is behind. Its websites are not.
+			opening.Except = append(slices.Clone(opening.Except), own...)
+			out = append(out, "ip daddr "+anyOf(own)+" tcp dport { 80, 443 } accept")
+		}
 		peer := match("daddr", opening, peers.Addresses)
 		switch {
 		case peer == "":
@@ -623,6 +637,42 @@ func RenderRules(rules control.WorkloadRules, peers RulePeers) (string, error) {
 	chain("output", "oifname", "counter reject with icmpx type admin-prohibited", out...)
 	script.WriteString("}\n")
 	return script.String(), nil
+}
+
+// ownWithin lists the addresses of this host in a range that is opened on every port. Whoever
+// names a port or the address itself means it.
+func ownWithin(opening control.Opening, own []netip.Addr) []string {
+	prefix, err := netip.ParsePrefix(opening.CIDR)
+	if err != nil || opening.Port != 0 || prefix.IsSingleIP() {
+		return nil
+	}
+	var within []string
+	for _, address := range own {
+		if prefix.Contains(address) {
+			within = append(within, address.String())
+		}
+	}
+	return within
+}
+
+// publicAddresses are the IPv4 addresses of this host that are on the internet.
+func publicAddresses() []netip.Addr {
+	assigned, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	var public []netip.Addr
+	for _, each := range assigned {
+		prefix, err := netip.ParsePrefix(each.String())
+		if err != nil {
+			continue
+		}
+		address := prefix.Addr().Unmap()
+		if address.Is4() && address.IsGlobalUnicast() && !control.IsPrivateRange(netip.PrefixFrom(address, 32)) {
+			public = append(public, address)
+		}
+	}
+	return public
 }
 
 // match renders the peer of an opening. A workload without a copy on this node
