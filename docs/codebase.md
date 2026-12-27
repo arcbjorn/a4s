@@ -287,7 +287,7 @@ The node package owns the host mutation trust boundary.
 
 Dependency direction:
 
-![The node reads control actions, saves state with internal/fsutil and retrieves the encrypted provider key with internal/secretfile. Linux adapters call containerd and libcni to run and connect the gateway.](assets/node-dependencies.svg)
+![The node reads control actions, saves state with internal/fsutil and reads encrypted files with internal/secretfile. The Linux adapters use containerd and libcni. For GPU workloads, node/gpu.go uses the CDI library to apply vendor settings at container creation.](assets/node-dependencies.svg)
 
 The generic container runtime translates a broad `control.Action` into a much
 smaller `ContainerBackend` interface. This makes the authority boundary easy to
