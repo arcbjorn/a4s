@@ -1,6 +1,6 @@
 # ADR 0013: The building blocks of Kubernetes, in goals
 
-- Status: Accepted
+- Status: Accepted, changed by [ADR 0015](0015-operators-in-the-add-on.md)
 - Date: 2026-12-27
 - Replaces the proposal: [ADR 0012](0012-pods-as-the-unit-of-the-add-on.md)
 
@@ -47,8 +47,7 @@ A block is only added if it solves the whole task, without a second product:
 
 ## What stays out
 
-- **Custom resources and operators.** Charts that install an operator do not work in the add-on. Their purpose, such as
-  a database with backups, has to be possible with goals.
+- **Custom resources and operators in goals.** The add-on supports them, see [ADR 0015](0015-operators-in-the-add-on.md).
 - **`exec`**, which contradicts the [invariants](../architecture.md#invariants), and **privileged containers**, which
   the [sandbox](../security.md#container-sandbox) rejects.
 - **Interchangeable plugins** for networks, storage and runtimes. a4s has one tested set.
@@ -65,7 +64,3 @@ Costs:
 
 - Behavior is similar to Kubernetes and not identical. The add-on has to report every difference.
 - Each block is work in the planners, the kernel and the node agent, and has to pass `make replay` for good.
-
-## Revisit when
-
-An operator that many users need has no equivalent in goals. ADR 0012 describes how it could run.
