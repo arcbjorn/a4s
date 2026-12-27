@@ -1,6 +1,6 @@
 # Project status
 
-Version `0.4.0-dev`, API `v1alpha1`. This page describes the current `master`.
+Version `0.5.0-dev`, API `v1alpha1`. This page describes the current `master`.
 
 **a4s is alpha software.** What is listed as working here runs real apps and is tested on every change. Formats
 can still change from one minor version to the next, and [the update](upgrading.md) carries your history over. It
