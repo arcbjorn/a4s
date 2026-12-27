@@ -3,10 +3,15 @@
 What changed in each version. There is no version 1 yet: a new minor number may change the form
 of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
-## Unreleased
+## v0.8.0 (2026-12-27)
+
+Kubernetes charts that bring their own operator run in the add-on. This is the second step of
+[ADR 0013](docs/decisions/0013-building-blocks-of-kubernetes-in-goals.md).
 
 ### Upgrade notes
 
+- Upgrading from v0.7.0 replaces no running container of a goal from Git or from `a4s submit`. All versions since v0.4.0
+  can be upgraded directly: the notes of the versions in between then apply too.
 - Run [`install-kube.sh`](docs/kubernetes-api.md#install) again if you use the Kubernetes add-on. Until then, pods get
   no tokens.
 - Update a4s before the add-on, or both together as `a4s update` does. A server of v0.7.0 rejects goals of the new
