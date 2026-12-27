@@ -652,6 +652,29 @@ func TestRepositoryOnlyMovesForward(t *testing.T) {
 	}
 }
 
+// Others read the mirror too. To judge a new commit its whole history is fetched, and the next poll, a
+// minute later, cut it off again: they saw a repository with one commit.
+func TestTheMirrorKeepsItsHistory(t *testing.T) {
+	git, dir := upstream(t, map[string]string{"goals/web.json": goalJSON("web", 1)})
+	// A plain path is fetched without a depth, unlike a real remote.
+	repository := newRepository(t, git, "file://"+dir, &remembering{})
+	for commits, want := range []string{"1", "2", "3"} {
+		if commits > 0 {
+			commitFiles(t, git, dir, map[string]string{"goals/web.json": goalJSON("web", commits+1)}, "next")
+		}
+		for range 2 { // with the new commit, and without one
+			result, err := repository.Sync(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			count, err := git.Run(context.Background(), repository.Source.Dir, "rev-list", "--count", result.Commit)
+			if err != nil || strings.TrimSpace(count.Stdout) != want {
+				t.Errorf("after %d more commits the mirror has %s, want %s: %v", commits, strings.TrimSpace(count.Stdout), want, err)
+			}
+		}
+	}
+}
+
 // A rule file is reviewed as a file. What changes in it changes the goal that names it,
 // and nothing else.
 func TestSyncTakesInFilesBesideAGoal(t *testing.T) {
