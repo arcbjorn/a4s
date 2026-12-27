@@ -344,7 +344,7 @@ func (c *cli) runNode(args []string) error {
 	}
 	filter := a4snode.FirewallConfig{
 		Command: nft, DryRun: *nftDryRun, Absent: nft == "",
-		StatePath: *policyState, Resolvers: names.reachable(), Allocations: allocations,
+		StatePath: *policyState, Resolvers: names.reachable(), OwnResolver: names.own, Allocations: allocations,
 	}
 	// The firewall opens the way to services on other nodes, and they ask it
 	// about callers. Each needs the other, so one is told about it afterwards.
@@ -648,6 +648,8 @@ type nameservers struct {
 	containers []string
 	// upstream is who knows the names outside a4s.
 	upstream []string
+	// own is the DNS server of this node, if containers can reach it.
+	own string
 }
 
 // reachable are the servers a container has to get through to. Those of the host stay
@@ -700,7 +702,8 @@ func nameserversFor(configured, dnsListen string, host func() []string) (nameser
 	})
 	found.containers = found.upstream
 	if serves {
-		found.containers = []string{own.Addr().String()}
+		found.own = own.Addr().String()
+		found.containers = []string{found.own}
 	}
 	return found, nil
 }
