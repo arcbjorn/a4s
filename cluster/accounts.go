@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/arcbjorn/a4s/kube"
+	"github.com/arcbjorn/a4s/node"
 )
 
 // Tokens for the Kubernetes API, for the apps that use it.
@@ -73,7 +74,7 @@ const forwardLimit = 1000
 // encrypted from end to end, so there is nothing to see here and nothing to decide: whoever connects
 // has to show the API a token. It listens until the context ends.
 func Forward(ctx context.Context, listen, to string, log *slog.Logger) error {
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp4", listen)
+	listener, err := node.ListenEarly(ctx, listen)
 	if err != nil {
 		return fmt.Errorf("let containers reach the API: %w", err)
 	}
