@@ -3,7 +3,9 @@ package control
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -28,15 +30,21 @@ func NextEpoch(current string) (string, error) {
 	if _, err := rand.Read(raw); err != nil {
 		return "", fmt.Errorf("start epoch: %w", err)
 	}
-	return fmt.Sprintf("%d-%s", EpochNumber(current)+1, hex.EncodeToString(raw)), nil
+	number := EpochNumber(current)
+	if number == math.MaxInt64 {
+		return "", fmt.Errorf("start epoch: %d is the last one there is", number)
+	}
+	return fmt.Sprintf("%d-%s", number+1, hex.EncodeToString(raw)), nil
 }
 
 // EpochNumber returns how often control was taken over before and at an epoch. It is zero
 // for a history that has only ever had one controller.
 func EpochNumber(epoch string) uint64 {
 	number, _, _ := strings.Cut(epoch, "-")
-	parsed, err := strconv.ParseUint(number, 10, 64)
-	if err != nil {
+	// It fits into a signed number as well, which measurements are. A higher one counts as the highest:
+	// as zero, it would come before all others, and nodes would serve a controller that was replaced.
+	parsed, err := strconv.ParseUint(number, 10, 63)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
 		return 0
 	}
 	return parsed
