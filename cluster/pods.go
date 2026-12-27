@@ -86,6 +86,7 @@ func (c *Controller) showPods(ctx context.Context, world control.World, watcher 
 		if a.typed == nil {
 			continue
 		}
+		a.hidden = false
 		for _, id := range sortedCopies(world, a.Goal.Workload.Name) {
 			allocation := world.Allocations[id]
 			for _, container := range append(slices.Clone(a.Goal.Workload.Containers), steps(a.Goal.Workload)...) {
@@ -105,6 +106,7 @@ func (c *Controller) showPods(ctx context.Context, world control.World, watcher 
 					if !apierrors.IsAlreadyExists(err) && !apierrors.IsNotFound(err) && !apierrors.HasStatusCause(err, corev1.NamespaceTerminatingCause) {
 						failures = append(failures, fmt.Errorf("show pod %s: %w", id, err))
 					}
+					a.hidden = true
 					continue
 				}
 				pod = made
