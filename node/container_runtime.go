@@ -255,6 +255,9 @@ type ContainerRuntime struct {
 	Records func() []DesiredAllocation
 	// GPUs are those that containers of this node can have. Nil means none.
 	GPUs *GPUs
+	// ModelsURL is where containers reach the model gateway of this node. Without it a
+	// workload that calls models is refused.
+	ModelsURL string
 	// VolumePath returns where a volume of an allocation is, if the allocation has it.
 	VolumePath func(allocation string, ref control.VolumeRef) (string, bool)
 	// DealSecrets gives one container what it takes from the secrets of its allocation.
