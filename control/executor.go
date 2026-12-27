@@ -581,6 +581,7 @@ func simulateAction(world *World, action Action) error {
 			volume.Owner = action.Target
 			volume.Generation++
 		}
+		volume.held(allocation.Workload)
 		// Detach releases the writer lease. The allocation remains stateful
 		// until deletion, even if a later goal drops its volume declaration.
 		allocation.Stateful = true
