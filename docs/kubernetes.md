@@ -107,6 +107,7 @@ is still only a goal: grants, approvals and the ceiling of the node count as alw
 | `containers`, `initContainers` | `containers`, `init` with `per_allocation` |
 | `env`, `envFrom`, `$(VAR)` | `env`, put together the way kubelet does it |
 | `requests`, `limits` | The same, memory rounded up to whole MiB. Without a CPU limit it is 1000 millicores |
+| `nvidia.com/gpu`, `amd.com/gpu` in `limits` | [`gpu`](gpus.md) with that `kind`. On the way back a share of a card becomes a whole one, with a warning |
 | `readinessProbe` | `ready`, for the first container, with its headers or its command |
 | `startupProbe`, `livenessProbe` | `health`: how long a copy may take to start, and go without an answer. Without a liveness probe Kubernetes never restarts a container that runs, so `restart` is `never` |
 | ConfigMap, mounted | `configs`, one for each file |
