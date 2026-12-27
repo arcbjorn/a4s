@@ -96,6 +96,8 @@ type app struct {
 	// account is the service account that the pod runs as, if it has one of its own.
 	account                string
 	mountsToken, usesToken bool
+	// apiOpen says that a policy lets it go to the API.
+	apiOpen bool
 	// bare is a pod that was created directly, and annotations are what it says about itself.
 	bare        bool
 	annotations map[string]string
@@ -287,17 +289,39 @@ func (i *importer) newApp(object *Object, meta *metav1.ObjectMeta, template *cor
 	return a
 }
 
-// checkNames refuses two apps that would have one name.
+// follows is what the goal of an app says about where it is from.
+func (a *app) follows() string { return a.object.Kind + "/" + a.object.Name }
+
+// checkNames refuses two apps that would have one name. One that has it already keeps it: whoever
+// may create objects in one namespace must not take over the app of another one.
 func (i *importer) checkNames() {
 	owners := make(map[string]*app)
 	for _, a := range i.apps {
 		if other := owners[a.goal.ID]; other != nil {
+			if i.holds(a) && !i.holds(other) {
+				a, other = other, a
+				owners[a.goal.ID] = other
+			}
 			a.on.refuse("metadata.name", "%s would be called %q too, and a4s has one list of names (another one: --id %s/%s=NAME)",
 				other.object, a.goal.ID, a.object.Namespace, a.object.Name)
 			continue
 		}
 		owners[a.goal.ID] = a
 	}
+}
+
+func (i *importer) holds(a *app) bool {
+	if i.options.Cluster == nil || i.options.Cluster.Holder == nil {
+		return false
+	}
+	namespace, object := i.options.Cluster.Holder(a.goal.ID)
+	return Follows(namespace, object, a.namespace(), a.follows())
+}
+
+// Follows reports whether a goal that says it is from the first object is from the second one. Goals of
+// earlier versions only name the namespace.
+func Follows(namespace, object, ofNamespace, ofObject string) bool {
+	return namespace != "" && namespace == ofNamespace && (object == "" || object == ofObject)
 }
 
 func (a *app) selector(selector *metav1.LabelSelector) {
