@@ -213,7 +213,7 @@ Security-sensitive changes should call out:
 
 ## Branch and release posture
 
-The current version is `0.4.0-dev` and the API is v1alpha1.
+The current version is `0.5.0-dev` and the API is v1alpha1.
 
 - Version, commit, and build date are injected at link time. A plain
   `go build` still self-identifies from the toolchain's VCS stamps.
