@@ -34,6 +34,11 @@ type Cluster struct {
 	Image func(image string) (ImageFacts, error)
 	// Requests and Limits are for containers that name none.
 	Requests, Limits control.Resources
+	// API is where containers reach the Kubernetes API, as an IPv4 address of the node with a port.
+	// Without it no app is given a token.
+	API string
+	// Accounts says whether there is a service account, and whether its pods want a token.
+	Accounts func(namespace, name string) (mount, known bool)
 }
 
 // ImageFacts are what a registry says about an image.
@@ -56,6 +61,8 @@ type AppGoal struct {
 	// password. History keeps goals for good, so they belong into a secret: InlineSecret,
 	// which the goal names already and whose version is still to be filled in.
 	Inline map[string]string
+	// Account is the service account whose token the goal needs in AccountSecret, if it does.
+	Account string
 	// Waiting says that what is missing may come by itself: an answer of a registry, or a
 	// ConfigMap that was applied after the workload.
 	Waiting bool
@@ -82,6 +89,9 @@ func ClusterGoals(objects []*Object, options Options) []AppGoal {
 	apps := make([]AppGoal, 0, len(made.apps))
 	for _, a := range made.apps {
 		app := AppGoal{Object: a.object, Goal: a.goal, Stopped: a.stopped, Waiting: a.waiting, Inline: a.inline}
+		if a.usesToken {
+			app.Account = a.account
+		}
 		app.Goal.Kubernetes = &control.KubernetesForm{Namespace: a.namespace(), Live: true}
 		if policy := app.Goal.Workload.Policy; policy != nil {
 			// As the server writes it, so that a goal can be compared with the one it has.
@@ -113,7 +123,7 @@ func ClusterGoals(objects []*Object, options Options) []AppGoal {
 func (a AppGoal) Secrets() []string {
 	var names []string
 	for _, ref := range a.Goal.Workload.Secrets {
-		if ref.Name != InlineSecret {
+		if ref.Name != InlineSecret && ref.Name != AccountSecret {
 			names = append(names, ref.Name)
 		}
 	}
@@ -272,6 +282,7 @@ func (i *importer) openPolicy(a *app, policy *control.NetworkPolicy, in, out boo
 	if !out {
 		policy.Egress = append(policy.Egress, control.EgressRule{ToCIDR: i.options.Cluster.Network}, control.EgressRule{ToCIDR: anywhere, AnyPort: true})
 	}
+	i.reachAPI(a, policy, out)
 }
 
 // outside returns the ports of its Services that lead to a port of an app. Whoever connects
