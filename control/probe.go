@@ -71,6 +71,9 @@ const (
 	ProbeProcess = "process"
 	ProbeTCP     = "tcp"
 	ProbeHTTP    = "http"
+	// ProbeHTTPS is the same over TLS. Whose certificate it is is not looked at: the node asks at
+	// the address of the copy itself, and most workloads make one of their own.
+	ProbeHTTPS = "https"
 	// ProbeExec runs the command that the first container of the copy was made with. The
 	// question does not say which: a node runs nothing because it is asked to.
 	ProbeExec = "exec"
