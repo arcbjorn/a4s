@@ -144,6 +144,8 @@ type claim struct {
 	goal, node string
 	resources  Resources
 	budget     Budget
+	gpu        *GPURequest
+	devices    []string
 }
 
 // reserve keeps the room for every copy that a plan makes until it is made, or until the
@@ -162,6 +164,7 @@ func (m *LeaseManager) reserve(leaseID, goalID string, actions []Action) {
 		if action.Kind == ActionCreateAllocation {
 			m.claims[claimKey{leaseID, action.Target}] = claim{
 				goal: goalID, node: action.Node, resources: action.Resources, budget: action.Budget,
+				gpu: action.GPU, devices: action.Devices,
 			}
 		}
 	}
@@ -182,10 +185,11 @@ func (m *LeaseManager) reserved(goalID string, world *World) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, held := range m.claims {
+	for key, held := range m.claims {
 		if held.goal == goalID {
 			continue
 		}
+		*world = world.claimingGPUs(held.node, key.target, held.gpu, held.devices)
 		world.promised.Allocations++
 		world.promised.Resources = world.promised.Resources.Add(held.resources)
 		world.promised.Budget = world.promised.Budget.Add(held.budget)
