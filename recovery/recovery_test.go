@@ -3,6 +3,8 @@ package recovery
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -336,6 +338,106 @@ func TestReceiverForgetsOldPrograms(t *testing.T) {
 	for i, stays := range []bool{true, false, false, false, true, true} {
 		if _, err := os.Lstat(filepath.Join(dir, name(i))); (err == nil) != stays {
 			t.Errorf("program %d stays: %v", i, err == nil)
+		}
+	}
+}
+
+// An archive that stays keeps the program it was made with, also when a later one runs.
+func TestAnArchiveKeepsItsProgram(t *testing.T) {
+	c, now := newController(t), time.Now()
+	restores := func(receipt Receipt) error {
+		t.Helper()
+		archive, err := c.open(t, receipt, c.public)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer archive.Close()
+		if err := archive.CheckPrograms(c.config.Directory); err != nil {
+			return err
+		}
+		_, err = archive.Restore(Placement{Root: t.TempDir(), Binaries: c.config.Directory}, now)
+		return err
+	}
+	var receipts []Receipt
+	var programs []string
+	for i, program := range []string{"first", "second", "third"} {
+		if err := os.WriteFile(c.config.Binaries[0], []byte(program), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		receipt, manifest, err := Create(c.config, c.key, program, now.Add(time.Duration(i)*time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		receipts, programs = append(receipts, receipt), append(programs, manifest.Binaries[0].Object())
+	}
+	// Two archives stay.
+	for i, stays := range []bool{false, true, true} {
+		if _, err := os.Stat(filepath.Join(c.config.Directory, programs[i])); (err == nil) != stays {
+			t.Errorf("program %d is there: %v", i, err == nil)
+		}
+		if stays {
+			if err := restores(receipts[i]); err != nil {
+				t.Errorf("archive %d: %v", i, err)
+			}
+		}
+	}
+
+	// A file of the right name with nothing in it is no program.
+	if err := os.WriteFile(filepath.Join(c.config.Directory, programs[2]), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := restores(receipts[2]); err == nil {
+		t.Fatal("an empty program was taken")
+	}
+	latest, _, err := Create(c.config, c.key, "third", now.Add(4*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := restores(latest); err != nil {
+		t.Errorf("it was not stored again: %v", err)
+	}
+
+	// Without knowing what an archive needs, nothing is removed.
+	if err := os.Remove(filepath.Join(c.config.Directory, neededFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.config.Binaries[0], []byte("fourth"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Create(c.config, c.key, "fourth", now.Add(5*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := restores(latest); err != nil {
+		t.Error(err)
+	}
+}
+
+// The receiver cannot read which program an archive needs, and keeps it all the same.
+func TestReceiverKeepsProgramsOfItsArchives(t *testing.T) {
+	dir, now := t.TempDir(), time.Date(2026, 7, 10, 12, 0, 0, 0, time.UTC)
+	put := func(name string, days int) {
+		t.Helper()
+		path, at := filepath.Join(dir, name), now.AddDate(0, 0, -days)
+		if err := errors.Join(os.WriteFile(path, []byte("x"), 0o600), os.Chtimes(path, at, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	program := func(i int) string { return "release-" + strings.Repeat(string(rune('a'+i)), 64) + ".gz" }
+	archive := func(i int) string { return fmt.Sprintf("a4s-one-2026%02d01T000000Z.tar.gz.age", i+1) }
+	for i := range 6 {
+		put(program(i), 180-30*i)
+		put(archive(i), 180-30*i)
+	}
+	receiver := receiverIn(dir, 5)
+	receiver.Now = func() time.Time { return now }
+	if err := receiver.prune(); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 6 {
+		for _, name := range []string{program(i), archive(i)} {
+			if _, err := os.Lstat(filepath.Join(dir, name)); (err == nil) != (i > 0) {
+				t.Errorf("%s of month %d is there: %v", name, i, err == nil)
+			}
 		}
 	}
 }
