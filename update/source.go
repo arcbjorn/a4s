@@ -54,7 +54,15 @@ func NewSource(base string) (Source, error) {
 
 // Newest returns the newest release that is not a preview.
 func (s Source) Newest(ctx context.Context) (release.Manifest, error) {
-	return s.manifest(ctx, s.Base+"/latest/download/release.dsse")
+	manifest, err := s.manifest(ctx, s.Base+"/latest/download/release.dsse")
+	if err != nil {
+		return manifest, err
+	}
+	// Which one is the newest is up to the place it comes from. That it is no preview is not.
+	if version, err := release.ParseVersion(manifest.Version); err != nil || version.Pre != "" {
+		return release.Manifest{}, fmt.Errorf("%s is held up as the newest release and is a preview; name it to get it", manifest.Version)
+	}
+	return manifest, nil
 }
 
 // Version returns one release.
