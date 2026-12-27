@@ -100,6 +100,18 @@ func (r random) goal(name string, others []string) control.Goal {
 	for i := range volumes {
 		w.Volumes = append(w.Volumes, control.VolumeRef{Name: fmt.Sprintf("%s-data-%d", name, i)})
 	}
+	switch {
+	case volumes > 0 && !job && r.chance(40):
+		w.Replicas = 2 + r.IntN(3)
+		for i := range w.Volumes {
+			w.Volumes[i].Each = true
+		}
+		if r.chance(50) {
+			w.StartOrder = control.StartOrderByReplica
+		}
+	case volumes == 0 && !job && w.Replicas <= 1 && r.chance(20):
+		w.Replicas, w.Placement = 1, &control.Placement{EveryNode: true}
+	}
 	w.Stateful = volumes > 0
 	if r.chance(50) {
 		w.Policy = r.policy(others)
@@ -113,7 +125,7 @@ func (r random) goal(name string, others []string) control.Goal {
 			w.Health.Restart = control.RestartNever
 		}
 	}
-	if volumes == 0 && !job && r.chance(30) {
+	if volumes == 0 && !job && (w.Placement == nil || !w.Placement.EveryNode) && r.chance(30) {
 		w.Replace = pick(r, control.ReplaceStopFirst, control.ReplaceStartFirst)
 	}
 	if r.chance(30) {
