@@ -191,7 +191,7 @@ func TestCanaryAcrossNodes(t *testing.T) {
 // Updates, new sizes and nodes that come and go, at any moment. Whatever the gateway
 // was given has to answer, except on a node that was just lost.
 func TestChangesAcrossNodesMissNoRequest(t *testing.T) {
-	for seed := range uint64(60) {
+	eachSeed(t, 60, func(t *testing.T, seed uint64) {
 		random := rand.New(rand.NewPCG(seed, 7))
 		goal := routeGoal(1 + random.IntN(3))
 		if random.IntN(2) == 0 {
@@ -227,5 +227,5 @@ func TestChangesAcrossNodesMissNoRequest(t *testing.T) {
 		if got := len(v.given[home+"/"+routeHost].Endpoints); got != v.goal.Workload.Replicas {
 			t.Fatalf("seed %d: %d copies behind the gateway, want %d", seed, got, v.goal.Workload.Replicas)
 		}
-	}
+	})
 }
