@@ -1,28 +1,21 @@
 # Run agents
 
-Run an AI agent as an isolated workload: limit what it can reach, keep credentials away from it, and record what it
-does. For a first example, follow [Run a local model and an agent](local-ai.md).
+Run an AI agent as a workload: connect it to cloud or local models, limit what it can reach and spend, and record what
+it does. For a first example, follow [Run an agent on a cloud model](cloud-ai.md) or [Run a local model and an
+agent](local-ai.md).
+
+> **This page describes the `master` branch.** The model gateway, budgets and `to_host` rules are part of v0.6, which is
+> not released yet.
 
 An agent is any container image in which a model decides the next action. a4s requires no framework, SDK or library.
-
-> Token budgets, tool grants and task queues are [designed](agent-workloads.md) but not enabled. Do not rely on them.
-
-## What a4s enforces
-
-| Risk | Enforced by a4s | Your responsibility |
-| --- | --- | --- |
-| Data exfiltration | Connections and DNS lookups outside the network policy are denied | An agent with `--internet` can send data to any address on ports 80 and 443 |
-| Credential theft | Secrets are decrypted only on the assigned node and never appear in goals, events or a4s logs | An agent can disclose any secret that you mount. [Isolate provider keys](#isolate-provider-keys) |
-| Excessive cost | CPU, memory and job duration are limited | Token spend: use a [model gateway](#isolate-provider-keys) or provider limits |
-| Host compromise | No capabilities, no privilege escalation, seccomp. Workloads with `containers` also run as an explicit non-root user with a read-only root file system | Containers share the host kernel. Run untrusted code in a virtual machine |
-| Infrastructure changes | The agent has no access to the control plane | [Do not give it an operator key](#manage-infrastructure-with-an-agent) |
 
 ## Create a goal
 
 ```bash
+sudo a4s secret keys.enc.yaml --set ANTHROPIC_API_KEY
 a4s new researcher --image ghcr.io/example/researcher:1.4 --user 10001:10001 --memory 512 \
-  --to model:8080 --to search:8888 --volume researcher-memory:/memory \
-  --env OPENAI_BASE_URL=http://model.a4s.internal:8080/v1 > researcher.json
+  --model anthropic/claude-opus-5-6 --keys keys.enc.yaml --tokens-per-day 2000000 \
+  --to search:8888 --to api.github.com --volume researcher-memory:/memory > researcher.json
 sudo a4s submit researcher.json --wait
 ```
 
@@ -32,43 +25,175 @@ sudo a4s submit researcher.json --wait
 - Set `"node_loss": "wait"` in the workload if the agent must never run twice, for example because it polls for
   messages.
 
+## Choose a model
+
+`--model PROVIDER/MODEL` permits one model. Repeat it for more models and providers. In the file for `--keys`, the entry
+of a provider is its name in capitals and `_API_KEY`, such as `QWEN_API_KEY`.
+
+| Provider | Service | API formats |
+| --- | --- | --- |
+| `anthropic` | Claude | Anthropic |
+| `openai` | OpenAI | OpenAI |
+| `gemini` | Google Gemini | OpenAI |
+| `xai` | Grok | OpenAI |
+| `mistral` | Mistral | OpenAI |
+| `groq` | Groq | OpenAI |
+| `openrouter` | OpenRouter | OpenAI, Anthropic |
+| `deepseek` | DeepSeek | OpenAI, Anthropic |
+| `qwen` | Alibaba Cloud Model Studio | OpenAI, Anthropic |
+| `moonshot` | Kimi | OpenAI, Anthropic |
+| `zai` | GLM | OpenAI, Anthropic |
+| `minimax` | MiniMax | OpenAI, Anthropic |
+| Name of a workload | A [local model](local-ai.md), such as llama.cpp or vLLM | OpenAI, and Anthropic if the server supports it |
+
+> **What is tested:** address and authentication of every provider, up to the rejection of an invalid key, and the
+> Python SDKs of Anthropic and OpenAI against a simulated provider. Token counting follows the documented formats. It has
+> not been verified against the invoice of a provider: compare them before you rely on a budget.
+
+`qwen`, `moonshot`, `zai` and `minimax` use the international addresses. For another region or any other provider, edit
+the goal:
+
+```json
+"models": {
+  "providers": [
+    {
+      "name": "moonshot",
+      "base_url": "https://api.moonshot.cn",
+      "models": [{"name": "MODEL"}],
+      "key": {"name": "keys", "key": "MOONSHOT_API_KEY"}
+    },
+    {
+      "name": "other",
+      "base_url": "https://llm.example.com/v1",
+      "format": "openai",
+      "models": [{"name": "*"}],
+      "key": {"name": "keys", "key": "OTHER_API_KEY"}
+    }
+  ]
+}
+```
+
+`base_url` requires HTTPS and a public address. For a server in a private network, use its IPv4 address: names that
+resolve to private addresses are rejected, and so are addresses of the node itself. See
+[`models`](goal-reference.md#modelaccess) for all fields.
+
+## Connect the agent
+
+a4s runs a **model gateway** on each node. The agent sends its requests there instead of to the provider:
+
+![An agent without a key sends a request to the model gateway on its node. The gateway checks the model and the budget, adds the key and forwards the request to a cloud provider or a local model.](assets/model-gateway.svg)
+
+a4s sets these variables in every container of a workload with `models`, unless the goal sets them itself:
+
+| Variable | Value |
+| --- | --- |
+| `OPENAI_BASE_URL` | Address of the first provider in the goal with the OpenAI format |
+| `ANTHROPIC_BASE_URL` | Address of the first provider with the Anthropic format. A workload is used only if no other provider has this format |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | A placeholder, because the SDKs require a value |
+| `A4S_MODELS_URL` | Address of the gateway, `http://models.node.a4s.internal:7470` |
+
+The SDKs of OpenAI and Anthropic read them, so an agent that uses one needs no change. For Gemini, Grok, Mistral and
+Groq, use the OpenAI SDK: the gateway does not serve the native API of Google. Other clients need the base URL in their
+own configuration.
+
+```python
+import anthropic
+
+client = anthropic.Anthropic()
+message = client.messages.create(
+    model="claude-opus-5-6",
+    max_tokens=16000,
+    messages=[{"role": "user", "content": "Summarize the open issues."}],
+)
+```
+
+For further providers, set the base URL to `$A4S_MODELS_URL/PROVIDER` followed by the path in the documentation of the
+provider, such as `/deepseek/anthropic` or `/groq/openai/v1`.
+
+The gateway serves chat completions, responses, messages, embeddings, token counting and the list of permitted models,
+with streaming. It rejects:
+
+- all other endpoints, such as images, audio, realtime, files, batches and background responses
+- requests over 32 MB, compressed requests, and WebSocket connections
+- requests that contain a field twice, or that name a model outside the goal, also as a fallback or in a tool
+
+Let the agent retry failed requests. A restart or an update of the node agent ends responses in progress.
+
+## Set a budget
+
+Without a budget, usage is counted but not limited.
+
+| Limit | Set it with |
+| --- | --- |
+| Tokens per day | `--tokens-per-day N`, or `"budget": {"tokens_per_day": N}` in `models` |
+| Cost per day | `"budget": {"cost_millis_per_day": 5000}`, and a `price` for each model |
+
+```json
+"models": [
+  {"name": "claude-opus-5-6", "price": {"input": 4000, "cached_input": 200, "cache_write": 5000, "output": 20000}}
+]
+```
+
+Prices are thousandths of a currency unit per million tokens: 4000 is 4.00. a4s has no price list, so check the prices
+of your provider.
+
+- The gateway counts what the provider reports. If a response has no usage data, it estimates.
+- `tokens_per_day` includes cached input, which providers bill at a lower price. For agents with long conversations, a
+  cost limit is more accurate.
+- Requests in progress reserve their maximum output, or 32,000 tokens if they do not limit it. Parallel requests can
+  therefore get status 429 before the limit is reached. They can be repeated after 5 seconds.
+- At the limit, the gateway rejects requests with status 429 until midnight UTC. The request that reaches the limit is
+  completed, so usage can exceed the limit by about one request.
+- If the agent disconnects, the gateway reads the response to its end, because the usage is reported there. The provider
+  bills these tokens. Without a budget, the gateway cancels the request instead and estimates.
+- Costs are tokens multiplied by your prices. Surcharges are not included, such as for priority processing, long
+  prompts or hosted tools.
+- Each node counts separately, and an agent on several nodes can use the limit on each. Set `allowed_nodes` to one node
+  to keep one limit. Replacing or restarting the agent on the same node does not reset the count.
+
+`sudo a4s usage --days 7` shows requests, tokens and cost per model, for the server that you run it on. The same numbers
+are available as [metrics](operations.md#monitoring), for alerts. Keep the spending limit of your provider account as a
+second barrier.
+
+> A limit on the number of tool calls, tool permissions and task queues are [designed](agent-workloads.md) but not
+> enabled.
+
 ## Limit network access
 
-`a4s new` writes a network policy that denies everything you do not list. In production, a4s rejects a goal without a
-network policy.
+`a4s new` writes a network policy that denies everything you do not list. **A goal without a policy is not filtered.**
+The `production` [environment](install.md#test-and-production) rejects such goals. The default, `test`, accepts them.
 
 | Access | Flag | Policy entry |
 | --- | --- | --- |
-| Another workload | `--to NAME:PORT`, and `--from` on the other goal | `{"to_workload": "model", "port": 8080}` |
-| One address range | | `{"to_cidr": "192.0.2.10/32", "port": 443}` |
-| The internet, ports 80 and 443 | `--internet` | `{"to_cidr": "0.0.0.0/0", "port": 443}` |
+| A host on the internet | `--to api.github.com` or `--to HOST:PORT` | `{"to_host": "api.github.com", "port": 443}` |
+| All names below a domain | `--to '*.example.com'` | `{"to_host": "*.example.com", "port": 443}` |
+| Another workload | `--to NAME:PORT`, and `--from` on the other goal | `{"to_workload": "search", "port": 8888}` |
+| An address range | | `{"to_cidr": "192.0.2.10/32", "port": 443}` |
+| The whole internet, ports 80 and 443 | `--internet` | `{"to_cidr": "0.0.0.0/0", "port": 443}` |
 
-Policies match addresses, not domain names. You cannot allow only `api.example.com`.
+Models need no entry. For a host name, the node resolves the name and opens the returned IPv4 addresses for at least one
+hour. Other sites on the same address, as on a shared CDN, are then reachable too. A `*` entry permits any name below
+the domain, so only use it for domains that you trust.
+
+Prefer host names to address ranges. A policy with any `to_cidr` rule, even for a single address, permits DNS lookups of
+all names, and a lookup can carry data.
 
 An agent that has private data, reads untrusted content and can reach the internet can be made to leak that data through
 prompt injection. Do not combine all three in one agent:
 
 - Provide web search through a separate workload, such as SearXNG.
 - Run browsing in an agent without credentials or private data.
-- Reach hosted models through a gateway, as described in the next section.
+- Allow single hosts instead of `--internet`.
 
-## Isolate provider keys
+## What a4s enforces
 
-An agent that calls a hosted model directly needs a provider key and internet access. Give both to a separate gateway
-workload, such as [LiteLLM](https://docs.litellm.ai/docs/proxy/users) or [agentgateway](https://agentgateway.dev/docs/):
-
-```bash
-a4s new llm-gateway --image ghcr.io/example/llm-gateway:2.0 --port 4000 --from researcher --internet > llm-gateway.json
-a4s new researcher --image ghcr.io/example/researcher:1.4 --to llm-gateway:4000 > researcher.json
-```
-
-![In this optional setup, a researcher can reach only a separate gateway workload on port 4000. The gateway holds the provider credential and calls the hosted API. The agent has no direct route to the provider.](assets/provider-gateway.svg)
-
-- The gateway stores the provider key and issues the agent a key that works only at the gateway.
-- The gateway enforces the token budget. The network policy prevents the agent from bypassing it.
-- You can change the provider, or switch to a local model, without changing the agent.
-
-a4s does not test these gateways. A built-in gateway is on the [roadmap](roadmap.md).
+| Risk | Enforced by a4s | Your responsibility |
+| --- | --- | --- |
+| Data exfiltration | With a network policy, connections that it does not list are denied, and DNS lookups too if it has no address range | An agent can send data to every host and model provider that you allow. Providers with hosted tools (web search, remote MCP servers, image URLs) can pass it on. Disable these tools if your provider allows it |
+| Credential theft | Containers get no provider keys. Other secrets are decrypted only on the assigned node and never appear in goals, events or a4s logs | An agent can disclose any secret that you mount |
+| Excessive cost | The budget, if the goal has one. CPU and memory limits, job duration | Correct prices in the goal, and a spending limit at the provider |
+| Host compromise | No capabilities, no privilege escalation, seccomp. Workloads with `containers` also run as an explicit non-root user with a read-only root file system | Containers share the host kernel. Run untrusted code in a virtual machine |
+| Infrastructure changes | The agent has no access to the control plane | [Do not give it an operator key](#manage-infrastructure-with-an-agent) |
 
 ## Persist state
 
@@ -82,29 +207,38 @@ a4s does not test these gateways. A built-in gateway is on the [roadmap](roadmap
 ## Run on a schedule
 
 ```bash
-a4s new briefing --every "0 6 * * *" --image ghcr.io/example/briefing:1.0 --to model:8080 > briefing.json    # daily, UTC
-a4s new cleanup --once --image ghcr.io/example/cleanup:1.0 --to model:8080 > cleanup.json                    # one run
+a4s new briefing --every "0 6 * * *" --image ghcr.io/example/briefing:1.0 --model openai/MODEL --keys keys.enc.yaml > briefing.json
+a4s new cleanup --once --image ghcr.io/example/cleanup:1.0 --model llama/qwen3 > cleanup.json
 ```
 
-Set `"deadline": "15m"` in `schedule` to stop a run that does not finish. Runs do not overlap, and a failed run is not
-retried unless you set `retries`. See [Run jobs](apps.md#run-jobs).
+The first agent runs daily at 06:00 UTC, the second one runs once. **A run is stopped after 1 hour.** Set `"deadline"`
+in `schedule` to change this, for example to `"6h"`. Runs do not overlap, and a failed run is not retried unless you set
+`retries`. See [Run jobs](apps.md#run-jobs).
 
 ## Update an agent
 
-- Pin the image by digest, and pin the exact version of a hosted model.
+- Pin the image by digest, and use the exact version of a model instead of an alias.
 - Store the prompt in the image or in [`configs`](goal-reference.md), so that every change is a commit.
-- [Follow an image registry](apps.md#follow-an-image-registry) to update automatically. a4s rolls back an image that
-  does not become ready.
-- Define a readiness probe that checks access to the model, with `--ready PATH` or the field
-  [`ready`](control-protocol.md#containers). Without one, an agent with an expired key still counts as ready.
+- [Follow an image registry](apps.md#follow-an-image-registry) to update an agent without a volume automatically. a4s
+  returns to the previous image if the new one does not become ready. For an agent with a volume there is no rollback,
+  and an agent on a schedule cannot follow a registry.
+- An agent with an expired key still counts as ready. To detect this, define a readiness probe that calls the model:
+  `--ready PATH` for an agent with a port, or the field [`ready`](control-protocol.md#containers) with a command. The
+  list of models is no such test, because the gateway answers it without the provider.
+- To rotate a provider key, run `a4s secret FILE --set NAME` again and submit the goal. The replicas are replaced.
 
 ## Audit an agent
 
 ```bash
 sudo a4s logs researcher --follow       # output of the agent
+sudo a4s usage --days 7                 # model requests, tokens and cost
 sudo a4s events --goal researcher       # decisions and actions of a4s
 sudo a4s diagnose researcher            # why the goal is not met
 ```
+
+The log of the node agent (`journalctl -u a4s-node`) has a line for each completed model request, with replica, model,
+status and tokens, up to 300 per workload and minute. Rejected requests are summarized. It never contains prompts or
+responses.
 
 `a4s logs` escapes control characters, so output cannot manipulate your terminal. Do not pass agent logs to another
 agent as trusted instructions.
@@ -114,9 +248,10 @@ agent as trusted instructions.
 An agent can propose infrastructure changes through Git without access to a4s:
 
 1. Keep [goals in a Git repository](apps.md#deploy-from-git). Give the agent a token that can only open pull requests.
-2. Run `a4s check` in CI. It validates the goals and reports what a change removes.
+2. Run `a4s check` in CI. It validates the goals, and with `--against` it reports what a change removes.
 3. Merge after a review.
-4. The kernel validates every action. Public routes, removals and data changes still require an operator's approval.
+4. The kernel validates every action. Public routes and the replacement of stateful workloads still require an
+   operator's approval. In the `production` environment, removals do too.
 
 Give the agent read access to [metrics](operations.md#monitoring) and logs. Do not give it an operator key: read-only
 keys are [not supported](project-status.md).
