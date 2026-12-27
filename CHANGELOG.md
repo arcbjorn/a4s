@@ -14,7 +14,8 @@ and arm64.
 For whoever uses it:
 
 - `install.sh` gets a release by itself, checks it, and finds out what the host has. It keeps its settings, and can
-  pack the controller every day (`RECOVERY_KEY`). It takes the place of `install-beside.sh`, and `uninstall.sh` that of
+  pack the controller every day (`RECOVERY_KEY`). Where something else has port 443, it serves on another one
+  (`GATEWAY_PORTS`). It takes the place of `install-beside.sh`, and `uninstall.sh` that of
   `remove-beside.sh`.
 - **Commands need no address and no key any more** on a host from the installer. They are in `/etc/a4s/client.json`,
   `~/.config/a4s/client.json` or the file that `A4S_CONFIG` names. Flags go before them.
@@ -29,7 +30,10 @@ For whoever uses it:
 
 Recovery:
 
-- A machine is lost and rebuilt from its archive on every change, in CI.
+- **Apps come back on a machine that was rebuilt from an archive.** Until now their images were never fetched again,
+  because history said that they were there. The same was true after somebody removed an image from a node. A node
+  gets back what it was told to run, by its digest.
+- A machine is lost and rebuilt from its archive on every change, in CI. That is how this was found.
 - Archives can be encrypted for post-quantum age keys (`age1pq1...`).
 
 For whoever takes part:
