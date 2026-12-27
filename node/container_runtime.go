@@ -100,6 +100,8 @@ type ContainerSpec struct {
 	KeepOwners bool `json:",omitempty"`
 	// Parts are bound before the container starts, see parts.go.
 	Parts []PartSpec `json:",omitempty"`
+	// GPU is what the container gets for its GPUs, see gpu.go.
+	GPU *GPUSpec `json:",omitempty"`
 }
 
 // Fingerprint identifies a spec. The backend records it on the container it
@@ -249,6 +251,10 @@ type ContainerRuntime struct {
 	// Record returns the node's durable record of an allocation. Without it only what was
 	// created since the start of this process is known.
 	Record func(string) (DesiredAllocation, bool)
+	// Records returns all of them.
+	Records func() []DesiredAllocation
+	// GPUs are those that containers of this node can have. Nil means none.
+	GPUs *GPUs
 	// VolumePath returns where a volume of an allocation is, if the allocation has it.
 	VolumePath func(allocation string, ref control.VolumeRef) (string, bool)
 	// DealSecrets gives one container what it takes from the secrets of its allocation.
@@ -331,6 +337,9 @@ func (r *ContainerRuntime) Execute(ctx context.Context, action control.Action) (
 			return control.Evidence{}, fmt.Errorf("allocation %q declares files, and this node has nowhere to write them", action.Target)
 		}
 		if err := r.admitGroup(action.Group); err != nil {
+			return control.Evidence{}, fmt.Errorf("allocation %q: %w", action.Target, err)
+		}
+		if err := r.admitGPUs(reservation(action)); err != nil {
 			return control.Evidence{}, fmt.Errorf("allocation %q: %w", action.Target, err)
 		}
 		// Creating reserves the identity and nothing more. A container's mounts
@@ -423,6 +432,7 @@ func reservation(action control.Action) DesiredAllocation {
 		},
 		Job: action.Job != nil,
 		UID: action.UID, Digest: action.Digest, Group: action.Group,
+		GPU: action.GPU, Devices: action.Devices,
 	}
 	if action.Job != nil {
 		entry.Generation = action.Job.Generation()
@@ -492,6 +502,9 @@ func (r *ContainerRuntime) containerSpec(entry DesiredAllocation) (ContainerSpec
 	}
 	var err error
 	if spec.Namespace, err = r.joinNetwork(entry); err != nil {
+		return ContainerSpec{}, err
+	}
+	if spec.GPU, err = r.gpuSpec(entry); err != nil {
 		return ContainerSpec{}, err
 	}
 	for _, ref := range entry.Volumes {
