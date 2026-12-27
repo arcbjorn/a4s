@@ -34,7 +34,7 @@ func NewWatcher(ctx context.Context, client kubernetes.Interface) (*Watcher, err
 	core, apps, batch, network := factory.Core().V1(), factory.Apps().V1(), factory.Batch().V1(), factory.Networking().V1()
 	w.pods, w.claims = core.Pods().Informer(), core.PersistentVolumeClaims().Informer()
 	w.sources = []cache.SharedIndexInformer{
-		apps.Deployments().Informer(), apps.StatefulSets().Informer(), batch.CronJobs().Informer(), batch.Jobs().Informer(),
+		apps.Deployments().Informer(), apps.StatefulSets().Informer(), apps.DaemonSets().Informer(), batch.CronJobs().Informer(), batch.Jobs().Informer(),
 		core.ConfigMaps().Informer(), core.Secrets().Informer(), core.Services().Informer(), core.Namespaces().Informer(), w.claims,
 		network.NetworkPolicies().Informer(), network.Ingresses().Informer(),
 	}
