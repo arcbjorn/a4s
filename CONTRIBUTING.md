@@ -1,8 +1,9 @@
 # Contributing
 
-Bug reports, questions, corrections of the documents and patches are all welcome. a4s has a narrow goal: a small
-control plane for a few servers that can be checked by one person. A change that makes something stronger or simpler
-fits. For one that widens the scope, open an issue first, so that nobody works in vain.
+Bug reports, questions, corrections of the documents and patches are all welcome. a4s has a narrow goal:
+running [AI agents and local models](docs/decisions/0009-agents-and-local-models-first.md) on a few servers without having to
+trust them, with a control plane that one person can check. A change that makes something stronger or simpler fits. For
+one that widens the scope, open an issue first, so that nobody works in vain.
 
 ## Report something
 
