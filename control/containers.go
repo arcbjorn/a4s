@@ -312,14 +312,14 @@ type VolumeOwner struct {
 // ProbeSpec describes how a4s determines whether a container serves.
 type ProbeSpec struct {
 	// Required. Condition for success. `http`: a GET request returns status 200 to 399.
-	// `tcp`: a connection opens. `exec`: a command exits with code 0. `process`: the process
+	// `https`: the same over TLS, with any certificate. `tcp`: a connection opens. `exec`: a command exits with code 0. `process`: the process
 	// runs.
 	Kind string `json:"kind"`
-	// The `name` of the container port, for `http` and `tcp`. Default: the first port.
+	// The `name` of the container port, for `http`, `https` and `tcp`. Default: the first port.
 	Port string `json:"port,omitempty"`
-	// Absolute path of the request, for `http`. Default: `/`.
+	// Absolute path of the request, for `http` and `https`. Default: `/`.
 	Path string `json:"path,omitempty"`
-	// Request headers, for `http`, at most 8.
+	// Request headers, for `http` and `https`, at most 8.
 	Headers []ProbeHeader `json:"headers,omitempty"`
 	// Program and arguments, for `exec`, at most 64 entries. It runs in the container, as its
 	// user and within its limits.
