@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"path"
 	"slices"
 	"strconv"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"github.com/containerd/containerd/v2/core/remotes"
+	remoteerrors "github.com/containerd/containerd/v2/core/remotes/errors"
 	"github.com/containerd/platforms"
 	"github.com/klauspost/compress/zstd"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
@@ -38,9 +41,57 @@ const (
 // Inspect finds out what a tag stands for now and who the image runs as. An image can name its
 // user, and what number that is only stands in one of its files. So the layers are read for
 // those, from the last one down, and no more of them than needed.
-func (r *RegistryImages) Inspect(ctx context.Context, image string) (ImageFacts, error) {
+//
+// Somebody waits for the answer, so a registry that fails for a moment is asked again.
+func (r *RegistryImages) Inspect(ctx context.Context, image string) (facts ImageFacts, err error) {
 	ctx, cancel := context.WithTimeout(ctx, inspectLimit)
 	defer cancel()
+	err = untilItHolds(ctx, inspectWaits, func() error {
+		facts, err = r.inspect(ctx, image)
+		return err
+	})
+	return facts, err
+}
+
+// inspectWaits is for how long a registry is left alone after each failure.
+var inspectWaits = []time.Duration{time.Second, 4 * time.Second}
+
+// untilItHolds repeats what fails for a reason that may be gone soon, once after each wait.
+func untilItHolds(ctx context.Context, waits []time.Duration, try func() error) error {
+	err := try()
+	for _, wait := range waits {
+		if !passing(err) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+		err = try()
+	}
+	return err
+}
+
+// passing reports whether a registry may answer differently in a moment: it is overloaded, or
+// the connection to it broke. A name that does not exist is not such a reason.
+func passing(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+	var status remoteerrors.ErrUnexpectedStatus
+	if errors.As(err, &status) {
+		return status.StatusCode >= 500 || status.StatusCode == http.StatusTooManyRequests || status.StatusCode == http.StatusRequestTimeout
+	}
+	var name *net.DNSError
+	if errors.As(err, &name) && name.IsNotFound {
+		return false
+	}
+	var network net.Error
+	return errors.As(err, &network) || errors.Is(err, io.ErrUnexpectedEOF)
+}
+
+func (r *RegistryImages) inspect(ctx context.Context, image string) (ImageFacts, error) {
 	resolver := registryResolver(ctx, r.Logins, r.options...)
 	resolved, root, err := resolver.Resolve(ctx, image)
 	if err != nil {
