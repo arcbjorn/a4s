@@ -377,7 +377,7 @@ func PlaceGPUs(world World, goals []Goal) error {
 	}
 	var wishes []wish
 	for _, goal := range goals {
-		goal = goal.Effective()
+		goal = goal.Effective().sized(world)
 		if goal.Workload.GPU == nil {
 			continue
 		}
