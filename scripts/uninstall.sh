@@ -15,7 +15,7 @@ systemctl disable --now a4s-update.path a4s-update.timer a4s-recovery.timer a4s-
 
 ctr="/opt/a4s/bin/ctr --address /run/a4s-containerd/containerd.sock --namespace a4s"
 for task in $($ctr tasks ls -q 2>/dev/null); do $ctr tasks kill -s KILL "$task" 2>/dev/null; done
-sleep 2
+for _ in $(seq 20); do [ -n "$($ctr tasks ls 2>/dev/null | grep RUNNING)" ] || break; sleep 0.1; done
 for task in $($ctr tasks ls -q 2>/dev/null); do $ctr tasks rm -f "$task" >/dev/null 2>&1; done
 for container in $($ctr containers ls -q 2>/dev/null); do $ctr containers rm "$container" >/dev/null 2>&1; done
 systemctl disable --now a4s-containerd 2>/dev/null
