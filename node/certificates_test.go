@@ -173,6 +173,7 @@ func TestGivingRoutesRestartsTheWait(t *testing.T) {
 }
 
 func TestGatewayKnowsWhichCertificatesItLacks(t *testing.T) {
+	t.Parallel() // it waits, and nothing else has to
 	served, _ := site(t, true, http.StatusOK)
 	bare := httptest.NewUnstartedServer(http.NotFoundHandler())
 	bare.Config.ErrorLog = log.New(io.Discard, "", 0)
