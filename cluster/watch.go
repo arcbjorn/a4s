@@ -22,9 +22,10 @@ type Watcher struct {
 	// Changed is told that something is different, without saying what.
 	Changed chan struct{}
 
-	sources []cache.SharedIndexInformer
-	pods    cache.SharedIndexInformer
-	claims  cache.SharedIndexInformer
+	sources  []cache.SharedIndexInformer
+	pods     cache.SharedIndexInformer
+	claims   cache.SharedIndexInformer
+	accounts cache.SharedIndexInformer
 }
 
 // NewWatcher begins to watch, and returns once everything there is has been read.
@@ -32,7 +33,7 @@ func NewWatcher(ctx context.Context, client kubernetes.Interface) (*Watcher, err
 	w := &Watcher{Changed: make(chan struct{}, 1)}
 	factory := informers.NewSharedInformerFactory(client, 10*time.Minute)
 	core, apps, batch, network := factory.Core().V1(), factory.Apps().V1(), factory.Batch().V1(), factory.Networking().V1()
-	w.pods, w.claims = core.Pods().Informer(), core.PersistentVolumeClaims().Informer()
+	w.pods, w.claims, w.accounts = core.Pods().Informer(), core.PersistentVolumeClaims().Informer(), core.ServiceAccounts().Informer()
 	w.sources = []cache.SharedIndexInformer{
 		apps.Deployments().Informer(), apps.StatefulSets().Informer(), apps.DaemonSets().Informer(), batch.CronJobs().Informer(), batch.Jobs().Informer(),
 		core.ConfigMaps().Informer(), core.Secrets().Informer(), core.Services().Informer(), core.Namespaces().Informer(), w.claims,
@@ -51,6 +52,12 @@ func NewWatcher(ctx context.Context, client kubernetes.Interface) (*Watcher, err
 		}); err != nil {
 			return nil, err
 		}
+	}
+	// An app can wait for its account. The account is no part of any goal.
+	if _, err := w.accounts.AddEventHandler(cache.ResourceEventHandlerFuncs{
+		AddFunc: func(any) { w.Notice() }, DeleteFunc: func(any) { w.Notice() },
+	}); err != nil {
+		return nil, err
 	}
 	// A pod that somebody deleted is shown again.
 	if _, err := w.pods.AddEventHandler(cache.ResourceEventHandlerFuncs{}); err != nil {
