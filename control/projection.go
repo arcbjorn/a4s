@@ -204,6 +204,7 @@ func projectInto(world *World, evidence Evidence) error {
 			UID: evidence.Observed["uid"], Digest: evidence.Observed["digest"],
 			Images: splitLines(evidence.Observed["images"]),
 		}
+		allocation.GPU, allocation.Devices = observedGPUs(evidence)
 		if repair := world.Repairs[evidence.Target]; repair != nil && repair.Version != versionOf(allocation) {
 			delete(world.Repairs, evidence.Target)
 		}
