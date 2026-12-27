@@ -119,7 +119,9 @@ One attempt at a step is started at most once. It is in the journal (`--init-jou
 The adapter requires immutable `sha256` image references and verifies the
 resolved manifest digest after pull. Create applies the goal's CPU and memory
 limits, a PID limit of 256, 1024 open files that a process may raise to 524288, `noNewPrivileges`, an empty Linux capability set,
-a namespaced cgroup, and the runtime's default seccomp profile. Allocation logs
+a namespaced cgroup, and the runtime's default seccomp profile. One with a [GPU](gpus.md) may have 4096
+processes and threads instead of 256, and gets what the files in `/etc/cdi` and `/var/run/cdi` say, as the last
+thing before it is made. They are read for every start, so another driver means another container. Allocation logs
 are written under the configured log directory. A container that already exists
 is accepted only when its managed, workload, and image labels match the
 requested allocation. If they do and its spec differs, it is left from an
