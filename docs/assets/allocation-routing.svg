@@ -1,67 +1,70 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="214" viewBox="0 0 820 214"
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="348" viewBox="0 0 840 348"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">Routing to an allocation on another node</title>
-  <desc id="description">A local allocation connects through the bridge to a service address. The nodes use their Tailscale addresses and mutual TLS. The remote node checks the caller before forwarding to the allocation.</desc>
+  <title id="title">How the shop reaches PostgreSQL across nodes</title>
+  <desc id="description">With no local database copy, shop connects through the bridge to a service address on node A. The nodes use mutual TLS over Tailscale. Node B checks policy for shop before forwarding to shop-db on TCP port 5432.</desc>
   <style>
-    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
-    .card { fill: #ffffff; stroke: #b9cbdf; }
-    .s-blue { stroke: #1554ac; }
-    .ink { fill: #102747; }
+    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #ffffff; stroke: #ccd7e4; }
+    .ink { fill: #12283f; }
+    .blue { fill: #124fb5; }
     .s-coast { stroke: #acbfd6; }
-    .muted { fill: #405875; }
+    .mist { fill: #f2f6fa; }
+    .s-blue { stroke: #124fb5; }
     .s-flow { stroke: #1b62c7; }
     .flow { fill: #1b62c7; }
-    .blue { fill: #1554ac; }
-    .s-teal { stroke: #006c62; }
-    .teal { fill: #006c62; }
-    .s-back { stroke: #087f71; }
-    .back { fill: #087f71; }
+    .muted { fill: #405875; }
+    .s-teal { stroke: #006957; }
+    .teal { fill: #006957; }
+    .s-back { stroke: #007664; }
+    .back { fill: #007664; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #0e1828; stroke: #33475e; }
-      .card { fill: #18263a; stroke: #445971; }
-      .s-blue { stroke: #8dbfff; }
+      .paper { fill: #101925; stroke: #384856; }
       .ink { fill: #f2f6ff; }
+      .blue { fill: #8dbfff; }
       .s-coast { stroke: #46617f; }
-      .muted { fill: #c2d0e3; }
+      .mist { fill: #182739; }
+      .s-blue { stroke: #8dbfff; }
       .s-flow { stroke: #78adff; }
       .flow { fill: #78adff; }
-      .blue { fill: #8dbfff; }
+      .muted { fill: #c7d7e9; }
       .s-teal { stroke: #5ce0c7; }
       .teal { fill: #5ce0c7; }
       .s-back { stroke: #4ed4bc; }
       .back { fill: #4ed4bc; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="818" height="212" rx="13"/>
-  <g aria-label="Local node">
-    <rect class="card" x="20" y="18" width="314" height="178" rx="10"/>
-    <path class="s-blue" transform="translate(36 35)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="73" y="53" font-size="18" font-weight="700">Local node</text>
-    <path class="s-coast" d="M37 73h280" fill="none" stroke-width="1"/>
-    <text class="ink" x="73" y="104" font-size="16" font-weight="700">Calling allocation</text>
-    <text class="muted" x="73" y="126" font-size="15">Through the node bridge</text>
-    <path class="s-flow" d="M48 94L48 149" fill="none" stroke-width="2"/>
-    <path class="flow" d="M48 155l5 -8l-10 0Z"/>
-    <path class="s-blue" transform="translate(39 161) scale(0.75)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="blue" x="73" y="161" font-size="16" font-weight="700">a4s node</text>
-    <text class="muted" x="73" y="181" font-size="14">Service address</text>
-  </g>
-  <g aria-label="Remote node">
-    <rect class="card" x="486" y="18" width="314" height="178" rx="10"/>
-    <path class="s-blue" transform="translate(502 35)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="539" y="53" font-size="18" font-weight="700">Remote node</text>
-    <path class="s-coast" d="M503 73h280" fill="none" stroke-width="1"/>
-    <text class="blue" x="539" y="101" font-size="16" font-weight="700">a4s node</text>
-    <text class="muted" x="539" y="124" font-size="15">Checks the caller</text>
-    <path class="s-flow" d="M514 94L514 149" fill="none" stroke-width="2"/>
-    <path class="flow" d="M514 155l5 -8l-10 0Z"/>
-    <text class="ink" x="539" y="161" font-size="16" font-weight="700">Remote allocation</text>
-    <path class="s-blue" transform="translate(505 161) scale(0.75)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="muted" x="539" y="181" font-size="14">Ready copy</text>
-  </g>
-  <path class="s-teal" transform="translate(398 61)" d="M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 15v2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="410" y="109" font-size="16" font-weight="700" text-anchor="middle">Mutual TLS</text>
-  <path class="s-back" d="M335 129L476 129" fill="none" stroke-width="2"/>
-  <path class="back" d="M482 129l-8 -5l0 10Z"/>
-  <text class="muted" x="410" y="155" font-size="14" text-anchor="middle">Tailscale node IP</text>
+  <rect class="paper" x="1" y="1" width="838" height="346" rx="13"/>
+  <text class="ink" x="28" y="44" font-size="23" font-weight="700">How the shop reaches its database</text>
+  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">shop-db:5432</text>
+  <path class="s-coast" d="M26 65h788" fill="none" stroke-width="1"/>
+  <rect class="mist" x="26" y="89" width="296" height="180" rx="11"/>
+  <path class="s-blue" transform="translate(44 106) scale(0.9167)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="76" y="123" font-size="18" font-weight="700">Node A</text>
+  <path class="s-coast" d="M46 140h256" fill="none" stroke-width="1"/>
+  <path class="s-blue" transform="translate(44 158)" d="M3 7h18l1 14H2z M8 10V6a4 4 0 0 1 8 0v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="78" y="176" font-size="16" font-weight="700">Shop container</text>
+  <path class="s-flow" d="M56 189L56 213" fill="none" stroke-width="2"/>
+  <path class="flow" d="M56 219l5 -8l-10 0Z"/>
+  <text class="muted" x="78" y="209" font-size="15">Through the local bridge</text>
+  <path class="s-blue" transform="translate(44 228)" d="M4 19V9c0-6 7-6 7-1v8c0 5 8 5 8-1V5 M16 8l3-3 3 3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="78" y="246" font-size="16" font-weight="700">Local service address</text>
+  <rect class="mist" x="518" y="89" width="296" height="180" rx="11"/>
+  <path class="s-blue" transform="translate(536 106) scale(0.9167)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="568" y="123" font-size="18" font-weight="700">Node B</text>
+  <path class="s-coast" d="M538 140h256" fill="none" stroke-width="1"/>
+  <path class="s-teal" transform="translate(536 158)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="570" y="176" font-size="16" font-weight="700">Check the caller’s access</text>
+  <path class="s-flow" d="M548 189L548 213" fill="none" stroke-width="2"/>
+  <path class="flow" d="M548 219l5 -8l-10 0Z"/>
+  <text class="muted" x="570" y="209" font-size="15">Allow shop on TCP 5432</text>
+  <path class="s-teal" transform="translate(536 228)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="570" y="246" font-size="16" font-weight="700">PostgreSQL replica</text>
+  <path class="s-teal" transform="translate(408 110)" d="M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 15v2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="teal" x="420" y="159" font-size="16" font-weight="700" text-anchor="middle">Mutual TLS</text>
+  <path class="s-back" d="M324 181L508 181" fill="none" stroke-width="2"/>
+  <path class="back" d="M514 181l-8 -5l0 10Z"/>
+  <text class="muted" x="420" y="207" font-size="16" text-anchor="middle">Over Tailscale</text>
+  <path class="s-coast" d="M26 283h788" fill="none" stroke-width="1"/>
+  <path class="s-teal" transform="translate(31 300) scale(0.9167)" d="M4 19V9c0-6 7-6 7-1v8c0 5 8 5 8-1V5 M16 8l3-3 3 3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="teal" x="66" y="317" font-size="16" font-weight="700">Only the nodes need to reach each other. The containers use service names.</text>
 </svg>
