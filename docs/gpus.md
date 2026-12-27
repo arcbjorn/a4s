@@ -35,7 +35,7 @@ the installer again after you add, remove or partition a GPU.
 
 ```bash
 a4s new model --image ghcr.io/ggml-org/llama.cpp:server-cuda-v1.1.0 --port 8080 --ready /health \
-  --from agent --internet \
+  --from agent \
   --gpus 1 --gpu-kind nvidia.com/gpu --gpu-memory 20000 --cpu 2000 --memory 8000 --user 10001:10001 \
   --volume models:/models --env LLAMA_CACHE=/models \
   -- -hf ggml-org/Qwen3-0.6B-GGUF:Q4_0 --n-gpu-layers 99 > model.json
