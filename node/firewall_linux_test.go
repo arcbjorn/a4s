@@ -206,7 +206,12 @@ func TestFirewallFiltersContainerTraffic(t *testing.T) {
 	l.serve("host", "10.78.0.53:53")
 	firewall := NewFirewall(FirewallConfig{Resolvers: []string{labHost, "10.78.0.53"}, OwnResolver: "10.78.0.53",
 		Allocations: func() []FilteredAllocation { return l.allocations },
-		Services:    func(workload string) (netip.AddrPort, bool) { return db, workload == "db" }})
+		Services: func(workload string) []netip.AddrPort {
+			if workload != "db" {
+				return nil
+			}
+			return []netip.AddrPort{db}
+		}})
 	apply := func(policies ...control.NetworkPolicy) {
 		t.Helper()
 		compiled, err := control.CompilePolicies(control.World{}, map[string]int{"api": 8000}, policies, "alpha")
