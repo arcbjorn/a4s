@@ -59,32 +59,7 @@ compromised node or controller.
 
 ## Trust boundaries
 
-```text
-operator / Git / external API
-            |
-       authentication
-            v
- goals + approvals + observations
-            |
-            v
-    agent coordinator
-            |
-       untrusted proposal
-            v
- deterministic policy kernel  <---- trusted policy and world projection
-            |
-      signed typed envelope
-            v
-       node dispatcher         <---- enrolled node identity, keys, ledger
-            |
-   narrow runtime capability
-            v
- containerd / CNI / volumes / gateway
-            |
-       independent probes
-            v
-       signed evidence
-```
+![The coordinator proposes a plan. The kernel applies trusted policy and signs typed actions. The dispatcher checks the enrolled node identity, keys and ledger. Independent probes supply evidence.](assets/trust-boundaries.svg)
 
 ### Agents
 
