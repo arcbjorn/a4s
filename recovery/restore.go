@@ -204,6 +204,27 @@ func (a *Archive) checkAnchor(log *eventlog.File) error {
 	return nil
 }
 
+// CheckPrograms looks whether the programs this archive was made with are in a directory,
+// and are what it says.
+func (a *Archive) CheckPrograms(directory string) error {
+	_, err := a.programs(directory)
+	return err
+}
+
+func (a *Archive) programs(directory string) ([][]byte, error) {
+	if directory == "" {
+		return nil, nil
+	}
+	contents := make([][]byte, len(a.Manifest.Binaries))
+	for i, binary := range a.Manifest.Binaries {
+		var err error
+		if contents[i], err = readBinary(filepath.Join(directory, binary.Object()), binary); err != nil {
+			return nil, err
+		}
+	}
+	return contents, nil
+}
+
 // Placement says where an archive is put back.
 type Placement struct {
 	// Root is put before every path. It is "/" on the machine that takes over.
@@ -289,13 +310,20 @@ func (a *Archive) Restore(to Placement, now time.Time) (Restored, error) {
 			strings.Join(conflicts, ", "))
 	}
 
+	programs, err := a.programs(to.Binaries)
+	if err != nil {
+		return Restored{}, fmt.Errorf("nothing was written: %w", err)
+	}
+
 	seen, warnings := a.epochsHere(to)
 	restored.Warnings = warnings
-	if to.Binaries != "" {
-		for _, binary := range a.Manifest.Binaries {
-			if err := unpackBinary(filepath.Join(to.Binaries, binary.Object()), binary, filepath.Join(to.Root, binary.Path)); err != nil {
-				return restored, err
-			}
+	for i, content := range programs {
+		target := filepath.Join(to.Root, a.Manifest.Binaries[i].Path)
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return restored, fmt.Errorf("create %s: %w", filepath.Dir(target), err)
+		}
+		if err := fsutil.WriteFileAtomic(target, content, 0o755); err != nil {
+			return restored, err
 		}
 	}
 	for _, directory := range a.Manifest.Directories {
@@ -476,29 +504,4 @@ func give(path string, owner Owner) error {
 		return fmt.Errorf("give %s to its owner: %w", path, err)
 	}
 	return nil
-}
-
-// unpackBinary writes a stored program back and checks that it is the one a manifest
-// names.
-func unpackBinary(object string, binary Binary, target string) error {
-	file, err := os.Open(object)
-	if err != nil {
-		return fmt.Errorf("open stored binary: %w", err)
-	}
-	defer file.Close()
-	packed, err := gzip.NewReader(bufio.NewReader(file))
-	if err != nil {
-		return fmt.Errorf("unpack stored binary: %w", err)
-	}
-	content, err := io.ReadAll(io.LimitReader(packed, binary.Size+1))
-	if err != nil {
-		return fmt.Errorf("unpack stored binary: %w", err)
-	}
-	if sum := sha256.Sum256(content); hex.EncodeToString(sum[:]) != binary.SHA256 {
-		return fmt.Errorf("%s is not the program the archive names for %s", object, binary.Path)
-	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", filepath.Dir(target), err)
-	}
-	return fsutil.WriteFileAtomic(target, content, 0o755)
 }
