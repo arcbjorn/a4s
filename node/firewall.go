@@ -48,6 +48,10 @@ type FirewallConfig struct {
 	// OwnResolver is the DNS server of this node, the only one that a workload without external
 	// egress can reach. It answers such a workload for the a4s zone alone. Empty means none.
 	OwnResolver string
+	// Models is where this node has its model gateway, and invalid without one.
+	Models netip.AddrPort
+	// HostsPath, when set, is where the addresses of hosts are kept, see Learn.
+	HostsPath string
 	// Allocations lists what this node runs, or is about to.
 	Allocations func() []FilteredAllocation
 	// Services tells where workloads here reach a service that runs on other
@@ -66,6 +70,8 @@ type FilteredAllocation struct {
 	// Namespace is the path of its network namespace, and empty when it has
 	// none at the moment.
 	Namespace string
+	// Models says that its goal lets it call language models.
+	Models bool
 }
 
 // networked reports whether the allocation has a network to filter. One without an
@@ -98,9 +104,17 @@ type Firewall struct {
 	// admission is the same for Admits, which must not wait while rules are being
 	// installed.
 	admission atomic.Pointer[admission]
-	// outside are the addresses of the containers that may look up names of the world, see
-	// AsksOutside. It must not wait either.
-	outside atomic.Pointer[map[netip.Addr]bool]
+	// outside is what each container may look up about the world, see Asks. It must not wait
+	// either.
+	outside atomic.Pointer[map[netip.Addr]lookups]
+	// learned are the addresses that names led to, by allocation, see Learn. The file with
+	// them is behind while learnedChanged says so.
+	learned        map[string][]learnedAddress
+	learnedChanged bool
+	// open is the same for whoever must not wait, and turns has the containers wait for
+	// themselves.
+	open  atomic.Pointer[map[openAddress]time.Time]
+	turns sync.Map
 	// installed is the script each namespace was last given, by allocation.
 	installed map[string]string
 }
@@ -120,7 +134,7 @@ func NewFirewall(config FirewallConfig) *Firewall {
 	}
 	return &Firewall{
 		config: config, enter: inNetworkNamespace, source: hostAddressTowards,
-		installed: map[string]string{},
+		installed: map[string]string{}, learned: map[string][]learnedAddress{},
 	}
 }
 
@@ -139,6 +153,9 @@ func (f *Firewall) Restore(nodeID string) error {
 		return f.damaged
 	}
 	f.hold(policy)
+	if err := f.restoreLearned(); err != nil {
+		return err
+	}
 	if f.config.Allocations != nil {
 		// What runs already asks for names at once, and not only after the first look at it.
 		f.learnOutside(f.config.Allocations())
@@ -351,32 +368,15 @@ func (f *Firewall) Admits(caller, from, workload string, port int) error {
 	return fmt.Errorf("the network policy of %s does not let %s connect to port %d", workload, caller, port)
 }
 
-// AsksOutside reports whether a container may have a name of the world looked up.
-//
-// A question for a name travels as far as the name server of whoever owns it, and can carry
-// what the asker wants to get out. So one whose policy lets it reach no address outside of a4s
-// gets no answer about the world either: it could not go there, and has no other use for it. An
-// address that nobody knows gets none.
-func (f *Firewall) AsksOutside(client netip.Addr) bool {
-	held := f.admission.Load()
-	if held == nil || f.config.DryRun || f.config.Absent {
-		return true
-	}
-	outside := f.outside.Load()
-	return held.damaged == nil && outside != nil && (*outside)[client.Unmap()]
-}
-
 func (f *Firewall) learnOutside(allocations []FilteredAllocation) {
-	outside := make(map[netip.Addr]bool)
+	outside := make(map[netip.Addr]lookups)
 	for _, allocation := range allocations {
 		address, err := netip.ParseAddr(allocation.Address)
 		if err != nil {
 			continue
 		}
 		rules, policed := f.policy.For(allocation.Workload)
-		if !policed || externalEgress(rules) {
-			outside[address.Unmap()] = true
-		}
+		outside[address.Unmap()] = lookups{all: !policed || externalEgress(rules), hosts: hostOpenings(rules)}
 	}
 	f.outside.Store(&outside)
 }
@@ -407,6 +407,16 @@ func (f *Firewall) sync(ctx context.Context) error {
 			delete(f.installed, id)
 		}
 	}
+	for id := range f.learned {
+		if _, there := present[id]; !there {
+			delete(f.learned, id)
+			f.learnedChanged = true
+		}
+	}
+	defer f.publishOpen(allocations)
+	defer func() {
+		_ = f.keepLearned()
+	}()
 	// One namespace that cannot be changed must not leave the others outdated.
 	var failures []error
 	for _, allocation := range allocations {
@@ -415,7 +425,12 @@ func (f *Firewall) sync(ctx context.Context) error {
 		}
 		script, err := f.script(allocation, addresses)
 		if err == nil && f.installed[allocation.ID] != script {
-			if err = f.install(ctx, allocation.Namespace, script); err == nil {
+			whole := script
+			// The addresses of hosts come and go, and are no reason to write the rules again.
+			if rules, _ := f.policy.For(allocation.Workload); len(hostOpenings(rules)) > 0 {
+				whole += renderLearned(rules, f.learned[allocation.ID], time.Now())
+			}
+			if err = f.install(ctx, allocation.Namespace, whole); err == nil {
 				f.installed[allocation.ID] = script
 			}
 		}
@@ -444,7 +459,14 @@ func (f *Firewall) script(allocation FilteredAllocation, addresses map[string][]
 			services[opening.Workload] = address
 		}
 	}
-	return RenderRules(rules, host, f.resolvers(rules), addresses, services)
+	peers := RulePeers{Host: host, Resolvers: f.resolvers(rules), Addresses: addresses, Services: services}
+	if allocation.Models {
+		peers.Models = f.config.Models
+	}
+	if len(hostOpenings(rules)) > 0 && f.config.OwnResolver == "" {
+		return "", errors.New("its network policy names a host, which needs the DNS server of the node (--dns)")
+	}
+	return RenderRules(rules, peers)
 }
 
 // externalEgress reports whether a workload may connect to any address that is not a workload.
@@ -454,10 +476,11 @@ func externalEgress(rules control.WorkloadRules) bool {
 
 // resolvers are the DNS servers that a workload can reach. The upstream servers of the host answer
 // for every name, so a workload without external egress must not reach them directly either: a
-// query is a way to send data out. See AsksOutside for the DNS server of this node.
+// query is a way to send data out. Neither must one whose policy names a host, because this node
+// has to see the answer. See Asks for the DNS server of this node.
 func (f *Firewall) resolvers(rules control.WorkloadRules) []string {
 	switch {
-	case externalEgress(rules):
+	case externalEgress(rules) && len(hostOpenings(rules)) == 0:
 		return f.config.Resolvers
 	case f.config.OwnResolver != "":
 		return []string{f.config.OwnResolver}
@@ -494,11 +517,30 @@ func (f *Firewall) install(ctx context.Context, namespace, script string) error 
 	})
 }
 
-func (f *Firewall) Close() error { return nil }
+// Close writes down what the next node agent has to know.
+func (f *Firewall) Close() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.keepLearned()
+}
 
 // unfilteredScript takes away what an earlier policy installed. The table is
 // added first so that deleting it also succeeds where there is none.
 const unfilteredScript = "add table inet " + firewallTable + "\ndelete table inet " + firewallTable + "\n"
+
+// RulePeers is what a node knows about whoever the rules of an allocation are about.
+type RulePeers struct {
+	// Host is the address of this node as the allocation sees it.
+	Host string
+	// Resolvers are the DNS servers it can reach.
+	Resolvers []string
+	// Addresses are those of the copies here, by workload. Services are where a workload is
+	// reached that runs on other nodes.
+	Addresses map[string][]string
+	Services  map[string]netip.AddrPort
+	// Models is the model gateway, if the allocation may use it.
+	Models netip.AddrPort
+}
 
 // RenderRules writes the nftables script for one allocation's namespace.
 //
@@ -506,24 +548,19 @@ const unfilteredScript = "add table inet " + firewallTable + "\ndelete table ine
 // talking to itself. And an answer passes only as an answer: a packet of the
 // side that opened a connection is judged every time, so taking a permission
 // away also ends the connections it allowed.
-//
-// Addresses are those of the copies here, by workload. Services are where a
-// workload is reached that runs on other nodes.
-func RenderRules(rules control.WorkloadRules, host string, resolvers []string,
-	addresses map[string][]string, services map[string]netip.AddrPort) (string, error) {
-
-	hostAddress, err := netip.ParseAddr(host)
+func RenderRules(rules control.WorkloadRules, peers RulePeers) (string, error) {
+	hostAddress, err := netip.ParseAddr(peers.Host)
 	if err != nil || !hostAddress.Is4() {
-		return "", fmt.Errorf("%q is not an IPv4 address of this node", host)
+		return "", fmt.Errorf("%q is not an IPv4 address of this node", peers.Host)
 	}
 	var in, out []string
 	for _, opening := range rules.Ingress {
-		if peer := match("saddr", opening, addresses); peer != "" {
+		if peer := match("saddr", opening, peers.Addresses); peer != "" {
 			in = append(in, fmt.Sprintf("%s tcp dport %d accept", peer, opening.Port))
 		}
 	}
 	var servers []string
-	for _, resolver := range resolvers {
+	for _, resolver := range peers.Resolvers {
 		if address, err := netip.ParseAddr(resolver); err == nil && address.Is4() {
 			servers = append(servers, address.String())
 		}
@@ -532,14 +569,26 @@ func RenderRules(rules control.WorkloadRules, host string, resolvers []string,
 		out = append(out, "ip daddr "+anyOf(servers)+" udp dport 53 accept",
 			"ip daddr "+anyOf(servers)+" tcp dport 53 accept")
 	}
+	if models := peers.Models; models.IsValid() && models.Addr().Is4() {
+		out = append(out, fmt.Sprintf("ip daddr %s tcp dport %d accept", models.Addr(), models.Port()))
+	}
+	hosts := hostOpenings(rules)
+	if len(hosts) > 0 {
+		mark := hostMark(hosts)
+		out = append(out, fmt.Sprintf("ct state established ct mark %#x accept", mark),
+			fmt.Sprintf("ip daddr . tcp dport @%s ct mark set %#x accept", hostSet, mark))
+	}
 	for _, opening := range rules.Egress {
+		if opening.Host != "" {
+			continue
+		}
 		// Only the port of the service itself. This address belongs to the node,
 		// so on any other port the workload would reach the node.
-		if service, ok := services[opening.Workload]; ok && opening.Workload != "" &&
+		if service, ok := peers.Services[opening.Workload]; ok && opening.Workload != "" &&
 			(opening.Port == 0 || opening.Port == int(service.Port())) {
 			out = append(out, fmt.Sprintf("ip daddr %s tcp dport %d accept", service.Addr(), service.Port()))
 		}
-		peer := match("daddr", opening, addresses)
+		peer := match("daddr", opening, peers.Addresses)
 		switch {
 		case peer == "":
 		case opening.Port > 0:
@@ -552,6 +601,9 @@ func RenderRules(rules control.WorkloadRules, host string, resolvers []string,
 	var script strings.Builder
 	script.WriteString(unfilteredScript)
 	fmt.Fprintf(&script, "table inet %s {\n", firewallTable)
+	if len(hosts) > 0 {
+		fmt.Fprintf(&script, "\tset %s {\n\t\ttype ipv4_addr . inet_service; flags timeout;\n\t}\n", hostSet)
+	}
 	chain := func(hook, loopback, last string, rules ...string) {
 		fmt.Fprintf(&script, "\tchain %s {\n\t\ttype filter hook %s priority 0; policy drop;\n", hook, hook)
 		for _, rule := range append([]string{
