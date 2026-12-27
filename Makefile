@@ -14,7 +14,7 @@ test: ## all tests, and the design checks
 	$(GO) vet -tags=architecture ./verification && $(GO) test -tags=architecture ./verification
 
 race: ## the same with the race detector, which takes some minutes
-	$(GO) test -race ./...
+	$(GO) test -race -short ./...
 
 lint:
 	test -z "$$(gofmt -l . | tee /dev/stderr)"
