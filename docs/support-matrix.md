@@ -43,6 +43,8 @@ These come from the host or are part of the `a4s` binary:
 | iptables, for NAT and `--open-host-firewall` | 1.8 or later, `nf_tables` or `legacy` | Tested in CI with the packages of Ubuntu 22.04 and 24.04 |
 | git, for `--git-remote` | 2.30 or later | Tested in CI with the version on the runner |
 | SQLite | 3.54.1, embedded. No cgo, no system library | Tested in CI |
+| [Cloud model providers](agents.md#choose-a-model) | API of December 2026 | Address and authentication: Anthropic in CI, all others tested manually. Responses to a valid key: untested |
+| Python SDKs `anthropic` and `openai`, through the model gateway | 2.25 and 3.76 | Tested manually, with a simulated provider |
 | [GPUs](gpus.md) through Container Device Interface files | Specification 1.1 or earlier | Tested in CI with substitute devices. Real GPUs: untested |
 
 To build a4s, see [development](development.md#set-up). For combinations of a4s versions, see
