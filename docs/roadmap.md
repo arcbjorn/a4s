@@ -26,7 +26,7 @@ the first step is to count it somewhere else, see [ADR 0010](decisions/0010-mode
 
 | Step | Exit criterion |
 | --- | --- |
-| GPUs, through the [Container Device Interface](https://github.com/cncf-tags/container-device-interface) | A model server runs on a GPU that the goal names, nobody else sees it, and the kernel knows when it is taken |
+| [GPUs](gpus.md) on real cards | A model answers on a card of NVIDIA and on one of AMD, before and after an update of the driver. With devices that stand in for them it works |
 | Model files by digest | The node fetches them like an image and mounts them read-only. A model server never needs the internet, and two of them share one file |
 | `a4s diagnose` with a model of your own | It explains a goal without sending anything away |
 
