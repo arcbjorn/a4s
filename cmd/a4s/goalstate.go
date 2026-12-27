@@ -40,12 +40,12 @@ func (c *cli) goalTable(client *operatorClient) error {
 		return fmt.Errorf("decode the states of the goals: %w", err)
 	}
 	if len(states) == 0 {
-		fmt.Fprintln(c.stdout, "There are no goals yet. a4s new writes one, and a4s submit hands it over.")
+		fmt.Fprintln(c.stdout, "No goals. Create one with a4s new, then run a4s submit.")
 		return nil
 	}
 	now := time.Now()
 	table := tabwriter.NewWriter(c.stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(table, "GOAL\tSTATE\tCOPIES\tNODE\tSERVES")
+	fmt.Fprintln(table, "GOAL\tSTATE\tREPLICAS\tNODE\tSERVES")
 	var why []string
 	for _, state := range states {
 		word, reason := stateWord(state)
@@ -90,10 +90,10 @@ func (c *cli) awaitGoal(ctx context.Context, client *operatorClient, goalID stri
 			}
 			switch {
 			case run.Done():
-				fmt.Fprintf(c.stdout, "%s has run; a4s logs %s has what it printed\n", goalID, goalID)
+				fmt.Fprintf(c.stdout, "%s completed. Output: a4s logs %s\n", goalID, goalID)
 				return nil
 			case run.Failure(time.Now()) != "":
-				return fmt.Errorf("%s failed: %s; a4s logs %s has what it printed", goalID, run.Failure(time.Now()), goalID)
+				return fmt.Errorf("%s failed: %s. Output: a4s logs %s", goalID, run.Failure(time.Now()), goalID)
 			}
 			word = "working"
 		}
@@ -113,7 +113,7 @@ func (c *cli) awaitGoal(ctx context.Context, client *operatorClient, goalID stri
 			said = why
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%s is not met after %s; a4s diagnose %s says more", goalID, timeout, goalID)
+			return fmt.Errorf("%s is not met after %s. Details: a4s diagnose %s", goalID, timeout, goalID)
 		}
 		select {
 		case <-ctx.Done():
