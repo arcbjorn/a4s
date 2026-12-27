@@ -36,6 +36,11 @@ Recovery:
 - A machine is lost and rebuilt from its archive on every change, in CI. That is how this was found.
 - Archives can be encrypted for post-quantum age keys (`age1pq1...`).
 
+With the Kubernetes API:
+
+- `kubectl rollout status` and `helm --wait` could wait for ever although the app ran: a status that the API
+  refused once was refused again and again.
+
 For whoever takes part:
 
 - The documents are sorted by what somebody wants to do. Installing and running apps have pages of their own, and the
