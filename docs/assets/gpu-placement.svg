@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="542" viewBox="0 0 840 542"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">Which GPU runs the model?</title>
+  <desc id="description">In the gpu-model simulation, the model needs one exclusive NVIDIA GPU with at least 20,000 MB. GPU 0 has 8,192 MB. Only GPU 1 fits, with 24,564 MB. The planner proposes GPU 1 and the kernel checks it. At runtime the node verifies the device and applies the vendor’s CDI settings at launch.</desc>
+  <style>
+    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
+    .ink { fill: #0d2540; }
+    .blue { fill: #1055b2; }
+    .s-line { stroke: #b6cadd; }
+    .night { fill: #0b1c31; }
+    .s-mint { stroke: #63efd4; }
+    .white { fill: #ffffff; }
+    .s-dusk { stroke: #33516e; }
+    .mint { fill: #63efd4; }
+    .lit { fill: #e7f2ff; }
+    .muted { fill: #3b556e; }
+    .mist { fill: #edf2f8; }
+    .flow { fill: #2567bd; }
+    .s-warn { stroke: #9f3b1a; }
+    .warn { fill: #9f3b1a; }
+    .safe { fill: #028374; }
+    .s-teal { stroke: #006959; }
+    .teal { fill: #006959; }
+    .s-ink { stroke: #0d2540; }
+    .s-rvs { stroke: #ffffff; }
+    .sky { fill: #e4efff; }
+    .s-blue { stroke: #1055b2; }
+    .s-flow { stroke: #2567bd; }
+    .s-safe { stroke: #028374; }
+    .sea { fill: #dcf6ef; }
+    .s-muted { stroke: #3b556e; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #0d1929; stroke: #32465c; }
+      .ink { fill: #eef6ff; }
+      .blue { fill: #8ec6ff; }
+      .s-line { stroke: #425f79; }
+      .muted { fill: #b9cee1; }
+      .mist { fill: #16273c; }
+      .flow { fill: #81bfff; }
+      .s-warn { stroke: #ffbb94; }
+      .warn { fill: #ffbb94; }
+      .safe { fill: #61e4cd; }
+      .s-teal { stroke: #60ecd0; }
+      .teal { fill: #60ecd0; }
+      .s-ink { stroke: #eef6ff; }
+      .s-rvs { stroke: #091523; }
+      .sky { fill: #163661; }
+      .s-blue { stroke: #8ec6ff; }
+      .s-flow { stroke: #81bfff; }
+      .s-safe { stroke: #61e4cd; }
+      .sea { fill: #103837; }
+      .s-muted { stroke: #b9cee1; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="838" height="540" rx="14"/>
+  <text class="ink" x="28" y="45" font-size="23" font-weight="700">Which GPU runs the model?</text>
+  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">examples/gpu-model.json</text>
+  <path class="s-line" d="M26 68h788" fill="none" stroke-width="1"/>
+  <g aria-label="Model request">
+    <rect class="night" x="26" y="87" width="788" height="62" rx="10"/>
+    <path class="s-mint" transform="translate(43.5 101.5) scale(1.375)" d="M2 5h20v13H2z M5 18v2h9v-2 M6 11.5a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M15 10h4 M15 13h4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="white" x="94" y="124" font-size="18" font-weight="700">One NVIDIA GPU</text>
+    <path class="s-dusk" d="M328 102v32M610 102v32" fill="none" stroke-width="1.5"/>
+    <text class="mint" x="469" y="124" font-size="17" font-weight="700" text-anchor="middle">At least 20,000 MB</text>
+    <text class="lit" x="710" y="124" font-size="17" font-weight="700" text-anchor="middle">Exclusive</text>
+  </g>
+  <g aria-label="Compare the two available devices by memory">
+    <text class="muted" x="552" y="182" font-size="14" font-weight="700" text-anchor="middle">20,000 MB minimum</text>
+    <text class="ink code" x="28" y="214" font-size="15" font-weight="700">nvidia.com/gpu=0</text>
+    <text class="muted" x="28" y="236" font-size="15">8,192 MB</text>
+    <rect class="mist" x="209" y="206" width="421" height="25" rx="6"/>
+    <rect class="flow" x="209" y="206" width="140" height="25" rx="6"/>
+    <path class="s-warn" transform="translate(668.5 207.5) scale(0.9583)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M8.5 8.5l7 7 M8.5 15.5l7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="warn" x="701" y="225" font-size="17" font-weight="700">Too small</text>
+    <text class="ink code" x="28" y="283" font-size="15" font-weight="700">nvidia.com/gpu=1</text>
+    <text class="muted" x="28" y="305" font-size="15">24,564 MB</text>
+    <rect class="mist" x="209" y="275" width="421" height="25" rx="6"/>
+    <rect class="safe" x="209" y="275" width="421" height="25" rx="6"/>
+    <path class="s-teal" transform="translate(668.5 276.5) scale(0.9583)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="teal" x="701" y="294" font-size="17" font-weight="700">Selected</text>
+    <path class="s-ink" d="M552 190V263 M552 305V316" fill="none" stroke-width="1.8" stroke-dasharray="4 3"/>
+    <path class="s-rvs" d="M552 275v25" fill="none" stroke-width="2"/>
+  </g>
+  <path class="s-line" d="M26 335h788" fill="none" stroke-width="1"/>
+  <rect class="sky" x="26" y="354" width="230" height="106" rx="10"/>
+  <path class="s-blue" transform="translate(41.5 370.5) scale(0.9583)" d="M10 3h4v4h-4z M12 7v5 M4 16v-4h16v4 M12 12v4 M2 16h4v5H2z M10 16h4v5h-4z M18 16h4v5h-4z" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="75" y="388" font-size="18" font-weight="700">Planner</text>
+  <text class="ink" x="44" y="419" font-size="16">Propose GPU 1 for</text>
+  <text class="ink" x="44" y="441" font-size="16">the model replica.</text>
+  <path class="s-flow" d="M258 406L295 406" fill="none" stroke-width="2"/>
+  <path class="flow" d="M301 406l-9 -5l0 10Z"/>
+  <rect class="sky" x="305" y="354" width="230" height="106" rx="10"/>
+  <path class="s-blue" transform="translate(320.5 370.5) scale(0.9583)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="354" y="388" font-size="18" font-weight="700">Kernel</text>
+  <text class="ink" x="323" y="419" font-size="16">Check capacity and</text>
+  <text class="ink" x="323" y="441" font-size="16">other reservations.</text>
+  <path class="s-safe" d="M537 406L574 406" fill="none" stroke-width="2"/>
+  <path class="safe" d="M580 406l-9 -5l0 10Z"/>
+  <rect class="sea" x="584" y="354" width="230" height="106" rx="10"/>
+  <path class="s-teal" transform="translate(599.5 370.5) scale(0.9583)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="633" y="388" font-size="18" font-weight="700">Node</text>
+  <text class="ink" x="602" y="419" font-size="16">Verify local access.</text>
+  <text class="ink" x="602" y="441" font-size="16">Apply CDI at launch.</text>
+  <path class="s-line" d="M26 478h788" fill="none" stroke-width="1"/>
+  <path class="s-muted" transform="translate(31 495) scale(0.9167)" d="M5 2h10l5 5v15H5z M14 2v6h6 M9 12h7 M9 16h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="muted" x="65" y="512" font-size="16" font-weight="700">The simulation selects GPU 1. Testing on a real GPU is still pending.</text>
+</svg>
