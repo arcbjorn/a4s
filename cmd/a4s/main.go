@@ -206,7 +206,7 @@ Usage:
              [--max-file-mb 1024] [--max-total-mb 20480]
   a4s recovery fetch --host HOST --user USER --identity-file KEY
              --known-hosts FILE [--port 22] [--name NAME] [--out DIR]
-  a4s recovery verify --from ARCHIVE --identity AGEKEY --public-key FILE [--json]
+  a4s recovery verify --from ARCHIVE --identity AGEKEY --public-key FILE [--binaries DIR] [--json]
   a4s recovery restore --from ARCHIVE --identity AGEKEY --public-key FILE
              [--root /] [--only PATH,PATH] [--binaries DIR] [--replace]
              [--reason TEXT] [--json]
