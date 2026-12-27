@@ -82,10 +82,10 @@ func (c *cli) cordon(args []string) error {
 			strings.Join(evacuation.Abandoned, ", "))
 	}
 	if len(evacuation.Stateful) > 0 {
-		// Named separately because these are the ones an operator has to decide
-		// about. Everything else the remediation agent will move on its own.
+		// Named separately because these do not move. Everything else the remediation agent
+		// moves on its own.
 		fmt.Fprintf(c.stdout, "holding durable data: %s\n", strings.Join(evacuation.Stateful, ", "))
-		fmt.Fprintln(c.stdout, "these need a destroy-stateful approval before they can be moved")
+		fmt.Fprintln(c.stdout, "these stay, because their data cannot be moved. They start again with the node")
 	}
 	return nil
 }
