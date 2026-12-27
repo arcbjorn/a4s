@@ -98,7 +98,7 @@ func TestRefused(t *testing.T) {
 		"host port":              {deploymentYAML("ports: [{containerPort: 80, hostPort: 80}]", ""), "hostPort"},
 		"exec probe of nothing":  {deploymentYAML("readinessProbe: {exec: {}}", ""), "readinessProbe.exec"},
 		"grpc probe":             {deploymentYAML("readinessProbe: {grpc: {port: 5}}", ""), "readinessProbe.grpc"},
-		"https probe":            {deploymentYAML("readinessProbe: {httpGet: {port: 443, scheme: HTTPS}}", ""), "scheme"},
+		"odd probe":              {deploymentYAML("readinessProbe: {httpGet: {port: 443, scheme: GOPHER}}", ""), "scheme"},
 		"probe without question": {deploymentYAML("readinessProbe: {periodSeconds: 5}", ""), "asks nothing"},
 		"pre stop command":       {deploymentYAML("lifecycle: {preStop: {exec: {command: [/bin/save]}}}", ""), "preStop"},
 		"post start":             {deploymentYAML("lifecycle: {postStart: {exec: {command: [x]}}}", ""), "postStart"},
