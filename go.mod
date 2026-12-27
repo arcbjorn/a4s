@@ -7,7 +7,7 @@ toolchain go1.27.5
 require (
 	filippo.io/age v1.4.0
 	filippo.io/edwards25519 v1.2.0
-	github.com/arcbjorn/agentic-git v0.1.1
+	github.com/arcbjorn/agentic-git v0.1.2
 	github.com/containerd/containerd/api v1.11.1
 	github.com/containerd/containerd/v2 v2.3.9
 	github.com/containerd/errdefs v1.0.0
