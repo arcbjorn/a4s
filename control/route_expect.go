@@ -16,20 +16,21 @@ import (
 // answers something else counts as one that does not answer: the goal is not met, and a new
 // image is undone.
 
-// RouteCheck is one request and what has to come back.
+// RouteCheck is a GET request to the route and the response that it must return.
 type RouteCheck struct {
-	// Path is what is asked for. Empty is where the route begins. One that the login
-	// leaves open is asked for without the password.
+	// Absolute path to request. Default: the start of the route.
 	Path string `json:"path,omitempty"`
-	// Status is what the answer has to have. Zero is 200.
+	// Expected status code, 200 to 599. Redirects are not followed. Default: 200.
 	Status int `json:"status,omitempty"`
-	// Contains has to be in the beginning of the answer, as it is written.
+	// Text that must appear in the first 256 KiB of the body. At most 256 bytes.
 	Contains string `json:"contains,omitempty"`
-	// Headers have to be there with exactly this value, or with any if that is "*".
+	// Response headers that must be present, at most 16, each with its exact value or `*` for
+	// any value.
 	Headers map[string]string `json:"headers,omitempty"`
-	// WithinMS is how long the answer may take until all of it is there.
+	// Time limit for the complete response, in milliseconds, 1 to 5000. Default: 5000.
 	WithinMS int `json:"within_ms,omitempty"`
-	// CertificateDays is for how long the certificate has to be good yet.
+	// Minimum remaining validity of the certificate, in days, 1 to 60. Allowed only for a
+	// public route on a port other than 80. Default: not checked.
 	CertificateDays int `json:"certificate_days,omitempty"`
 }
 
