@@ -17,12 +17,12 @@ To read it first, or for a version of your choice:
 ```bash
 curl -fsSLO https://github.com/arcbjorn/a4s/releases/latest/download/install.sh
 less install.sh
-sudo bash install.sh --version v0.4.0
+sudo bash install.sh --version v0.5.0
 ```
 
 The first program is compared with the checksum on the release page. It has the public keys of a4s built in and
 checks the rest, itself included. To check that first program against its source as well:
-`gh attestation verify a4s-0.4.0-linux-amd64 --repo arcbjorn/a4s`.
+`gh attestation verify a4s-0.5.0-linux-amd64 --repo arcbjorn/a4s`.
 
 ### Settings
 
