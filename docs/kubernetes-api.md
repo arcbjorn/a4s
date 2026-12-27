@@ -80,7 +80,7 @@ The [mapping](kubernetes.md#mapping) of `a4s convert` applies, with these differ
 | Image tag | Resolved to a digest once, and again only when the manifest names another tag |
 | No `runAsUser` | The user of the image |
 | No requests or limits | 50 millicores and 128 MiB. Memory limit: 512 MiB, or twice the request if that is more |
-| No NetworkPolicy, or for one direction only | The rest is open: other workloads and the internet, but no other private addresses |
+| No NetworkPolicy, or for one direction only | The rest is open: other workloads and the internet, but no other private addresses, and of the node itself only ports 80 and 443 on its public addresses |
 | `httpGet` with `https`, `grpc` probe | A TCP connection to the port |
 | Secret | Encrypted in the store of the API and for the node, in memory on the node. Values must be text |
 | Credential as a literal in `env` | Moved to a secret, because goals are stored in plain text |
