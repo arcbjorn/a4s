@@ -58,6 +58,8 @@ func podOf(object metav1.Object) *corev1.PodSpec {
 		return &typed.Spec.Template.Spec
 	case *appsv1.StatefulSet:
 		return &typed.Spec.Template.Spec
+	case *appsv1.DaemonSet:
+		return &typed.Spec.Template.Spec
 	case *batchv1.Job:
 		return &typed.Spec.Template.Spec
 	case *batchv1.CronJob:
