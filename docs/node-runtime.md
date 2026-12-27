@@ -268,7 +268,7 @@ mean another service while unused addresses are left.
 
 A host firewall has to let containers reach the service subnet, which is part of what
 [`--open-host-firewall`](#the-hosts-firewall) does, and the other nodes reach the gateway
-port. See [start the node](operations.md#start-the-node).
+port. See [start the node](install.md#a-node).
 
 ## Copies on other nodes
 
