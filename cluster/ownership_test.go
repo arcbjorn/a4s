@@ -3,15 +3,22 @@ package cluster
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	authenticationv1 "k8s.io/api/authentication/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -424,23 +431,179 @@ func TestANameStaysWithItsNamespace(t *testing.T) {
 	s.until("the second one is gone too", func() bool { return s.pod("shop-x", "db") == nil })
 }
 
+// What a goal of a namespace is, for Names.
+func goalOfNamespace(namespace, object string, volumes ...control.VolumeRef) control.Goal {
+	id := namespace + "-" + strings.ToLower(object[strings.IndexByte(object, '/')+1:])
+	return control.Goal{ID: id, Kubernetes: &control.KubernetesForm{Namespace: namespace, Object: object, Live: true}, Workload: control.WorkloadSpec{Name: id, Volumes: volumes}}
+}
+
 func TestVolumesOfNamespaces(t *testing.T) {
-	path := t.TempDir() + "/volumes.json"
-	ref := func(name string, each bool) []control.VolumeRef { return []control.VolumeRef{{Name: name, Each: each}} }
-	v := &Volumes{Path: path}
-	if err := v.Claim("shop", ref("shop-db", true)); err != nil {
+	path := t.TempDir() + "/names.json"
+	if err := (&Names{Path: path}).Took(goalOfNamespace("shop", "StatefulSet/a", control.VolumeRef{Name: "shop-db", Each: true}), nil); err != nil {
 		t.Fatal(err)
 	}
+	check := func(namespace string, volume control.VolumeRef) error {
+		return (&Names{Path: path}).Check(goalOfNamespace(namespace, "Pod/b", volume))
+	}
 	for name, refused := range map[string]bool{"shop-db": true, "shop-db-1": true, "shop-db-x": false, "shop-d": false} {
-		if err := (&Volumes{Path: path}).Claim("shop-"+name, ref(name, false)); (err != nil) != refused {
+		if err := check("other", control.VolumeRef{Name: name}); (err != nil) != refused {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if err := (&Volumes{Path: path}).Claim("shop", ref("shop-db", false)); err != nil {
+	if err := check("shop", control.VolumeRef{Name: "shop-db"}); err != nil {
 		t.Errorf("its own: %v", err)
 	}
-	if err := (&Volumes{Path: path}).Claim("other", ref("shop", true)); err != nil {
+	if err := check("other", control.VolumeRef{Name: "shop", Each: true}); err != nil {
 		t.Errorf("a name in front of others: %v", err)
+	}
+}
+
+// Names are given back when nobody needs them any more, and data that is older than this memory goes to the
+// oldest claim for it.
+func TestNamesAreReviewed(t *testing.T) {
+	path := t.TempDir() + "/names.json"
+	n := &Names{Path: path}
+	space := func(name string) metav1.Object { return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}} }
+	claim := func(namespace, name string, made int64) metav1.Object {
+		return &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, CreationTimestamp: metav1.Unix(made, 0)}}
+	}
+	world := control.World{Volumes: map[string]*control.Volume{"shop-x-db": {}, "shop-data-set-0-1": {}, "made": {}}}
+	if err := n.Took(goalOfNamespace("shop", "Pod/never", control.VolumeRef{Name: "shop-never"}), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.Took(goalOfNamespace("gone", "Pod/a", control.VolumeRef{Name: "made"}), nil); err != nil {
+		t.Fatal(err)
+	}
+	set := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "set", Namespace: "shop"}, Spec: appsv1.StatefulSetSpec{
+		VolumeClaimTemplates: []corev1.PersistentVolumeClaim{{ObjectMeta: metav1.ObjectMeta{Name: "data"}}}}}
+	objects := []metav1.Object{space("shop"), space("shop-x"), claim("shop-x", "db", 200), claim("shop", "x-db", 100), set}
+	if err := n.Review(nil, world, objects); err != nil {
+		t.Fatal(err)
+	}
+	want := names{Goals: map[string]goalOwner{"shop-never": {Namespace: "shop", Object: "Pod/never"}},
+		Volumes: map[string]volumeOwner{"made": {Namespace: "gone"}, "shop-x-db": {Namespace: "shop"}, "shop-data-set-0": {Namespace: "shop", Each: true}}}
+	again := &Names{Path: path}
+	if _, _ = again.Goal(""); !reflect.DeepEqual(*again.held, want) {
+		t.Errorf("it remembers %+v", *again.held)
+	}
+	// A goal that is there says itself whose it is.
+	moved := goalOfNamespace("shop-x", "Pod/db", control.VolumeRef{Name: "shop-x-new"})
+	if err := again.Review(map[string]control.Goal{moved.ID: moved}, world, objects); err != nil {
+		t.Fatal(err)
+	}
+	if space, object := again.Goal("shop-x-db"); space != "shop-x" || object != "Pod/db" || again.held.Volumes["shop-x-new"].Namespace != "shop-x" {
+		t.Errorf("it is from %s in %s", object, space)
+	}
+}
+
+// An operator deletes a pod and creates it again. In between nobody else gets its name, its data or its log.
+func TestANameIsKeptBetweenTwoPods(t *testing.T) {
+	first, thief := onNode("shop", "x-db", "1", corev1.RestartPolicyAlways), onNode("shop-x", "db", "2", corev1.RestartPolicyAlways)
+	s := newStepped(t, first, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop-x"}})
+	s.until("it runs", func() bool { return s.pod("shop", "x-db").Status.Phase == corev1.PodRunning })
+	if err := s.client.Tracker().Add(thief); err != nil {
+		t.Fatal(err)
+	}
+	s.seen("the other one", func() bool { return s.watcher.Pod("shop-x", "db") != nil })
+	s.mark("shop", "x-db")
+	s.until("it is gone", func() bool { return s.pod("shop", "x-db") == nil })
+	for range 4 {
+		s.look()
+		s.step()
+	}
+	if goals := s.plane.Server.Goals(); len(goals) != 0 {
+		t.Fatalf("the name went to %s in %s", goals[0].Kubernetes.Object, goals[0].Kubernetes.Namespace)
+	}
+	if _, known := s.pods.log("shop-x", "db", "a"); known {
+		t.Error("the log of the one before can be read")
+	}
+	next := first.DeepCopy()
+	next.UID = "3"
+	if err := s.client.Tracker().Add(next); err != nil {
+		t.Fatal(err)
+	}
+	s.seen("the next one", func() bool { return s.watcher.Pod("shop", "x-db") != nil })
+	s.until("the next one runs", func() bool { return s.pod("shop", "x-db").Status.Phase == corev1.PodRunning })
+
+	// With its namespace, the name is free, and what the log holds is still not for others.
+	if err := os.WriteFile(filepath.Join(s.Names.Logs, "shop-x-db-0.a.log"), []byte("secret of shop\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.mark("shop", "x-db")
+	s.until("it is gone too", func() bool { return s.pod("shop", "x-db") == nil })
+	if err := s.client.CoreV1().Namespaces().Delete(t.Context(), "shop", metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s.until("the other one runs", func() bool { return s.pod("shop-x", "db").Status.Phase == corev1.PodRunning })
+	place := httptest.NewServer((&Logs{Dir: s.Names.Logs, Controller: s.Controller, Log: slog.New(slog.DiscardHandler)}).handler())
+	defer place.Close()
+	log := func(query string) string {
+		t.Helper()
+		answer, err := http.Get(place.URL + "/containerLogs/shop-x/db/a" + query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer answer.Body.Close()
+		text, err := io.ReadAll(answer.Body)
+		if err != nil || answer.StatusCode != http.StatusOK {
+			t.Fatalf("%s, %v", answer.Status, err)
+		}
+		return string(text)
+	}
+	if text := log(""); text != "" {
+		t.Errorf("it reads %q", text)
+	}
+	file, err := os.OpenFile(filepath.Join(s.Names.Logs, "shop-x-db-0.a.log"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteString("its own\n"); err != nil {
+		t.Fatal(err)
+	}
+	file.Close()
+	if all, tail := log(""), log("?tailLines=5"); all != "its own\n" || tail != "its own\n" {
+		t.Errorf("it reads %q and %q", all, tail)
+	}
+}
+
+// What a4s refuses reserves nothing.
+func TestARefusedAppReservesNoName(t *testing.T) {
+	refused := onNode("shop-x", "db", "1", corev1.RestartPolicyAlways)
+	refused.Spec.Containers[0].VolumeMounts = []corev1.VolumeMount{{Name: "data", MountPath: "/data"}}
+	refused.Spec.Volumes = []corev1.Volume{{Name: "data", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "db"}}}}
+	s := newStepped(t, refused, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop-x"}},
+		&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "shop-x"}})
+	s.Server = refusing{s.Server}
+	for range 3 {
+		s.look()
+		s.step()
+	}
+	if s.apps[0].problem == "" {
+		t.Fatal("this is not the state that was meant")
+	}
+	if space, _ := s.Names.Goal("shop-x-db"); space != "" || len(s.Names.held.Volumes) != 0 {
+		t.Errorf("it has the name for %q, and the volumes %v", space, s.Names.held.Volumes)
+	}
+}
+
+type refusing struct{ ControlPlane }
+
+func (refusing) Submit(control.Goal) error { return errors.New("refused") }
+
+// The annotation of a pod that shows a copy, on a pod of somebody else, changes nothing.
+func TestAnAnnotationDeletesNoPod(t *testing.T) {
+	s := newStepped(t, onNode("shop", "db", "1", corev1.RestartPolicyAlways))
+	s.until("it runs", func() bool { return s.pod("shop", "db").Status.Phase == corev1.PodRunning })
+	marked := s.pod("shop", "db").DeepCopy()
+	marked.Annotations = map[string]string{copyAnnotation: "x"}
+	s.put(marked)
+	s.seen("the annotation", func() bool { return s.watcher.Pod("shop", "db").Annotations[copyAnnotation] != "" })
+	for range 4 {
+		s.look()
+		s.step()
+	}
+	if s.pod("shop", "db") == nil || len(s.plane.Server.Goals()) != 1 {
+		t.Error("the pod is gone")
 	}
 }
 
