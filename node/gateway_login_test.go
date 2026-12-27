@@ -3,6 +3,7 @@ package node
 import (
 	"bufio"
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -476,9 +477,9 @@ func TestCheckOfALogin(t *testing.T) {
 			}
 			asks(w)
 		}},
-		"open to everybody":          {answer: func(http.ResponseWriter, bool) {}, want: "does not ask for the password, it answers 200"},
-		"only the workload asks":     {answer: func(w http.ResponseWriter, _ bool) { w.WriteHeader(http.StatusUnauthorized) }, want: "does not ask"},
-		"the password does not work": {answer: func(w http.ResponseWriter, _ bool) { asks(w) }, want: "refuses the password"},
+		"open to everybody":          {answer: func(http.ResponseWriter, bool) {}, want: "lets everybody in without a login, it answers 200"},
+		"only the workload asks":     {answer: func(w http.ResponseWriter, _ bool) { w.WriteHeader(http.StatusUnauthorized) }, want: "lets everybody in"},
+		"the password does not work": {answer: func(w http.ResponseWriter, _ bool) { asks(w) }, want: "refuses the login"},
 		"nothing behind the password": {want: "answers 502", answer: func(w http.ResponseWriter, allowed bool) {
 			if allowed {
 				w.WriteHeader(http.StatusBadGateway)
@@ -501,6 +502,8 @@ func TestCheckOfALogin(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			gateway.own.roots = x509.NewCertPool()
+			gateway.own.roots.AddCert(server.Certificate())
 			route := control.RouteSnapshot{Host: "www.example.com", Workload: "web", Port: port, Exposure: "public", Login: adminLogin()}
 			problem := gateway.Check(t.Context(), route)
 			if (problem == "") != (test.want == "") || !strings.Contains(problem, test.want) {
