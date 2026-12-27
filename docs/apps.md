@@ -11,6 +11,7 @@ sudo a4s submit shop.json --wait       # hand it over, and return when it is met
 sudo a4s status                        # every goal, in one line each
 sudo a4s status shop                   # one of them, with its conditions
 sudo a4s diagnose shop                 # why it is not met
+sudo a4s logs shop --follow            # what it prints, for the copies on this host
 ```
 
 Which server is asked and as whom is in `/etc/a4s/client.json` on a host from the installer. On another
