@@ -608,8 +608,9 @@ func staleZones(goal Goal, world World) []Action {
 	}
 	sort.Strings(nodes)
 
+	zones := newZones(world, world.sharing(goal))
 	for _, id := range nodes {
-		zone := nodeZone(goal, world, id)
+		zone := zones.of(id)
 		if len(zone.Records) == 0 && world.Nodes[id].ZoneFingerprint == "" {
 			// Nothing to serve, and nothing served before that has to go.
 			continue
