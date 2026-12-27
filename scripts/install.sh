@@ -124,7 +124,7 @@ if [ ! -e /etc/a4s/node.json ]; then
 	for path in /opt/a4s /etc/a4s /etc/a4s-server /var/lib/a4s /var/lib/a4s-server; do
 		[ ! -e $path ] || die "$path already exists and was not created by this installer"
 	done
-	for port in $GATEWAY_PORTS 2019 7443 7480 "${METRICS##*:}" "${NODE_METRICS##*:}"; do
+	for port in $GATEWAY_PORTS 2019 7443 7470 7480 "${METRICS##*:}" "${NODE_METRICS##*:}"; do
 		user=$(ss -Hltnp "sport = :$port")
 		[ -z "$user" ] || die "port $port is in use by $(sed -n 's/.*users:(("\([^"]*\)",pid=\([0-9]*\).*/\1 (process \2)/p' <<<"$user" | head -1).$(case " $GATEWAY_PORTS " in *" $port "*) echo " To serve on another one: GATEWAY_PORTS=8443" ;; esac)"
 	done
