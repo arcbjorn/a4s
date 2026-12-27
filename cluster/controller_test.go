@@ -134,9 +134,9 @@ func newController(t testing.TB, client kubernetes.Interface, plane ControlPlane
 		Every: 50 * time.Millisecond, Settle: 10 * time.Millisecond,
 		Options: kube.Cluster{Network: "172.30.42.0/24", Nodes: []string{"one"}, Image: facts,
 			Requests: control.Resources{CPUMillis: 50, MemoryMB: 128}, Limits: control.Resources{MemoryMB: 512}},
-		Seal:    &Sealer{Command: sops, Recipients: []string{"age1test"}, Path: filepath.Join(t.TempDir(), "sealed.json")},
-		Volumes: &Volumes{Path: filepath.Join(t.TempDir(), "volumes.json")},
-		Log:     slog.New(slog.NewTextHandler(testLog{t}, nil)),
+		Seal:  &Sealer{Command: sops, Recipients: []string{"age1test"}, Path: filepath.Join(t.TempDir(), "sealed.json")},
+		Names: &Names{Path: filepath.Join(t.TempDir(), "names.json"), Logs: t.TempDir()},
+		Log:   slog.New(slog.NewTextHandler(testLog{t}, nil)),
 	}
 }
 
@@ -528,7 +528,7 @@ func TestLogsAreOnlyOfWhatIsShown(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	controller := &Controller{}
+	controller := &Controller{Names: &Names{Path: filepath.Join(t.TempDir(), "names.json")}}
 	controller.pods.replace(map[string]string{"shop/web-0/web": "web-0.web.log", "shop/web-0/new": "web-0.new.log"})
 	place := httptest.NewServer((&Logs{Dir: directory, Controller: controller, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}).handler())
 	defer place.Close()
