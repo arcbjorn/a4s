@@ -60,8 +60,10 @@ func (a *app) current(watcher *Watcher) bool {
 // barePod writes to a pod how its copy is.
 func (c *Controller) barePod(ctx context.Context, a *app, pod *corev1.Pod, world control.World, logs map[string]string) error {
 	id := control.AllocationID(a.Goal.Workload.Name, 0)
-	for _, container := range append(steps(a.Goal.Workload), a.Goal.Workload.Containers...) {
-		logs[pod.Namespace+"/"+pod.Name+"/"+container.Name] = control.ContainerID(id, container.Name) + ".log"
+	if a.held && a.state.Goal.Workload.Revision == a.Goal.Workload.Revision {
+		for _, container := range append(steps(a.Goal.Workload), a.Goal.Workload.Containers...) {
+			logs[pod.Namespace+"/"+pod.Name+"/"+container.Name] = control.ContainerID(id, container.Name) + ".log"
+		}
 	}
 	if a.over() {
 		return nil
