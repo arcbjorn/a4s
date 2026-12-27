@@ -3,6 +3,21 @@
 What changed in each version. There is no version 1 yet: a new minor number may change the form
 of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
+## Unreleased
+
+### Changed
+
+- **Certificates that the gateway issues itself are verified**, for routes with the exposure `tailnet` on another port
+  than 80, and with `--tls-internal`. Until now, only the name in the certificate was compared. A certificate that has
+  expired or that another authority issued now fails the check of the route.
+- The check of a route with a login reports `lets everybody in without a login` and `refuses the login that it was
+  given` instead of messages about a password.
+
+### Fixed
+
+- A node that connects to another one rejects a peer without a usable key, even if the server did not say which key to
+  expect. The server never sends such an entry, so no connection was affected.
+
 ## v0.8.0 (2026-12-27)
 
 Kubernetes charts that bring their own operator run in the add-on. This is the second step of
