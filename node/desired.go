@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -194,6 +195,21 @@ func (d DesiredAllocation) clone() DesiredAllocation {
 	}
 	d.Devices = slices.Clone(d.Devices)
 	return d
+}
+
+// At returns the allocation that has an address on this node. It has the address before its
+// containers start, for its init steps, and until it is deleted, while it is being stopped.
+func (s *DesiredState) At(address netip.Addr) (DesiredAllocation, bool) {
+	at := address.String()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var found DesiredAllocation
+	for _, entry := range s.entries {
+		if entry.Address == at && (found.ID == "" || entry.Running) {
+			found = entry
+		}
+	}
+	return found.clone(), found.ID != ""
 }
 
 // Forget removes an allocation from desired state, which stops supervision.
