@@ -148,7 +148,9 @@ func (i *importer) findClaims() {
 				"or put both into one app", held.name, held.writers[0].object)
 		}
 		name := held.volumeName()
-		if other := i.volumes[name]; other != "" {
+		// Of two namespaces the first one keeps it, which only the controller knows. Refused here, a claim
+		// of one could hold up the app of the other.
+		if other := i.volumes[name]; other != "" && (i.options.Cluster == nil || namespaceOf(other) == namespaceOf(key)) {
 			held.owner().on.refuse("", "claims %s and %s would both be volume %q, and a4s has one list of names", other, key, name)
 		}
 		i.volumes[name] = key
@@ -675,6 +677,11 @@ func (v *podVolumes) secret(a *app, where string, volume *podVolume, target, par
 }
 
 const defaultScratchMB = 64
+
+func namespaceOf(key string) string {
+	namespace, _, _ := strings.Cut(key, "/")
+	return namespace
+}
 
 // onDisk is scratch that all containers of a pod see, as an emptyDir is.
 func (v *podVolumes) onDisk(name, target, part string, readOnly bool) []control.ContainerMount {
