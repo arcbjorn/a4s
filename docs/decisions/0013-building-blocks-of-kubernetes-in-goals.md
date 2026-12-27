@@ -27,10 +27,10 @@ A block is only added if it solves the whole task, without a second product:
 | Job | Job, CronJob | `schedule`, with a deadline and retries | Exists |
 | Name and traffic | Service. Encryption between nodes needs a network plugin or a service mesh | `NAME.a4s.internal`, with mutual TLS between nodes | Exists for TCP |
 | Network access | NetworkPolicy. Needs a network plugin that enforces it, and has no host names | `policy`, enforced by the node, with host names | Exists |
-| Disruption budget | PodDisruptionBudget, a separate object | A replica stops only after its replacement is ready | Exists without a volume |
+| Disruption budget | PodDisruptionBudget, a separate object | All replicas but one stay ready. A single replica stops only after its replacement is ready, if a node has room for both | Exists without a volume |
 | Volume for each replica | StatefulSet | A stable name and an own volume for each replica, updated one after the other | To build |
 | One replica on each node | DaemonSet | A setting in `placement`. A new node gets its replica without a change | To build |
-| Autoscaling | HorizontalPodAutoscaler, with a metrics server | A minimum and a maximum in the goal, based on the CPU and requests that nodes already measure. Zero replicas until the first request, for agents and models | To build |
+| Autoscaling | HorizontalPodAutoscaler, with a metrics server | A minimum and a maximum in the goal, based on CPU and requests, which nodes have to measure first. Zero replicas until the first request, for agents and models | To build |
 | Teams | Namespace, Role, RoleBinding, ResourceQuota, LimitRange | One object: who may submit, on which nodes, with how much CPU, memory, GPU and model budget | To build |
 | Priority | PriorityClass | A number in the goal. A lower one makes room if a node fails | To build |
 | Failover | Several API servers and etcd members | A second control plane that takes over by itself. See [ADR 0005](0005-single-server-event-log-first.md) | To build |
@@ -49,7 +49,8 @@ A block is only added if it solves the whole task, without a second product:
 
 - **Custom resources and operators.** Charts that install an operator do not work in the add-on. Their purpose, such as
   a database with backups, has to be possible with goals.
-- **`exec` and privileged containers**, which contradict the [invariants](../architecture.md#invariants).
+- **`exec`**, which contradicts the [invariants](../architecture.md#invariants), and **privileged containers**, which
+  the [sandbox](../security.md#container-sandbox) rejects.
 - **Interchangeable plugins** for networks, storage and runtimes. a4s has one tested set.
 - **Several thousand nodes.** The target is 100 nodes and 2,000 workloads.
 
