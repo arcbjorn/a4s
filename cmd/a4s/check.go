@@ -268,6 +268,18 @@ func checkRoom(goals []goalFile, world control.World) []finding {
 				total.CPUMillis, total.MemoryMB, capacity.CPUMillis, capacity.MemoryMB)})
 		}
 	}
+	services := make([]control.Goal, 0, len(goals))
+	for _, each := range goals {
+		// A job gives its GPU back, so whether it finds one is known when it is due.
+		if each.goal.Workload.Schedule == nil {
+			services = append(services, each.goal)
+		} else if err := control.PlaceGPUs(world, []control.Goal{each.goal}); err != nil {
+			findings = append(findings, finding{Kind: "error", Goal: each.goal.ID, Message: err.Error()})
+		}
+	}
+	if err := control.PlaceGPUs(world, services); err != nil {
+		findings = append(findings, finding{Kind: "error", Goal: "all", Message: err.Error()})
+	}
 	var all []control.Goal
 	bound := make(map[string][]control.Goal)
 	for _, each := range goals {
