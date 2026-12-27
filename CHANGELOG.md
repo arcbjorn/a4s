@@ -5,6 +5,20 @@ of files and options, and its section says what to do. See [releasing](docs/rele
 
 ## Next
 
+**a4s is for AI agents and local models now**, on servers of your own, and for what those need beside them. Nothing that ran
+before stops: agents are ordinary workloads. [ADR 0009](docs/decisions/0009-agents-and-local-models-first.md) has the reasons.
+
+- New: [a local model and an agent](docs/local-ai.md), which CI does with a real model on a new machine, and
+  [running agents](docs/agents.md). The [roadmap](docs/roadmap.md) begins with budgets that hold, GPUs and a tighter sandbox. Those are
+  not there yet, and the documents say so.
+- **A workload that may reach no address looks up no names any more.** A question for a name can carry data out, and that was
+  open to workloads that were closed otherwise. It concerns those whose policy has no `to_cidr`. Names of other workloads
+  work as before.
+- `a4s new` writes goals for agents: `--to` and `--from` for who calls whom, `--env`, arguments after `--`, `--once` and
+  `--every` for jobs, and no `--port` for one that listens nowhere.
+- `a4s logs GOAL` prints what an app on this host wrote, with `--follow`. Characters that a terminal would obey are shown.
+- `a4s submit --wait` waits for a job with `once` until it has run, and fails if the job does.
+- `a4s status` shows the internal name of an app without a route.
 - The Kubernetes libraries are those of 1.38, like the API server of the add-on. Building a4s needs Go 1.27.
 - The client of containerd is 2.3.9.
 - With the Kubernetes API, the pods of a new version are shown before `kubectl rollout status` returns. For a moment
