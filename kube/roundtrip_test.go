@@ -87,6 +87,7 @@ func FuzzGoalsComeBack(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, seed uint64) {
+		t.Parallel()
 		r := random{rand.New(rand.NewPCG(seed, 7))}
 		goals := r.goals()
 		validated := newReport()
@@ -153,6 +154,7 @@ func FuzzObjectsComeBack(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, seed uint64) {
+		t.Parallel()
 		r := random{rand.New(rand.NewPCG(seed, 11))}
 		goals := r.goals()
 		for i := range goals {
@@ -246,6 +248,7 @@ func FuzzShort(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, seed uint64) {
+		t.Parallel()
 		r := random{rand.New(rand.NewPCG(seed, 13))}
 		for _, goal := range r.goals() {
 			if goal.Workload.Grouped() {
