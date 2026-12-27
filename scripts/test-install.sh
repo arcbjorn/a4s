@@ -36,7 +36,8 @@ page() { # file: its commands, one block after the other
 			block="" number=$((number + 1))
 			# The release of this source is not out yet, so its parts and scripts are from here.
 			sed -i -E "s#curl -fsSL \S*/install.sh \| sudo bash#bash $source/scripts/install.sh $parts#
-				s#curl -fsSL \S*/uninstall.sh \| sudo bash -s --#bash $source/scripts/uninstall.sh#" "$work/block"
+				s#curl -fsSL \S*/uninstall.sh \| sudo bash -s --#bash $source/scripts/uninstall.sh#
+				s#hello\.localhost#&$port#g" "$work/block"
 			grep -q '^git clone' "$work/block" && continue
 			head -1 "$work/block" | cut -c1-100
 			# The one who reads the page has a shell that goes on, and stops when something fails.
@@ -50,8 +51,14 @@ page() { # file: its commands, one block after the other
 	echo "ok    $number blocks of $file"
 }
 
-# Who has a port here already, for whoever wonders why something cannot listen.
-echo "::notice title=listeners::$(ss -Hltnp | awk '{print $4, $6}' | tr '\n' ';' | cut -c1-900)"
+# Some machines of GitHub have a program of their own on 443. It stays, and a4s serves on
+# another port, as docs/install.md says for such a host.
+port=""
+if [ -n "$(ss -Hltn 'sport = :443')" ]; then
+	export GATEWAY_PORTS=8443
+	port=:8443
+	echo "::notice title=port 443::it is taken by $(ss -Hltnp 'sport = :443' | awk '{print $4, $6}'), so this uses 8443"
+fi
 
 case $which in
 install)
@@ -75,10 +82,8 @@ hello "*) sleep 1 ;; *) break ;; esac; done
 recover)
 	command -v age-keygen >/dev/null || fail "age" "age is not installed"
 	age-keygen -o "$work/offline.key" 2>/dev/null
-	# On a host where something else has 443, as on some machines of GitHub.
-	export GATEWAY_PORTS=8443
 	RECOVERY_KEY=$(age-keygen -y "$work/offline.key") bash scripts/install.sh "$parts" >"$work/out" 2>&1 || fail "install" "$(cat "$work/out")"
-	a4s new hello --image ghcr.io/stefanprodan/podinfo:6.17.0 --port 9898 --host hello.localhost:8443 >"$work/hello.json"
+	a4s new hello --image ghcr.io/stefanprodan/podinfo:6.17.0 --port 9898 --host "hello.localhost$port" >"$work/hello.json"
 	check "an app runs" a4s submit "$work/hello.json" --wait
 	check "an approval is given" a4s approve --goal hello --scope public-route --lifetime 24h
 	check "the controller is packed" systemctl start a4s-recovery.service
@@ -99,8 +104,8 @@ recover)
 	systemctl daemon-reload && systemctl start a4s-containerd a4s-caddy a4s-server a4s-node
 	# Nobody submits anything. The image is not on this machine, and history says that the app runs.
 	begin=$SECONDS
-	for _ in $(seq 100); do case "$(curl -sk -m 5 https://hello.localhost:8443)" in *podinfo*) break ;; esac; sleep 2; done
-	check "the app is back by itself after $((SECONDS - begin)) s" has podinfo curl -sk https://hello.localhost:8443
+	for _ in $(seq 100); do case "$(curl -sk -m 5 "https://hello.localhost$port")" in *podinfo*) break ;; esac; sleep 2; done
+	check "the app is back by itself after $((SECONDS - begin)) s" has podinfo curl -sk "https://hello.localhost$port"
 	check "and a4s says so" has "met: " a4s submit "$work/hello.json" --wait
 	check "history goes on where it was" test "$(a4s events --limit 1 | awk '{print $1}')" -gt "$events"
 	check "the approval is still there" has approval a4s events --goal hello --kind approval.granted
