@@ -211,6 +211,9 @@ func (b *containerdBackend) Create(ctx context.Context, spec ContainerSpec) (boo
 	if !spec.KeepOwners {
 		opts = append(opts, giveVolumes(spec))
 	}
+	if spec.GPU != nil {
+		opts = append(opts, withGPUs(spec.GPU))
+	}
 
 	labels := map[string]string{
 		labelManaged:  "true",
@@ -249,9 +252,18 @@ func plainOpts(spec ContainerSpec) []oci.SpecOpts {
 		oci.WithNamespacedCgroup(),
 		oci.WithMemoryLimit(uint64(spec.Resources.MemoryMB) * 1024 * 1024),
 		oci.WithCPUCFS(int64(spec.Resources.CPUMillis)*100, 100000),
-		oci.WithPidsLimit(256),
+		oci.WithPidsLimit(processLimit(spec)),
 		withOpenFiles,
 	}
+}
+
+// processLimit is how many processes and threads a container may have. What computes on a GPU
+// begins with several threads for every processor of the host, whether it may use them or not.
+func processLimit(spec ContainerSpec) int64 {
+	if spec.GPU != nil {
+		return 4096
+	}
+	return 256
 }
 
 // How many files a process may have open. These are the limits that systemd gives a
