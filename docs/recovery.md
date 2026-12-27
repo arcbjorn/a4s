@@ -79,7 +79,9 @@ a4s recovery verify --from a4s-<host>-<time>.tar.gz.age \
 ```
 
 This decrypts it, checks the signature, every file and the chain of the event log, compares the
-log with its anchor, and rebuilds the world from it.
+log with its anchor, and rebuilds the world from it. With `--binaries DIR` it also fails if the
+program that the archive needs is not in that directory or is damaged. Every archive that stays
+keeps its program, on the machine that made it and on the one that receives it.
 
 ## Rebuild the controller
 
