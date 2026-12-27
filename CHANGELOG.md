@@ -23,8 +23,8 @@ a4s now focuses on AI agents and local models. Existing workloads are not affect
   gpus` lists the GPUs of a host, and the installer has the setting `GPUS`. `nvidia.com/gpu` in Kubernetes manifests is
   converted. Tested in CI with substitute devices, not yet on real GPUs.
 - **`a4s logs`** shows the output of a workload, with `--follow`. Control characters are escaped.
-- **`a4s new`** has the flags `--to`, `--from`, `--env`, `--once`, `--every` and `--gpus`, accepts container arguments
-  after `--`, and no longer requires a port.
+- **`a4s new`** has the flags `--to`, `--from`, `--env`, `--ready`, `--once`, `--every` and `--gpus`, accepts container
+  arguments after `--`, and no longer requires a port.
 - **Metric** `a4s_gpu_copies`.
 - **Documentation:** tutorial [Run a local model and an agent](docs/local-ai.md), guides for [agents](docs/agents.md)
   and [GPUs](docs/gpus.md). All pages were rewritten and shortened.
