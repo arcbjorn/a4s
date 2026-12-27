@@ -357,7 +357,7 @@ func validateVolumes(w WorkloadSpec) error {
 	several := w.Replicas != 1 || w.Placement != nil && w.Placement.EveryNode
 	seenNames := make(map[string]bool, len(w.Volumes))
 	seenPaths := make(map[string]bool, len(w.Volumes))
-	for _, ref := range w.Volumes {
+	for index, ref := range w.Volumes {
 		if !namePattern.MatchString(ref.Name) {
 			return fmt.Errorf("volume name %q must be lowercase DNS-style text", ref.Name)
 		}
@@ -372,6 +372,11 @@ func validateVolumes(w WorkloadSpec) error {
 		}
 		if seenNames[ref.Name] {
 			return fmt.Errorf("volume %q is referenced twice", ref.Name)
+		}
+		for _, other := range w.Volumes[:index] {
+			if sameVolume(other, ref) {
+				return fmt.Errorf("volumes %q and %q would have a name in common for two replicas; rename one of them", other.Name, ref.Name)
+			}
 		}
 		if !w.Grouped() && seenPaths[ref.MountPath] {
 			return fmt.Errorf("two volumes share mount path %q", ref.MountPath)
