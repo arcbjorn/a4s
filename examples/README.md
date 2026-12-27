@@ -8,7 +8,8 @@ a4s simulate examples/local-agent.json
 
 | File | Content |
 | --- | --- |
-| [local-agent.json](local-agent.json) | Agent with a volume that can reach a local model and a search engine |
+| [cloud-agent.json](cloud-agent.json) | Agent that uses Claude, with a daily cost limit, a volume, a search engine and access to one host |
+| [local-agent.json](local-agent.json) | The same agent with a local model |
 | [local-model.json](local-model.json) | Language model without internet access, reachable by one agent |
 | [gpu-model.json](gpu-model.json) | Language model on an exclusive GPU |
 | [web-service.json](web-service.json) | Public web application with the approval for its route |
