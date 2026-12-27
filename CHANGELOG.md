@@ -3,7 +3,9 @@
 What changed in each version. There is no version 1 yet: a new minor number may change the form
 of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
-## Unreleased
+## v0.8.1 (2026-12-27)
+
+Fixes for the gateway and the Git source. Nothing to prepare.
 
 ### Changed
 
@@ -19,6 +21,9 @@ of files and options, and its section says what to do. See [releasing](docs/rele
   internal certificates if it ran as root or as a user with `sudo`. The services that a4s installs run it without these
   rights. If yours has them, remove `Caddy_Local_Authority_*.crt` from `/usr/local/share/ca-certificates` and run
   `update-ca-certificates --fresh`.
+- **The copy of the Git repository on the server keeps its history.** It was reduced to the newest commit at each poll, so
+  a program that reads the copy saw a repository with one commit. New installations still start with one commit, and
+  the history follows with the first change.
 - A node that connects to another one rejects a peer without a usable key, even if the server did not say which key to
   expect. The server never sends such an entry, so no connection was affected.
 
