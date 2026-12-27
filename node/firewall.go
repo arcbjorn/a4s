@@ -43,8 +43,11 @@ type FirewallConfig struct {
 	// node brings its workloads back without the server, and they must not come
 	// back open.
 	StatePath string
-	// Resolvers are the name servers the containers of this node are given.
+	// Resolvers are the DNS servers that a workload with external egress can reach.
 	Resolvers []string
+	// OwnResolver is the DNS server of this node, the only one that a workload without external
+	// egress can reach. It answers such a workload for the a4s zone alone. Empty means none.
+	OwnResolver string
 	// Allocations lists what this node runs, or is about to.
 	Allocations func() []FilteredAllocation
 	// Services tells where workloads here reach a service that runs on other
@@ -371,7 +374,7 @@ func (f *Firewall) learnOutside(allocations []FilteredAllocation) {
 			continue
 		}
 		rules, policed := f.policy.For(allocation.Workload)
-		if !policed || slices.ContainsFunc(rules.Egress, func(opening control.Opening) bool { return opening.CIDR != "" }) {
+		if !policed || externalEgress(rules) {
 			outside[address.Unmap()] = true
 		}
 	}
@@ -441,7 +444,25 @@ func (f *Firewall) script(allocation FilteredAllocation, addresses map[string][]
 			services[opening.Workload] = address
 		}
 	}
-	return RenderRules(rules, host, f.config.Resolvers, addresses, services)
+	return RenderRules(rules, host, f.resolvers(rules), addresses, services)
+}
+
+// externalEgress reports whether a workload may connect to any address that is not a workload.
+func externalEgress(rules control.WorkloadRules) bool {
+	return slices.ContainsFunc(rules.Egress, func(opening control.Opening) bool { return opening.CIDR != "" })
+}
+
+// resolvers are the DNS servers that a workload can reach. The upstream servers of the host answer
+// for every name, so a workload without external egress must not reach them directly either: a
+// query is a way to send data out. See AsksOutside for the DNS server of this node.
+func (f *Firewall) resolvers(rules control.WorkloadRules) []string {
+	switch {
+	case externalEgress(rules):
+		return f.config.Resolvers
+	case f.config.OwnResolver != "":
+		return []string{f.config.OwnResolver}
+	}
+	return nil
 }
 
 func (f *Firewall) filtered() int {
