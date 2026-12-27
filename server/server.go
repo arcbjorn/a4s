@@ -1034,7 +1034,9 @@ type Status struct {
 	// Schedulable is reported alongside Nodes rather than instead of it,
 	// because the gap between the two is the whole point.
 	Schedulable int `json:"schedulable"`
-	Cordoned    int `json:"cordoned"`
+	// Connected counts the nodes that are connected now, which history does not say.
+	Connected int `json:"connected"`
+	Cordoned  int `json:"cordoned"`
 	// Disruptions counts disruptive actions inside the governor's window.
 	Disruptions int `json:"disruptions"`
 	// BackingOff counts targets that may not be recreated yet.
