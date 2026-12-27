@@ -61,9 +61,9 @@ func (a StorageAgent) Propose(goal Goal, world World) (Proposal, error) {
 		age      time.Duration
 	}
 	var candidates []candidate
-	for _, ref := range goal.Workload.Volumes {
-		volume, ok := world.Volumes[ref.Name]
-		if !ok || volume.LastSnapshot == "" {
+	for _, name := range existingVolumes(goal, world) {
+		volume := world.Volumes[name]
+		if volume.LastSnapshot == "" {
 			continue
 		}
 		// A volume mid-move is busy; do not add verification load to a handoff.
