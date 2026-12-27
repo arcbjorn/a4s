@@ -169,7 +169,7 @@ query over evidence, not a status string written by a controller.
 
 ## Architecture
 
-![In this example, the server sends signed actions to two enrolled nodes and receives evidence. The researcher shares a node with llama.cpp and calls an approved search service on the other node. The workloads cannot issue control actions.](assets/server-and-nodes.svg)
+![In this example, the server sends signed actions to two enrolled nodes and receives evidence. The researcher on CPU-only node A calls the model and search service on node B over mutual TLS. Only the model has access to the GPU.](assets/server-and-nodes.svg)
 
 ### a4s server
 
