@@ -37,6 +37,9 @@ type Cluster struct {
 	// API is where containers reach the Kubernetes API, as an IPv4 address of the node with a port.
 	// Without it no app is given a token.
 	API string
+	// Holder says which object a goal follows already, and of which namespace. Two objects can
+	// come to one name, and then it stays with the one that has it.
+	Holder func(goal string) (namespace, object string)
 	// Accounts says whether there is a service account, and whether its pods want a token.
 	Accounts func(namespace, name string) (mount, known bool)
 }
@@ -92,7 +95,7 @@ func ClusterGoals(objects []*Object, options Options) []AppGoal {
 		if a.usesToken {
 			app.Account = a.account
 		}
-		app.Goal.Kubernetes = &control.KubernetesForm{Namespace: a.namespace(), Live: true}
+		app.Goal.Kubernetes = &control.KubernetesForm{Namespace: a.namespace(), Object: a.follows(), Live: true}
 		if policy := app.Goal.Workload.Policy; policy != nil {
 			// As the server writes it, so that a goal can be compared with the one it has.
 			policy.Workload = app.Goal.Workload.Name
@@ -228,7 +231,13 @@ var usualCapabilities = []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET
 // hideInline takes values out of the environment that a goal must not have in plain text.
 func (i *importer) hideInline(a *app, container string, env []control.ContainerEnv) {
 	for index, variable := range env {
-		if variable.Secret != nil || variable.From != "" || !control.LooksSecret(variable.Name, variable.Value) {
+		name := variable.Name
+		if variable.Live {
+			// It is from a label or an annotation, which everybody can read who sees the pod. In a
+			// secret it could not change while a copy runs. Only what is a key for certain goes there.
+			name = ""
+		}
+		if variable.Secret != nil || variable.From != "" || !control.LooksSecret(name, variable.Value) {
 			continue
 		}
 		key := container + "." + variable.Name
@@ -253,6 +262,11 @@ func softened(on subject, path string, probe *corev1.Probe) *corev1.Probe {
 		probe.TCPSocket = &corev1.TCPSocketAction{Port: *portValue(probe.GRPC.Port)}
 		probe.GRPC = nil
 		on.change(path, "a4s does not ask by grpc, so it only looks whether the port answers")
+	case probe.HTTPGet != nil && probe.HTTPGet.Protocol != nil && *probe.HTTPGet.Protocol == corev1.HTTPProtocolHTTP2:
+		probe = probe.DeepCopy()
+		probe.TCPSocket = &corev1.TCPSocketAction{Port: probe.HTTPGet.Port}
+		probe.HTTPGet = nil
+		on.change(path, "a4s does not ask by HTTP/2, so it only looks whether the port answers")
 	}
 	return probe
 }
