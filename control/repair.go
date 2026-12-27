@@ -24,15 +24,17 @@ import (
 // make it work, and going back to the one before is what RollbackRequired and the trial
 // of an updated image are for.
 
-// Health says when a copy that runs counts as failed. The zero value means the defaults.
+// Health sets when a4s repairs a replica that runs but does not serve. It restarts the
+// replica up to twice, and then replaces one without volumes.
 type Health struct {
-	// Startup is how long a copy may take after it was started until it serves.
+	// Time that a replica has to become ready after its start, at most `24h`. Default: `3m`,
+	// or `10m` for a workload with volumes.
 	Startup Duration `json:"startup,omitempty"`
-	// Unhealthy is how long one that has served may go without.
+	// Time that a replica may be not ready after it has served, at most `24h`. Default: `1m`,
+	// or `10m` for a workload with volumes.
 	Unhealthy Duration `json:"unhealthy,omitempty"`
-	// Restart is "never" for a workload that must not be restarted because a
-	// measurement fails, such as one that takes hours to load its data. Empty means
-	// that it may be.
+	// Set to `never` to turn off the repair, for example for a workload that takes hours to
+	// load its data. Default: replicas are repaired.
 	Restart string `json:"restart,omitempty"`
 }
 
