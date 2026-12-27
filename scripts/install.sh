@@ -1,53 +1,120 @@
 #!/bin/bash
-# Installs a4s on one host next to something else that runs containers there,
-# such as K3s. Server, node, containerd and Caddy all run on this host.
+# Installs a4s on this host: server, node, containerd and Caddy.
 #
-#   install-beside.sh <directory with the parts>
+#   curl -fsSL https://github.com/arcbjorn/a4s/releases/latest/download/install.sh | sudo bash
 #
-# The parts come from `a4s update fetch --into <directory>`, which gets a release and checks
-# it. Or put them there yourself, already verified: a4s, caddy, runc, containerd.tar.gz and
-# cni.tar.gz. With a sops binary among them, 3.12 or later, goals can use secret files.
+#   install.sh [--version v0.4.0]    gets a release, checks its signature and installs it
+#   install.sh DIRECTORY             installs the parts in a directory, from `a4s update fetch`
 #
-# Nothing here is shared with the neighbour. a4s has its own containerd with its
-# own socket and state, its own CNI plugins and its own networks. No package is
-# installed. The host's firewall is opened for the containers of a4s, to each other,
-# to names and to the internet, and for nothing else. The bridge plugin adds an
-# outbound NAT rule per container and turns on IPv4 forwarding, as K3s does too.
-# remove-beside.sh takes everything but the forwarding away again.
+# Settings are variables, such as `sudo ENVIRONMENT=production bash install.sh`:
 #
-# Running it again replaces the binaries and units and keeps keys and state.
+#   ENVIRONMENT   test, or production, which refuses goals that leave their network policy,
+#                 user or node open, and ends none because its file is gone from git
+#   CPU_MILLIS    what all workloads may use together, in thousandths of a processor and in
+#   MEMORY_MB     megabytes; half a processor and 768 MB less than the host has if not said
+#   METRICS       where a scraper may read the metrics of the server, such as 100.64.0.7:7481,
+#   NODE_METRICS  and those of the node; nowhere if not said
+#   NODE_ID       the name of this node, that of the host if not said
+#   RECOVERY_KEY  the public half of an age key that is kept elsewhere; with it the whole
+#                 controller is packed for that key every day, see docs/recovery.md
+#   SUBNET, SERVICE_SUBNET, DNS, MEMORY_MAX    see below
+#
+# They are kept in /etc/a4s/install.env. Running this again replaces programs and units, and
+# keeps settings, keys and data.
+#
+# It can stand next to something else that runs containers, such as K3s: a4s has its own
+# containerd with its own socket and state, its own CNI plugins and its own networks. No
+# package is installed. The host's firewall is opened for the containers of a4s, to each
+# other, to names and to the internet, and for nothing else. The bridge plugin adds an
+# outbound NAT rule per container and turns on IPv4 forwarding. uninstall.sh takes
+# everything but the forwarding away again.
 set -euo pipefail
+
+die() { echo "install: $*" >&2; exit 1; }
+say() { echo "install: $*"; }
+
+releases=https://github.com/arcbjorn/a4s/releases
+version="" parts=""
+while [ $# -gt 0 ]; do
+	case $1 in
+	--version) version=${2:-}; [ -n "$version" ] || die "--version needs one, such as v0.4.0"; shift 2 ;;
+	-h | --help)
+		[ -f "$0" ] || die "it says so at the top of https://github.com/arcbjorn/a4s/blob/master/scripts/install.sh"
+		sed -n '2,/^set /{/^#/s/^# \{0,1\}//p}' "$0"; exit 0 ;;
+	-*) die "unknown option $1" ;;
+	*) [ -d "$1" ] || die "$1 is no directory with parts"; parts=$(cd "$1" && pwd); shift ;;
+	esac
+done
+
+[ "$(uname -s)" = Linux ] || die "a4s runs on Linux. Elsewhere you can try the simulator, see the README"
+[ "$(id -u)" = 0 ] || die "run it as root, for example with sudo"
+[ -d /run/systemd/system ] || die "this host is not run by systemd, which starts a4s"
+[ -e /sys/fs/cgroup/cgroup.controllers ] || die "this host has no cgroup v2, which holds containers to their limits"
+missing=""
+for tool in curl nft iptables ip ss; do command -v $tool >/dev/null || missing="$missing $tool"; done
+[ -z "$missing" ] || die "not installed:$missing. On Debian and Ubuntu: apt install curl nftables iptables iproute2"
+
+# What was said the last time goes on until somebody says something else.
+kept="NODE_ID ENVIRONMENT CPU_MILLIS MEMORY_MB SUBNET SERVICE_SUBNET DNS MEMORY_MAX METRICS NODE_METRICS RECOVERY_KEY"
+if [ -e /etc/a4s/install.env ]; then
+	while IFS='=' read -r name value; do
+		case " $kept " in *" $name "*) [ -n "${!name+said}" ] || printf -v "$name" %s "$value" ;; esac
+	done </etc/a4s/install.env
+elif [ -e /etc/a4s/node.json ]; then
+	# From before there was such a file. What the units and the inventory say is right.
+	[ -n "${ENVIRONMENT:-}" ] || ! grep -q -- '--environment production' /etc/systemd/system/a4s-server.service || ENVIRONMENT=production
+	inventory_stays=yes
+fi
 
 # An allocation network and one for services that no route on the host covers.
 SUBNET=${SUBNET:-172.30.42.0/24}
 SERVICE_SUBNET=${SERVICE_SUBNET:-172.30.43.0/24}
 # Where containers ask for each other's names: the host's address in their network.
-DNS=${SUBNET%.*}.1:53
+DNS=${DNS:-${SUBNET%.*}.1:53}
 # What a4s itself may use, without the workloads. They have limits of their own.
 MEMORY_MAX=${MEMORY_MAX:-400M}
-# What its workloads may use together, which is what the server plans with.
-CPU_MILLIS=${CPU_MILLIS:-500}
-MEMORY_MB=${MEMORY_MB:-128}
-NODE_ID=${NODE_ID:-$(hostname -s)}
-# Where a scraper may read the metrics, such as 100.64.0.7:7481. Without it, nowhere.
+atleast() { [ "$1" -gt "$2" ] && echo "$1" || echo "$2"; }
+CPU_MILLIS=${CPU_MILLIS:-$(atleast $(($(nproc) * 1000 - 500)) 500)}
+MEMORY_MB=${MEMORY_MB:-$(atleast $(($(awk '/^MemTotal/{print $2}' /proc/meminfo) / 1024 - 768)) 128)}
+NODE_ID=${NODE_ID:-$(hostname -s | tr '[:upper:]_' '[:lower:]-')}
 METRICS=${METRICS:-}
-# The same for what the copies on this node use, such as 100.64.0.7:7482.
 NODE_METRICS=${NODE_METRICS:-}
-# What this is for: test, or production, which refuses goals that leave their network
-# policy, user or node open and ends none because its file is gone from the repository.
+RECOVERY_KEY=${RECOVERY_KEY:-}
+case $RECOVERY_KEY in "" | age1*) ;; *) die "RECOVERY_KEY is the public half of an age key, which begins with age1" ;; esac
 ENVIRONMENT=${ENVIRONMENT:-test}
+case $ENVIRONMENT in test | production) ;; *) die "ENVIRONMENT is test or production, not $ENVIRONMENT" ;; esac
+case $NODE_ID in *[!a-z0-9-]* | -* | *- | "") die "NODE_ID has small letters, digits and dashes, and not $NODE_ID" ;; esac
 
-die() { echo "install-beside: $*" >&2; exit 1; }
-[ "$(id -u)" = 0 ] || die "run it as root"
-[ -d "${1:-}" ] || die "name the directory with the parts"
-parts=$(cd "$1" && pwd)
+# The first program comes with a checksum from the same place. It has the keys of a4s in it
+# and checks the signature of everything else, itself included.
+if [ -z "$parts" ]; then
+	case $(uname -m) in
+	x86_64) arch=amd64 ;;
+	aarch64) arch=arm64 ;;
+	*) die "there is no release for $(uname -m)" ;;
+	esac
+	if [ -z "$version" ]; then
+		version=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$releases/latest") || die "cannot reach $releases"
+		version=${version##*/}
+	fi
+	[[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "$version is not a version"
+	work=$(mktemp -d)
+	trap 'rm -rf "$work"' EXIT
+	name=a4s-${version#v}-linux-$arch
+	say "getting a4s $version"
+	curl -fsSL --retry 3 -o "$work/a4s" "$releases/download/$version/$name" || die "there is no $name in $version"
+	curl -fsSL --retry 3 -o "$work/sums" "$releases/download/$version/SHA256SUMS"
+	(cd "$work" && awk -v name="$name" '$2 == name {print $1 "  a4s"}' sums >sum && [ -s sum ] && sha256sum --quiet -c sum) ||
+		die "$name is not what its checksum says"
+	chmod 755 "$work/a4s"
+	"$work/a4s" update fetch --into "$work/parts" "$version" || die "the parts of $version could not be checked"
+	parts=$work/parts
+fi
 needed="a4s caddy runc containerd.tar.gz cni.tar.gz"
 [ ! -d "$parts/bin" ] || needed="bin/a4s bin/caddy bin/runc bin/containerd bin/containerd-shim-runc-v2 bin/ctr cni/bridge cni/host-local cni/loopback"
 for part in $needed; do
 	[ -s "$parts/$part" ] || die "$parts/$part is missing"
 done
-case $ENVIRONMENT in test | production) ;; *) die "ENVIRONMENT is test or production, not $ENVIRONMENT" ;; esac
-for tool in nft iptables ip; do command -v $tool >/dev/null || die "$tool is not installed"; done
 
 # Stop before anything is written if this host already uses what a4s would.
 if [ ! -e /etc/a4s/node.json ]; then
@@ -57,7 +124,7 @@ if [ ! -e /etc/a4s/node.json ]; then
 	for port in 80 443 2019 7443 7480; do
 		[ -z "$(ss -Hltn "sport = :$port")" ] || die "port $port is in use"
 	done
-	# remove-beside.sh goes by this name, so nobody else may have it.
+	# uninstall.sh goes by this name, so nobody else may have it.
 	if ip link show a4s0 >/dev/null 2>&1 || [ -n "$(iptables -t nat -S | grep 'name: \\"a4s0\\"')" ]; then
 		die "this host already has a network named a4s0"
 	fi
@@ -119,7 +186,7 @@ signed=--require-signed-images=false
 if [ -n "$(ls /etc/a4s-server/image-signers/*.pub 2>/dev/null)" ]; then
 	signed="--image-signers /etc/a4s-server/image-signers --require-signed-images=true"
 elif [ "$ENVIRONMENT" = production ]; then
-	echo "install-beside: no key in /etc/a4s-server/image-signers, so images need no signature" >&2
+	say "no key in /etc/a4s-server/image-signers, so images need no signature"
 fi
 
 # What single workloads may have beyond the rest is in files that somebody puts there.
@@ -315,7 +382,7 @@ OnUnitInactiveSec=15min
 WantedBy=timers.target
 U
 
-cat >/etc/a4s-server/inventory.json <<U
+[ -n "${inventory_stays:-}" ] || cat >/etc/a4s-server/inventory.json <<U
 {"world": {"revision": 0, "nodes": {"$NODE_ID": {"id": "$NODE_ID", "labels": {"host": "$NODE_ID"},
   "capacity": {"cpu_millis": $CPU_MILLIS, "memory_mb": $MEMORY_MB}, "healthy": true}}}}
 U
@@ -329,5 +396,111 @@ systemctl enable a4s-containerd a4s-caddy a4s-server a4s-node 2>/dev/null
 systemctl restart a4s-containerd a4s-caddy a4s-server
 systemctl restart a4s-node
 systemctl enable --now a4s-update.path a4s-update.timer 2>/dev/null
-sleep 3
-systemctl is-active a4s-containerd a4s-caddy a4s-server a4s-node
+
+# What a lost controller is rebuilt from. It is written once, and then belongs to whoever adds
+# a machine to send it to.
+if [ -n "$RECOVERY_KEY" ]; then
+	[ -e /etc/a4s/recovery.json ] || cat >/etc/a4s/recovery.json <<U
+{
+  "event_log": "/var/lib/a4s-server/events.log",
+  "anchor": "/var/lib/a4s-server/anchor.jsonl",
+  "include": [
+    "/etc/a4s", "/etc/a4s-server",
+    "/etc/systemd/system/a4s.slice", "/etc/systemd/system/a4s-containerd.service", "/etc/systemd/system/a4s-caddy.service",
+    "/etc/systemd/system/a4s-server.service", "/etc/systemd/system/a4s-node.service",
+    "/etc/systemd/system/a4s-update.service", "/etc/systemd/system/a4s-update.path", "/etc/systemd/system/a4s-update.timer",
+    "/etc/systemd/system/a4s-recovery.service", "/etc/systemd/system/a4s-recovery.timer",
+    "/var/lib/a4s-server/secret-files", "/var/lib/a4s-server/releases.json",
+    "/var/lib/a4s/secrets", "/var/lib/a4s/age-key.txt", "/var/lib/a4s/node-ledger.jsonl", "/var/lib/a4s/desired-state.jsonl",
+    "/var/lib/a4s/volume-state.jsonl", "/var/lib/a4s/init-journal.jsonl", "/var/lib/a4s/controller.json", "/var/lib/a4s/routes.json",
+    "/var/lib/a4s/network-policy.json", "/var/lib/a4s/service-zone.json", "/var/lib/a4s/service-addresses.json",
+    "/var/lib/a4s-caddy/caddy"
+  ],
+  "controller_state": "/var/lib/a4s/controller.json",
+  "binaries": ["/opt/a4s/bin/a4s"],
+  "recipients": ["$RECOVERY_KEY"],
+  "signing_key": "/etc/a4s-server/control-1",
+  "key_id": "control-1",
+  "directory": "/var/lib/a4s-recovery/archives",
+  "status": "/var/lib/a4s-recovery/status.json",
+  "keep": 14,
+  "send": []
+}
+U
+	unit a4s-recovery.service <<U
+[Unit]
+Description=Encrypted copy of the a4s controller
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+# It goes to every machine under "send" in that file, and stays here if there is none.
+ExecStart=/opt/a4s/bin/a4s recovery create --config /etc/a4s/recovery.json --send
+TimeoutStartSec=15min
+Nice=10
+IOSchedulingClass=idle
+StateDirectory=a4s-recovery
+StateDirectoryMode=0711
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+# Reading the event log of a running server takes its lock files.
+ReadWritePaths=/var/lib/a4s-server
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+SystemCallArchitectures=native
+U
+	unit a4s-recovery.timer <<U
+[Unit]
+Description=Pack the a4s controller every day
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+[Install]
+WantedBy=timers.target
+U
+	systemctl daemon-reload
+	systemctl enable --now a4s-recovery.timer 2>/dev/null
+fi
+
+: >/etc/a4s/install.env
+for name in $kept; do echo "$name=${!name}" >>/etc/a4s/install.env; done
+# So that commands of an operator on this host need no address and no key.
+[ -e /etc/a4s/client.json ] ||
+	echo '{"server": "http://127.0.0.1:7480", "key_id": "ops", "operator_key": "/etc/a4s/ops"}' >/etc/a4s/client.json
+if [ ! -e /usr/local/bin/a4s ] || [ -L /usr/local/bin/a4s ]; then
+	install -d /usr/local/bin && ln -sfn /opt/a4s/bin/a4s /usr/local/bin/a4s
+fi
+
+# It is there when the server answers and the node is connected to it.
+for _ in $(seq 30); do
+	case "$(/opt/a4s/bin/a4s status --json 2>/dev/null)" in *'"connected":'[1-9]*) ready=yes; break ;; esac
+	sleep 1
+done
+if [ -z "${ready:-}" ]; then
+	systemctl --no-pager --lines=0 status a4s-containerd a4s-caddy a4s-server a4s-node | grep -E '^.? ?a4s|Active:' >&2 || true
+	journalctl -u a4s-server -u a4s-node -u a4s-containerd -u a4s-caddy --since -2min --no-pager -o cat | tail -15 >&2
+	die "a4s was installed, and does not run as it should. The lines above are the last of its logs"
+fi
+say "$(/opt/a4s/bin/a4s version --short) runs on node $NODE_ID, for $ENVIRONMENT, with $CPU_MILLIS thousandths of a processor and $MEMORY_MB MB for workloads"
+cat <<U
+
+Try it:
+
+  a4s new hello --image ghcr.io/stefanprodan/podinfo:6.17.0 --port 9898 --host hello.localhost > hello.json
+  sudo a4s submit hello.json --wait
+  curl -k https://hello.localhost
+
+How it goes on: https://github.com/arcbjorn/a4s/blob/master/docs/getting-started.md
+U
