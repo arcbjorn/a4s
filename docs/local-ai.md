@@ -85,7 +85,7 @@ submitted goal agent
 agent completed. Output: a4s logs agent
 {"choices":[{"finish_reason":"stop","index":0,"message":{"role":"assistant","content":"An agent should not have access to a server to ensure security and prevent unauthorized access."}}], ...
 DAY          WORKLOAD   MODEL         REQUESTS   INPUT   CACHED   OUTPUT   COST
-YYYY-MM-DD   agent      model/qwen3   1          N       N        N        -
+YYYY-MM-DD   agent      model/qwen3   1          28      0        19       -
 ```
 
 The request goes to the **model gateway** of the server, which checks the model and the budget, forwards the request and
