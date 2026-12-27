@@ -88,22 +88,22 @@ func recordImages(metrics *obs.Metrics, states map[string]server.ImageState) {
 	metrics.SetGauges("a4s_image_update_undone", "goal", undone)
 }
 
-// recordJobs notes for every goal with a schedule when a run of it last succeeded. One that
-// never did counts from when it was accepted, so that a backup which has not worked once
-// grows as old as one that stopped working.
+// recordJobs notes for every goal with a schedule when a run of it last succeeded, and when
+// it was accepted. One that never succeeded has only the latter: an alert can give it time
+// from there on, and nobody takes it for one that works.
 func recordJobs(metrics *obs.Metrics, goals []control.Goal, world control.World) {
-	succeeded := map[string]int64{}
+	succeeded, accepted := map[string]int64{}, map[string]int64{}
 	for _, goal := range goals {
 		if goal.Workload.Schedule == nil {
 			continue
 		}
-		last := goal.AcceptedAt
+		accepted[goal.ID] = goal.AcceptedAt.Unix()
 		if run := world.Jobs[goal.Workload.Name]; run != nil && !run.Completed.IsZero() {
-			last = run.Completed
+			succeeded[goal.ID] = run.Completed.Unix()
 		}
-		succeeded[goal.ID] = last.Unix()
 	}
 	metrics.SetGauges("a4s_job_success_timestamp_seconds", "goal", succeeded)
+	metrics.SetGauges("a4s_job_accepted_timestamp_seconds", "goal", accepted)
 }
 
 // nodeStates says for each node of the inventory whether it is connected. A node that
@@ -193,27 +193,33 @@ func serveMetrics(ctx context.Context, logger *slog.Logger, handler http.Handler
 // every workload that one protects. It is the time the data was copied, not the time it
 // was looked at: a check that goes on succeeding with last week's copy grows old here.
 //
-// A workload whose job never succeeded counts from when the job was accepted.
+// A workload whose job never succeeded has no such time. Since when there is a job that
+// should have proved it is told for every one.
 func recordBackups(metrics *obs.Metrics, goals []control.Goal, world control.World) {
-	generations, verified := map[string]int64{}, map[string]int64{}
+	generations, verified, expected := map[string]int64{}, map[string]int64{}, map[string]int64{}
 	for _, goal := range goals {
 		schedule := goal.Workload.Schedule
 		if schedule == nil {
 			continue
 		}
-		since := goal.AcceptedAt
-		if run := world.Jobs[goal.Workload.Name]; run != nil && !run.CompletedSlot.IsZero() {
-			since = run.CompletedSlot
-		}
-		generations[goal.ID] = since.Unix()
 		for _, workload := range schedule.Protects {
-			if at := since.Unix(); at > verified[workload] {
-				verified[workload] = at
+			if at := goal.AcceptedAt.Unix(); expected[workload] == 0 || at < expected[workload] {
+				expected[workload] = at
 			}
+		}
+		run := world.Jobs[goal.Workload.Name]
+		if run == nil || run.CompletedSlot.IsZero() {
+			continue
+		}
+		at := run.CompletedSlot.Unix()
+		generations[goal.ID] = at
+		for _, workload := range schedule.Protects {
+			verified[workload] = max(verified[workload], at)
 		}
 	}
 	metrics.SetGauges("a4s_job_generation_timestamp_seconds", "goal", generations)
 	metrics.SetGauges("a4s_backup_verified_timestamp_seconds", "workload", verified)
+	metrics.SetGauges("a4s_backup_expected_timestamp_seconds", "workload", expected)
 }
 
 // recordWorld notes for every goal whether what runs is what it asks for, and whether it
