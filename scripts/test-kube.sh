@@ -4,6 +4,7 @@
 # takes everything away again.
 #
 #   sudo scripts/test-kube.sh PARTS apps              apps of its own, for everything one can say
+#   sudo scripts/test-kube.sh PARTS sets              a StatefulSet with three pods, and a DaemonSet
 #   sudo scripts/test-kube.sh PARTS charts NAME...    charts as they are published, see below
 #
 # CI runs these side by side, each on a machine of its own. The parts are those of
@@ -11,7 +12,7 @@
 set -uo pipefail
 [ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 1; }
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
-parts=${1:?name the directory with the parts} what=${2:?say apps or charts}
+parts=${1:?name the directory with the parts} what=${2:?say apps, sets or charts}
 shift 2
 export PATH=/opt/a4s/bin:$PATH KUBECONFIG=/etc/a4s-kube/admin.kubeconfig
 bad=0 log=$(mktemp -d)
@@ -193,16 +194,67 @@ check "secrets are encrypted in the store" bash -c "! grep -a -q $phrase /var/li
 check "no secret in the history of a4s" bash -c "! grep -a -q $phrase /var/lib/a4s-server/events.log*"
 }
 
+# Every pod says who it is and how often it was started, from a volume of its own.
+sets() {
+kubectl apply -f - <<Y
+apiVersion: v1
+kind: Service
+metadata: {name: db-headless, namespace: shop}
+spec: {clusterIP: None, selector: {app: db}, ports: [{port: 8080}]}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: db, namespace: shop}
+spec:
+  serviceName: db-headless
+  replicas: ${1:-3}
+  selector: {matchLabels: {app: db}}
+  template:
+    metadata: {labels: {app: db}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: db
+        image: busybox:1.37
+        env: [{name: POD, valueFrom: {fieldRef: {fieldPath: metadata.name}}}]
+        command: [sh, -c, 'n=\$((\$(cat /data/starts || echo 0) + 1)); echo \$n > /data/starts; echo "\$POD start \$n" > /data/index.html; exec httpd -f -p 8080 -h /data']
+        ports: [{containerPort: 8080}]
+        readinessProbe: {httpGet: {path: /, port: 8080}}
+        volumeMounts: [{name: data, mountPath: /data}]
+  volumeClaimTemplates:
+  - {metadata: {name: data}, spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: agent, namespace: shop}
+spec:
+  selector: {matchLabels: {app: agent}}
+  template:
+    metadata: {labels: {app: agent}}
+    spec: {terminationGracePeriodSeconds: 1, containers: [{name: a, image: "busybox:1.37", command: [sleep, infinity]}]}
+Y
+check "a StatefulSet with three pods" kubectl rollout status sts/db -n shop --timeout=180s
+check "a DaemonSet" kubectl rollout status ds/agent -n shop --timeout=120s
+check "which counts one node" bash -c '[ "$(kubectl get ds agent -n shop -o jsonpath="{.status.desiredNumberScheduled}/{.status.numberReady}")" = 1/1 ]'
+check "each pod has a claim of its own" bash -c '[ "$(kubectl get pods -n shop -l app=db -o jsonpath="{.items[*].spec.volumes[0].persistentVolumeClaim.claimName}")" = "data-db-0 data-db-1 data-db-2" ]'
+for number in 0 1 2; do
+	check "pod $number by the name that charts use" ask "name-$number" asks "wget -T 5 -qO- http://db-$number.db-headless:8080/ | grep \"shop-db-$number start 1\""
+done
+check "a restart goes through all of them" bash -c 'kubectl rollout restart sts/db -n shop && sleep 2 && kubectl rollout status sts/db -n shop --timeout=180s'
+check "and each finds its data again" ask again asks "for n in 0 1 2; do wget -T 5 -qO- http://db-\$n.db-headless:8080/ | grep \"shop-db-\$n start 2\" || exit 1; done"
+}
+
 # What runs in the background can only say in this file that it has failed.
 failed() { grep '^FAIL ' "$log/results" >/dev/null 2>&1; }
 begin=$SECONDS
 case $what in
 apps) apps ;;
+sets) sets ;;
 charts) charts "$@" ;;
-*) fail "$what" "say apps or charts" ;;
+*) fail "$what" "say apps, sets or charts" ;;
 esac
 echo "that took $((SECONDS - begin)) s"
-kubectl get deploy,sts,pods -n shop
+kubectl get deploy,sts,ds,pods -n shop
 for unit in a4s-server a4s-node a4s-kine a4s-kube-apiserver a4s-kube-controller-manager a4s-kube; do
 	echo "$unit $(($(systemctl show "$unit" -p MemoryCurrent --value) >> 20)) MB"
 done | tee "$log/memory"
