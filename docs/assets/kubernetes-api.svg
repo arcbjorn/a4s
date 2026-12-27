@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="444" viewBox="0 0 820 444"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">The optional Kubernetes API</title>
+  <desc id="description">Clients talk to an unmodified kube-apiserver backed by SQLite through kine. The a4s-kube adapter submits goals and returns status, pods, events and logs. The a4s server checks plans and the node runs them.</desc>
+  <style>
+    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
+    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
+    .s-blue { stroke: #1554ac; }
+    .ink { fill: #102747; }
+    .muted { fill: #405875; }
+    .card { fill: #ffffff; stroke: #b9cbdf; }
+    .night { fill: #142e52; stroke: #142e52; }
+    .s-glow { stroke: #6aefd4; }
+    .white { fill: #ffffff; }
+    .light { fill: #deebff; }
+    .s-flow { stroke: #1b62c7; }
+    .flow { fill: #1b62c7; }
+    .s-back { stroke: #087f71; }
+    .back { fill: #087f71; }
+    .blue { fill: #1554ac; }
+    .teal { fill: #006c62; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #0e1828; stroke: #33475e; }
+      .blueBox { fill: #152c4d; stroke: #38649b; }
+      .s-blue { stroke: #8dbfff; }
+      .ink { fill: #f2f6ff; }
+      .muted { fill: #c2d0e3; }
+      .card { fill: #18263a; stroke: #445971; }
+      .night { fill: #213f68; stroke: #577cab; }
+      .s-flow { stroke: #78adff; }
+      .flow { fill: #78adff; }
+      .s-back { stroke: #4ed4bc; }
+      .back { fill: #4ed4bc; }
+      .blue { fill: #8dbfff; }
+      .teal { fill: #5ce0c7; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="818" height="442" rx="13"/>
+  <rect class="blueBox" x="24" y="20" width="772" height="61" rx="8"/>
+  <path class="s-blue" transform="translate(46.5 37.5) scale(1.0417)" d="M2 4h20v16H2z M6 9l3 3-3 3 M12 15h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="88" y="57" font-size="18" font-weight="700">Kubernetes clients</text>
+  <text class="muted" x="310" y="56" font-size="16">kubectl, Helm, Argo CD and agents</text>
+  <rect class="card" x="24" y="105" width="772" height="61" rx="8"/>
+  <path class="s-blue" transform="translate(46.5 122.5) scale(1.0417)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="88" y="142" font-size="18" font-weight="700">kube-apiserver</text>
+  <text class="muted" x="310" y="141" font-size="16">Unmodified API with objects in SQLite through kine</text>
+  <rect class="blueBox" x="24" y="190" width="772" height="61" rx="8"/>
+  <path class="s-blue" transform="translate(46.5 207.5) scale(1.0417)" d="M3 10a9 9 0 0 1 16-4l2 3 M21 3v6h-6 M21 14a9 9 0 0 1-16 4l-2-3 M3 21v-6h6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="88" y="227" font-size="18" font-weight="700">a4s-kube</text>
+  <text class="muted" x="310" y="226" font-size="16">Converts workload objects into goals</text>
+  <rect class="night" x="24" y="275" width="772" height="61" rx="8"/>
+  <path class="s-glow" transform="translate(46.5 292.5) scale(1.0417)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="white" x="88" y="312" font-size="18" font-weight="700">a4s server</text>
+  <text class="light" x="310" y="311" font-size="16">Policy, grants, approvals and plans</text>
+  <rect class="card" x="24" y="360" width="772" height="61" rx="8"/>
+  <path class="s-blue" transform="translate(46.5 377.5) scale(1.0417)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="88" y="397" font-size="18" font-weight="700">a4s node</text>
+  <text class="muted" x="310" y="396" font-size="16">containerd, nftables, volumes and Caddy</text>
+  <path class="s-flow" d="M60 82L60 96" fill="none" stroke-width="2"/>
+  <path class="flow" d="M60 102l5 -8l-10 0Z"/>
+  <path class="s-back" d="M755 104L755 90" fill="none" stroke-width="2"/>
+  <path class="back" d="M755 84l-5 8l10 0Z"/>
+  <path class="s-flow" d="M60 167L60 181" fill="none" stroke-width="2"/>
+  <path class="flow" d="M60 187l5 -8l-10 0Z"/>
+  <path class="s-back" d="M755 189L755 175" fill="none" stroke-width="2"/>
+  <path class="back" d="M755 169l-5 8l10 0Z"/>
+  <path class="s-flow" d="M60 252L60 266" fill="none" stroke-width="2"/>
+  <path class="flow" d="M60 272l5 -8l-10 0Z"/>
+  <path class="s-back" d="M755 274L755 260" fill="none" stroke-width="2"/>
+  <path class="back" d="M755 254l-5 8l10 0Z"/>
+  <path class="s-flow" d="M60 337L60 351" fill="none" stroke-width="2"/>
+  <path class="flow" d="M60 357l5 -8l-10 0Z"/>
+  <path class="s-back" d="M755 359L755 345" fill="none" stroke-width="2"/>
+  <path class="back" d="M755 339l-5 8l10 0Z"/>
+  <text class="blue" x="88" y="183" font-size="14" font-weight="700">Objects</text>
+  <text class="teal" x="732" y="183" font-size="14" font-weight="700" text-anchor="end">Status, pods, events and logs</text>
+  <text class="blue" x="88" y="268" font-size="14" font-weight="700">Goals</text>
+  <text class="teal" x="732" y="268" font-size="14" font-weight="700" text-anchor="end">Observed state</text>
+  <text class="blue" x="88" y="353" font-size="14" font-weight="700">Signed actions</text>
+  <text class="teal" x="732" y="353" font-size="14" font-weight="700" text-anchor="end">Evidence</text>
+</svg>
