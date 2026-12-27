@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
@@ -103,6 +105,32 @@ func (c *cli) plan(args []string) error {
 
 // diagnose explains why a goal is not converging. The diagnoser reads history
 // and writes text; it holds no capability grants and proposes no actions.
+// diagnoseRemotely has a running server say it. It asks no model.
+func (c *cli) diagnoseRemotely(connection clientFlags, goalID string, asJSON bool) error {
+	client, err := connection.client()
+	if err != nil {
+		return err
+	}
+	// A server explains any name, and one that it does not know looks like one that is well.
+	if _, err := client.goalState(goalID); err != nil {
+		return err
+	}
+	answer, err := client.do(http.MethodGet, "/v1/diagnose/"+url.PathEscape(goalID), nil)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		_, err := c.stdout.Write(answer)
+		return err
+	}
+	var result control.Diagnosis
+	if err := json.Unmarshal(answer, &result); err != nil {
+		return fmt.Errorf("decode the diagnosis: %w", err)
+	}
+	fmt.Fprint(c.stdout, result)
+	return nil
+}
+
 func (c *cli) diagnose(args []string) error {
 	flags := c.flagSet("diagnose")
 	eventLog := flags.String("event-log", "", "absolute path to the durable event log")
@@ -115,11 +143,15 @@ func (c *cli) diagnose(args []string) error {
 	deterministic := flags.Bool("deterministic", false,
 		"explain without consulting a model, even if one is configured")
 	model := flags.String("model", reason.DefaultModel, "model to consult")
-	if err := flags.Parse(args); err != nil {
+	connection := registerClientFlags(flags)
+	if err := parse(flags, args, "goal"); err != nil {
 		return err
 	}
-	if *eventLog == "" || *goalID == "" {
-		return fmt.Errorf("event-log and goal are required")
+	if *goalID == "" {
+		return fmt.Errorf("goal is required")
+	}
+	if *eventLog == "" {
+		return c.diagnoseRemotely(connection, *goalID, *jsonOutput)
 	}
 
 	base := control.World{}
