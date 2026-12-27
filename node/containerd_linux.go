@@ -171,6 +171,9 @@ func (b *containerdBackend) Create(ctx context.Context, spec ContainerSpec) (boo
 	}
 
 	image, err := b.client.GetImage(ctx, spec.Image)
+	if errdefs.IsNotFound(err) {
+		return false, &ImageMissing{Image: spec.Image}
+	}
 	if err != nil {
 		return false, err
 	}
