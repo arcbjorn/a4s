@@ -46,8 +46,18 @@ func (r *Resolver) beyond(response []byte, client netip.Addr) bool {
 	if !refused(response) {
 		return false
 	}
-	if r.passes(client) {
+	switch r.passes(response, client) {
+	case LookupAll:
 		return true
+	case LookupAddresses:
+		_, _, _, kind, err := parseQuestion(response)
+		if err == nil && (kind == 1 || kind == 28) { // A, AAAA
+			return true
+		}
+		// The name is there, and there is nothing of this type. A client that asks for more
+		// than an address goes on with the address.
+		response[3] &= 0xf0
+		return false
 	}
 	if len(r.Upstreams) > 0 && r.Clients.IsValid() && r.Clients.Contains(client.Unmap()) {
 		response[3] = response[3]&0xf0 | 3 // NXDOMAIN
@@ -55,26 +65,52 @@ func (r *Resolver) beyond(response []byte, client netip.Addr) bool {
 	return false
 }
 
-// passes reports whether a client may ask for names outside the service zone. Only the
+// passes reports what a client may ask about a name outside the service zone. Only the
 // containers of this node may, and the node itself: a server that looks names up for
 // everybody is used to flood others.
-func (r *Resolver) passes(client netip.Addr) bool {
+func (r *Resolver) passes(question []byte, client netip.Addr) Verdict {
 	client = client.Unmap()
-	if len(r.Upstreams) == 0 {
-		return false
+	switch {
+	case len(r.Upstreams) == 0:
+		return LookupNothing
+	case client.IsLoopback():
+		return LookupAll
+	case !r.Clients.IsValid() || !r.Clients.Contains(client):
+		return LookupNothing
+	case r.Outside == nil:
+		return LookupAll
 	}
-	return client.IsLoopback() || r.Clients.IsValid() && r.Clients.Contains(client) && (r.Outside == nil || r.Outside(client))
+	_, _, name, _, err := parseQuestion(question)
+	if err != nil {
+		return LookupNothing
+	}
+	return r.Outside(client, name)
 }
 
 // passOn has a name server of the host answer a query. The query goes out as it came, so
 // whatever a client asks for and however it says so keeps working.
-func (r *Resolver) passOn(network string, query []byte) []byte {
+//
+// Before the client gets an answer, the way to the addresses in it is opened if its policy
+// names the host.
+func (r *Resolver) passOn(network string, query []byte, client netip.Addr) []byte {
 	ctx, cancel := context.WithTimeout(context.Background(), dnsDeadline)
 	defer cancel()
 	answer, err := r.ask(ctx, network, query)
 	if err != nil {
 		r.report(err)
 		return lookupFailure(query)
+	}
+	if r.Learn == nil {
+		return answer
+	}
+	if _, _, name, _, err := parseQuestion(query); err == nil {
+		if err := r.Learn(ctx, client, name, addressesIn(answer)); err != nil {
+			// A container can have this happen as often as it likes.
+			if now, last := time.Now().UnixNano(), r.learnReport.Load(); r.Logger != nil && now-last > int64(dnsReportInterval) && r.learnReport.CompareAndSwap(last, now) {
+				r.Logger.Warn("cannot open the way to a host", slog.String("host", name), slog.Any("error", err))
+			}
+			return lookupFailure(query)
+		}
 	}
 	return answer
 }
@@ -294,7 +330,7 @@ func (r *Resolver) converse(conn net.Conn, client netip.Addr) {
 			return
 		}
 		if r.beyond(response, client) {
-			response = r.passOn("tcp", query)
+			response = r.passOn("tcp", query, client)
 		}
 		if writeDNSFrame(conn, response) != nil {
 			return
