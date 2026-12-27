@@ -87,9 +87,9 @@ type app struct {
 	state server.GoalState
 	// hidden says that a copy has no pod yet, because the one before is on its way out.
 	hidden bool
-	// held says that a4s has its goal, and foreign that the name is the one of somebody else. Nothing
-	// about that one may be shown here.
-	held, foreign bool
+	// held says that a4s has its goal. If not, there can still be one of this name, or what is left of it.
+	// That is from somebody else, and nothing about it may be shown here.
+	held bool
 }
 
 func (a *app) key() string { return a.Object.Kind + " " + a.Object.Namespace + "/" + a.Object.Name }
@@ -266,21 +266,15 @@ func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
 	var failures []error
 	wanted := make(map[string]bool)
 	for _, a := range c.apps {
-		a.held, a.foreign = false, false
+		a.held = false
 		if !a.current(watcher) {
 			continue
 		}
 		id := a.Goal.ID
 		held, there := goals[id]
 		if there && !a.follows(held) {
-			a.foreign, a.waits = true, false
+			a.waits = false
 			a.problem = fmt.Sprintf("a4s has a goal %q already that %s", id, origin(held))
-			continue
-		}
-		// Without a goal, the name can still be the one of somebody else.
-		if namespace, object := c.Names.Goal(id); !there && namespace != "" && namespace != a.Object.Namespace {
-			a.foreign, a.waits = true, false
-			a.problem = fmt.Sprintf("the name %q belongs to %s in namespace %s", id, cmp.Or(object, "an object"), namespace)
 			continue
 		}
 		a.held = there
@@ -305,6 +299,7 @@ func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
 		if there && held.Equal(wish) {
 			continue
 		}
+		// Without a goal, the name can still be the one of somebody else, and so can the data.
 		if err := c.Names.Check(wish); err != nil {
 			a.problem = err.Error()
 			continue
