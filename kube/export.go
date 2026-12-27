@@ -15,6 +15,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/api/validate/content"
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -880,7 +881,7 @@ func (p *podMaker) placement(spec *corev1.PodSpec) {
 	limits, w := p.goal.Constraints, p.goal.Workload
 	for _, name := range sortedKeys(limits.RequiredLabels) {
 		value := limits.RequiredLabels[name]
-		if len(validation.IsQualifiedName(name)) > 0 || len(validation.IsValidLabelValue(value)) > 0 {
+		if len(content.IsLabelKey(name)) > 0 || len(content.IsLabelValue(value)) > 0 {
 			p.on.refuse("constraints.required_labels", "%s=%s cannot be a label in Kubernetes", name, value)
 			continue
 		}
