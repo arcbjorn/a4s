@@ -3,7 +3,9 @@
 What changed in each version. There is no version 1 yet: a new minor number may change the form
 of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
-## v0.6.0 (2026-12-27)
+## v0.6.1 (2026-12-27)
+
+v0.6.0 was tagged and not published, because its signature did not match the build of its commit.
 
 a4s is a simplified alternative to Kubernetes with built-in support for AI agents, on cloud and on local models. This
 replaces the narrower focus of v0.5.0. See [ADR 0011](docs/decisions/0011-general-orchestrator-with-agents.md).
