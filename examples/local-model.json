@@ -5,17 +5,27 @@
     "objective": "Serve a language model to the researcher, on this machine and without a way out.",
     "workload": {
       "name": "model",
-      "image": "ghcr.io/ggml-org/llama.cpp:server-v1.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000000",
       "replicas": 1,
-      "port": 8080,
-      "resources": { "cpu_millis": 2000, "memory_mb": 6000 },
-      "args": ["-hf", "ggml-org/Qwen3-0.6B-GGUF:Q4_0", "--ctx-size", "4096", "--parallel", "1"],
-      "env": [{ "name": "LLAMA_CACHE", "value": "/models" }],
-      "user": "10001:10001",
       "stateful": true,
-      "volumes": [{ "name": "models", "mount_path": "/models" }],
+      "volumes": [{ "name": "models" }],
       "health": { "startup": "30m" },
-      "policy": { "ingress": [{ "from_workload": "researcher" }], "egress": [] }
+      "policy": {
+        "ingress": [{ "from_workload": "researcher" }],
+        "egress": []
+      },
+      "containers": [
+        {
+          "name": "model",
+          "image": "ghcr.io/ggml-org/llama.cpp:server-v1.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "args": ["-hf", "ggml-org/Qwen3-0.6B-GGUF:Q4_0", "--ctx-size", "4096", "--parallel", "1"],
+          "env": [{ "name": "LLAMA_CACHE", "value": "/models" }],
+          "ports": [{ "port": 8080 }],
+          "user": { "uid": 10001, "gid": 10001 },
+          "mounts": [{ "volume": "models", "path": "/models" }],
+          "requests": { "cpu_millis": 2000, "memory_mb": 6000 },
+          "ready": { "kind": "http", "path": "/health" }
+        }
+      ]
     }
   },
   "world": {
