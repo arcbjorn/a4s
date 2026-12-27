@@ -1,6 +1,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -342,6 +343,9 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 			}
 		}
 		progress, stopped := false, false
+		// The first thing that was refused is what the others wait for as a rule, and what whoever
+		// asked for the goal has to know.
+		var refused error
 		for _, agent := range e.Agents {
 			if achieved && !progress && !agent.Descriptor().Upkeep {
 				continue
@@ -364,6 +368,7 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 					}
 					return err
 				}
+				refused = cmp.Or(refused, err)
 				if recordErr := e.record(Event{Type: EventProposalDenied, Actor: agent.Descriptor().ID, GoalID: goal.ID, Message: err.Error()}); recordErr != nil {
 					return recordErr
 				}
@@ -382,6 +387,7 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 				return err
 			}
 			if err := e.Kernel.Authorize(agent.Descriptor(), effective, world, proposal); err != nil {
+				refused = cmp.Or(refused, err)
 				if recordErr := e.record(Event{Type: EventProposalDenied, Actor: "policy-kernel", GoalID: goal.ID, ProposalID: proposal.ID, Message: err.Error()}); recordErr != nil {
 					return recordErr
 				}
@@ -395,6 +401,7 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 			// proceed and interleave on the same allocation.
 			leaseID, err := e.Leases.Acquire(goal.ID, proposal.ID, LeaseTargets(proposal))
 			if err != nil {
+				refused = cmp.Or(refused, err)
 				if recordErr := e.record(Event{Type: EventProposalDenied, Actor: "policy-kernel", GoalID: goal.ID, ProposalID: proposal.ID, Message: err.Error()}); recordErr != nil {
 					return recordErr
 				}
@@ -469,6 +476,10 @@ func (e *Engine) run(goal Goal, maxRounds int) error {
 			}
 			if err := e.record(Event{Type: EventGoalBlocked, Actor: "coordinator", GoalID: goal.ID, Message: "no agent produced an authorized action"}); err != nil {
 				return err
+			}
+			if refused != nil {
+				// Only what it says: what kind of error it is means something to whoever gets it.
+				return fmt.Errorf("goal %q is blocked: %v", goal.ID, refused)
 			}
 			return fmt.Errorf("goal %q is blocked", goal.ID)
 		}
