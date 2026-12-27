@@ -22,7 +22,7 @@ curl -fsSL https://github.com/arcbjorn/a4s/releases/latest/download/install.sh |
 
 This gets the newest [release](https://github.com/arcbjorn/a4s/releases), checks its signature, and starts four services:
 the server that decides, the node that carries out, containerd and Caddy. Nothing is taken from the
-packages of your distribution. [Settings](operations.md#install) are variables in front of `bash`.
+packages of your distribution. [Settings](install.md#settings) are variables in front of `bash`.
 
 ```bash
 sudo a4s status
@@ -108,9 +108,9 @@ curl -fsSL https://github.com/arcbjorn/a4s/releases/latest/download/uninstall.sh
 
 | You want to | Read |
 | --- | --- |
-| keep goals in git, so that a push is a deployment | [Goals from a git repository](operations.md#goals-from-a-git-repository) |
-| give an app secrets, volumes or a schedule | [Operations](operations.md), and the [examples](../examples) |
-| run it in production | `ENVIRONMENT=production`, [security](security.md) and [recovery](recovery.md) |
+| keep goals in git, so that a push is a deployment | [Goals from a git repository](apps.md#goals-from-a-git-repository) |
+| give an app secrets, volumes or a schedule | [Running apps](apps.md), and the [examples](../examples) |
+| run it in production | [Installing](install.md#test-or-production), [security](security.md) and [recovery](recovery.md) |
 | let it update itself | [Upgrading](upgrading.md#a4s-updates-itself) |
 | use `kubectl` and Helm | [The Kubernetes API](kubernetes-api.md) |
 | understand how it works | [Architecture](architecture.md) |
