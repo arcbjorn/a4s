@@ -1,15 +1,14 @@
 #!/bin/bash
-# Takes away everything install.sh put on a host, with the workloads, their
-# volumes and the certificates. Nothing of a neighbour is touched: each path, unit,
-# interface and rule below belongs to a4s by name.
+# Removes a4s from this host, including all workloads, volumes and certificates.
 #
 #   uninstall.sh --yes
 #
-# The archives of a4s recovery in /var/lib/a4s-recovery stay.
+# Only files, units, interfaces and firewall rules that belong to a4s are removed. Archives in
+# /var/lib/a4s-recovery are kept.
 set -uo pipefail
-[ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 1; }
-[ "${1:-}" = --yes ] || { echo "this deletes a4s and its data on $(hostname); say --yes" >&2; exit 1; }
-[ -e /etc/a4s/node.json ] || { echo "nothing here is from install.sh" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || { echo "root is required" >&2; exit 1; }
+[ "${1:-}" = --yes ] || { echo "this deletes a4s and all its data on $(hostname). Confirm with --yes" >&2; exit 1; }
+[ -e /etc/a4s/node.json ] || { echo "a4s is not installed on this host" >&2; exit 1; }
 
 # The node first, or it would bring its workloads back.
 systemctl disable --now a4s-update.path a4s-update.timer a4s-recovery.timer a4s-node a4s-server a4s-caddy 2>/dev/null
@@ -27,7 +26,7 @@ systemctl stop a4s.slice 2>/dev/null
 awk '{print $2}' /proc/self/mounts | grep -E '^/(var/)?run/a4s(-containerd)?/|^/var/lib/a4s(-containerd)?/' | sort -r |
 	while read -r mount; do umount "$mount" || umount -l "$mount"; done
 if grep -qE ' /(var/)?run/a4s(-containerd)?/| /var/lib/a4s(-containerd)?/' /proc/self/mounts; then
-	echo "something is still mounted, so nothing was deleted" >&2
+	echo "nothing was deleted: a file system is still mounted" >&2
 	exit 1
 fi
 
@@ -54,4 +53,4 @@ rm -rf --one-file-system /opt/a4s /etc/a4s /etc/a4s-server /var/lib/a4s /var/lib
 rmdir /sys/fs/cgroup/a4s 2>/dev/null
 userdel a4s 2>/dev/null
 userdel a4s-caddy 2>/dev/null
-echo "a4s is gone from $(hostname)"
+echo "a4s was removed from $(hostname)"
