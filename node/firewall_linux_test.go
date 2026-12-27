@@ -279,3 +279,74 @@ func TestFirewallFiltersContainerTraffic(t *testing.T) {
 		t.Error(fmt.Errorf("without a namespace the script would have reached the host: %w", err))
 	}
 }
+
+// A host in the policy is open once its name was looked up, on its port alone. A connection
+// goes on when the address is forgotten, and ends when the policy changes.
+func TestFirewallOpensHostsByName(t *testing.T) {
+	l := newLab(t)
+	const github, stranger = "203.0.113.5", "203.0.113.6"
+	l.ip("addr", "add", github+"/32", "dev", "lo")
+	l.ip("addr", "add", stranger+"/32", "dev", "lo")
+	for _, address := range []string{github + ":443", github + ":80", stranger + ":443", labHost + ":7470", labHost + ":7480"} {
+		l.serve("host", address)
+	}
+	for i := range l.allocations {
+		l.allocations[i].Models = l.allocations[i].Workload == "api"
+	}
+	firewall := NewFirewall(FirewallConfig{OwnResolver: labHost, Models: netip.MustParseAddrPort(labHost + ":7470"),
+		Allocations: func() []FilteredAllocation { return l.allocations }})
+	apply := func(rules ...control.EgressRule) {
+		t.Helper()
+		compiled, err := control.CompilePolicies(control.World{}, nil, []control.NetworkPolicy{{Workload: "api", Egress: rules}, {Workload: "web"}}, "alpha")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := firewall.Execute(context.Background(), applyAction(&compiled)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	host := control.EgressRule{ToHost: "api.github.com", Port: 443}
+	apply(host)
+	const before = "before a lookup"
+	l.expect(before, false, "api", "tcp", github+":443")
+	l.expect(before, true, "api", "tcp", labHost+":7470")
+	l.expect(before, false, "api", "tcp", labHost+":7480")
+	l.expect(before, false, "web", "tcp", labHost+":7470")
+
+	learn := func() {
+		t.Helper()
+		if err := firewall.Learn(context.Background(), netip.MustParseAddr("10.77.0.5"), "api.github.com", addrs(github)); err != nil {
+			// 203.0.113.0/24 is for examples, and an address like every other one to the firewall.
+			t.Fatal(err)
+		}
+	}
+	learn()
+	const after = "after a lookup"
+	l.expect(after, true, "api", "tcp", github+":443")
+	l.expect(after, false, "api", "tcp", github+":80")
+	l.expect(after, false, "api", "tcp", stranger+":443")
+	l.expect(after, false, "web", "tcp", github+":443")
+
+	kept, err := l.dial("api", "tcp", github+":443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kept.Close()
+	// The rules are written anew for a reason that has nothing to do with hosts.
+	apply(host, control.EgressRule{ToCIDR: "10.99.0.0/16"})
+	l.expect("with other rules", true, "api", "tcp", github+":443")
+	if err := echo(kept); err != nil {
+		t.Errorf("a connection ends although its rule stays: %v", err)
+	}
+	if err := l.in("api", func() error { return exec.Command("nft", "flush", "set", "inet", firewallTable, hostSet).Run() }); err != nil {
+		t.Fatal(err)
+	}
+	if err := echo(kept); err != nil {
+		t.Errorf("a connection ends when its address is forgotten: %v", err)
+	}
+	l.expect("forgotten", false, "api", "tcp", github+":443")
+	apply(control.EgressRule{ToHost: "example.com", Port: 443})
+	if err := echo(kept); err == nil {
+		t.Error("a connection goes on without its rule")
+	}
+}
