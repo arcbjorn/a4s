@@ -146,7 +146,7 @@ func TestRefused(t *testing.T) {
 		"exception of the internet": {deploymentYAML("", "",
 			policy("{podSelector: {}, policyTypes: [Ingress, Egress], egress: [{ports: [{port: 443}], to: [{ipBlock: {cidr: 0.0.0.0/0, except: [8.8.8.0/24]}}]}]}")), "8.8.8.0/24"},
 		"custom resource": {"{apiVersion: example.com/v1, kind: Widget, metadata: {name: a}}", "--skip Widget"},
-		"daemon set":      {"{apiVersion: apps/v1, kind: DaemonSet, metadata: {name: a}}", "runs on every node"},
+		"daemon set":      {"{apiVersion: apps/v1, kind: DaemonSet, metadata: {name: a}, spec: {updateStrategy: {type: OnDelete}}}", "not when somebody deletes it"},
 		"old version":     {"{apiVersion: extensions/v1beta1, kind: Deployment, metadata: {name: a}}", "only apps/v1 of Deployment"},
 		"twice":           {deploymentYAML("", "", deploymentYAML("", "")), "it is there twice"},
 	} {
