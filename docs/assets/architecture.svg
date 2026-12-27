@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="527" viewBox="0 0 880 527"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">How a4s starts a research agent</title>
-  <desc id="description">The user submits a goal for the researcher. Control planners propose steps. The kernel checks each plan. A node applies network policy before starting the workload. Probes verify readiness. The researcher has memory and can call only the named model and search services.</desc>
+  <title id="title">How a4s starts a workload</title>
+  <desc id="description">You submit a goal for a service, job, database or agent. Control planners propose steps. The kernel checks each plan. The node applies the network policy before it starts the container. Probes verify readiness. One node runs a website, an agent, a local model, a database and a nightly job. They can reach the internet, and in your own network only what you name.</desc>
   <style>
     .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
     .paper { fill: #f9fbfe; stroke: #c9d6e5; }
@@ -12,13 +12,13 @@
     .muted { fill: #3b556e; }
     .teal { fill: #006959; }
     .night { fill: #0b1c31; }
-    .s-azure { stroke: #8bcaff; }
+    .s-soft { stroke: #b8cfe6; }
     .white { fill: #ffffff; }
     .soft { fill: #b8cfe6; }
     .s-dusk { stroke: #33516e; }
+    .s-azure { stroke: #8bcaff; }
     .lit { fill: #e7f2ff; }
     .s-mint { stroke: #63efd4; }
-    .mint { fill: #63efd4; }
     .s-apricot { stroke: #ffb588; }
     .s-teal { stroke: #006959; }
     @media (prefers-color-scheme: dark) {
@@ -33,15 +33,15 @@
     }
   </style>
   <rect class="paper" x="1" y="1" width="878" height="525" rx="14"/>
-  <text class="ink" x="28" y="45" font-size="23" font-weight="700">How a4s starts a research agent</text>
-  <text class="blue code" x="852" y="43" font-size="14" font-weight="700" text-anchor="end">examples/local-agent.json</text>
+  <text class="ink" x="28" y="45" font-size="23" font-weight="700">How a4s starts a workload</text>
+  <text class="blue" x="852" y="43" font-size="15" font-weight="700" text-anchor="end">one goal for each workload</text>
   <path class="s-line" d="M26 68h828" fill="none" stroke-width="1"/>
   <g aria-label="Control plane and node">
     <path class="s-line" d="M50 110V403" fill="none" stroke-width="2"/>
     <circle class="blue" cx="50" cy="111" r="15"/>
     <text class="rvs" x="50" y="116" font-size="15" font-weight="700" text-anchor="middle">1</text>
-    <text class="ink" x="82" y="112" font-size="19" font-weight="700">Submit the goal</text>
-    <text class="muted" x="82" y="137" font-size="16">One researcher with persistent memory.</text>
+    <text class="ink" x="82" y="112" font-size="19" font-weight="700">Submit a goal</text>
+    <text class="muted" x="82" y="137" font-size="16">For a service, job, database or agent.</text>
     <circle class="blue" cx="50" cy="184" r="15"/>
     <text class="rvs" x="50" y="189" font-size="15" font-weight="700" text-anchor="middle">2</text>
     <text class="ink" x="82" y="185" font-size="19" font-weight="700">Plan the work</text>
@@ -59,27 +59,32 @@
     <text class="ink" x="82" y="404" font-size="19" font-weight="700">Measure readiness</text>
     <text class="muted" x="82" y="429" font-size="16">A probe confirms that the container is ready.</text>
   </g>
-  <g aria-label="Workload permissions">
+  <g aria-label="Workloads of one node">
     <rect class="night" x="500" y="90" width="353" height="362" rx="13"/>
-    <path class="s-azure" transform="translate(522 112) scale(1.25)" d="M5 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M12 2v4 M8 12v2 M16 12v2 M1 11v4 M23 11v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="567" y="125" font-size="20" font-weight="700">researcher</text>
-    <text class="soft" x="567" y="148" font-size="15">AI agent</text>
-    <path class="s-dusk" d="M523 170h307" fill="none" stroke-width="1"/>
-    <text class="lit" x="524" y="202" font-size="16" font-weight="700">Allowed connections</text>
-    <path class="s-mint" d="M526 235L559 235" fill="none" stroke-width="2"/>
-    <path class="mint" d="M565 235l-9 -5l0 10Z"/>
-    <path class="s-mint" transform="translate(577 224) scale(0.9167)" d="M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M8 19v3 M12 19v3 M16 19v3 M2 8h3 M2 12h3 M2 16h3 M19 8h3 M19 12h3 M19 16h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="lit code" x="612" y="241" font-size="16" font-weight="700">model gateway</text>
-    <path class="s-mint" d="M526 276L559 276" fill="none" stroke-width="2"/>
-    <path class="mint" d="M565 276l-9 -5l0 10Z"/>
-    <path class="s-mint" transform="translate(577 265) scale(0.9167)" d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M16 16l6 6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="lit code" x="612" y="282" font-size="16" font-weight="700">search:8888</text>
-    <path class="s-dusk" d="M523 304h307" fill="none" stroke-width="1"/>
-    <path class="s-azure" transform="translate(528 323) scale(1)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white code" x="565" y="340" font-size="16" font-weight="700">/memory</text>
-    <text class="soft" x="565" y="364" font-size="15">Survives a restart</text>
-    <path class="s-apricot" transform="translate(528.5 400.5) scale(0.9583)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M8.5 8.5l7 7 M8.5 15.5l7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="lit" x="565" y="418" font-size="16" font-weight="700">No direct internet access</text>
+    <path class="s-soft" transform="translate(522 107) scale(1.0)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="white" x="558" y="126" font-size="19" font-weight="700">One node</text>
+    <text class="soft" x="831" y="126" font-size="15" text-anchor="end">Any mix of workloads</text>
+    <path class="s-dusk" d="M523 146h307" fill="none" stroke-width="1"/>
+    <path class="s-azure" transform="translate(526 166) scale(0.9167)" d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M2 9h20 M5.5 6.5h.5 M8.5 6.5h.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="lit code" x="562" y="183" font-size="16" font-weight="700">web</text>
+    <text class="soft" x="831" y="183" font-size="15" text-anchor="end">Website, 2 replicas</text>
+    <path class="s-mint" transform="translate(526 203) scale(0.9167)" d="M5 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M12 2v4 M8 12v2 M16 12v2 M1 11v4 M23 11v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="lit code" x="562" y="220" font-size="16" font-weight="700">researcher</text>
+    <text class="soft" x="831" y="220" font-size="15" text-anchor="end">AI agent</text>
+    <path class="s-mint" transform="translate(526 240) scale(0.9167)" d="M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M8 19v3 M12 19v3 M16 19v3 M2 8h3 M2 12h3 M2 16h3 M19 8h3 M19 12h3 M19 16h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="lit code" x="562" y="257" font-size="16" font-weight="700">model</text>
+    <text class="soft" x="831" y="257" font-size="15" text-anchor="end">Local model</text>
+    <path class="s-azure" transform="translate(526 277) scale(0.9167)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="lit code" x="562" y="294" font-size="16" font-weight="700">db</text>
+    <text class="soft" x="831" y="294" font-size="15" text-anchor="end">Database</text>
+    <path class="s-azure" transform="translate(526 314) scale(0.9167)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="lit code" x="562" y="331" font-size="16" font-weight="700">backup</text>
+    <text class="soft" x="831" y="331" font-size="15" text-anchor="end">Nightly job</text>
+    <path class="s-dusk" d="M523 362h307" fill="none" stroke-width="1"/>
+    <path class="s-mint" transform="translate(526 376) scale(0.9167)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M2 12h20 M12 2c-6 6-6 14 0 20 6-6 6-14 0-20" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="lit" x="562" y="393" font-size="16" font-weight="700">Internet open, or only named hosts</text>
+    <path class="s-apricot" transform="translate(526 411) scale(0.9167)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M8.5 8.5l7 7 M8.5 15.5l7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="lit" x="562" y="428" font-size="16" font-weight="700">Your own network closed</text>
   </g>
   <path class="s-line" d="M26 461h828" fill="none" stroke-width="1"/>
   <path class="s-teal" transform="translate(31 478) scale(0.9167)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
