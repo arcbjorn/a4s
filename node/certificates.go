@@ -3,9 +3,15 @@ package node
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
@@ -122,27 +128,76 @@ func (g *CaddyGateway) HasCertificate(ctx context.Context, route control.RouteSn
 		return true, nil
 	}
 	for _, name := range route.Names() {
-		if held, err := hasCertificate(ctx, name, route.Port); err != nil || !held {
+		if held, err := g.hasCertificate(ctx, name, route.Port); err != nil || !held {
 			return false, err
 		}
 	}
 	return true, nil
 }
 
-func hasCertificate(ctx context.Context, name string, port int) (bool, error) {
+func (g *CaddyGateway) hasCertificate(ctx context.Context, name string, port int) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, certificateCheckLimit)
 	defer cancel()
-	// Whether the certificate is a good one is what the route's own check says.
-	// Caddy renews those it has.
-	dialer := &tls.Dialer{Config: &tls.Config{ServerName: probeHost(name), InsecureSkipVerify: true}}
+	dialer := &tls.Dialer{Config: &tls.Config{ServerName: probeHost(name), RootCAs: g.roots}}
 	connection, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err == nil {
 		return true, connection.Close()
+	}
+	// Whether the certificate is a good one is what the route's own check says. Caddy renews
+	// those it has, so one that nobody trusts is one all the same.
+	var wrong *tls.CertificateVerificationError
+	if errors.As(err, &wrong) {
+		return true, nil
 	}
 	if withoutCertificate(err) {
 		return false, nil
 	}
 	return false, err
+}
+
+// ownAuthority is who vouches for the certificates that the gateway issues by itself.
+type ownAuthority struct {
+	mu    sync.Mutex
+	said  string
+	roots *x509.CertPool
+}
+
+// authority asks the gateway who vouches for the certificates that it issues by itself, and reports whether
+// that is somebody else than before. The gateway keeps one for years, so it is asked once, and again when a
+// certificate does not lead there. It writes every question into its log.
+func (g *CaddyGateway) authority(ctx context.Context, again bool) (*x509.CertPool, bool, error) {
+	g.own.mu.Lock()
+	defer g.own.mu.Unlock()
+	if g.own.roots != nil && !again {
+		return g.own.roots, false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, g.config.Timeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, g.config.AdminAddress+"/pki/ca/local", nil)
+	if err != nil {
+		return nil, false, err
+	}
+	response, err := g.config.Client.Do(request)
+	if err != nil {
+		return nil, false, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, false, fmt.Errorf("it answers %d", response.StatusCode)
+	}
+	var said struct {
+		Root string `json:"root_certificate"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&said); err != nil {
+		return nil, false, fmt.Errorf("decode the answer: %w", err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM([]byte(said.Root)) {
+		return nil, false, errors.New("the answer has no certificate in it")
+	}
+	changed := said.Root != g.own.said
+	g.own.said, g.own.roots = said.Root, roots
+	return roots, changed, nil
 }
 
 // StartOver loads the configuration the gateway already has. Caddy ignores one
