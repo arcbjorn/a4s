@@ -5,9 +5,10 @@ name: install
 on:
   push:
     branches: [master, "ci/**"]
-    # The page is part of the test, and other documents are not.
-    paths-ignore: ["docs/**", "!docs/getting-started.md", "*.md"]
+    # The page is part of the test, and other documents are not. scripts/check-ci.sh knows this.
+    paths: ["**", "!**.md", "!docs/**", "docs/getting-started.md"]
   pull_request:
+    paths: ["**", "!**.md", "!docs/**", "docs/getting-started.md"]
   schedule:
     # Distributions, registries and images change without anybody changing anything here.
     - cron: "40 4 * * 3"
@@ -29,21 +30,26 @@ jobs:
         include:
           - {does: install, host: ubuntu-24.04}
           - {does: install, host: ubuntu-22.04}
-          - {does: install, host: ubuntu-24.04-arm}
+          # Nobody else builds for this processor on such a machine.
+          - {does: install, host: ubuntu-24.04-arm, fills: "true"}
           - {does: recover, host: ubuntu-24.04}
     runs-on: ${{ matrix.host }}
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/go
         with:
-          go-version-file: .go-version
+          cache: build
+          fills: ${{ matrix.fills || 'false' }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: others
+          key: parts-${{ runner.arch }}-${{ hashFiles('release/parts.json') }}
       - name: build, and get the parts of others
+        env:
+          CGO_ENABLED: "0"
         run: |
-          mkdir -p parts/bin
-          go run ./scripts/release parts --into parts & fetch=$!
-          CGO_ENABLED=0 go build -trimpath -o parts/bin/a4s ./cmd/a4s
-          wait $fetch
-          if [ "${{ matrix.does }}" = recover ]; then sudo apt-get install -y age; fi
+          ./scripts/get-parts.sh parts
+          go build -trimpath -o tools/ filippo.io/age/cmd/age-keygen
       - name: ${{ matrix.does }}
-        run: sudo env "PATH=$PATH" ./scripts/test-install.sh parts ${{ matrix.does }}
+        run: sudo env "PATH=$PWD/tools:$PATH" ./scripts/test-install.sh parts ${{ matrix.does }}
