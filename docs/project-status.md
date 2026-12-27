@@ -1,102 +1,75 @@
 # Project status
 
-Version `0.5.0-dev`, API `v1alpha1`. This page describes the current `master`.
+Version `0.5.0-dev`, API `v1alpha1`. This page describes the `master` branch.
 
-**a4s is alpha software.** What is listed as working here runs real apps and is tested on every change. Formats
-can still change from one minor version to the next, and [the update](upgrading.md) carries your history over. It
-has one maintainer and few users, so nobody can promise how it behaves on a host that looks nothing like those.
+a4s is **alpha** software with one maintainer. Supported features run production workloads and are tested on every
+change. Formats can change between minor versions. [Upgrades](upgrading.md) migrate existing data.
 
-## What works
+## Features
 
-### For agents and local models
-
-| Area | State | Tested by CI with |
+| Feature | Status | Verified by |
 | --- | --- | --- |
-| [An agent that reaches what its goal names](agents.md#what-it-may-reach), and looks up no names beyond that | Works | [the tutorial](local-ai.md), on a new machine |
-| [A local model](local-ai.md) on the processor, closed off once it has its files | Works | the same, with llama.cpp and a real model |
-| Agents as jobs, once or on a schedule | Works | the same |
-| Keys that only the right node can open | Works | real containers |
-| Budgets in tokens and money, permission for tools, queues of tasks | Library only: [the design](agent-workloads.md) is tested, and the server and the node do not turn it on | unit tests |
-| [GPUs](gpus.md), alone or shared | Works with devices that stand in for some. Nobody has reported from a real card yet | the installer and containers, with two devices of the kernel |
-| A sandbox with a kernel of its own | Not there. Containers share that of the host | |
+| **AI workloads** | | |
+| Network isolation of agents, including DNS | Supported | CI, on a new machine |
+| Local models on CPU | Supported | CI, with llama.cpp and a real model |
+| [GPUs](gpus.md), exclusive and shared | Untested on real GPUs | CI, with substitute devices |
+| Token budgets, tool grants, task queues | [Designed](agent-workloads.md), not enabled | Unit tests |
+| Sandbox with a separate kernel | Not supported | |
+| **Workloads** | | |
+| Services, jobs, init steps, probes, resource limits | Supported | CI, with containers |
+| HTTPS, routes, logins, certificates | Supported | CI, with Caddy. Public certificates manually |
+| Network policies | Supported | CI, with packets through the kernel |
+| Volumes, [backup jobs](apps.md#back-up-data) | Supported | CI, with containers |
+| Secrets with sops | Supported | CI, with containers |
+| Deployment from Git, automatic image updates | Supported | CI, with a repository and a registry |
+| **Operation** | | |
+| [Installation](install.md), [upgrade, rollback](upgrading.md) | Supported | CI, on new machines and with interruptions at every step |
+| [Recovery of the control plane](recovery.md) | Supported | CI, on a wiped machine |
+| Several nodes | Supported, limited production use | Integration tests, manually on hosts |
+| [Standby](operations.md#run-a-standby) | Supported, manual promotion | Integration tests |
+| [`kubectl` and Helm](kubernetes-api.md) | Supported on one node | CI, with published charts |
+| Database workloads (`engine`), volume snapshots | Not enabled | Unit tests |
 
-### For everything that runs here
+## Not supported
 
-| Area | State | Tested by CI with |
-| --- | --- | --- |
-| Goals, plans, policy, approvals, the event log | Works | unit, race and property tests; the history of the last release is read again |
-| Containers, probes, limits, init steps, jobs | Works | real containers |
-| HTTPS, routes, logins, certificates | Works | a real Caddy; certificates of a public authority by hand |
-| Network policy | Works | packets through a real kernel |
-| Volumes and backups by [jobs](apps.md#backing-up-the-data-of-an-app) | Works | real containers |
-| Secrets encrypted with sops | Works | real containers |
-| Goals from git, images that update themselves | Works | a git repository and a registry in the test |
-| [Installing](install.md), [updating and going back](upgrading.md) | Works | new machines, and a simulated power cut at every step |
-| [Rebuilding a lost controller](recovery.md) | Works | a machine that is wiped and rebuilt |
-| [`kubectl` and Helm](kubernetes-api.md) | Works on one node | apps of its own and seven published charts, and an eighth by the week |
-| Several nodes | Works, with less practice | the real protocol in one process; by hand on hosts |
-| A [standby](operations.md#running-a-standby) of the server | Works by hand | the real protocol in one process |
-| Database workloads | Library only: the server and the node do not turn them on yet | unit tests |
-| Built-in volume snapshots | Library only. Use a [job](apps.md#backing-up-the-data-of-an-app) | unit tests |
+- High availability: there is one control plane and no automatic failover
+- Moving a volume to another node
+- Domain names in network policies
+- Read-only operator keys
+- IPv6 inside container networks
+- Rotating a secret without replacing replicas
+- Distributed tracing
+- Kubernetes operators, DaemonSets and `kubectl exec`
 
-## What is missing
+See the [roadmap](roadmap.md) for planned work and the [security model](security.md#known-gaps) for security gaps.
 
-- **What agents need most:** budgets that hold and a tighter sandbox, see the [roadmap](roadmap.md).
-- **Rules about names.** A network policy knows addresses. "Only api.example.com" cannot be said.
-- **A key that may only read.** Every operator key can also change things.
-- **High availability of the server.** One server owns the event log. While it is away, apps go on running and are
-  restarted by their node; nothing new is decided. Nobody elects a standby.
-- **Moving data to another node.** A workload with a volume stays where its volume is.
-- **IPv6 for containers.** Visitors can come over IPv6.
-- **Rotating a secret without replacing copies.**
-- **Tracing.** There are logs, metrics and the event log.
-- **Operators of Kubernetes**, DaemonSets, `kubectl exec`, and its conformance tests.
+## Limitations
 
-What is planned is in the [roadmap](roadmap.md). What is missing for security is in the
-[security model](security.md#still-required).
+### Workloads
 
-## Known limitations
-
-### Apps
-
-- A workload without a network policy is not filtered. `ENVIRONMENT=production` refuses one.
-- An update of a single copy that keeps data, has `node_loss: "wait"`, or finds no room for a second copy, stops the
-  old one first. The app is away for as long as stopping and starting take.
-- Updating a workload with a volume needs a `destroy-stateful` approval, although it destroys no data, unless the
-  [workload policy](control-protocol.md#grants-for-single-workloads) allows it.
-- A copy that hangs and keeps data is restarted twice, and never replaced.
-- A trial of a new image sees what readiness sees, and what its route has under `expect`. An app that answers its check
-  and does the rest wrong passes.
-- Connections that are open when a copy is stopped are cut, unless the process finishes them on `SIGTERM`.
-- A secret as an environment variable can be read by every process of its container.
-- A goal whose `id` changes in git is taken away and started anew.
-- A goal that is withdrawn while its file is in git comes back with the next commit.
+- In the `test` environment, a workload without a network policy is not isolated. `production` rejects such goals.
+- A single replica with a volume, with `node_loss: "wait"`, or without capacity for a second replica is stopped before
+  its update starts.
+- A stateful replica that hangs is restarted twice and never replaced.
+- Automatic image updates verify readiness and the `expect` rules of the route, nothing else.
+- Open connections are closed when a replica stops, unless the process drains them on `SIGTERM`.
+- Secrets in environment variables are readable by every process of the container.
 
 ### Routes
 
-- A connection that arrives in the few milliseconds of a Caddy reload can be closed without an answer. Replacing
-  copies does not reload it; new routes and the steps of a canary do.
-- A canary shares out the requests that come through its route. Callers of the service name reach all copies alike.
-- Moving a public route to another node takes until its name in DNS leads there and the new gateway has a certificate.
-- A route whose goal names no node moves away from a lost one, and does not come back by itself.
+- A new route or a canary step reloads Caddy. A connection that arrives within these milliseconds can be closed.
+- Canary weights apply to requests through the route, not to requests to the service name.
+- A route without a `node` moves away from a lost node and does not move back.
 
-### Server and nodes
+### Control plane and nodes
 
-- One goal decides at a time. A node that hangs in the middle of an action holds up other decisions for up to
-  2 minutes.
-- A replaced controller stops once a node that has served the new one tells it so. Until then it acts on nodes that
-  only it can reach.
-- The name server of containers is part of the node agent. While that restarts, for a second or two, names are not
-  answered.
-- Logs of a deleted copy, and images that nothing uses any more, stay until somebody removes them.
-- A container that ignores `SIGTERM` delays a reboot of its host by 90 seconds.
-- Containers can run as root inside their namespace where the server is for `test` or a grant allows it. Do not
-  take the default profile for a complete sandbox.
+- Decisions about goals are serialized. An unresponsive node can delay them for up to 2 minutes.
+- Container DNS is unavailable for 1 to 2 seconds while the node agent restarts.
+- Unused images and logs of deleted replicas are not removed automatically.
+- A container that ignores `SIGTERM` delays a host reboot by 90 seconds.
 
-## How it is tested
+## Testing
 
-Every change goes through unit and race tests, [design checks](development.md#design-checks) that span packages, two
-linters, a scan for known vulnerabilities, firewall rules against a real kernel, and the history of the last release.
-New machines follow [getting started](getting-started.md) and [a local model and an agent](local-ai.md) command by
-command, and another one is lost and rebuilt.
-Published Helm charts are installed with real containers. [Development](development.md) says how to run each of them.
+Every change runs unit tests with the race detector, linters, a vulnerability scan, firewall tests against a real
+kernel, and a compatibility check with the event log of the previous release. CI also executes the tutorials, a recovery
+and a GPU scenario on new machines, and installs public Helm charts. See [development](development.md).
