@@ -169,7 +169,7 @@ query over evidence, not a status string written by a controller.
 
 ## Architecture
 
-![The server places one homepage replica in each of three racks. Nodes return evidence. The spare node in rack 1 gets no copy, so a single rack failure leaves two replicas.](assets/server-and-nodes.svg)
+![In this example, the server sends signed actions to two enrolled nodes and receives evidence. The researcher shares a node with llama.cpp and calls an approved search service on the other node. The workloads cannot issue control actions.](assets/server-and-nodes.svg)
 
 ### a4s server
 
@@ -256,7 +256,7 @@ an address of that node, which carries the connection to a node with a ready cop
 The nodes speak mutual TLS with their enrollment keys, over Tailscale. This avoids Flannel VXLAN over
 the Tailscale WireGuard mesh.
 
-![With no local database copy, shop connects through the bridge to a service address on node A. The nodes use mutual TLS over Tailscale. Node B checks policy for shop before forwarding to shop-db on TCP port 5432.](assets/allocation-routing.svg)
+![When search has no local replica, node A accepts the researcher’s connection on its service address. It carries the stream over mutual TLS to node B, which checks access before forwarding to search on TCP 8888.](assets/allocation-routing.svg)
 
 The network agent proposes service endpoints and policy. The kernel compiles
 approved intent into gateway routes and nftables rules. Workloads receive DNS
