@@ -5,7 +5,8 @@
 #
 #   sudo scripts/test-kube.sh PARTS apps              apps of its own, for everything one can say
 #   sudo scripts/test-kube.sh PARTS sets              a StatefulSet with three pods, and a DaemonSet
-#   sudo scripts/test-kube.sh PARTS operators         charts whose programs use the Kubernetes API
+#   sudo scripts/test-kube.sh PARTS operators NAME    a chart whose program uses the Kubernetes API:
+#                                                     cert-manager or cloudnative-pg
 #   sudo scripts/test-kube.sh PARTS charts NAME...    charts as they are published, see below
 #
 # CI runs these side by side, each on a machine of its own. The parts are those of
@@ -249,6 +250,60 @@ check "and each finds its data again" ask again asks "for n in 0 1 2; do wget -T
 # webhook that the API asks about each of them.
 operators() {
 	command -v helm >/dev/null || { fail "helm" "it is not installed"; return; }
+	case ${1:-} in
+	cert-manager) certificates ;;
+	cloudnative-pg) databases ;;
+	*) fail "operators" "say cert-manager or cloudnative-pg" ;;
+	esac
+}
+
+# CloudNativePG as it is published: it creates the pods of a database itself, tells the primary one from
+# the other by a label, and lets another one take over.
+databases() {
+	chart cnpg cloudnative-pg https://cloudnative-pg.github.io/charts
+	kubectl apply -f - <<Y || fail "a Cluster" "the API did not take it"
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: pg, namespace: shop}
+spec: {instances: 2, storage: {size: 1Gi}, resources: {requests: {memory: 256Mi, cpu: 100m}, limits: {memory: 512Mi, cpu: "1"}}}
+Y
+	if out=$(kubectl wait --for=condition=ready cluster/pg -n shop --timeout=300s 2>&1); then
+		good "a database with two instances"
+	else
+		fail "a database with two instances" "$out
+$(kubectl get cluster,pods,pvc -n shop -o wide 2>&1)
+$(kubectl get events -n shop --field-selector type=Warning 2>&1 | tail -8)
+$(for file in /var/log/a4s/allocations/shop-pg-*; do echo "== $file"; tail -4 "$file" | cut -c1-400; done 2>&1)"
+		return
+	fi
+	sql() { # name of the job, statement
+		kubectl apply -f - >/dev/null <<Y
+apiVersion: batch/v1
+kind: Job
+metadata: {name: $1, namespace: shop}
+spec:
+  backoffLimit: 0
+  template:
+    metadata: {labels: {app: sql}}
+    spec:
+      restartPolicy: Never
+      containers: [{name: a, image: "postgres:18-alpine", command: [sh, -c, 'for i in \$(seq 40); do psql "\$URI" -tAc "$2" && exit 0; sleep 2; done; exit 1'],
+        env: [{name: URI, valueFrom: {secretKeyRef: {name: pg-app, key: uri}}}]}]
+Y
+		kubectl wait --for=condition=complete "job/$1" -n shop --timeout=150s >/dev/null 2>&1
+		tail -3 "/var/log/a4s/allocations/shop-$1-0.a.log" 2>/dev/null
+	}
+	check "an app writes to it, by the Secret and the Service that it made" bash -c "$(declare -f sql); sql writes 'create table t as select generate_series(1, 1000) as n' | grep 'SELECT 1000'"
+	primary=$(kubectl get cluster pg -n shop -o jsonpath='{.status.currentPrimary}')
+	kubectl delete pod "$primary" -n shop --wait=false >/dev/null
+	check "the other instance takes over" bash -c "for i in \$(seq 60); do now=\$(kubectl get cluster pg -n shop -o jsonpath='{.status.currentPrimary}'); [ \"\$now\" != $primary ] && [ -n \"\$now\" ] && exit 0; sleep 2; done; kubectl get pods,cluster -n shop; exit 1"
+	check "with all data, under the same name" bash -c "$(declare -f sql); sql reads 'insert into t values (0) returning (select count(*) from t)' | grep 1000"
+	check "and the first one comes back beside it" kubectl wait --for=condition=ready cluster/pg -n shop --timeout=240s
+	kubectl delete cluster pg -n shop --wait=false >/dev/null
+	check "its pods go with it" bash -c 'for i in $(seq 60); do [ -z "$(kubectl get pods -n shop -l cnpg.io/cluster=pg -o name)" ] && exit 0; sleep 1; done; kubectl get pods -n shop; exit 1'
+}
+
+certificates() {
 	chart cert-manager cert-manager https://charts.jetstack.io --set crds.enabled=true
 	kubectl apply -f - <<Y || fail "an Issuer and a Certificate" "the API did not take them"
 apiVersion: cert-manager.io/v1
@@ -294,7 +349,7 @@ begin=$SECONDS
 case $what in
 apps) apps ;;
 sets) sets ;;
-operators) operators ;;
+operators) operators "$@" ;;
 charts) charts "$@" ;;
 *) fail "$what" "say apps, sets, operators or charts" ;;
 esac
