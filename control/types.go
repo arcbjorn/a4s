@@ -15,33 +15,35 @@ import (
 
 const APIVersion = "a4s.io/v1alpha1"
 
+// Goal declares one workload and, optionally, the route that publishes it.
 type Goal struct {
-	// APIVersion is the version of this format.
+	// Version of the goal format.
 	APIVersion string `json:"api_version"`
-	// ID is the name of the goal: small letters, digits and dashes, at most 63. Submitting
-	// another goal with the same name replaces it.
+	// Unique identifier of the goal. Lowercase letters, digits and dashes, at most 63
+	// characters. Submitting a goal with an existing ID replaces that goal.
 	ID string `json:"id"`
-	// Objective says in words what this is for. It goes into the event log and decides
-	// nothing.
+	// Purpose of the workload, in plain language. Recorded in the event log and not used for
+	// authorization. Must not be empty.
 	Objective string `json:"objective"`
-	// Workload is what runs.
+	// The service, job or agent to run.
 	Workload WorkloadSpec `json:"workload"`
-	// Route is where it is served over HTTPS. Without one it can only be reached by other
-	// workloads and by its node.
+	// Publishes the workload through a gateway. Default: the workload is reachable only from
+	// other workloads and from its node. Rejected for a job.
 	Route *RouteSpec `json:"route,omitempty"`
-	// Constraints limits where it may run.
+	// Nodes that may run the workload.
 	Constraints Constraints `json:"constraints"`
-	// Canary declares gradual traffic shifting when this goal's image changes.
-	// Absent means a new replica takes an equal share as soon as it is ready,
-	// which is the existing behaviour.
+	// Shifts traffic to a new image in steps. Default: each new replica receives an equal
+	// share of traffic as soon as it is ready. Requires a route and at least two replicas.
 	Canary *Canary `json:"canary,omitempty"`
-	// Update has the goal follow its image's registry. Absent means it runs the image
-	// it names until somebody names another one.
+	// Deploys new images from the registry automatically. Default: the goal runs the image
+	// that it names. Rejected for jobs, agents, workloads with several images, attested
+	// images, and on a server with `--require-signed-images`.
 	Update *ImageUpdate `json:"update,omitempty"`
-	// Updated is what that has led to. The server keeps it.
+	// Result of following the registry. Written by the server and rejected in a submitted
+	// goal.
 	Updated *UpdateState `json:"updated,omitempty"`
-	// Kubernetes is where this goal stands in Kubernetes, if it does, and what was said
-	// there that it cannot say itself. Nothing is decided by it. See KubernetesForm.
+	// Kubernetes objects that the goal was converted from. Does not affect any decision. See
+	// KubernetesForm.
 	Kubernetes *KubernetesForm `json:"kubernetes,omitempty"`
 	// AcceptedAt is since when this goal's schedule applies. The server fills it
 	// in from its history, and it is no part of the document: without it nothing
@@ -52,85 +54,94 @@ type Goal struct {
 	Generation uint64 `json:"-"`
 }
 
+// WorkloadSpec describes what to run, in one of two forms. The short form is a single
+// container, declared with `image`, `port`, `resources`, `gpu`, `command`, `args`, `env`,
+// `files` and `user`. The long form declares each container in `containers`, and rejects
+// those fields.
 type WorkloadSpec struct {
-	// Name is under which name others find it, as name.a4s.internal. It is that of the goal in
-	// most cases.
+	// Unique name of the workload. Other workloads reach it as `NAME.a4s.internal`. Lowercase
+	// letters, digits and dashes, at most 63 characters.
 	Name string `json:"name"`
-	// Image is what runs, by its digest: a tag in front of that is for people and for updates.
+	// Container image pinned by digest, as in `registry.example/app:1.4@sha256:DIGEST`. The
+	// tag is informational. Required unless `containers` is set.
 	Image string `json:"image"`
-	// Replicas is how many copies there are, 1 at least.
+	// Required. Number of replicas, at least 1. A workload with volumes has exactly 1.
 	Replicas int `json:"replicas"`
-	// Port is the TCP port the process listens on. A job needs none.
+	// TCP port that the process listens on, 1 to 65535. Required for a service in the short
+	// form, optional for jobs and agents. With `containers`, set `ports` on each container
+	// instead.
 	Port int `json:"port"`
-	// Resources are what one copy gets. The memory is a limit, the processor a share.
+	// CPU and memory of each replica. a4s reserves them on the node and enforces them as
+	// limits. Required unless `containers` is set.
 	Resources Resources `json:"resources"`
-	// GPU asks for graphics processors. With containers it belongs in the one that uses them.
+	// GPUs of each replica. With `containers`, set it on the container that uses them.
 	GPU *GPURequest `json:"gpu,omitempty"`
-	// Privileged has to be false. Nothing in a4s runs a container with the rights of its host.
+	// Must be `false`. a4s does not run privileged containers.
 	Privileged bool `json:"privileged,omitempty"`
-	// Stateful says that the workload keeps data. It has a volume then, and exactly one copy.
+	// Marks a workload that keeps data. Requires `volumes` and exactly one replica. A
+	// workload with volumes is treated as stateful even if this is `false`.
 	Stateful bool `json:"stateful,omitempty"`
 	// LaunchSpec is how the process starts. Its fields sit directly on the
 	// workload: command, args, env, and files.
 	LaunchSpec
-	// Secrets names material this workload needs. Only references appear here.
+	// Encrypted secrets that the workload uses. A goal contains references and never values.
 	Secrets []SecretRef `json:"secrets,omitempty"`
-	// Volumes names durable storage this workload needs. A workload declaring
-	// volumes is stateful, which changes what the kernel will authorize.
+	// Persistent directories on the node. Require exactly one replica, which runs on the node
+	// that holds the data. Replacing the replica of a service needs the `destroy-stateful`
+	// approval or a grant.
 	Volumes []VolumeRef `json:"volumes,omitempty"`
-	// Engine names a database engine when this workload is one. A database is
-	// not a generic container: its files are inconsistent when copied while it
-	// runs, and it is ready only when it accepts connections. Declaring the
-	// engine is what lets the kernel and agents treat it correctly.
+	// Database engine that the workload runs. Only `postgres` is accepted. Not enabled in
+	// `a4s node`: a goal that sets it never becomes ready. Omit it to run a database as a
+	// service.
+	//
+	// The files of a running database are inconsistent when copied, and it is ready only when
+	// it accepts connections. The engine tells the kernel and the planners so.
 	Engine string `json:"engine,omitempty"`
-	// Runtime describes an agent workload when this workload is one. An agent is
-	// not a generic container: its cost is tokens rather than cpu-seconds, it is
-	// ready only when it can reach a model provider with budget remaining, and it
-	// acts on the world through granted tools rather than through its network.
-	// Declaring the runtime is what lets the kernel and agents treat it
-	// correctly.
+	// Budget and tools of an AI agent. Not enabled in `a4s server` and `a4s node`: a goal
+	// that sets it can be simulated but not run. Omit it to run an agent as a service or a
+	// job.
 	//
-	// This is a workload kind, not a control-plane Agent. A control agent
-	// proposes plans and holds ActionKind grants; an agent workload is scheduled
-	// cargo that holds tool grants and never proposes anything. The two never
-	// share an authority path.
+	// This is a kind of workload and not a planner. It holds tool grants, proposes no plans,
+	// and shares no authority path with an AgentDescriptor.
 	Runtime *AgentRuntime `json:"runtime,omitempty"`
-	// Policy declares who may reach this workload and where it may connect.
+	// Connections that the workload accepts and opens. An empty policy denies all of them,
+	// except those that a4s requires. Default: traffic is not filtered. Required in
+	// production.
 	//
-	// Absent means a4s installs no rules for it, which leaves the host's
-	// existing behaviour untouched. Declaring a policy is opt-in because
-	// silently firewalling a workload nobody asked to filter would break it in
-	// a way that looks like an application bug.
+	// Filtering is opt-in, because a rule that nobody declared would look like an error of
+	// the application.
 	Policy *NetworkPolicy `json:"policy,omitempty"`
-	// Schedule declares this workload as scheduled or batch work rather than a
-	// service. A scheduled workload runs when due and completes when its
-	// container exits successfully, so an exit is a success rather than the
-	// failure it would be for a service.
+	// Runs the workload as a job instead of a service. A run succeeds when its container
+	// exits with code 0.
 	Schedule *Schedule `json:"schedule,omitempty"`
-	// NodeLoss decides what happens to a replica whose node stops answering for
-	// longer than NodeFailureGrace. Empty means "replace" for a workload without
-	// durable data. One with durable data always waits for its node.
+	// Action when the node of a replica is unreachable for 5 minutes: `replace` starts a
+	// replacement on another node, `wait` keeps the replica assigned to its node. Default:
+	// `replace`, or `wait` for a workload with volumes, which rejects `replace`. `wait` also
+	// prevents two versions from running at once during an update.
+	//
+	// The time is NodeFailureGrace.
 	NodeLoss string `json:"node_loss,omitempty"`
-	// Placement declares how replicas must spread across failure domains.
-	// Absent means unconstrained, which is what every goal written before this
-	// existed asked for.
+	// Distribution of the replicas across failure domains. Default: no restriction.
 	Placement *Placement `json:"placement,omitempty"`
-	// Attestation is a build signer's signed statement that this image is one
-	// they produced. It travels with the goal rather than being fetched,
-	// because a control plane that resolved provenance over the network would
-	// have made image trust depend on a service being reachable.
+	// Signed statement of the builder that it produced the image, verified before the image
+	// is pulled. Required on a server with `--require-signed-images`, the default in
+	// production.
+	//
+	// It travels with the goal, so that verification does not depend on a service on the
+	// network.
 	Attestation *SignedAttestation `json:"attestation,omitempty"`
-	// RollbackAttestation covers the approved recovery image independently.
+	// Signed statement for the image that an approved rollback returns to.
 	RollbackAttestation *SignedAttestation `json:"rollback_attestation,omitempty"`
 	// ContainerGroup is the long form of a workload, with several containers. A workload
 	// that has any leaves Image, Port, Resources, and the launch settings empty, because
 	// each container has its own. See Effective.
 	ContainerGroup
-	// Replace is "stop_first" for a workload that must never run twice at once, not even
-	// for an update. Otherwise the new version starts beside the old one where it can.
+	// Update order for a workload with one replica. `start_first` (default) starts the new
+	// version before it stops the old one, if a node has room. `stop_first` never runs both
+	// at once. Workloads with volumes always stop first and reject `start_first`.
 	Replace string `json:"replace,omitempty"`
-	// Health says when a copy that runs and does not serve is repaired. Absent means
-	// the defaults, see repair.go.
+	// Time limits after which a4s repairs a replica that runs but does not serve. Default: 3
+	// minutes after a start and 1 minute later on, or 10 minutes for both with volumes.
 	Health *Health `json:"health,omitempty"`
 }
 
@@ -138,57 +149,43 @@ type WorkloadSpec struct {
 // held up continuously.
 func (w WorkloadSpec) Scheduled() bool { return w.Schedule != nil }
 
-// AgentRuntime declares how an agent workload runs and what it may spend.
+// AgentRuntime declares the budget and the tools of an AI agent. It is not enabled in `a4s
+// server` and `a4s node`: a goal that uses it can be simulated but not run.
 //
-// Unlike Engine, which is a bare string, this is structured: an engine's
-// behavior is implied by its name, but an agent's budget ceiling, tool grants,
-// and provider are per-workload policy inputs the kernel has to enforce. They
-// have to be declared fields rather than implied by a runtime name.
+// Unlike Engine, which is a string, it is structured: the budget, the tools and the provider
+// are inputs of the policy that the kernel enforces for each workload.
 type AgentRuntime struct {
-	// Name identifies the agent runtime image contract the workload implements.
-	// The runtime is responsible for the model loop; a4s is responsible for
-	// bounding it.
+	// Required. Runtime contract that the image implements. Only `a4s.agent/v1` is accepted.
 	Name string `json:"name"`
-	// Provider names the model provider this agent needs to reach. It is a
-	// scheduling input: a node without egress to this provider cannot run this
-	// workload, the same way a node without a pinned image cannot.
+	// Required. Identifier of the model provider. The agent runs only on a node that can
+	// reach it.
 	Provider string `json:"provider"`
-	// Model pins the model this agent runs. Like an image digest, an unpinned
-	// model means the workload silently changes behavior when a provider moves
-	// its alias, so it is required rather than defaulted.
+	// Required. Identifier of the model. Use an exact version: a4s cannot detect that a
+	// provider has changed what an alias refers to.
 	Model string `json:"model"`
-	// Budget bounds what one agent instance may consume before it is stopped.
-	// This is the agent equivalent of a resource limit: without it, a looping
-	// agent's cost is unbounded in a way a cpu limit does not constrain.
+	// Required. Maximum consumption of one replica. The agent is stopped when it reaches any
+	// of the limits.
 	Budget Budget `json:"budget"`
-	// Tools lists the capabilities this agent may invoke. This is the agent's
-	// blast radius and the reason the kernel can authorize an agent workload up
-	// front despite not knowing what it will decide to do: the grant envelope is
-	// checked before the agent starts, and the agent cannot widen it at runtime.
+	// List of the tools that the agent may call, at most 32. All other calls are denied.
 	Tools []ToolGrant `json:"tools,omitempty"`
-	// Queue names the work queue this agent pulls tasks from. Empty means the
-	// agent runs a single task per allocation rather than serving a queue.
+	// Work queue that the agent takes tasks from. Default: none, and each replica runs a
+	// single task.
 	Queue string `json:"queue,omitempty"`
 }
 
-// Budget bounds an agent workload's consumption.
+// Budget limits what one replica of an agent may consume. All fields are required and must be
+// at least 1.
 //
-// These are a resource dimension distinct from Resources. A cpu limit bounds how
-// fast an agent burns money; it does not bound how much. An agent that spends
-// its context on a provider call is idle by cgroup accounting and expensive in
-// every way that matters, so the kernel schedules against both.
+// It is separate from Resources: a CPU limit bounds how fast an agent spends money, and not
+// how much. The kernel schedules against both.
 type Budget struct {
-	// Tokens is the ceiling on total tokens one instance may consume.
+	// Maximum number of model tokens.
 	Tokens int `json:"tokens"`
-	// CostMillis is the ceiling in thousandths of a currency unit. Tokens alone
-	// do not bound cost when models differ in price by an order of magnitude.
+	// Maximum cost, in thousandths of a currency unit.
 	CostMillis int `json:"cost_millis"`
-	// WallSeconds bounds how long one task may run. An agent blocked on a slow
-	// tool consumes neither tokens nor cost while still holding its allocation.
+	// Maximum elapsed time, in seconds.
 	WallSeconds int `json:"wall_seconds"`
-	// ToolCalls bounds how many tool invocations one task may make. This is the
-	// loop breaker: an agent thrashing between two tools can stay under every
-	// other ceiling indefinitely.
+	// Maximum number of tool calls.
 	ToolCalls int `json:"tool_calls"`
 }
 
@@ -271,45 +268,42 @@ func (b Budget) IsZero() bool {
 	return b == Budget{}
 }
 
-// ToolGrant is one capability an agent workload may invoke.
+// ToolGrant allows an agent to call one tool.
 //
-// A tool grant is deliberately not an ActionKind. Control agents propose typed
-// infrastructure actions the kernel executes; agent workloads call tools that
-// act outside a4s entirely. Sharing one vocabulary would make it possible to
-// grant a workload an infrastructure mutation, which is exactly the authority
-// path that must not exist.
+// It is deliberately not an ActionKind. Planners propose typed actions that the kernel
+// executes, and agents call tools that act outside a4s. A shared vocabulary would make it
+// possible to grant a workload a change of the infrastructure.
 type ToolGrant struct {
-	// Name identifies the tool to the runtime.
+	// Required. Tool name, unique within the agent.
 	Name string `json:"name"`
-	// Scope narrows what the tool may touch, such as a repository, a bucket
-	// prefix, or a read-only qualifier. A tool without a scope is granted
-	// whatever the runtime's credential allows, so the kernel requires one.
+	// Required. What the tool may access, such as a repository or a bucket prefix.
 	Scope string `json:"scope"`
-	// Mutating marks a tool that changes state outside a4s. Mutating grants are
-	// what make an agent's blast radius real, so they are approved separately
-	// from read-only ones.
+	// Marks a tool that changes state outside a4s. Granting it requires the
+	// `agent-mutating-tools` approval. Default: `false`.
 	Mutating bool `json:"mutating,omitempty"`
 }
 
-// VolumeRef names durable storage a workload requires.
+// VolumeRef declares a volume of the workload: a directory on one node that outlives the
+// replicas. a4s never deletes a volume.
 type VolumeRef struct {
-	// Name identifies the volume within the cluster.
+	// Required. Unique name of the volume. It belongs to one goal. Lowercase letters, digits
+	// and dashes, at most 63 characters.
 	Name string `json:"name"`
-	// MountPath is where the workload expects to find it.
+	// Absolute path in the container. Required in the short form. With `containers`, set the
+	// path in `mounts` instead.
 	MountPath string `json:"mount_path"`
-	// ReadOnly mounts without write access, which is safe to share.
+	// Mounts the volume without write access. Default: `false`.
 	ReadOnly bool `json:"read_only,omitempty"`
-	// Shared names a volume of another goal, which a job reads while its owner goes on
-	// writing. It is never created, held or written through this reference.
+	// Mounts a volume of another goal, which can keep writing to it. Requires ReadOnly, and a
+	// workload with `schedule` or `containers`. The volume must exist.
 	Shared bool `json:"shared,omitempty"`
-	// Checksum is the recorded checksum a restore must verify against. The
-	// controller supplies it from the world; the node refuses a mismatch rather
-	// than writing unverified content over live data.
+	// Set by the control plane when it restores a snapshot. Has no effect in a goal.
 	Checksum string `json:"checksum,omitempty"`
-	// Owner is who the volume belongs to when it is made. It changes nothing about one
-	// that is there already.
+	// User and group that own the volume. Applied only when the volume is created. Default:
+	// the user of the first container that writes to it. Requires `containers`.
 	Owner *VolumeOwner `json:"owner,omitempty"`
-	// Readers are the workloads that may read this volume while this one holds it.
+	// Other workloads that may mount this volume with Shared, at most 8. Default: any job,
+	// and no service.
 	Readers []string `json:"readers,omitempty"`
 }
 
@@ -364,91 +358,105 @@ type Volume struct {
 	Backups map[string]string `json:"backups,omitempty"`
 }
 
-// SecretRef names secret material without carrying it.
+// SecretRef refers to a secret. It never contains the value.
 //
-// There is deliberately no field capable of holding a value. A goal travels
-// through agent context, proposals, events, and the durable log, and a struct
-// with nowhere to put a secret cannot leak one no matter how it is serialized,
-// logged, or handed to a model.
+// A goal is part of proposals, events and the durable log. A type without a field for a value
+// cannot leak one, however it is serialized or logged.
 type SecretRef struct {
-	// Name identifies the secret to the broker. It is an opaque handle, not a
-	// path and not a value.
+	// Required. Identifier of the secret, unique within the workload. For a secret from `a4s
+	// seal`, the name that it was sealed under. Lowercase letters, digits, dots, dashes and
+	// underscores, at most 63 characters.
 	Name string `json:"name"`
-	// Version pins which revision to mount. Rotating a secret means changing
-	// this, so a rollout is an ordinary goal change with an audit trail.
+	// Pinned version: `sha256:` and the digest of the encrypted file, or the version given to
+	// `a4s seal`, at most 64 characters. Changing it replaces the replicas. Required unless
+	// From is set.
 	//
-	// The SHA-256 of an encrypted file, written "sha256:" and 64 digits, pins that very
-	// file, like an image. See IsSecretFile. Anything else names a secret that was
-	// sealed for the node.
+	// See IsSecretFile.
 	Version string `json:"version"`
-	// From names an encrypted file beside the goal instead of its version, see
-	// Goal.Inlined.
+	// Encrypted file beside the goal document, as a path relative to the document. Replaces
+	// Version. The file name must contain `.enc.`, as in `web.enc.yaml`.
 	From string `json:"from,omitempty"`
-	// MountPath is where the node places the decrypted material inside the
-	// container's filesystem.
+	// Absolute path of the file in the container. Required in the short form unless Env is
+	// set. With `containers`, set the path in `mounts` instead.
 	MountPath string `json:"mount_path"`
-	// Key is the entry of an encrypted file whose value is mounted.
+	// Entry of the encrypted file to mount at MountPath. Required for an encrypted file
+	// unless Env is set. With `containers`, set it in `mounts` or `env` instead.
 	Key string `json:"key,omitempty"`
-	// Env names entries of an encrypted file that the process gets as environment
-	// variables, instead of a file at MountPath.
+	// Entries of the encrypted file that become environment variables of the same name, at
+	// most 128. Cannot be combined with Key and MountPath. With `containers`, use `env` of
+	// the container instead.
 	Env []string `json:"env,omitempty"`
-	// Format says what is in the secret, for a workload with containers. Those pick
-	// what they need from it, so such a reference has no path, key, or variables itself.
+	// Structure of the secret: `raw` is one value, `map` is a JSON object of values. Default:
+	// `raw`. Encrypted files require `map`. Requires `containers`.
 	Format string `json:"format,omitempty"`
 }
 
-// RouteRule describes requests that a gateway answers with 404 and does not pass on:
-// those that have everything the rule names.
+// RouteRule selects requests that the gateway answers with status 404 and does not forward. A
+// request is blocked if it matches everything that the rule sets. `path` or `header` is
+// required.
 type RouteRule struct {
-	// Path is an exact path, or everything that begins like it if it ends in "*".
+	// Exact path, or a prefix if it ends in `*`. Matching ignores case.
 	Path string `json:"path,omitempty"`
-	// Header is one that the request has.
+	// Request header that must be present, with any value.
 	Header string `json:"header,omitempty"`
-	// Unless is a regular expression. A request whose header matches it as a whole is
-	// passed on.
+	// Regular expression for the value of Header. A request is forwarded if the whole value
+	// matches.
 	Unless string `json:"unless,omitempty"`
 }
 
+// RouteSpec publishes a workload under a host name.
 type RouteSpec struct {
-	// Host is the name visitors ask for.
+	// DNS name that clients request, such as `app.example.com`.
 	Host string `json:"host"`
-	// Aliases are more names for the same route, each with its own certificate.
+	// Additional DNS names for the same route, at most 16, in lowercase. Each has its own
+	// certificate. `*.example.com` matches the names directly below `example.com`.
 	Aliases []string `json:"aliases,omitempty"`
-	// Port is the one the gateway listens on, 443 as a rule.
+	// TCP port that the gateway listens on, usually 443. On 80 it serves plain HTTP without a
+	// certificate.
 	Port int `json:"port"`
-	// Exposure is "public" for everybody, with a certificate from a public authority and an
-	// approval by an operator, or "tailnet" for a private network, with a certificate that the
-	// gateway issues itself.
+	// Clients that may connect. `public`: any client, with a certificate from a public
+	// authority. Requires the `public-route` approval. `tailnet`: only clients in the
+	// tailnet, with a certificate that the gateway issues.
 	Exposure string `json:"exposure"`
-	// Node is the one whose gateway serves the route, for a name in public DNS that
-	// leads there. No other takes over from it. Empty leaves the choice to a4s.
+	// Identifier of the node whose gateway serves the route, which must be the one that DNS
+	// points to. No other node takes over. Default: a4s chooses. Required with Path and in
+	// production.
 	Node string `json:"node,omitempty"`
-	// Block lists requests that never reach the workload.
+	// Requests that the gateway answers with status 404 instead of forwarding them, at most
+	// 32 rules.
 	Block []RouteRule `json:"block,omitempty"`
-	// HSTS is sent with every answer, in place of what the workload says about it.
+	// Adds a `Strict-Transport-Security` header to every response and replaces that of the
+	// workload. Rejected on port 80.
 	HSTS *HSTS `json:"hsts,omitempty"`
-	// Login is asked for before a request reaches the workload.
+	// Requires a user name and a password before a request reaches the workload. Rejected on
+	// port 80.
 	Login *RouteLogin `json:"login,omitempty"`
-	// Path leaves the rest of the host to other goals. The workload gets it as a part of
-	// every request.
+	// Limits the route to this path and everything below it, such as `/reports`. The workload
+	// receives the full path. Goals with different paths can share a host if Node, Port and
+	// Exposure are the same. At most 128 characters, without a slash at the end.
 	Path string `json:"path,omitempty"`
-	// MaxBodyKB is the most a request may send, in KiB. Zero is no limit.
+	// Maximum size of a request body, in KiB. Default: 0, no limit.
 	MaxBodyKB int `json:"max_body_kb,omitempty"`
-	// Expect is what the route has to answer to count as one that does.
+	// Checks that the route must pass to count as reachable, at most 8. Default: any response
+	// except status 502, 503 and 504.
 	Expect []RouteCheck `json:"expect,omitempty"`
 }
 
+// Constraints restrict the nodes that may run a workload. A node must satisfy all of them.
 type Constraints struct {
-	// RequiredLabels are what a node has to have, by the inventory of the server.
+	// Labels that the node must have in the inventory of the server, with exactly these
+	// values.
 	RequiredLabels map[string]string `json:"required_labels,omitempty"`
-	// AllowedNodes are the only nodes that may run it.
+	// Identifiers of the nodes that may run the workload. Default: any node. Required in
+	// production.
 	AllowedNodes []string `json:"allowed_nodes,omitempty"`
 }
 
+// Resources is an amount of CPU and memory.
 type Resources struct {
-	// CPUMillis are thousandths of a processor.
+	// CPU in thousandths of a core. 1000 is one core. At least 1.
 	CPUMillis int `json:"cpu_millis"`
-	// MemoryMB is memory in megabytes.
+	// Memory in MiB. At least 1.
 	MemoryMB int `json:"memory_mb"`
 }
 
