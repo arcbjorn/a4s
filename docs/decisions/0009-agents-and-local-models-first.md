@@ -5,48 +5,43 @@
 
 ## Context
 
-a4s began as a general orchestrator for containers whose control plane is made of agents. The documents said that it is
-not for AI agents in particular. As a general orchestrator it competes with Kubernetes, K3s, Nomad and Docker
-Compose, for people who are mostly well served.
+a4s started as a general container orchestrator whose control plane consists of planners. In that role it competes with
+Kubernetes, K3s, Nomad and Docker Compose, whose users are well served.
 
-At the same time, people began to run agents on servers of their own, and models beside them. Such a program is steered by
-what it reads, holds keys, spends money and acts. What it needs from the platform is what a4s had from the start for
-its own planners: whoever proposes has no authority, a deterministic kernel checks, what is allowed is listed, a measurement
-decides, and everything is on record.
+Demand is growing for running AI agents and models on private servers. An agent is controlled through its input, holds
+credentials and acts on other systems. Containing it requires what a4s already enforces for its own planners: explicit
+permissions, deterministic authorization, independent verification and a complete record.
 
-What is there for agents elsewhere covers parts of it. Sandboxes for Kubernetes need a cluster. Gateways for models count tokens,
-and do not keep an agent from going around them. Container tools for one machine let everything out.
+Existing tools cover parts of this. Agent sandboxes require a Kubernetes cluster. Model gateways enforce token budgets
+but do not prevent an agent from bypassing them. Container tools for single hosts allow all outbound connections.
 
 ## Decision
 
-a4s is for running AI agents and local models on a few servers of one's own. That decides what is built next, what the
-documents begin with, and what an example shows.
+a4s is built for AI agents and local models on a few self-hosted servers. This determines the roadmap, the documentation
+and the examples.
 
-- **An agent is an untrusted workload.** What it can reach, hold and use up is decided outside of it, before it starts.
-- **Agents keep being ordinary workloads.** There is one goal, one kernel and one node runtime. What agents need, others
-  get too: databases, search engines and sites run beside them, because agents need those.
-- **Local has to be enough.** Whatever is built for hosted models works with a model on the same machine. CI tests with
-  a local one.
-- **a4s needs no model.** It starts, converges and recovers without one, as before.
-- **No framework.** a4s does not say how an agent is written. An agent is an image.
-- **The documents say what works.** What agents need and a4s does not have is named as missing until CI shows it on a real
-  machine.
+- An agent is an untrusted workload. Its network access, credentials and limits are set outside of it, before it starts.
+- Agents use the same goals, kernel and node runtime as all other workloads. Databases, search engines and web
+  applications remain supported, because agents depend on them.
+- Every feature for hosted models also works with a local model, and CI tests it with one.
+- a4s itself does not require a model.
+- a4s does not prescribe an agent framework. An agent is a container image.
+- The documentation lists missing features as missing until CI verifies them on a real machine.
 
 ## Consequences
 
 Benefits:
 
-- A reader knows within a minute whether this is for them.
-- The [roadmap](../roadmap.md) has an order: overspending, local models, walls for code that an agent wrote.
-- Properties that were built for the control plane become the product.
+- The purpose of the project is clear to a new reader.
+- The [roadmap](../roadmap.md) has an order: budgets, local models, sandboxing.
+- Existing safety properties of the control plane become the main feature.
 
 Costs:
 
-- General features come later: high availability, moving volumes, IPv6 inside.
-- People who want a small Kubernetes find it further down the page.
-- Agents and models change fast. What a4s promises has to be about containment and accounts, and not about a model or a
-  framework of the day.
+- General features such as high availability, volume migration and IPv6 are delayed.
+- Agent and model technology changes quickly. a4s must commit to containment and accounting, not to specific models or
+  frameworks.
 
 ## Revisit when
 
-What is asked for and reported shows for a longer time that people run it for something else.
+Issues and usage show over a longer period that a4s is mainly used for other workloads.
