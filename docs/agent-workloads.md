@@ -289,12 +289,7 @@ could drain another workload's backlog.
 
 ### The loop an image runs
 
-```text
-read token -> identity -> claim -> work, authorizing each tool call
-                            |         and reporting spend
-                            v
-                      ack (or requeue)
-```
+![Read the token, check identity and claim a task. Authorize each tool call and report spend while working. Acknowledge or requeue the task before claiming again. Stop asking when draining or exhausted.](assets/agent-task-loop.svg)
 
 Draining and exhaustion come back as an empty claim with a reason rather than an
 error, because they are ordinary lifecycle states: the agent should stop asking,
@@ -313,9 +308,7 @@ merely shifting load to a sibling.
 Retirement therefore borrows the volume-handoff shape: an evidenced step before
 the destructive one.
 
-```text
-running -> drain_allocation -> (agent.draining | allocation.drained) -> stop -> delete
-```
+![After drain_allocation, the node reports agent.draining while a task is held. When the slot is empty it reports allocation.drained. The ordinary retirement path then stops and deletes the allocation.](assets/agent-drain.svg)
 
 The kernel refuses to stop an agent that holds a task unless it has been drained
 and observed holding nothing. The node reports `agent.draining` while a task is
