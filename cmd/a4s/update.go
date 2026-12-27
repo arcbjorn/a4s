@@ -302,7 +302,8 @@ func recordUpdate(metrics *obs.Metrics, status update.Status) {
 	}
 	metrics.SetGauge("a4s_update_checked_timestamp_seconds", unixOrZero(status.CheckedAt))
 	metrics.SetGauge("a4s_update_pending", yes(status.Pending != ""))
-	metrics.SetGauge("a4s_update_failed", yes(status.Failed != nil))
+	// Whoever went back by hand knows it. It stays pending, which is told after some days.
+	metrics.SetGauge("a4s_update_failed", yes(status.Failed != nil && !status.Failed.Chosen))
 	running, errRunning := release.ParseVersion(status.Running)
 	newest, errNewest := release.ParseVersion(status.Newest)
 	available := errRunning == nil && errNewest == nil && newest.Compare(running) > 0
