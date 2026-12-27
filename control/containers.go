@@ -141,6 +141,9 @@ type ServiceAlias struct {
 	Name string `json:"name"`
 	// Port mappings, at most 32.
 	Ports []ServicePort `json:"ports,omitempty"`
+	// Also gives each replica a name below this one: with `db`, replica 1 is `db-1.NAME`. The
+	// same works with the name of the workload. Requires volumes with `each`.
+	Replicas string `json:"replicas,omitempty"`
 }
 
 // ServicePort maps a port that clients use to a port that a container listens on. All names
@@ -574,6 +577,11 @@ func (w WorkloadSpec) Digest() string {
 	for i := range group.Init {
 		group.Init[i].Attestation, group.Init[i].RollbackAttestation = nil, nil
 	}
+	group.Services = slices.Clone(group.Services)
+	for i := range group.Services {
+		// A name for others, of which a copy knows nothing.
+		group.Services[i].Replicas = ""
+	}
 	type mounted struct {
 		Name     string `json:"name"`
 		ReadOnly bool   `json:"read_only"`
@@ -647,7 +655,7 @@ func (w WorkloadSpec) ownerFor(ref VolumeRef) *VolumeOwner {
 			continue
 		}
 		for _, mount := range container.Mounts {
-			if mount.Volume == ref.Name && !mount.ReadOnly {
+			if mount.Volume == ref.Declared() && !mount.ReadOnly {
 				return &VolumeOwner{UID: *container.User.UID, GID: *container.User.GID}
 			}
 		}
@@ -659,6 +667,8 @@ func (w WorkloadSpec) ownerFor(ref VolumeRef) *VolumeOwner {
 // agent cannot give a volume to somebody else.
 func (w WorkloadSpec) newVolume(ref VolumeRef) VolumeRef {
 	ref.Owner = w.ownerFor(ref)
+	// What the goal calls it matters to whoever mounts it.
+	ref.As = ""
 	return ref
 }
 
