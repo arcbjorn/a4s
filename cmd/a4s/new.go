@@ -55,6 +55,10 @@ func (c *cli) newGoal(args []string) error {
 	replicas := flags.Int("replicas", 1, "how many copies")
 	cpu := flags.Int("cpu", 100, "`thousandths` of a processor for each copy")
 	memory := flags.Int("memory", 128, "`megabytes` of memory for each copy")
+	gpus := flags.Int("gpus", 0, "how many graphics processors for each copy")
+	gpuMemory := flags.Int("gpu-memory", 0, "`megabytes` of memory that each of them has to have")
+	gpuKind := flags.String("gpu-kind", "", "`whose` they have to be, such as nvidia.com/gpu")
+	gpuShared := flags.Bool("gpu-shared", false, "take only that much of them, and let others have the rest")
 	volume := flags.String("volume", "", "keep data: `name:/path` in the container")
 	user := flags.String("user", "", "`uid:gid` to run as (default: that of the image)")
 	on := flags.String("node", "", "the only `node` it may run on, which a server for production wants to know")
@@ -106,6 +110,9 @@ func (c *cli) newGoal(args []string) error {
 		Name: *name, Image: pinned, Replicas: *replicas, Port: *port,
 		Resources:  control.Resources{CPUMillis: *cpu, MemoryMB: *memory},
 		LaunchSpec: control.LaunchSpec{Args: arguments, Env: variables}, Policy: policy,
+	}
+	if *gpus != 0 || *gpuMemory != 0 || *gpuShared || *gpuKind != "" {
+		goal.Workload.GPU = &control.GPURequest{Count: cmp.Or(*gpus, 1), Kind: *gpuKind, MemoryMB: *gpuMemory, Shared: *gpuShared}
 	}
 	switch {
 	case *once:
@@ -188,7 +195,7 @@ func onlyThese(to, from []string, port int, internet bool) (*control.NetworkPoli
 // withoutPort puts a workload into the form with containers, which is the one that need not
 // listen anywhere. It counts as ready while its process runs.
 func withoutPort(short control.WorkloadSpec) (control.WorkloadSpec, error) {
-	container := control.WorkloadContainer{Name: short.Name, Image: short.Image, Args: short.Args, Requests: short.Resources}
+	container := control.WorkloadContainer{Name: short.Name, Image: short.Image, Args: short.Args, Requests: short.Resources, GPU: short.GPU}
 	for _, each := range short.Env {
 		container.Env = append(container.Env, control.ContainerEnv{Name: each.Name, Value: each.Value})
 	}
