@@ -132,9 +132,11 @@ So an agent needs only the address, `http://model.a4s.internal:8080/v1`, and any
 
 ## On a GPU
 
-**Not in a container of a4s yet.** It gives no device to a container; the [roadmap](roadmap.md) has it. Until then, run
-the model server on the host with the GPU, or on another machine, and let agents reach that one address. This goes into
-`egress` in the goal of the agent:
+Take an image that is made for it, such as `ghcr.io/ggml-org/llama.cpp:server-cuda-v1.1.0`, and add `--gpus 1` before the
+two dashes and `--n-gpu-layers 99` after them. [GPUs](gpus.md) has what the host needs, and how several models share one card.
+
+If the model runs somewhere else, on a machine without a4s, let the agent reach that one address. This goes into `egress` in
+its goal:
 
 ```json
 {"to_cidr": "192.0.2.10/32", "port": 11434}
@@ -150,6 +152,7 @@ The firewall of that machine has to let it in, and a4s does not look after what 
 | let it run every morning | [Time](agents.md#how-long-and-how-often) |
 | chat with the model in a browser | Add `--host chat.example.com` to its goal: llama.cpp has a page for that. Put [a password](apps.md#a-password-in-front-of-a-site) in front |
 | let more agents use it | A `--from` for each |
+| run it on a GPU | [GPUs](gpus.md) |
 | know what the walls are made of | [The security model](security.md#container-baseline) |
 
 ## If something does not work
