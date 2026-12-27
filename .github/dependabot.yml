@@ -1,0 +1,18 @@
+# What other projects made, and a4s uses. The programs of a release are in release/parts.json,
+# which nobody raises by itself: they are tried together, see docs/releasing.md.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: {interval: weekly}
+    commit-message: {prefix: build}
+    groups:
+      # These only fit together.
+      kubernetes: {patterns: ["k8s.io/*", "sigs.k8s.io/*"]}
+      others: {patterns: ["*"], update-types: [minor, patch]}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    commit-message: {prefix: ci}
+    groups:
+      actions: {patterns: ["*"]}
