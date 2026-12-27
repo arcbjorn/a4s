@@ -106,7 +106,7 @@ func (s *Server) fileApplied(goal control.Goal) (bool, error) {
 // every one of them up and in service. A node being away or drained delays a
 // goal, and does not make it one this cluster could never meet.
 func (s *Server) inventory() control.World {
-	world := s.projector.World()
+	world := s.projector.World().Clone()
 	for _, node := range world.Nodes {
 		if !node.Absent {
 			node.Healthy, node.Cordoned = true, false
@@ -206,6 +206,18 @@ func (s *Server) standing(goalID string) []control.Goal {
 func (s *Server) sharing() []control.Goal {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.shared == nil || control.ChecksSharedWorld() {
+		found := s.findSharing()
+		if s.shared != nil && !slices.EqualFunc(s.shared, found, control.Goal.Equal) {
+			panic("the goals have changed and nobody said so")
+		}
+		s.shared = found
+	}
+	return s.shared
+}
+
+// findSharing works that out. The caller holds the mutex.
+func (s *Server) findSharing() []control.Goal {
 	byWorkload := make(map[string]control.Goal, len(s.goals)+len(s.retired))
 	for workload, goal := range s.retired {
 		byWorkload[workload] = goal
@@ -272,6 +284,7 @@ func (s *Server) stand(event control.Event, goal control.Goal) error {
 	if previous != nil {
 		s.retired[previous.Workload.Name] = *previous
 	}
+	s.shared = nil
 	s.goals[goal.ID], s.last[goal.ID] = goal, goal
 	delete(s.retired, goal.Workload.Name)
 	delete(s.suspended, goal.ID)
@@ -338,6 +351,7 @@ func (s *Server) Withdraw(goalID, reason, operator string) error {
 // forget drops everything known about a goal that is no longer driven. The caller holds
 // the mutex.
 func (s *Server) forget(goalID string) {
+	s.shared = nil
 	delete(s.goals, goalID)
 	delete(s.suspended, goalID)
 	delete(s.leaving, goalID)
@@ -392,6 +406,7 @@ func (s *Server) appendDecision(event control.Event) error {
 // Before ownership was checked, two goals could be accepted for one workload.
 // The first one to name it keeps it, and the other is suspended.
 func (s *Server) recoverGoals(events []control.Event) {
+	defer func() { s.shared = nil }()
 	world := s.inventory()
 	current := make(map[string]control.Goal)
 	// since is where in history a goal began to stand without interruption.
