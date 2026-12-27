@@ -16,7 +16,7 @@ import (
 func TestALockedInWorkloadLearnsNoNamesOfTheWorld(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "policy.json")
 	f := newFilterFixture(t, FirewallConfig{StatePath: state})
-	ask := func(address string) bool { return f.AsksOutside(netip.MustParseAddr(address)) }
+	ask := func(address string) bool { return f.Asks(netip.MustParseAddr(address), "example.com") == LookupAll }
 	if !ask("10.42.0.5") {
 		t.Error("without any policy everybody may ask")
 	}
