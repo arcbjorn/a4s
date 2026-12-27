@@ -13,8 +13,9 @@ explain why a decision exists, its cost, and when it should be revisited.
 | [0006](0006-replace-stateless-work-of-a-lost-node.md) | Accepted | Replace the stateless work of a lost node after five minutes |
 | [0007](0007-convert-goals-and-kubernetes-objects.md) | Accepted, extended by 0008 | Convert between goals and Kubernetes objects, in both directions |
 | [0008](0008-original-kubernetes-api-in-front.md) | Accepted | The original Kubernetes API in front of a4s, as an add-on |
-| [0009](0009-agents-and-local-models-first.md) | Accepted | Prioritize AI agents and local models |
-| [0010](0010-models-through-the-node.md) | Proposed | Reach models through a gateway on the node that enforces budgets and holds keys |
+| [0009](0009-agents-and-local-models-first.md) | Superseded by 0011 | Prioritize AI agents and local models |
+| [0010](0010-models-through-the-node.md) | Accepted | Reach models through a gateway on the node that enforces budgets and holds keys |
+| [0011](0011-general-orchestrator-with-agents.md) | Accepted | A general orchestrator for a few servers, with built-in support for agents |
 
 ## Status values
 
