@@ -9,6 +9,8 @@ of files and options, and its section says what to do. See [releasing](docs/rele
 
 - Run [`install-kube.sh`](docs/kubernetes-api.md#install) again if you use the Kubernetes add-on. Until then, pods get
   no tokens.
+- Update a4s before the add-on, or both together as `a4s update` does. A server of v0.7.0 rejects goals of the new
+  add-on.
 - **A network rule for a wide address range without a port no longer includes the node itself.** This affects ranges
   that contain the address of the container bridge, such as `172.30.42.0/24`. To allow a port of the node, add a rule
   for its address.
@@ -30,7 +32,7 @@ of files and options, and its section says what to do. See [releasing](docs/rele
 Except for the network rule, these concern the Kubernetes add-on.
 
 - **A workload could take over the goal and the volume of another namespace** if both resulted in the same name, such as
-  `x-db` in `shop` and `db` in `shop-x`. The first one now keeps both.
+  `x-db` in `shop` and `db` in `shop-x`. The first one now keeps the name, the volume and the logs.
 - A workload whose name matched a goal from Git showed the status and logs of that goal.
 - A Job that was deleted and created again was reported as complete before it ran.
 - With a network rule for the range of the containers, which add-on workloads without an egress policy have, a workload
