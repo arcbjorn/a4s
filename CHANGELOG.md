@@ -3,6 +3,11 @@
 What changed in each version. There is no version 1 yet: a new minor number may change the form
 of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
+## Next
+
+- The Kubernetes libraries are those of 1.38, like the API server of the add-on. Building a4s needs Go 1.27.
+- The client of containerd is 2.3.9.
+
 ## v0.4.0 (2026-12-27)
 
 **One command installs a4s, and five minutes later an app is served over HTTPS.** See
