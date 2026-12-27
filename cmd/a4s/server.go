@@ -319,7 +319,7 @@ func (c *cli) runServer(args []string) error {
 	recordController(metrics, environment, instance.Epoch())
 	go watchController(ctx, logger, metrics, instance, *recoveryStatus, *updateStatus)
 	api := server.NewAPI(instance, server.APIConfig{
-		Logger: logger, Metrics: metrics, Signer: &server.Signer{KeyID: *keyID, Key: signingKey},
+		Logger: logger, Metrics: metrics, Signer: &server.Signer{KeyID: *keyID, Key: signingKey}, Connected: registry.Nodes,
 	})
 	if *metricsListen != "" {
 		go serveMetrics(ctx, logger, api.MetricsHandler(), *metricsListen, 5*time.Second)
