@@ -300,6 +300,7 @@ for that page to see whether the route answers. Changing the rules replaces no c
 | `port` | 1 through 65535 |
 | `resources.cpu_millis` | Positive integer |
 | `resources.memory_mb` | Positive integer |
+| `gpu` | Optional. `count` from 1 to 64, `kind` such as `nvidia.com/gpu`, `memory_mb`, and `shared`, which needs `memory_mb`. With `containers` it is in one of them, and in no init step. See [GPUs](gpus.md) |
 | `command`, `args`, `env`, `files`, `user` | Optional. See [starting the process](#starting-the-process) |
 | `volumes` | Optional. See [volumes](#volumes) |
 | `privileged` | Must be false in v1alpha1 |
@@ -679,7 +680,7 @@ A `World` is a materialized snapshot of accepted observations and approvals:
 | Field | Meaning |
 |---|---|
 | `revision` | Monotonic version against which proposals are bound |
-| `nodes` | Node identity, labels, total and used resources, image presence, health |
+| `nodes` | Node identity, labels, total and used resources, GPUs, image presence, health |
 | `allocations` | Materialized workload replicas and their phases |
 | `abandoned` | Copies of given-up replicas that a lost node may still run, by `node/allocation` |
 | `routes` | Materialized service routes, each with the node that serves it |
@@ -844,7 +845,8 @@ Node behavior:
 ### `create_allocation`
 
 Required semantic fields: `id`, `kind`, `target`, `workload`, `node`, `image`,
-`replica`, `resources`, and `port` and `launch` when the goal has them.
+`replica`, `resources`, and `port` and `launch` when the goal has them. For a goal with `gpu` that and
+`devices`, the names of the GPUs that this copy gets.
 
 Kernel rules:
 
@@ -853,6 +855,9 @@ Kernel rules:
 - Image is present on that node and equals the goal image.
 - Workload, resource request, port, and launch settings equal the goal.
 - Node has remaining capacity.
+- `gpu` equals the goal, and `devices` are as many as it asks for, all of one kind, each once, and each in the
+  inventory of the node. Nobody else has one of them, or all who do share it and what they take fits. Copies
+  that a lost node may still run count, and so does what other goals are about to place.
 - Replica index is within the goal's desired replica count.
 - For a job, a run is due or going on, it still needs this replica, and `job`
   names its time, completions, retries and deadline.
@@ -863,6 +868,8 @@ Node behavior:
   The actions that follow add its volumes, secrets, and address to that record.
   For a workload with containers that is the whole `group`, and the evidence repeats
   its `digest`. The kernel compares both with the goal.
+- Refuse GPUs that are not in its own `--gpus`, that no file on the host describes, or that another
+  allocation of its own holds. The evidence repeats `devices`, and without them the copy is refused.
 - Build no container. A container's mounts and namespace are fixed when it is
   built, and none of them exist yet.
 - Return `allocation.created` evidence with the port and a fingerprint of the
