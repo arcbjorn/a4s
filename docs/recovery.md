@@ -2,9 +2,10 @@
 
 What has to exist outside of a machine to rebuild it, how it gets there, and how to go on
 from it. The data of apps is not part of this: that is
-[a job of its own](operations.md#backing-up-the-data-of-an-app).
+[a job of its own](apps.md#backing-up-the-data-of-an-app).
 
-Nothing on this page has been rehearsed on a blank machine yet. Do that before you rely on it.
+CI does what this page says on every change: it installs a4s, runs an app, packs the controller, wipes the
+machine, and rebuilds it from the archive and the offline key. Do it once yourself as well, before you rely on it.
 
 ## What is in an archive
 
@@ -38,10 +39,20 @@ key. The machine it is stored on cannot read it, and neither can the one that ma
    age-keygen -o a4s-recovery.key     # prints the public key
    ```
 
-2. Keep the public half of the controller's signing key with it. A restore asks for it.
+2. Give the public key to the installer. It can run again on a host that has a4s:
 
-3. On the machine that stores archives, let one SSH key start the receiver and nothing else.
-   In `~a4s-recovery/.ssh/authorized_keys`:
+   ```bash
+   curl -fsSL https://github.com/arcbjorn/a4s/releases/latest/download/install.sh | sudo RECOVERY_KEY=age1... bash
+   sudo systemctl start a4s-recovery        # the first archive, without waiting for the night
+   ```
+
+   This writes `/etc/a4s/recovery.json` once and starts `a4s-recovery.timer`. Every day an archive goes to
+   `/var/lib/a4s-recovery/archives`, and the last 14 stay.
+
+3. Keep `/etc/a4s-server/control-1.pub` with the recovery key. A restore asks for it.
+
+4. **Send the archives to another machine.** As long as they are on the same disk they are no backup. On the machine
+   that stores them, let one SSH key start the receiver and nothing else. In `~a4s-recovery/.ssh/authorized_keys`:
 
    ```text
    command="/usr/local/bin/a4s recovery receive --dir /srv/a4s-recovery --keep 144 --keep-days 30",restrict ssh-ed25519 AAAA... controller
@@ -49,23 +60,23 @@ key. The machine it is stored on cannot read it, and neither can the one that ma
 
    It can be asked to take a file, to name what it has and to hand a file out. It cannot be
    asked to delete or replace one. How long archives stay is decided here: the newest `--keep`,
-   and the first of each day for `--keep-days`. A program stays for as many days after a sender
-   last asked for it. Programs take half of the space at most.
+   and the first of each day for `--keep-days`. The program that an archive needs stays with it.
 
-4. On the controller, write `/etc/a4s/recovery.json` from
-   [`init/recovery.json`](../init/recovery.json), and install
-   [`a4s-recovery.service`](../init/systemd/a4s-recovery.service) and
-   [`a4s-recovery.timer`](../init/systemd/a4s-recovery.timer). Every ten minutes an archive is
-   made and sent. The receiver reads each one back from its disk before it confirms it.
+   Then name that machine in `/etc/a4s/recovery.json`:
 
-5. Start the server with `--recovery-status`, and watch the age of the newest archive that
-   each destination confirmed:
-
-   ```promql
-   time() - a4s_controller_backup_timestamp_seconds{destination!="local"} > 1800
+   ```json
+   "send": [{"name": "elsewhere", "host": "backup.example.com", "user": "a4s-recovery",
+             "identity": "/etc/a4s/recovery-ssh", "known_hosts": "/etc/a4s/recovery-known-hosts"}]
    ```
 
-The store has to be another machine than any that a4s runs on. Two of them are better than one.
+   The receiver reads each archive back from its disk before it confirms it. Any backup of files that takes
+   `/var/lib/a4s-recovery` along will do as well: what is in there is encrypted.
+
+5. Watch the age of the newest archive that each destination confirmed:
+
+   ```promql
+   time() - a4s_controller_backup_timestamp_seconds > 129600
+   ```
 
 ## Check an archive
 
@@ -89,22 +100,29 @@ keeps its program, on the machine that made it and on the one that receives it.
 starts a new [epoch](control-protocol.md#controller-epochs), and a node that has served it
 refuses the old one from then on. But a node that only the old one reaches still obeys that.
 
-1. Install the operating system, containerd and what else the
-   [host needs](operations.md#host-prerequisites).
-2. Fetch the newest archive, and the program its `verify` output names (`release-<digest>.gz`).
-3. Restore, as root:
+1. On a new machine, get the newest archive, the program that its `verify` output names (`release-<digest>.gz`), the
+   recovery key and `control-1.pub`.
+2. [Install a4s](install.md). That makes new accounts and services, and new keys, which the next step replaces.
+3. Stop it, and put the archive over it:
 
    ```bash
-   a4s recovery restore --from ARCHIVE --identity a4s-recovery.key \
-     --public-key control-1.pub --binaries . --reason "host lost"
+   sudo systemctl stop a4s-node a4s-server a4s-caddy a4s-containerd
+   sudo a4s recovery restore --from ARCHIVE --identity a4s-recovery.key \
+     --public-key control-1.pub --binaries . --replace --reason "host lost"
    ```
 
-   Nothing is written if a file is in the way, if a server still runs on the event log, or if an
-   account does not exist that something belonged to. `--replace` moves files aside. Create the
-   accounts before, with the installation of a4s and Caddy.
-4. Start the server, then the node. `a4s status` shows what was recovered.
+   `--replace` moves the files that are in the way aside. Nothing is written if a server still runs on the event
+   log, if the program is missing, or if an account does not exist that something belonged to.
+4. Start it again. Apps come back by themselves:
+
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl start a4s-containerd a4s-caddy a4s-server a4s-node
+   sudo a4s status
+   ```
+
 5. Volumes are empty on a new machine. Restore the data of each app
-   [with a job](operations.md#restoring-the-data-of-an-app) before the app is started, or it
+   [with a job](apps.md#restoring-the-data-of-an-app) before the app is started, or it
    starts with nothing.
 6. Delete the recovery key from this machine.
 
