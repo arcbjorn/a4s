@@ -64,7 +64,7 @@
     <text class="ink" x="340" y="259" font-size="16" font-weight="700" text-anchor="middle">Agent</text>
     <path class="s-safe" d="M409 229L528 229" fill="none" stroke-width="2"/>
     <path class="safe" d="M534 229l-9 -5l0 10Z"/>
-    <text class="teal" x="471" y="215" font-size="15" font-weight="700" text-anchor="middle">TCP 8080</text>
+    <text class="teal" x="471" y="215" font-size="15" font-weight="700" text-anchor="middle">Through a4s</text>
     <path class="s-teal" transform="translate(565 208) scale(1.1667)" d="M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M8 19v3 M12 19v3 M16 19v3 M2 8h3 M2 12h3 M2 16h3 M19 8h3 M19 12h3 M19 16h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     <text class="ink" x="579" y="259" font-size="16" font-weight="700" text-anchor="middle">Model</text>
     <path class="s-safe" d="M725 229L632 229" fill="none" stroke-width="2"/>
