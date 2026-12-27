@@ -368,7 +368,7 @@ func TestOnlyTheNamedNodeGetsTheRoute(t *testing.T) {
 // their time to answer, and measurements that fail. Every gateway that was given
 // something has to have an answer for it.
 func TestMovesAtAnyMomentMissNoRequest(t *testing.T) {
-	for seed := range uint64(60) {
+	eachSeed(t, 60, func(t *testing.T, seed uint64) {
 		random := rand.New(rand.NewPCG(seed, 11))
 		goal := servedBy("a", 1+random.IntN(3))
 		if random.IntN(2) == 0 {
@@ -408,5 +408,5 @@ func TestMovesAtAnyMomentMissNoRequest(t *testing.T) {
 		if route := v.route(); route.Node != "c" || len(route.Leftover) != 0 || len(v.given) != 1 {
 			t.Fatalf("seed %d: %+v, served by %d nodes", seed, route, len(v.given))
 		}
-	}
+	})
 }
