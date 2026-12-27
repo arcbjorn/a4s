@@ -1443,7 +1443,7 @@ abandoned copies and nothing else, so it cannot touch a replica that counts.
 
 ## Reconciliation sequence
 
-![An agent proposes a plan at revision R. The kernel authenticates and simulates it. A denial is recorded. Approved actions are dispatched and completed, then fresh evidence determines whether to continue, block or finish.](assets/reconciliation.svg)
+![In the web-service simulation, one replica is ready at revision 5. With public-route approval the node publishes the zone and route. A probe confirms reachability at revision 8. Without approval the route is denied and the goal stays blocked at revision 5.](assets/reconciliation.svg)
 
 Placement intentionally proposes no more than two missing replicas per world
 revision, and no more than the eight actions a proposal may hold. That keeps each
@@ -1791,7 +1791,7 @@ the trust model.
 A node connects to the server and proves its identity before receiving any
 capability:
 
-![The node sends hello, the server replies with a signed challenge, the node sends its proof and the server returns enrolled. Fields appear in transmission order.](assets/enrollment.svg)
+![A node claims the name rack2-a and sends a fresh ephemeral key. The server signs the challenge first. The node checks it and signs a proof for the same identity. The server checks the proof before accepting.](assets/enrollment.svg)
 
 This is version 2. The server goes first: its signature covers the node ID, the nonce, both
 ephemeral keys, the name of its key and its epoch. The node's ephemeral key is new for every
@@ -2008,7 +2008,7 @@ Moving durable data is the most dangerous operation in the system, so it is a
 sequence of evidenced steps rather than one action. Each phase is entered only
 on evidence from the previous one:
 
-![Quiesce, snapshot, transfer and adopt. Each step requires evidence from the previous one.](assets/volume-handoff.svg)
+![After PostgreSQL releases pg-data, node A verifies a snapshot and node B must match its checksum. Ownership stays on A until B adopts the exact snapshot in a separate proposal. A failed transfer leaves A in control.](assets/volume-handoff.svg)
 
 | Phase | Meaning |
 |---|---|
