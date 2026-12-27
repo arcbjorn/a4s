@@ -2,9 +2,13 @@
 
 ## Reporting a vulnerability
 
-Please do not open a public issue. Use **Report a vulnerability** on the
-[Security tab](https://github.com/arcbjorn/a4s/security) of this repository, which
-reaches the maintainers privately.
+Please do not describe it in a public issue. Use
+[**Report a vulnerability**](https://github.com/arcbjorn/a4s/security/advisories/new), which reaches the maintainer
+privately. If GitHub does not offer you that, open an issue that says only that you have found something, and you will
+be asked for the rest in private.
+
+You get an answer within a week. A fix goes out as a release that is marked as closing a hole, hosts report it to their
+operators, and the advisory names you if you like.
 
 Useful in a report: the version (`a4s version --json`), what an attacker needs to have
 already, what they gain, and the steps to see it. Leave real addresses, keys and
