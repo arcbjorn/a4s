@@ -362,11 +362,11 @@ func (c *cli) runNode(args []string) error {
 	// The firewall opens the way to services on other nodes, and they ask it
 	// about callers. Each needs the other, so one is told about it afterwards.
 	var services *a4snode.Services
-	filter.Services = func(workload string) (netip.AddrPort, bool) {
+	filter.Services = func(workload string) []netip.AddrPort {
 		if services == nil {
-			return netip.AddrPort{}, false
+			return nil
 		}
-		return services.Address(workload)
+		return services.Addresses(workload)
 	}
 	firewall := a4snode.NewFirewall(filter)
 	defer firewall.Close()
