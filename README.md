@@ -31,7 +31,7 @@ hello   met     1/1      vm-1   https://hello.localhost
 ## How it works
 
 <p align="center">
-  <img src="docs/assets/architecture.svg" alt="a4s control flow: goal, policies, and observations feed control agents that propose bounded plans; a deterministic policy kernel simulates and checks them; approved plans become typed node capabilities executed against containerd, CNI, volumes, and the gateway; external evidence flows back into observations, and every transition is appended to a hash-chained event log." width="880">
+  <img src="docs/assets/architecture.svg" alt="Agents propose how to run one homepage replica. The kernel checks each plan. The node serves HTTPS through Caddy on port 443, forwarding to port 8080. Probes verify the replica and route." width="880">
 </p>
 
 1. An operator or a Git repository submits a **goal**: a workload, its route, its
