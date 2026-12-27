@@ -151,6 +151,10 @@ func failedRun(goal Goal, world World) *JobFailed {
 // was missed look as though it had never been due.
 func (g Goal) AcceptedAfter(previous *Goal, at time.Time) Goal {
 	g.AcceptedAt = at.UTC()
+	if previous != nil && previous.Workload.Name == g.Workload.Name && sameJob(*previous, g) {
+		g.AcceptedAt = previous.AcceptedAt
+		return g
+	}
 	if previous != nil && previous.Workload.Name == g.Workload.Name &&
 		previous.Workload.Schedule != nil && g.Workload.Schedule != nil &&
 		previous.Workload.Schedule.Cron == g.Workload.Schedule.Cron &&
@@ -160,6 +164,15 @@ func (g Goal) AcceptedAfter(previous *Goal, at time.Time) Goal {
 		g.AcceptedAt = previous.AcceptedAt
 	}
 	return g
+}
+
+// sameJob reports whether two versions follow one Job of a Kubernetes API. That runs once, whatever changes
+// about it while its first copy is being made: another Job has another revision.
+func sameJob(a, b Goal) bool {
+	once := func(goal Goal) bool {
+		return goal.Kubernetes != nil && goal.Kubernetes.Live && goal.Workload.Schedule != nil && goal.Workload.Schedule.Once
+	}
+	return once(a) && once(b) && a.Workload.Revision != "" && a.Workload.Revision == b.Workload.Revision
 }
 
 // sameWork reports whether a job that runs once would do the same again. How often it is
