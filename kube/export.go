@@ -114,6 +114,7 @@ func (e *exporter) objects(document control.Goal, kind string) *made {
 	pod := &podMaker{exporter: e, on: on, goal: goal, names: make(map[string]bool), volumes: make(map[string]string)}
 	template := corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labelsOf(goal)}, Spec: pod.spec()}
 	result.config, result.claims = pod.config, pod.claims
+	every := w.Placement != nil && w.Placement.EveryNode
 	if !e.options.Plain {
 		template.Annotations = pod.annotations()
 	}
@@ -142,6 +143,8 @@ func (e *exporter) objects(document control.Goal, kind string) *made {
 			kind = "Job"
 		case w.Schedule != nil:
 			kind = "CronJob"
+		case every:
+			kind = "DaemonSet"
 		case ownsData(w):
 			// It is the kind that never has two of the same pod, and that waits for a node
 			// that is gone, as a4s does with data.
@@ -163,11 +166,19 @@ func (e *exporter) objects(document control.Goal, kind string) *made {
 		}
 	case "StatefulSet":
 		set := &appsv1.StatefulSet{TypeMeta: typeMeta("apps/v1", kind), ObjectMeta: meta}
-		set.Spec = appsv1.StatefulSetSpec{Replicas: &replicas, Selector: selector, Template: template}
+		set.Spec = appsv1.StatefulSetSpec{Replicas: &replicas, Selector: selector, Template: template, VolumeClaimTemplates: pod.templates}
+		if len(pod.templates) > 0 && w.StartOrder == "" {
+			set.Spec.PodManagementPolicy = appsv1.ParallelPodManagement
+		}
 		if _, serves := firstPort(w); serves {
 			set.Spec.ServiceName = w.Name
 		}
 		result.workload = set
+	case "DaemonSet":
+		if len(pod.templates) > 0 {
+			on.refuse("workload.volumes", "a DaemonSet has no volumes that are made for each of its pods; use a host path")
+		}
+		result.workload = &appsv1.DaemonSet{TypeMeta: typeMeta("apps/v1", kind), ObjectMeta: meta, Spec: appsv1.DaemonSetSpec{Selector: selector, Template: template}}
 	default:
 		deployment := &appsv1.Deployment{TypeMeta: typeMeta("apps/v1", "Deployment"), ObjectMeta: meta}
 		deployment.Spec = appsv1.DeploymentSpec{Replicas: &replicas, Selector: selector, Template: template, Strategy: strategyOf(w)}
@@ -467,6 +478,8 @@ type podMaker struct {
 	goal     control.Goal
 	config   *corev1.ConfigMap
 	claims   []*corev1.PersistentVolumeClaim
+	// templates are the claims that Kubernetes makes for each pod.
+	templates []corev1.PersistentVolumeClaim
 	// names are the names of volumes that are taken, and volumes finds the one for a source.
 	names   map[string]bool
 	volumes map[string]string
@@ -527,9 +540,18 @@ func (p *podMaker) spec() corev1.PodSpec {
 
 // volume makes room for one volume under a name that is free.
 func (p *podMaker) volume(kind, name string, source corev1.VolumeSource) string {
+	free, taken := p.called(kind, name)
+	if !taken {
+		p.list = append(p.list, corev1.Volume{Name: free, VolumeSource: source})
+	}
+	return free
+}
+
+// called finds the name of a volume in the pod, and says whether it was given before.
+func (p *podMaker) called(kind, name string) (string, bool) {
 	key := kind + " " + name
 	if used, there := p.volumes[key]; there {
-		return used
+		return used, true
 	}
 	free := name
 	if p.names[free] || len(validation.IsDNS1123Label(free)) > 0 {
@@ -537,8 +559,7 @@ func (p *podMaker) volume(kind, name string, source corev1.VolumeSource) string 
 		free = kind + "-" + hex.EncodeToString(digest[:4])
 	}
 	p.names[free], p.volumes[key] = true, free
-	p.list = append(p.list, corev1.Volume{Name: free, VolumeSource: source})
-	return free
+	return free, false
 }
 
 // prepare makes the volumes in the order in which the goal names them.
@@ -548,6 +569,19 @@ func (p *podMaker) prepare(w control.WorkloadSpec) {
 		size = defaultStorageMB
 	}
 	for _, ref := range w.Volumes {
+		if ref.Each {
+			// The pod does not list it: a container that mounts this name gets the claim that is
+			// made for the pod.
+			name, _ := p.called("volume", ref.Name)
+			template := corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: name}}
+			template.Spec.AccessModes = []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}
+			template.Spec.Resources.Requests = corev1.ResourceList{corev1.ResourceStorage: mebibytes(size)}
+			p.templates = append(p.templates, template)
+			if p.exporter.options.StorageMB == 0 {
+				p.on.change("workload.volumes", "a goal does not say how large a volume gets, so claim template %q asks for %d MiB (--storage 10Gi)", ref.Name, size)
+			}
+			continue
+		}
 		p.volume("volume", ref.Name, corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
 			ClaimName: ref.Name, ReadOnly: ref.Shared || ref.ReadOnly,
 		}})
