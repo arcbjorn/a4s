@@ -1,48 +1,34 @@
-# Goals and Kubernetes objects
+# Convert Kubernetes manifests
 
-`a4s convert` makes goals from Kubernetes objects and Kubernetes objects from goals. It works
-with files: it asks no server, needs no key and changes nothing that runs. What comes out is
-read by a person and submitted like any other goal, or applied like any other manifest.
+`a4s convert` converts Kubernetes objects to goals, and goals to Kubernetes objects. It works on files only: it contacts
+no server, needs no key and changes nothing that runs.
 
-It converts a fixed set of kinds. To use `kubectl` and Helm with a4s, there is a
-[Kubernetes API](kubernetes-api.md) that can be put in front. See
+The command needs `a4s-convert`, a separate program in every release, beside `a4s` or in `PATH`. Nodes do not need it.
+To use `kubectl` and Helm with a4s, see the [Kubernetes API add-on](kubernetes-api.md). For the design, see
 [ADR 0007](decisions/0007-convert-goals-and-kubernetes-objects.md).
 
-## From Kubernetes
+## Convert manifests to goals
 
 ```bash
 kubectl get deploy,sts,cronjob,svc,ingress,netpol,cm,pvc,pods -n shop -o yaml > shop.yaml
-a4s convert --to goals --file shop.yaml --out goals/ \
-  --secret shop-login=sha256:<version>
+a4s convert --to goals --file shop.yaml --out goals/ --secret shop-login=sha256:DIGEST
 a4s check --goals goals/ --inventory inventory.json
 ```
 
-`--file` takes files, directories and `-`, more than once. Output of `kustomize build` and `helm template`
-works the same way. Give everything that belongs together at once: a NetworkPolicy
-or a claim says something about several apps.
+The output of `helm template` and `kustomize build` works too. A complete example is
+[shop.yaml](../examples/kubernetes/shop.yaml) with [its goals](../examples/kubernetes/goals).
 
-**Give the running pods as well.** A manifest often leaves open which image a tag stands for and
-who the process runs as. A goal has to name both, and Kubernetes reports both for a running
-pod. The pods are only asked for that and are not converted.
+- **Convert related objects together.** Network policies, Services and claims can refer to several workloads.
+- **Include the running pods.** A goal requires the digest of each image and a numeric user and group. Manifests often
+  omit them, and the converter reads them from the pods. Pods themselves are not converted.
+- **Set resources.** Each container needs CPU and memory requests and a memory limit. Without a CPU limit, it is 1000
+  millicores, or the request if that is higher.
+- **Encrypt secrets separately.** The converter discards the values of a Secret when it reads it. Encrypt them with
+  [`a4s secret` or `a4s seal`](apps.md#use-secrets) and pass the version with `--secret`. You can also provide a Secret
+  without data that lists its entries in the annotation `a4s.io/secret-keys`, separated by commas.
+- **Copy data separately.** Volumes start empty.
 
-**Secrets keep their values.** `a4s convert` reads the names of the entries of a Secret and throws the
-values away before it does anything else. A goal names the version of a secret, so seal it with
-`a4s secret` or `a4s seal` and pass what that prints as `--secret`. If the Secret should not be read at
-all, give one without data that names its entries:
-
-```yaml
-apiVersion: v1
-kind: Secret
-metadata:
-  name: shop-login
-  annotations:
-    a4s.io/secret-keys: SESSION_KEY,STORE_PASSWORD
-```
-
-[shop.yaml](../examples/kubernetes/shop.yaml) is a complete example, with
-[the goals](../examples/kubernetes/goals) that are made from it.
-
-## To Kubernetes
+## Convert goals to manifests
 
 ```bash
 a4s convert --to kubernetes --file goals/ --namespace shop \
@@ -50,136 +36,117 @@ a4s convert --to kubernetes --file goals/ --namespace shop \
 kubectl diff -f shop.yaml
 ```
 
-The pods meet the pod security level `restricted`, unless the goal asks for root, for more
-capabilities or for a directory of the node. The labels are the
-[recommended ones](https://kubernetes.io/docs/concepts/overview/working-with-objects/common-labels/).
-Secrets have to be made there; a warning names each with its entries. The namespace is not created.
+A service becomes a Deployment, or a StatefulSet if it has volumes. A job becomes a CronJob, or a Job with `once`. The
+pods satisfy the Pod Security Standard `restricted`, unless the goal uses root, added capabilities or host paths. Create
+the namespace and the Secrets yourself. A warning lists each Secret with its entries.
 
-`--without-route` leaves out the Ingress, for a cluster whose edge is configured in another way.
+## Options
 
-## Both ways
+`--to` and `--file` are required. `--file`, `--onto`, `--secret` and `--id` can be repeated. A path is a file, a
+directory, or `-` for stdin.
 
-Each app has one owner, and that is the side it was written on.
+| Option | Description |
+| --- | --- |
+| `--out DIR`, `--replace` | Output directory, and permission to overwrite files in it. Default: stdout, for one goal only |
+| `--onto PATH` | Current files of the target side, to [merge](#synchronize-both-sides) into |
+| `--plain` | Does not embed the original in the result, and ignores an embedded one |
+| `--strict` | Treats warnings as errors |
+| `--json` | Writes the findings to stderr as JSON |
+| `--namespace NAME` | Namespace for objects and goals that name none |
+| `--secret [NAMESPACE/]NAME=VERSION` | To goals: version of a Secret |
+| `--id NAMESPACE/NAME=ID` | To goals: goal ID for a workload |
+| `--skip KIND,KIND` | To goals: kinds to ignore, such as `ResourceQuota,LimitRange` |
+| `--scratch-size SIZE` | To goals: size of each `emptyDir` in memory that has no `sizeLimit` |
+| `--route-node NODE_ID` | To goals: node that serves the routes |
+| `--ingress-class NAME`, `--ingress-namespace NAME` | To Kubernetes: Ingress class, and the namespace of the ingress controller, which the network policies then allow |
+| `--without-route` | To Kubernetes: omits the Ingress |
+| `--storage SIZE` | To Kubernetes: size of each claim. Default: `1Gi` |
 
-| Owner | The other side | Keeps |
-|---|---|---|
-| Kubernetes | Goals made with `--to goals` | The objects, in the field `kubernetes` of the goal |
-| a4s | Objects made with `--to kubernetes` | The goal, in the annotation `a4s.io/goal` |
+## Synchronize both sides
 
-A change on the side that was generated can be brought back. Convert it into the other
-direction: the original comes out with that change in it and everything else as it was.
-Labels, annotations and settings that a4s has no place for stay in the objects, and approvals,
-canaries, image trials and routes stay in the goal. Comments in YAML files are lost.
+Maintain each workload on one side and generate the other. The generated side embeds the original: a goal in its field
+`kubernetes`, an object in its annotation `a4s.io/goal`. A change on the generated side can therefore be converted back,
+and the rest of the original stays as it was. YAML comments are lost.
 
 ```bash
-# Somebody has raised the memory limit in Kubernetes. The goals get it as well.
+# The memory limit was raised in Kubernetes. Update the goals.
 a4s convert --to goals --file shop.yaml --onto goals/ --out goals/ --replace
 
-# Somebody has changed the image in a goal, and Kubernetes has the original.
+# The image was changed in a goal that was made from manifests. Update the manifests.
 a4s convert --to kubernetes --file goals/ --onto shop.yaml > new.yaml
 ```
 
-`--onto` names the side that is about to be written, as it is now. Changes that were made there in the
-meantime stay, and what both sides have changed is refused. It also remembers what was decided with an
-option once: the id, the version of a secret, the size of an `emptyDir` and the node of a route.
-Without it, `--replace` writes what comes out over what is there.
+With `--onto`, changes made on the target side since the last conversion are kept, and a field that was changed on both
+sides is rejected. `--onto` also reuses earlier decisions: goal IDs, secret versions, scratch sizes and route nodes.
 
-A config or a secret that a goal takes [from a file beside it](control-protocol.md#files-beside-a-goal)
-stays there, as long as it is the same. If it was changed in Kubernetes, the new text is in the goal, and a
-warning names the file.
+- The result is converted back and compared before it is written. If a change does not fit into the original, the
+  command fails without output.
+- For a goal made from manifests, change network policies and Ingresses in Kubernetes. Several workloads can share them.
+- A [file beside the goal](control-protocol.md#files-beside-a-goal) stays referenced while its content is the same. If
+  it was changed in Kubernetes, the goal contains the new text and a warning names the file.
+- Review goals from objects that you did not write: the annotation can contain any goal. Grants, approvals and the
+  container ceiling of the node apply as usual.
 
-The result is converted once more before it is written, and has to say what it was meant to.
-If a change does not fit into the original, there is an error and no output. Changes of a
-NetworkPolicy or an Ingress that are kept with a goal have to be made in Kubernetes,
-because other apps can depend on the same object.
-
-`--plain` does without all this: the result does not keep its original, and one that is kept is ignored.
-
-**Look at a goal that comes out of somebody else's objects.** The annotation can hold anything a goal can. It
-is still only a goal: grants, approvals and the ceiling of the node count as always.
-
-## What becomes what
+## Mapping
 
 | Kubernetes | a4s |
-|---|---|
-| Deployment, StatefulSet, CronJob, Job | A goal. Its id is the namespace and the name, `shop-web`, without repeating itself. `--id shop/web=NAME` gives another one |
-| StatefulSet | What a goal with volumes becomes: never two copies, and it waits for its node |
-| `containers`, `initContainers` | `containers`, `init` with `per_allocation` |
-| `env`, `envFrom`, `$(VAR)` | `env`, put together the way kubelet does it |
-| `requests`, `limits` | The same, memory rounded up to whole MiB. Without a CPU limit it is 1000 millicores |
-| `nvidia.com/gpu`, `amd.com/gpu` in `limits` | [`gpu`](gpus.md) with that `kind`. On the way back a share of a card becomes a whole one, with a warning |
-| `readinessProbe` | `ready`, for the first container, with its headers or its command |
-| `startupProbe`, `livenessProbe` | `health`: how long a copy may take to start, and go without an answer. Without a liveness probe Kubernetes never restarts a container that runs, so `restart` is `never` |
-| ConfigMap, mounted | `configs`, one for each file |
-| Secret | `secrets`, by name and entry |
-| PersistentVolumeClaim | A volume of the goal that writes to it. Others read it with `shared` |
-| `emptyDir` | `scratch` with `on_disk`. With `medium: Memory` it is in memory, belongs to one container and needs a size: `--scratch-size 64Mi` for all that name none. At `/dev/shm` it is `shm_mb` |
-| `subPath` | `sub_path` |
-| A `projected` volume | A mount with `files` |
-| `fieldRef` | `from`, or the value where it is known |
-| Job | A `schedule` with `once` |
-| `hostPath`, `capabilities.add`, user 0 | The same, and each needs a [grant](control-protocol.md#grants-for-single-workloads) |
-| Service | The first port of the first container, and the name `shop-web.a4s.internal` |
-| NetworkPolicy | `policy`: what all of them together allow for the app |
-| Ingress | `route`, with its other hosts as `aliases` |
-| `nodeSelector`, node affinity | `constraints` |
-| Required anti-affinity to itself by host name | `placement.max_per_domain: 1` |
+| --- | --- |
+| Deployment, StatefulSet, CronJob, Job | One goal each, with the ID `NAMESPACE-NAME`, or `NAME` in `default` or if it already starts with the namespace |
+| Container, init container | `containers`, `init` with `run: per_allocation` and up to 10 attempts |
+| `env`, `envFrom`, `$(VAR)`, `fieldRef` | `env`, resolved as by the kubelet |
+| `requests`, `limits` | The same. Memory is rounded up to MiB |
+| `nvidia.com/gpu`, `amd.com/gpu` | [`gpu`](gpus.md) with that `kind`. A shared GPU becomes an exclusive one in Kubernetes |
+| `readinessProbe` | `ready` of the first container |
+| `startupProbe`, `livenessProbe` | Time limits in `health`. Without a `livenessProbe`, `restart` is `never` |
+| ConfigMap, Secret | `configs` with one entry for each file, `secrets` by name and entry |
+| PersistentVolumeClaim | Volume of the goal that writes to it. Others mount it with `shared`. Size and storage class are ignored |
+| `emptyDir` | `scratch` with `on_disk`. With `medium: Memory`, `scratch` in memory for one container. At `/dev/shm`, `shm_mb` |
+| `subPath`, `projected` volume | `sub_path`, a mount with `files` |
+| `hostPath`, added capabilities, user 0 | The same. Each needs a [grant](control-protocol.md#workload-grants) |
+| Job, CronJob | `schedule` with `once`, or with `cron` in UTC. Default deadline: 24 hours |
+| Service | The first port of the first container, under the name `NAMESPACE-NAME.a4s.internal` |
+| NetworkPolicy | `policy`, the sum of all policies that select the workload |
+| Ingress | `route`. Additional hosts become `aliases` |
+| `nodeSelector`, required node affinity | `constraints` |
+| Required anti-affinity to itself by host name | `placement` with `max_per_domain: 1` |
 | Annotation `kubernetes.io/description` | `objective` |
 
-**Names of services are translated** in variables, arguments and configs, with their port: `store:5432`
-becomes `shop-store.a4s.internal:5432`, and the other way round. That is only done where a host stands
-for sure: after `//` or `@`, with a port that the Service has, or with its namespace and `svc`. A
-warning names each place. The value of a secret cannot be looked into, so change a connection string
-there by hand.
+**Service names are translated** in variables, arguments and configs, in both directions: `store:5432` becomes
+`shop-store.a4s.internal:5432`. A name is translated only after `//` or `@`, with a port of the Service, or with its
+namespace, and each place is reported. Secrets are not translated: update connection strings in them yourself.
 
-## What is different, for every app
+## Behavior differences
 
-These hold for every app and are not reported each time:
+These apply to every converted workload and are not reported individually:
 
-- A tag, an image pull policy and a pull secret do not matter. The image is the one with the digest, and
-  the login for a registry belongs to the node.
-- Containers are started without a token, without variables for services, without the default
-  capabilities, and without a way to gain rights (`setuid`).
-- a4s decides how often it asks a copy whether it serves, and begins at once.
-- Search domains do not exist. A name is looked up as it is.
-- Several copies are updated one after the other, whatever `maxSurge` and `maxUnavailable` say.
-- How much storage a claim asks for, and of which class, is not looked at.
-- The version of a secret is only in the goal. A Secret has to be renewed in Kubernetes by itself.
-- The history of rollouts and jobs is in the event log, not in a number of old objects.
-- Data does not move. A volume begins empty.
+- Only the image digest counts, not the tag or the pull policy. Registry credentials belong to the node.
+- Containers have no service account token, no Service variables, no default capabilities and no `setuid`.
+- Replicas are updated one at a time, regardless of `maxSurge` and `maxUnavailable`.
+- The server sets the probe interval and starts to probe immediately.
+- There are no default DNS search domains, so workloads must use full names.
+- A new secret version in a goal does not change the Secret in Kubernetes.
 
-## What is refused
+## Rejected fields
 
-Everything else that an object says is an error with the path of the field, such as
-`spec.template.spec.hostNetwork`. Nothing is written then. Kinds that are not converted are
-errors too, until they are left out on purpose with `--skip ResourceQuota,LimitRange`.
+A field without an equivalent is an error with its path, such as `spec.template.spec.hostNetwork`. Any other kind is an
+error unless `--skip` lists it. After an error, nothing is written. A difference in behavior is a warning.
 
-A difference in behavior is a warning. `--strict` makes errors of them, and `--json` prints
-the findings for a program.
+| Rejected from Kubernetes | Alternative |
+| --- | --- |
+| `grpc` probe, `httpGet` with `https` | `httpGet` with `http`, `tcpSocket` or `exec` |
+| Two workloads that write to one claim | `readOnly: true` for the one that only reads |
+| StatefulSet with claims and several replicas | One workload for each replica |
+| `emptyDir` in memory that containers share | Remove `medium: Memory` |
+| Only ingress network policies for a workload | Add an egress policy. An a4s policy restricts both directions |
+| `preStop`, `postStart` | The stop signal, an init container. A `sleep` in `preStop` is dropped with a warning |
+| Service of type `LoadBalancer`, `NodePort` or `ExternalName` | Ingress, or a DNS record |
+| Several paths of one host for one workload | One goal for each path |
+| `replicas: 0`, `suspend`, `paused` | Omit the workload until it runs |
 
-Common ones on the way to a4s:
+| Rejected from a4s | Reason |
+| --- | --- |
+| `schedule.after`, `runtime` | Kubernetes has no dependent jobs and enforces no agent budgets |
+| `gpu` without `kind` | Kubernetes requires the vendor |
+| `route.login`, `route.block` | An Ingress has neither, so protected paths would be open. Use `--without-route` |
 
-| Refused | Instead |
-|---|---|
-| A probe with `grpc` or `https` | `httpGet`, `tcpSocket` or `exec` |
-| Two apps, or an app and its backup job, that write to one claim | `readOnly: true` for the one that only reads |
-| An `emptyDir` in memory that two containers share | Without `medium: Memory` |
-| A NetworkPolicy for incoming connections alone | One for outgoing connections as well: a policy of a4s closes both |
-| `preStop` with a command | The stop signal. A `sleep` is not needed and is left out with a warning |
-| Service of type `LoadBalancer` or `NodePort` | An Ingress |
-| Two paths of one host for the same app | A goal for each |
-
-And on the way to Kubernetes:
-
-| Refused | Why |
-|---|---|
-| `schedule.after` | Kubernetes has no job that follows another one |
-| `workload.runtime` | Nobody there counts what an agent spends |
-| `route.login`, `route.block` | An Ingress does neither, so what is closed would be open. `--without-route` leaves the route out |
-
-A route for the tailnet is left out with a warning. An Ingress could make it public.
-
-## Installing it
-
-`a4s convert` starts `a4s-convert`, which is a program of its own and part of every release. Put it next to
-`a4s` where you work, or anywhere in `PATH`. It has no place on a node.
+A route with the exposure `tailnet` is omitted with a warning, because an Ingress could make it public.
