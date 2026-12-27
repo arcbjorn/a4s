@@ -16,12 +16,21 @@ import (
 const APIVersion = "a4s.io/v1alpha1"
 
 type Goal struct {
-	APIVersion  string       `json:"api_version"`
-	ID          string       `json:"id"`
-	Objective   string       `json:"objective"`
-	Workload    WorkloadSpec `json:"workload"`
-	Route       *RouteSpec   `json:"route,omitempty"`
-	Constraints Constraints  `json:"constraints"`
+	// APIVersion is the version of this format.
+	APIVersion string `json:"api_version"`
+	// ID is the name of the goal: small letters, digits and dashes, at most 63. Submitting
+	// another goal with the same name replaces it.
+	ID string `json:"id"`
+	// Objective says in words what this is for. It goes into the event log and decides
+	// nothing.
+	Objective string `json:"objective"`
+	// Workload is what runs.
+	Workload WorkloadSpec `json:"workload"`
+	// Route is where it is served over HTTPS. Without one it can only be reached by other
+	// workloads and by its node.
+	Route *RouteSpec `json:"route,omitempty"`
+	// Constraints limits where it may run.
+	Constraints Constraints `json:"constraints"`
 	// Canary declares gradual traffic shifting when this goal's image changes.
 	// Absent means a new replica takes an equal share as soon as it is ready,
 	// which is the existing behaviour.
@@ -44,13 +53,21 @@ type Goal struct {
 }
 
 type WorkloadSpec struct {
-	Name       string    `json:"name"`
-	Image      string    `json:"image"`
-	Replicas   int       `json:"replicas"`
-	Port       int       `json:"port"`
-	Resources  Resources `json:"resources"`
-	Privileged bool      `json:"privileged,omitempty"`
-	Stateful   bool      `json:"stateful,omitempty"`
+	// Name is under which name others find it, as name.a4s.internal. It is that of the goal in
+	// most cases.
+	Name string `json:"name"`
+	// Image is what runs, by its digest: a tag in front of that is for people and for updates.
+	Image string `json:"image"`
+	// Replicas is how many copies there are, 1 at least.
+	Replicas int `json:"replicas"`
+	// Port is the TCP port the process listens on. A job needs none.
+	Port int `json:"port"`
+	// Resources are what one copy gets. The memory is a limit, the processor a share.
+	Resources Resources `json:"resources"`
+	// Privileged has to be false. Nothing in a4s runs a container with the rights of its host.
+	Privileged bool `json:"privileged,omitempty"`
+	// Stateful says that the workload keeps data. It has a volume then, and exactly one copy.
+	Stateful bool `json:"stateful,omitempty"`
 	// LaunchSpec is how the process starts. Its fields sit directly on the
 	// workload: command, args, env, and files.
 	LaunchSpec
@@ -391,11 +408,16 @@ type RouteRule struct {
 }
 
 type RouteSpec struct {
+	// Host is the name visitors ask for.
 	Host string `json:"host"`
 	// Aliases are more names for the same route, each with its own certificate.
-	Aliases  []string `json:"aliases,omitempty"`
-	Port     int      `json:"port"`
-	Exposure string   `json:"exposure"`
+	Aliases []string `json:"aliases,omitempty"`
+	// Port is the one the gateway listens on, 443 as a rule.
+	Port int `json:"port"`
+	// Exposure is "public" for everybody, with a certificate from a public authority and an
+	// approval by an operator, or "tailnet" for a private network, with a certificate that the
+	// gateway issues itself.
+	Exposure string `json:"exposure"`
 	// Node is the one whose gateway serves the route, for a name in public DNS that
 	// leads there. No other takes over from it. Empty leaves the choice to a4s.
 	Node string `json:"node,omitempty"`
@@ -415,13 +437,17 @@ type RouteSpec struct {
 }
 
 type Constraints struct {
+	// RequiredLabels are what a node has to have, by the inventory of the server.
 	RequiredLabels map[string]string `json:"required_labels,omitempty"`
-	AllowedNodes   []string          `json:"allowed_nodes,omitempty"`
+	// AllowedNodes are the only nodes that may run it.
+	AllowedNodes []string `json:"allowed_nodes,omitempty"`
 }
 
 type Resources struct {
+	// CPUMillis are thousandths of a processor.
 	CPUMillis int `json:"cpu_millis"`
-	MemoryMB  int `json:"memory_mb"`
+	// MemoryMB is memory in megabytes.
+	MemoryMB int `json:"memory_mb"`
 }
 
 func (r Resources) Add(other Resources) Resources {
