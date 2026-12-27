@@ -31,6 +31,7 @@ check='
 
 # Side by side, each in its own namespace: most of the time they wait for packets that must not arrive.
 tests='^TestFirewallFiltersContainerTraffic$
+^TestFirewallOpensHostsByName$
 ^TestHostFirewallLetsContainersThrough$/^iptables-nft$
 ^TestHostFirewallLetsContainersThrough$/^iptables-legacy$'
 
@@ -43,7 +44,7 @@ run='
   for each in $running; do wait "$each" || failed=1; done
   cat "$3"/*.log
   # A pattern that matches no test passes as well.
-  [ "$(cat "$3"/*.log | grep -c "^--- PASS")" = 3 ] || failed=1
+  [ "$(cat "$3"/*.log | grep -c "^--- PASS")" = 4 ] || failed=1
   exit $failed
 '
 # On GitHub, the result is shown at the top of the run, with what was skipped.
