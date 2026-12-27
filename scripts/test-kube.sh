@@ -5,6 +5,7 @@
 #
 #   sudo scripts/test-kube.sh PARTS apps              apps of its own, for everything one can say
 #   sudo scripts/test-kube.sh PARTS sets              a StatefulSet with three pods, and a DaemonSet
+#   sudo scripts/test-kube.sh PARTS operators         charts whose programs use the Kubernetes API
 #   sudo scripts/test-kube.sh PARTS charts NAME...    charts as they are published, see below
 #
 # CI runs these side by side, each on a machine of its own. The parts are those of
@@ -12,7 +13,7 @@
 set -uo pipefail
 [ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 1; }
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
-parts=${1:?name the directory with the parts} what=${2:?say apps, sets or charts}
+parts=${1:?name the directory with the parts} what=${2:?say apps, sets, operators or charts}
 shift 2
 export PATH=/opt/a4s/bin:$PATH KUBECONFIG=/etc/a4s-kube/admin.kubeconfig
 bad=0 log=$(mktemp -d)
@@ -244,14 +245,58 @@ check "a restart goes through all of them" bash -c 'kubectl rollout restart sts/
 check "and each finds its data again" ask again asks "for n in 0 1 2; do wget -T 5 -qO- http://db-\$n.db-headless:8080/ | grep \"shop-db-\$n start 2\" || exit 1; done"
 }
 
+# cert-manager as it is published: three programs that watch the API, its own kinds of objects, and a
+# webhook that the API asks about each of them.
+operators() {
+	command -v helm >/dev/null || { fail "helm" "it is not installed"; return; }
+	chart cert-manager cert-manager https://charts.jetstack.io --set crds.enabled=true
+	kubectl apply -f - <<Y || fail "an Issuer and a Certificate" "the API did not take them"
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: {name: own, namespace: shop}
+spec: {selfSigned: {}}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: site, namespace: shop}
+spec: {secretName: site-tls, dnsNames: [site.example.com], issuerRef: {name: own}}
+Y
+	check "a certificate is issued" kubectl wait --for=condition=ready certificate/site -n shop --timeout=90s
+	check "and is in a Secret" bash -c 'kubectl get secret site-tls -n shop -o jsonpath="{.data.tls\.crt}" | base64 -d | openssl x509 -noout -ext subjectAltName | grep site.example.com'
+	check "the webhook refuses what is wrong" bash -c '! kubectl create -n shop -f - <<<"{apiVersion: cert-manager.io/v1, kind: Certificate, metadata: {name: bad}, spec: {secretName: x, issuerRef: {name: own}}}"'
+	check "an app without an account gets no token" ask none none "test ! -e /var/run/secrets/kubernetes.io && test -z \"\$KUBERNETES_SERVICE_HOST\""
+	check "and does not reach the API" ask far far "! nc -w 3 172.30.42.1 6443 </dev/null"
+	kubectl create serviceaccount reader -n shop
+	kubectl create role reader -n shop --verb=get,list --resource=pods
+	kubectl create rolebinding reader -n shop --role=reader --serviceaccount=shop:reader
+	kubectl apply -f - <<Y
+apiVersion: batch/v1
+kind: Job
+metadata: {name: reads, namespace: shop}
+spec:
+  backoffLimit: 0
+  template:
+    metadata: {labels: {app: reads}}
+    spec:
+      serviceAccountName: reader
+      restartPolicy: Never
+      containers:
+      - name: a
+        image: curlimages/curl:8.24.0
+        command: [sh, -c, 'at=/var/run/secrets/kubernetes.io/serviceaccount; ask() { curl -s -o /dev/null -w "%{http_code} " --cacert \$at/ca.crt -H "Authorization: Bearer \$(cat \$at/token)" https://\$KUBERNETES_SERVICE_HOST:\$KUBERNETES_SERVICE_PORT/api/v1/namespaces/\$(cat \$at/namespace)/\$1; }; ask pods; ask secrets']
+Y
+	check "an app may do with its token what its role says" bash -c 'kubectl wait --for=condition=complete job/reads -n shop --timeout=90s >/dev/null; grep "200 403" /var/log/a4s/allocations/shop-reads-0.a.log'
+}
+
 # What runs in the background can only say in this file that it has failed.
 failed() { grep '^FAIL ' "$log/results" >/dev/null 2>&1; }
 begin=$SECONDS
 case $what in
 apps) apps ;;
 sets) sets ;;
+operators) operators ;;
 charts) charts "$@" ;;
-*) fail "$what" "say apps, sets or charts" ;;
+*) fail "$what" "say apps, sets, operators or charts" ;;
 esac
 echo "that took $((SECONDS - begin)) s"
 kubectl get deploy,sts,ds,pods -n shop
