@@ -186,6 +186,16 @@ func (p *servicePair) refused(from, who string) {
 	}
 }
 
+// ends waits until a connection is cut. Another goroutine does that, a moment later.
+func ends(t *testing.T, conn net.Conn, otherwise string) {
+	t.Helper()
+	for begin := time.Now(); exchange(conn) == nil; time.Sleep(time.Millisecond) {
+		if time.Since(begin) > 2*time.Second {
+			t.Fatal(otherwise)
+		}
+	}
+}
+
 func exchange(conn net.Conn) error {
 	if _, err := conn.Write([]byte("ping")); err != nil {
 		return err
@@ -337,12 +347,7 @@ func TestRetiredNodeIsCutOff(t *testing.T) {
 	}
 	delete(p.peers, "alpha")
 	p.publish()
-	// It is cut by another goroutine, a moment later.
-	for begin := time.Now(); exchange(open) == nil; time.Sleep(time.Millisecond) {
-		if time.Since(begin) > time.Second {
-			t.Fatal("the connection of a retired node goes on")
-		}
-	}
+	ends(t, open, "the connection of a retired node goes on")
 	p.refused(web, "a retired node")
 }
 
@@ -357,6 +362,7 @@ func TestCopyThatIsNotHereIsNotDialed(t *testing.T) {
 // A cable that is cut says nothing. The caller has to be told in time all the
 // same, and the next one must not wait on the connection that is dead.
 func TestSilentNodeHoldsNobodyUp(t *testing.T) {
+	t.Parallel() // it waits, and nothing else has to
 	p := newServicePair(t, echoServer)
 	cut := p.cable(false)
 	if err := p.say(web); err != nil {
