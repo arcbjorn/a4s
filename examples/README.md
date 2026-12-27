@@ -10,6 +10,7 @@ a4s simulate examples/local-agent.json
 | --- | --- |
 | [local-agent.json](local-agent.json) | An agent that reaches a local model and a search engine, and nothing else, and remembers on a volume |
 | [local-model.json](local-model.json) | The model for it: only that agent may call it, and it has no way out |
+| [gpu-model.json](gpu-model.json) | A model on a GPU of its own, on a host with two of different size |
 | [web-service.json](web-service.json) | A site with one copy, a public address and the approval for it |
 | [spread-service.json](spread-service.json) | Three copies that never share a rack |
 | [canary-rollout.json](canary-rollout.json) | A new version that gets a small share of the visitors first |
