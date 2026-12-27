@@ -17,7 +17,8 @@ git worktree add --quiet --detach "$work/before" "$tag"
 mkdir -p "$work/before/scripts/replay" && cp scripts/replay/main.go "$work/before/scripts/replay/"
 (cd "$work/before" && GOTOOLCHAIN="go$(cat .go-version)" go run ./scripts/replay write "$work/events.log" examples &&
 	go run ./scripts/replay shape >"$work/fields-before")
-export GOTOOLCHAIN="go$(cat .go-version)"
+GOTOOLCHAIN="go$(cat .go-version)"
+export GOTOOLCHAIN
 go run ./scripts/replay shape >"$work/fields"
 go run ./scripts/replay compare "$work/fields-before" "$work/fields"
 go build -o "$work/a4s" ./cmd/a4s
