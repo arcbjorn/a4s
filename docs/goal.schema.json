@@ -1,0 +1,1668 @@
+{
+  "$defs": {
+    "AgentRuntime": {
+      "additionalProperties": false,
+      "properties": {
+        "budget": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Budget"
+            }
+          ],
+          "description": "budget bounds what one agent instance may consume before it is stopped. This is the agent equivalent of a resource limit: without it, a looping agent's cost is unbounded in a way a cpu limit does not constrain."
+        },
+        "model": {
+          "description": "model pins the model this agent runs. Like an image digest, an unpinned model means the workload silently changes behavior when a provider moves its alias, so it is required rather than defaulted.",
+          "type": "string"
+        },
+        "name": {
+          "description": "name identifies the agent runtime image contract the workload implements. The runtime is responsible for the model loop; a4s is responsible for bounding it.",
+          "type": "string"
+        },
+        "provider": {
+          "description": "provider names the model provider this agent needs to reach. It is a scheduling input: a node without egress to this provider cannot run this workload, the same way a node without a pinned image cannot.",
+          "type": "string"
+        },
+        "queue": {
+          "description": "queue names the work queue this agent pulls tasks from. Empty means the agent runs a single task per allocation rather than serving a queue.",
+          "type": "string"
+        },
+        "tools": {
+          "description": "tools lists the capabilities this agent may invoke. This is the agent's blast radius and the reason the kernel can authorize an agent workload up front despite not knowing what it will decide to do: the grant envelope is checked before the agent starts, and the agent cannot widen it at runtime.",
+          "items": {
+            "$ref": "#/$defs/ToolGrant"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Budget": {
+      "additionalProperties": false,
+      "properties": {
+        "cost_millis": {
+          "description": "cost_millis is the ceiling in thousandths of a currency unit. tokens alone do not bound cost when models differ in price by an order of magnitude.",
+          "type": "integer"
+        },
+        "tokens": {
+          "description": "tokens is the ceiling on total tokens one instance may consume.",
+          "type": "integer"
+        },
+        "tool_calls": {
+          "description": "tool_calls bounds how many tool invocations one task may make. This is the loop breaker: an agent thrashing between two tools can stay under every other ceiling indefinitely.",
+          "type": "integer"
+        },
+        "wall_seconds": {
+          "description": "wall_seconds bounds how long one task may run. An agent blocked on a slow tool consumes neither tokens nor cost while still holding its allocation.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "Canary": {
+      "additionalProperties": false,
+      "properties": {
+        "hold_for": {
+          "description": "hold_for is how long a step must be observed healthy before the next one. Until then the rollout replaces no further copy either. Zero means advance as soon as the step's replicas are ready, which is appropriate only when readiness is a strong signal on its own.",
+          "examples": [
+            "90s",
+            "15m",
+            "36h"
+          ],
+          "type": "string"
+        },
+        "steps": {
+          "description": "steps are the percentages of traffic the new version takes, in order. The last step must be 100, because a rollout that never reaches full traffic never finishes.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Config": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "description": "content is what is in it.",
+          "type": "string"
+        },
+        "executable": {
+          "description": "executable is for a script that is started by its name.",
+          "type": "boolean"
+        },
+        "from": {
+          "description": "from names a file beside the goal instead.",
+          "type": "string"
+        },
+        "name": {
+          "description": "name is what mounts call it.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ConfigFile": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "description": "content is what is in it.",
+          "type": "string"
+        },
+        "from": {
+          "description": "from names a file beside the goal instead.",
+          "type": "string"
+        },
+        "path": {
+          "description": "path is where the file is in the container.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Constraints": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_nodes": {
+          "description": "allowed_nodes are the only nodes that may run it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "required_labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "required_labels are what a node has to have, by the inventory of the server.",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "ContainerEnv": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "from is \"copy\" for the name of the copy, \"address\" for its address, or \"node\" for the node it is on. \"nothing\" sets the variable to an empty text, which some programs tell from one that is not set.",
+          "type": "string"
+        },
+        "name": {
+          "description": "name is that of the variable.",
+          "type": "string"
+        },
+        "secret": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/SecretKey"
+            }
+          ],
+          "description": "secret has the value come from a secret."
+        },
+        "value": {
+          "description": "value is its value, readable for everybody who can read the goal.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ContainerMount": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "description": "config names one of the configs.",
+          "type": "string"
+        },
+        "executable": {
+          "description": "executable is for a script that comes from a secret, because there is one in it. A config says that for itself.",
+          "type": "boolean"
+        },
+        "files": {
+          "description": "files makes the mount a directory with exactly these files, which hides what the image has there. It is laid out like a volume of Kubernetes: each file is a link.",
+          "items": {
+            "$ref": "#/$defs/MountedFile"
+          },
+          "type": "array"
+        },
+        "host_path": {
+          "description": "host_path names one of the host paths.",
+          "type": "string"
+        },
+        "key": {
+          "description": "key is the entry of a secret in the format \"map\".",
+          "type": "string"
+        },
+        "path": {
+          "description": "path is where it is in the container.",
+          "type": "string"
+        },
+        "read_only": {
+          "description": "read_only is for a volume or a host path. A config or a secret is never writable.",
+          "type": "boolean"
+        },
+        "scratch": {
+          "description": "scratch names one of the scratch directories.",
+          "type": "string"
+        },
+        "secret": {
+          "description": "secret names one of the secrets.",
+          "type": "string"
+        },
+        "sub_path": {
+          "description": "sub_path is a directory or file inside of a volume, or of scratch on the disk, that is mounted in place of all of it. One that is not there is made as a directory.",
+          "type": "string"
+        },
+        "volume": {
+          "description": "volume names a volume of the workload.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ContainerPort": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "name lets a probe refer to the port.",
+          "type": "string"
+        },
+        "port": {
+          "description": "port is its number.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ContainerUser": {
+      "additionalProperties": false,
+      "properties": {
+        "gid": {
+          "description": "gid is the number of its group.",
+          "type": "integer"
+        },
+        "groups": {
+          "description": "groups are further groups.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "uid": {
+          "description": "uid is the number of the user.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "DNSConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "search": {
+          "description": "search are endings that are tried behind a short name.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "servers": {
+          "description": "servers is not supported: the name server is that of the node.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "EgressRule": {
+      "additionalProperties": false,
+      "properties": {
+        "any_port": {
+          "description": "any_port says that no port was left out by mistake, and opens every one of a range outside of private networks, for every protocol.",
+          "type": "boolean"
+        },
+        "port": {
+          "description": "port is the destination port. Zero means any port, which is why a rule naming a CIDR without a port is refused for anything but a private range.",
+          "type": "integer"
+        },
+        "to_cidr": {
+          "description": "to_cidr permits a literal destination range. A range wider than a private one does not include it: \"anywhere\" means the internet, and an address inside the machine room has to be named.",
+          "type": "string"
+        },
+        "to_workload": {
+          "description": "to_workload permits connecting to the copies of a named a4s workload that run on the same node.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "EnvVar": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "name is that of the variable.",
+          "type": "string"
+        },
+        "value": {
+          "description": "value is its value. It is readable for everybody who can read the goal: secrets go elsewhere.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Goal": {
+      "additionalProperties": false,
+      "properties": {
+        "$schema": {
+          "description": "Where this schema is, for editors.",
+          "type": "string"
+        },
+        "api_version": {
+          "description": "api_version is the version of this format.",
+          "enum": [
+            "a4s.io/v1alpha1"
+          ],
+          "type": "string"
+        },
+        "canary": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Canary"
+            }
+          ],
+          "description": "canary declares gradual traffic shifting when this goal's image changes. Absent means a new replica takes an equal share as soon as it is ready, which is the existing behaviour."
+        },
+        "constraints": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Constraints"
+            }
+          ],
+          "description": "constraints limits where it may run."
+        },
+        "id": {
+          "description": "id is the name of the goal: small letters, digits and dashes, at most 63. Submitting another goal with the same name replaces it.",
+          "type": "string"
+        },
+        "kubernetes": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/KubernetesForm"
+            }
+          ],
+          "description": "Kubernetes is where this goal stands in Kubernetes, if it does, and what was said there that it cannot say itself. Nothing is decided by it."
+        },
+        "objective": {
+          "description": "objective says in words what this is for. It goes into the event log and decides nothing.",
+          "type": "string"
+        },
+        "route": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/RouteSpec"
+            }
+          ],
+          "description": "route is where it is served over HTTPS. Without one it can only be reached by other workloads and by its node."
+        },
+        "update": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ImageUpdate"
+            }
+          ],
+          "description": "update has the goal follow its image's registry. Absent means it runs the image it names until somebody names another one."
+        },
+        "updated": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/UpdateState"
+            }
+          ],
+          "description": "updated is what that has led to. The server keeps it."
+        },
+        "workload": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/WorkloadSpec"
+            }
+          ],
+          "description": "workload is what runs."
+        }
+      },
+      "required": [
+        "api_version",
+        "id",
+        "objective",
+        "workload"
+      ],
+      "type": "object"
+    },
+    "HSTS": {
+      "additionalProperties": false,
+      "properties": {
+        "include_subdomains": {
+          "description": "include_subdomains extends it to every name below the host, whoever serves it.",
+          "type": "boolean"
+        },
+        "max_age": {
+          "description": "max_age is for how long a browser asks for this host over HTTPS only. Zero takes back what was said before.",
+          "examples": [
+            "90s",
+            "15m",
+            "36h"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Health": {
+      "additionalProperties": false,
+      "properties": {
+        "restart": {
+          "description": "restart is \"never\" for a workload that must not be restarted because a measurement fails, such as one that takes hours to load its data. Empty means that it may be.",
+          "type": "string"
+        },
+        "startup": {
+          "description": "startup is how long a copy may take after it was started until it serves.",
+          "examples": [
+            "90s",
+            "15m",
+            "36h"
+          ],
+          "type": "string"
+        },
+        "unhealthy": {
+          "description": "unhealthy is how long one that has served may go without.",
+          "examples": [
+            "90s",
+            "15m",
+            "36h"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "HostPath": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "name is what mounts call it.",
+          "type": "string"
+        },
+        "path": {
+          "description": "path is where it is on the node.",
+          "type": "string"
+        },
+        "write": {
+          "description": "write lets containers change it. Without that they can only read.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "ImageUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "tag": {
+          "description": "tag is followed to wherever it points, such as \"latest\".",
+          "type": "string"
+        },
+        "trial": {
+          "description": "trial is how long a new image has to get any further, and then how long it has to serve without interruption, before the one it replaces is given up.",
+          "examples": [
+            "90s",
+            "15m",
+            "36h"
+          ],
+          "type": "string"
+        },
+        "versions": {
+          "description": "versions takes the highest release among the tags like v1.4.2 or 1.4.2: of all for \"*\", of 1.x.y for \"1\", of 1.4.x for \"1.4\". It never goes back to a lower one.",
+          "type": "string"
+        },
+        "with_data": {
+          "description": "with_data allows it for a workload that keeps data. The new image may change that data, and then an older one cannot read it any more. So there is no trial and no way back: the image stays, and a goal that is not met with it waits for a newer one or for a person.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "ImageVersion": {
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "description": "image is the image with its digest.",
+          "type": "string"
+        },
+        "version": {
+          "description": "version is the tag it had, if there was one.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "IngressRule": {
+      "additionalProperties": false,
+      "properties": {
+        "from_cidr": {
+          "description": "from_cidr permits a literal network range, for traffic that does not originate from an a4s workload.",
+          "type": "string"
+        },
+        "from_workload": {
+          "description": "from_workload permits the copies of a named a4s workload that run on the same node. This is the common case, and it is expressed by name rather than by address so the rule survives replacement and rescheduling. A copy on another node arrives through the gateway.",
+          "type": "string"
+        },
+        "port": {
+          "description": "port is the destination port being opened. Zero means every port the workload declares, which is narrower than it sounds: a workload declares exactly one.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "InitStep": {
+      "additionalProperties": false,
+      "properties": {
+        "add_capabilities": {
+          "description": "add_capabilities are the ones the process gets. Each needs a grant.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "args": {
+          "description": "args replace the default arguments of the image.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "attestation": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/SignedAttestation"
+            }
+          ],
+          "description": "attestation and rollback_attestation are as on a workload in the short form."
+        },
+        "command": {
+          "description": "command replaces the entrypoint of the image and args its default arguments.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "env": {
+          "description": "env are variables it starts with.",
+          "items": {
+            "$ref": "#/$defs/ContainerEnv"
+          },
+          "type": "array"
+        },
+        "image": {
+          "description": "image is what runs, by its digest.",
+          "type": "string"
+        },
+        "limits": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Resources"
+            }
+          ],
+          "description": "limits are what it can use at most."
+        },
+        "live": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ProbeSpec"
+            }
+          ],
+          "description": "live is not supported yet."
+        },
+        "max_attempts": {
+          "description": "max_attempts is how often a step is tried that may run again.",
+          "type": "integer"
+        },
+        "mounts": {
+          "description": "mounts put volumes, configs, secrets and scratch at a path.",
+          "items": {
+            "$ref": "#/$defs/ContainerMount"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "name is that of the container, in its logs and measurements.",
+          "type": "string"
+        },
+        "ports": {
+          "description": "ports are the TCP ports it listens on.",
+          "items": {
+            "$ref": "#/$defs/ContainerPort"
+          },
+          "type": "array"
+        },
+        "pre_stop_seconds": {
+          "description": "pre_stop_seconds is how long to wait before the process is asked to end, so that nobody is sent there any more.",
+          "type": "integer"
+        },
+        "ready": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ProbeSpec"
+            }
+          ],
+          "description": "ready says how it is found out that the container serves. Without it that is a connection to the port of the service, or a process that runs."
+        },
+        "requests": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Resources"
+            }
+          ],
+          "description": "requests is what a node has to have left for the container, and limits is what it can use at most. Without limits it can use what it requests."
+        },
+        "rerun": {
+          "description": "rerun is \"allowed\" for a step that does no harm when it runs again, or \"ask\" for one that a person has to look at first if it did not end well.",
+          "type": "string"
+        },
+        "rollback_attestation": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/SignedAttestation"
+            }
+          ],
+          "description": "rollback_attestation is that of the image an approved rollback goes to."
+        },
+        "run": {
+          "description": "run is \"per_allocation\" for a step that prepares each copy, or \"per_change\" for one that has to be done once for a version of the steps, like a migration.",
+          "type": "string"
+        },
+        "shm_mb": {
+          "description": "shm_mb is the size of /dev/shm. It counts toward the memory limit.",
+          "type": "integer"
+        },
+        "startup": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ProbeSpec"
+            }
+          ],
+          "description": "startup and live are not supported yet."
+        },
+        "stop_signal": {
+          "description": "stop_signal asks the process to end: TERM, INT, or QUIT.",
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "description": "timeout_seconds is how long one attempt may take.",
+          "type": "integer"
+        },
+        "user": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ContainerUser"
+            }
+          ],
+          "description": "user is who it runs as, instead of whom the image names."
+        },
+        "workdir": {
+          "description": "workdir is the directory it starts in, instead of that of the image.",
+          "type": "string"
+        },
+        "writable_root": {
+          "description": "writable_root lets the container write to the files of its image. What it writes is gone with the container.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "KubernetesForm": {
+      "additionalProperties": false,
+      "properties": {
+        "live": {
+          "description": "live says that the goal follows an object in a Kubernetes API in front of a4s, and is submitted and taken away with it. Whoever keeps the two together touches no other goal.",
+          "type": "boolean"
+        },
+        "namespace": {
+          "description": "namespace is the one that its objects are in, or go to. a4s has no namespaces: the names of its workloads and volumes are one list, and this keeps the two apart that only differ in it.",
+          "type": "string"
+        },
+        "objects": {
+          "description": "objects are the ones the goal was made from, without what a server adds to them. A goal that was written by hand has none.",
+          "items": {},
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "MountedFile": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "description": "config or secret says what is in it, and key which entry of a secret.",
+          "type": "string"
+        },
+        "executable": {
+          "description": "executable is for a script that comes from a secret.",
+          "type": "boolean"
+        },
+        "key": {
+          "description": "key is the entry of that secret.",
+          "type": "string"
+        },
+        "name": {
+          "description": "name is where it is, below the path of the mount.",
+          "type": "string"
+        },
+        "secret": {
+          "description": "secret names the secret that the file is made of.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "NetworkPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "egress": {
+          "description": "egress lists where this workload may connect. An empty list denies all outbound traffic except what a4s itself requires.",
+          "items": {
+            "$ref": "#/$defs/EgressRule"
+          },
+          "type": "array"
+        },
+        "ingress": {
+          "description": "ingress lists who may connect to this workload. An empty list denies all inbound traffic, which is the correct default: a workload nobody declared a caller for should not be reachable.",
+          "items": {
+            "$ref": "#/$defs/IngressRule"
+          },
+          "type": "array"
+        },
+        "workload": {
+          "description": "workload names what this policy applies to.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Placement": {
+      "additionalProperties": false,
+      "properties": {
+        "max_per_domain": {
+          "description": "max_per_domain bounds how many live replicas may run in one failure domain. Zero means unconstrained, which is the behaviour of every goal written before this existed.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ProbeHeader": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "name is that of the header.",
+          "type": "string"
+        },
+        "value": {
+          "description": "value is what it says.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ProbeSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "description": "command is what an exec probe runs in the container, as its user and with its limits. The copy is ready while it ends with 0. It belongs to what a copy is made of: the node takes it from there, and nobody can send it another one.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "failures": {
+          "description": "failures is how many probes in a row have to fail before a copy that was ready is not any more, and successes how many have to succeed before one is.",
+          "type": "integer"
+        },
+        "headers": {
+          "description": "headers go along with an http probe.",
+          "items": {
+            "$ref": "#/$defs/ProbeHeader"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "description": "kind is \"http\", \"tcp\", \"process\", or \"exec\".",
+          "enum": [
+            "tcp",
+            "http",
+            "exec"
+          ],
+          "type": "string"
+        },
+        "path": {
+          "description": "path is what an http probe asks for.",
+          "type": "string"
+        },
+        "period_seconds": {
+          "description": "period_seconds is not supported yet: how often is up to the server.",
+          "type": "integer"
+        },
+        "port": {
+          "description": "port is the name of one of the container's ports, or empty for its first.",
+          "type": "string"
+        },
+        "successes": {
+          "description": "successes is how many in a row have to succeed before a copy is ready.",
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "description": "timeout_seconds is how long one probe may take.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "RefusedImage": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "description": "at is when it was undone the last time.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "image": {
+          "description": "image is the image with its digest.",
+          "type": "string"
+        },
+        "times": {
+          "description": "times is how often that happened.",
+          "type": "integer"
+        },
+        "version": {
+          "description": "version is the tag it had, if there was one.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Resources": {
+      "additionalProperties": false,
+      "properties": {
+        "cpu_millis": {
+          "description": "cpu_millis are thousandths of a processor.",
+          "type": "integer"
+        },
+        "memory_mb": {
+          "description": "memory_mb is memory in megabytes.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cpu_millis",
+        "memory_mb"
+      ],
+      "type": "object"
+    },
+    "RouteCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "certificate_days": {
+          "description": "certificate_days is for how long the certificate has to be good yet.",
+          "type": "integer"
+        },
+        "contains": {
+          "description": "contains has to be in the beginning of the answer, as it is written.",
+          "type": "string"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "headers have to be there with exactly this value, or with any if that is \"*\".",
+          "type": "object"
+        },
+        "path": {
+          "description": "path is what is asked for. Empty is where the route begins. One that the login leaves open is asked for without the password.",
+          "type": "string"
+        },
+        "status": {
+          "description": "status is what the answer has to have. Zero is 200.",
+          "type": "integer"
+        },
+        "within_ms": {
+          "description": "within_ms is how long the answer may take until all of it is there.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "RouteLogin": {
+      "additionalProperties": false,
+      "properties": {
+        "except": {
+          "description": "except lists paths that everybody may ask for, such as one that a program calls with a token of its own. A * at the end stands for whatever follows.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "from": {
+          "description": "from names an encrypted file beside the goal instead of the version.",
+          "type": "string"
+        },
+        "key": {
+          "description": "key is the entry of the secret, if it has several.",
+          "type": "string"
+        },
+        "secret": {
+          "description": "secret, version and key name the password like a SecretRef does: an entry of an encrypted file, or a secret that was sealed for the node with the gateway.",
+          "type": "string"
+        },
+        "user": {
+          "description": "user is the name that a visitor has to give.",
+          "type": "string"
+        },
+        "version": {
+          "description": "version is the version of the secret with the password.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "RouteRule": {
+      "additionalProperties": false,
+      "properties": {
+        "header": {
+          "description": "header is one that the request has.",
+          "type": "string"
+        },
+        "path": {
+          "description": "path is an exact path, or everything that begins like it if it ends in \"*\".",
+          "type": "string"
+        },
+        "unless": {
+          "description": "unless is a regular expression. A request whose header matches it as a whole is passed on.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "RouteSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "aliases": {
+          "description": "aliases are more names for the same route, each with its own certificate.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "block": {
+          "description": "block lists requests that never reach the workload.",
+          "items": {
+            "$ref": "#/$defs/RouteRule"
+          },
+          "type": "array"
+        },
+        "expect": {
+          "description": "expect is what the route has to answer to count as one that does.",
+          "items": {
+            "$ref": "#/$defs/RouteCheck"
+          },
+          "type": "array"
+        },
+        "exposure": {
+          "description": "exposure is \"public\" for everybody, with a certificate from a public authority and an approval by an operator, or \"tailnet\" for a private network, with a certificate that the gateway issues itself.",
+          "enum": [
+            "tailnet",
+            "public"
+          ],
+          "type": "string"
+        },
+        "host": {
+          "description": "host is the name visitors ask for.",
+          "type": "string"
+        },
+        "hsts": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/HSTS"
+            }
+          ],
+          "description": "hsts is sent with every answer, in place of what the workload says about it."
+        },
+        "login": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/RouteLogin"
+            }
+          ],
+          "description": "login is asked for before a request reaches the workload."
+        },
+        "max_body_kb": {
+          "description": "max_body_kb is the most a request may send, in KiB. Zero is no limit.",
+          "type": "integer"
+        },
+        "node": {
+          "description": "node is the one whose gateway serves the route, for a name in public DNS that leads there. No other takes over from it. Empty leaves the choice to a4s.",
+          "type": "string"
+        },
+        "path": {
+          "description": "path leaves the rest of the host to other goals. The workload gets it as a part of every request.",
+          "type": "string"
+        },
+        "port": {
+          "description": "port is the one the gateway listens on, 443 as a rule.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "host",
+        "port",
+        "exposure"
+      ],
+      "type": "object"
+    },
+    "Schedule": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "description": "after names the workload of another job, in place of cron. This one then runs once for every run of that one that succeeded, as soon as it has.",
+          "type": "string"
+        },
+        "completions": {
+          "description": "completions is how many copies have to succeed to make one run complete. Zero means one. A parallel batch job declares more, and as many replicas: every copy has its own share and has to finish it.",
+          "type": "integer"
+        },
+        "concurrency": {
+          "description": "concurrency decides what happens when a run is due while one is active.",
+          "enum": [
+            "forbid",
+            "replace"
+          ],
+          "type": "string"
+        },
+        "cron": {
+          "description": "cron is a five-field expression: minute hour day-of-month month day-of-week. Only the subset a deployment actually needs is supported: numbers, commas, ranges, steps, and a wildcard. Named months and weekdays are deliberately absent, because \"JAN\" and \"1\" meaning the same thing is a second parser for no additional expressiveness.",
+          "type": "string"
+        },
+        "deadline": {
+          "description": "deadline bounds how long one run may take before it is considered failed. Zero means DefaultRunDeadline. A batch job with no deadline can wedge a schedule forever by never finishing.",
+          "examples": [
+            "90s",
+            "15m",
+            "36h"
+          ],
+          "type": "string"
+        },
+        "once": {
+          "description": "once has the job run one time, as soon as the goal is there, in place of cron. It runs again when the workload changes, and not because the server or a node was restarted.",
+          "type": "boolean"
+        },
+        "protects": {
+          "description": "protects lists the workloads whose data a success of this job proves to be restorable. It belongs on the job that has restored a copy and looked at it, not on the one that has written it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "retries": {
+          "description": "retries is how many failed copies one run may replace before it has failed. Zero means the first failure ends it, which is the safe default: a job that failed for a real reason should not be repeated silently.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ScratchVolume": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "name is what mounts call it.",
+          "type": "string"
+        },
+        "on_disk": {
+          "description": "on_disk puts it on the disk of the node, for all containers of a copy.",
+          "type": "boolean"
+        },
+        "size_mb": {
+          "description": "size_mb is how much it may hold in memory.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "SecretKey": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "description": "key is the entry of a secret in the format \"map\". One in the format \"raw\" has none.",
+          "type": "string"
+        },
+        "name": {
+          "description": "name is one of those under secrets of the workload.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "SecretRef": {
+      "additionalProperties": false,
+      "properties": {
+        "env": {
+          "description": "env names entries of an encrypted file that the process gets as environment variables, instead of a file at mount_path.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "format": {
+          "description": "format says what is in the secret, for a workload with containers. Those pick what they need from it, so such a reference has no path, key, or variables itself.",
+          "type": "string"
+        },
+        "from": {
+          "description": "from names an encrypted file beside the goal instead of its version.",
+          "type": "string"
+        },
+        "key": {
+          "description": "key is the entry of an encrypted file whose value is mounted.",
+          "type": "string"
+        },
+        "mount_path": {
+          "description": "mount_path is where the node places the decrypted material inside the container's filesystem.",
+          "type": "string"
+        },
+        "name": {
+          "description": "name identifies the secret to the broker. It is an opaque handle, not a path and not a value.",
+          "type": "string"
+        },
+        "version": {
+          "description": "version pins which revision to mount. Rotating a secret means changing this, so a rollout is an ordinary goal change with an audit trail.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ServiceAlias": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "name is the further name, below cluster.local.",
+          "type": "string"
+        },
+        "ports": {
+          "description": "ports lead to a port that a container listens on.",
+          "items": {
+            "$ref": "#/$defs/ServicePort"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ServicePort": {
+      "additionalProperties": false,
+      "properties": {
+        "port": {
+          "description": "port is the one that others ask for.",
+          "type": "integer"
+        },
+        "to": {
+          "description": "to is the one that a container listens on.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "SignedAttestation": {
+      "additionalProperties": false,
+      "properties": {
+        "key_id": {
+          "description": "key_id names the key of the builder.",
+          "type": "string"
+        },
+        "signature": {
+          "description": "signature is that of the statement, in base64.",
+          "type": "string"
+        },
+        "statement": {
+          "description": "statement is what the builder says about the image, as it was signed."
+        }
+      },
+      "type": "object"
+    },
+    "ToolGrant": {
+      "additionalProperties": false,
+      "properties": {
+        "mutating": {
+          "description": "mutating marks a tool that changes state outside a4s. mutating grants are what make an agent's blast radius real, so they are approved separately from read-only ones.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "name identifies the tool to the runtime.",
+          "type": "string"
+        },
+        "scope": {
+          "description": "scope narrows what the tool may touch, such as a repository, a bucket prefix, or a read-only qualifier. A tool without a scope is granted whatever the runtime's credential allows, so the kernel requires one.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "UpdateState": {
+      "additionalProperties": false,
+      "properties": {
+        "before": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ImageVersion"
+            }
+          ],
+          "description": "before is what the goal's image has replaced, for as long as it is on trial."
+        },
+        "pinned": {
+          "description": "pinned is the image the document names.",
+          "type": "string"
+        },
+        "refused": {
+          "description": "refused lists the images that failed.",
+          "items": {
+            "$ref": "#/$defs/RefusedImage"
+          },
+          "type": "array"
+        },
+        "undone": {
+          "description": "undone says that the last update was, and that this is the image from before it.",
+          "type": "boolean"
+        },
+        "version": {
+          "description": "version is the tag the goal's image was found under. Empty for the pinned one.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "VolumeOwner": {
+      "additionalProperties": false,
+      "properties": {
+        "gid": {
+          "description": "gid is the number of the group.",
+          "type": "integer"
+        },
+        "mode": {
+          "description": "mode is in octal, like \"0750\".",
+          "type": "string"
+        },
+        "uid": {
+          "description": "uid is the number of the user.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "VolumeRef": {
+      "additionalProperties": false,
+      "properties": {
+        "checksum": {
+          "description": "checksum is the recorded checksum a restore must verify against. The controller supplies it from the world; the node refuses a mismatch rather than writing unverified content over live data.",
+          "type": "string"
+        },
+        "mount_path": {
+          "description": "mount_path is where the workload expects to find it.",
+          "type": "string"
+        },
+        "name": {
+          "description": "name identifies the volume within the cluster.",
+          "type": "string"
+        },
+        "owner": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/VolumeOwner"
+            }
+          ],
+          "description": "owner is who the volume belongs to when it is made. It changes nothing about one that is there already."
+        },
+        "read_only": {
+          "description": "read_only mounts without write access, which is safe to share.",
+          "type": "boolean"
+        },
+        "readers": {
+          "description": "readers are the workloads that may read this volume while this one holds it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "shared": {
+          "description": "shared names a volume of another goal, which a job reads while its owner goes on writing. It is never created, held or written through this reference.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "WorkloadContainer": {
+      "additionalProperties": false,
+      "properties": {
+        "add_capabilities": {
+          "description": "add_capabilities are the ones the process gets. Each needs a grant.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "args": {
+          "description": "args replace the default arguments of the image.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "attestation": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/SignedAttestation"
+            }
+          ],
+          "description": "attestation and rollback_attestation are as on a workload in the short form."
+        },
+        "command": {
+          "description": "command replaces the entrypoint of the image and args its default arguments.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "env": {
+          "description": "env are variables it starts with.",
+          "items": {
+            "$ref": "#/$defs/ContainerEnv"
+          },
+          "type": "array"
+        },
+        "image": {
+          "description": "image is what runs, by its digest.",
+          "type": "string"
+        },
+        "limits": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Resources"
+            }
+          ],
+          "description": "limits are what it can use at most."
+        },
+        "live": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ProbeSpec"
+            }
+          ],
+          "description": "live is not supported yet."
+        },
+        "mounts": {
+          "description": "mounts put volumes, configs, secrets and scratch at a path.",
+          "items": {
+            "$ref": "#/$defs/ContainerMount"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "name is that of the container, in its logs and measurements.",
+          "type": "string"
+        },
+        "ports": {
+          "description": "ports are the TCP ports it listens on.",
+          "items": {
+            "$ref": "#/$defs/ContainerPort"
+          },
+          "type": "array"
+        },
+        "pre_stop_seconds": {
+          "description": "pre_stop_seconds is how long to wait before the process is asked to end, so that nobody is sent there any more.",
+          "type": "integer"
+        },
+        "ready": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ProbeSpec"
+            }
+          ],
+          "description": "ready says how it is found out that the container serves. Without it that is a connection to the port of the service, or a process that runs."
+        },
+        "requests": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Resources"
+            }
+          ],
+          "description": "requests is what a node has to have left for the container, and limits is what it can use at most. Without limits it can use what it requests."
+        },
+        "rollback_attestation": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/SignedAttestation"
+            }
+          ],
+          "description": "rollback_attestation is that of the image an approved rollback goes to."
+        },
+        "shm_mb": {
+          "description": "shm_mb is the size of /dev/shm. It counts toward the memory limit.",
+          "type": "integer"
+        },
+        "startup": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ProbeSpec"
+            }
+          ],
+          "description": "startup and live are not supported yet."
+        },
+        "stop_signal": {
+          "description": "stop_signal asks the process to end: TERM, INT, or QUIT.",
+          "type": "string"
+        },
+        "user": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ContainerUser"
+            }
+          ],
+          "description": "user is who it runs as, instead of whom the image names."
+        },
+        "workdir": {
+          "description": "workdir is the directory it starts in, instead of that of the image.",
+          "type": "string"
+        },
+        "writable_root": {
+          "description": "writable_root lets the container write to the files of its image. What it writes is gone with the container.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "WorkloadSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "description": "args replaces the image's default arguments.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "attestation": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/SignedAttestation"
+            }
+          ],
+          "description": "attestation is a build signer's signed statement that this image is one they produced. It travels with the goal rather than being fetched, because a control plane that resolved provenance over the network would have made image trust depend on a service being reachable."
+        },
+        "command": {
+          "description": "command replaces the image's entrypoint. Naming one also drops the image's default arguments, which were written for the entrypoint it replaces.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "configs": {
+          "description": "configs are text files that containers can mount.",
+          "items": {
+            "$ref": "#/$defs/Config"
+          },
+          "type": "array"
+        },
+        "containers": {
+          "description": "containers run side by side for as long as the allocation does. The first port of the first one is the port of the service.",
+          "items": {
+            "$ref": "#/$defs/WorkloadContainer"
+          },
+          "type": "array"
+        },
+        "dns": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/DNSConfig"
+            }
+          ],
+          "description": "dns adds to how names are looked up. The name server is always that of the node."
+        },
+        "engine": {
+          "description": "engine names a database engine when this workload is one. A database is not a generic container: its files are inconsistent when copied while it runs, and it is ready only when it accepts connections. Declaring the engine is what lets the kernel and agents treat it correctly.",
+          "type": "string"
+        },
+        "env": {
+          "description": "env adds to the image's environment, or overrides a variable it sets.",
+          "items": {
+            "$ref": "#/$defs/EnvVar"
+          },
+          "type": "array"
+        },
+        "files": {
+          "description": "files are configuration files bound read-only into the container.",
+          "items": {
+            "$ref": "#/$defs/ConfigFile"
+          },
+          "type": "array"
+        },
+        "health": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Health"
+            }
+          ],
+          "description": "health says when a copy that runs and does not serve is repaired. Absent means the defaults."
+        },
+        "host_paths": {
+          "description": "host_paths are directories of the node. Each needs a grant.",
+          "items": {
+            "$ref": "#/$defs/HostPath"
+          },
+          "type": "array"
+        },
+        "image": {
+          "description": "image is what runs, by its digest: a tag in front of that is for people and for updates.",
+          "type": "string"
+        },
+        "init": {
+          "description": "init are steps that run one after the other before the containers start.",
+          "items": {
+            "$ref": "#/$defs/InitStep"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "name is under which name others find it, as name.a4s.internal. It is that of the goal in most cases.",
+          "type": "string"
+        },
+        "node_loss": {
+          "description": "node_loss decides what happens to a replica whose node stops answering for longer than NodeFailureGrace. Empty means \"replace\" for a workload without durable data. One with durable data always waits for its node.",
+          "enum": [
+            "replace",
+            "wait"
+          ],
+          "type": "string"
+        },
+        "placement": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Placement"
+            }
+          ],
+          "description": "placement declares how replicas must spread across failure domains. Absent means unconstrained, which is what every goal written before this existed asked for."
+        },
+        "policy": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NetworkPolicy"
+            }
+          ],
+          "description": "policy declares who may reach this workload and where it may connect."
+        },
+        "port": {
+          "description": "port is the TCP port the process listens on. A job needs none.",
+          "type": "integer"
+        },
+        "privileged": {
+          "description": "privileged has to be false. Nothing in a4s runs a container with the rights of its host.",
+          "type": "boolean"
+        },
+        "replace": {
+          "description": "replace is \"stop_first\" for a workload that must never run twice at once, not even for an update. Otherwise the new version starts beside the old one where it can.",
+          "type": "string"
+        },
+        "replicas": {
+          "description": "replicas is how many copies there are, 1 at least.",
+          "type": "integer"
+        },
+        "resources": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Resources"
+            }
+          ],
+          "description": "resources are what one copy gets. The memory is a limit, the processor a share."
+        },
+        "revision": {
+          "description": "revision is any text. Another one replaces the copies, even if nothing else changed.",
+          "type": "string"
+        },
+        "rollback_attestation": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/SignedAttestation"
+            }
+          ],
+          "description": "rollback_attestation covers the approved recovery image independently."
+        },
+        "runtime": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/AgentRuntime"
+            }
+          ],
+          "description": "runtime describes an agent workload when this workload is one. An agent is not a generic container: its cost is tokens rather than cpu-seconds, it is ready only when it can reach a model provider with budget remaining, and it acts on the world through granted tools rather than through its network. Declaring the runtime is what lets the kernel and agents treat it correctly."
+        },
+        "schedule": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Schedule"
+            }
+          ],
+          "description": "schedule declares this workload as scheduled or batch work rather than a service. A scheduled workload runs when due and completes when its container exits successfully, so an exit is a success rather than the failure it would be for a service."
+        },
+        "scratch": {
+          "description": "scratch are directories for what nobody misses later: in memory for one container, or on the disk for all containers of a copy.",
+          "items": {
+            "$ref": "#/$defs/ScratchVolume"
+          },
+          "type": "array"
+        },
+        "secrets": {
+          "description": "secrets names material this workload needs. Only references appear here.",
+          "items": {
+            "$ref": "#/$defs/SecretRef"
+          },
+          "type": "array"
+        },
+        "services": {
+          "description": "services are further names of the workload, and ports that lead to one of its own.",
+          "items": {
+            "$ref": "#/$defs/ServiceAlias"
+          },
+          "type": "array"
+        },
+        "stateful": {
+          "description": "stateful says that the workload keeps data. It has a volume then, and exactly one copy.",
+          "type": "boolean"
+        },
+        "termination_seconds": {
+          "description": "termination_seconds is how long the containers may take to end once they were asked.",
+          "type": "integer"
+        },
+        "user": {
+          "description": "user is who the process runs as, in place of the image's own: a user id, and a group id after a colon. A node that sets one for everything has the last word.",
+          "type": "string"
+        },
+        "volumes": {
+          "description": "volumes names durable storage this workload needs. A workload declaring volumes is stateful, which changes what the kernel will authorize.",
+          "items": {
+            "$ref": "#/$defs/VolumeRef"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://raw.githubusercontent.com/arcbjorn/a4s/master/docs/goal.schema.json",
+  "$ref": "#/$defs/Goal",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What should run on servers with a4s, a4s.io/v1alpha1.",
+  "title": "a4s goal"
+}
