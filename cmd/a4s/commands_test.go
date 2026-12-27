@@ -278,6 +278,13 @@ func TestANewGoalForAnAgent(t *testing.T) {
 	if !slices.Equal(model.Workload.Args, []string{"--offline"}) || model.Workload.User != "10001:10001" {
 		t.Errorf("workload %+v", model.Workload)
 	}
+	card := control.GPURequest{Count: 1, Kind: "nvidia.com/gpu", MemoryMB: 8000, Shared: true}
+	if got := written("model", "--image", "x", "--port", "1", "--gpu-kind", "nvidia.com/gpu", "--gpu-memory", "8000", "--gpu-shared").Workload.GPU; got == nil || *got != card {
+		t.Errorf("gpu %+v", got)
+	}
+	if got := written("trainer", "--image", "x", "--gpus", "2").Workload.Containers[0].GPU; got == nil || got.Count != 2 {
+		t.Errorf("gpu of an app without a port %+v", got)
+	}
 	if once := written("ask", "--image", "x", "--once").Workload.Schedule; once == nil || !once.Once {
 		t.Errorf("schedule %+v", once)
 	}
@@ -287,6 +294,7 @@ func TestANewGoalForAnAgent(t *testing.T) {
 	for _, args := range [][]string{
 		{"--once", "--every", "0 6 * * *"}, {"--every", "daily"}, {"--to", "model"}, {"--to", "model:http"}, {"--to", "model:0"},
 		{"--from", "bot"}, {"--env", "MODEL"}, {"--user", "me"}, {"--host", "a.example.com"},
+		{"--gpus", "-1"}, {"--gpu-shared"},
 	} {
 		if out, _, err := runCLI(t, append([]string{"new", "ask", "--image", "x"}, args...)...); err == nil {
 			t.Errorf("%v was taken: %s", args, out)
