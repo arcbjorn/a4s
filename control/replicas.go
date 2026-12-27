@@ -65,7 +65,54 @@ func NodesFor(goal Goal, world World) []string {
 // allows that node, whatever state the node is in.
 func keepsItsPlace(goal Goal, world World, allocation *Allocation) bool {
 	node := world.Nodes[allocation.Node]
-	return goal.everyNode() && !goal.leaving() && node != nil && !node.Absent && nodeAllowed(goal.Constraints, *node)
+	if !goal.everyNode() || goal.leaving() || node == nil || node.Absent || !nodeAllowed(goal.Constraints, *node) {
+		return false
+	}
+	// A goal that had several copies before can have two on one node. The first that has not
+	// stopped stays.
+	for _, other := range world.Allocations {
+		if other.Workload != allocation.Workload || other.Node != allocation.Node || other.ID == allocation.ID {
+			continue
+		}
+		if stopped := allocation.Phase == AllocationStopped; stopped == (other.Phase == AllocationStopped) && other.Replica < allocation.Replica ||
+			stopped && other.Phase != AllocationStopped {
+			return false
+		}
+	}
+	return true
+}
+
+// counts reports whether a copy is one of those that the goal wants now. On every node, one that is
+// out of service has a copy that nobody asks for, see sized.
+func counts(goal Goal, world World, allocation *Allocation) bool {
+	return !goal.everyNode() || world.Nodes[allocation.Node].Schedulable() && keepsItsPlace(goal, world, allocation)
+}
+
+// servingWithout counts the copies that serve once one of them is gone.
+func servingWithout(goal Goal, world World, allocation *Allocation) int {
+	serving := servingAllocations(goal, world)
+	if allocation.ReadyAt(world.Now()) && counts(goal, world, allocation) {
+		serving--
+	}
+	return serving
+}
+
+// mayReturn reports whether a copy that was given up on can be counted on again. On every node that
+// is so as long as no other one is there. The node may still be out of service because of this copy.
+func mayReturn(goal Goal, world World, left *Allocation) bool {
+	if !goal.everyNode() {
+		return hasPlace(goal, world, left.Replica)
+	}
+	node := world.Nodes[left.Node]
+	if goal.leaving() || node == nil || node.Absent || !nodeAllowed(goal.Constraints, *node) {
+		return false
+	}
+	for _, held := range world.Allocations {
+		if held.Workload == left.Workload && held.Node == left.Node {
+			return false
+		}
+	}
+	return true
 }
 
 // hasPlace reports whether the goal wants a copy with this number.
@@ -275,6 +322,42 @@ func sameVolume(a, b VolumeRef) bool {
 	_, ofA := a.replica(b.Name)
 	_, ofB := b.replica(a.Name)
 	return !a.Shared && !b.Shared && (ofA || ofB)
+}
+
+// held remembers who has written to a volume.
+func (v *Volume) held(workload string) {
+	if !slices.Contains(v.Held, workload) {
+		v.Held = append(slices.Clone(v.Held), workload)
+	}
+}
+
+// checkFamily refuses a volume with the data of somebody else for a replica. The goal names only the
+// first one, and the others follow from that. So another one counts only if whoever wrote to it
+// also wrote to the first, as after a workload got another name.
+func checkFamily(goal Goal, world World, replica int) error {
+	for _, ref := range goal.Workload.volumesOf(replica) {
+		volume, first := world.Volumes[ref.Name], world.Volumes[ref.As]
+		if ref.As == "" || volume == nil || len(volume.Held) == 0 || slices.Contains(volume.Held, goal.Workload.Name) {
+			continue
+		}
+		if first == nil || !slices.ContainsFunc(volume.Held, func(workload string) bool { return slices.Contains(first.Held, workload) }) {
+			return fmt.Errorf("volume %q, which replica %d would get, has the data of workload %q; choose another name than %q",
+				ref.Name, replica, volume.Held[len(volume.Held)-1], ref.As)
+		}
+	}
+	return nil
+}
+
+// names reports whether a name is one that a service gives to a single replica.
+func (s ServiceAlias) names(workload, name string) bool {
+	label, below := strings.CutSuffix(name, "."+s.Name)
+	if s.Replicas == "" || !below {
+		return false
+	}
+	return slices.ContainsFunc([]string{s.Replicas, workload}, func(base string) bool {
+		_, _, ok := SplitReplicaName(label + "." + base)
+		return ok
+	})
 }
 
 // validateReplicas checks what is about copies that differ from each other.
