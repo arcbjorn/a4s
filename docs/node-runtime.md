@@ -207,7 +207,8 @@ own when it is empty:
   says nothing for a second, the next one is asked too. After four seconds the client hears
   that the lookup failed, and the log says so at most once a minute.
 - Only containers of this node and the host itself are served that way. Anybody else gets a
-  refusal.
+  refusal. A container is told that there is no such name if its [network policy](control-protocol.md#network-policy) opens no
+  address: it could not go there, and [a question can carry data out](security.md#implemented-controls-and-their-limits).
 - UDP and TCP both work, for answers of any length. Nothing is cached here.
 - One container can have 128 lookups under way, and all together 512. More are dropped, and
   the client asks again by itself.
