@@ -660,6 +660,9 @@ func (a *app) checkProbe(path string, probe *corev1.Probe) {
 		if scheme := take(&get.Scheme); scheme != "" && scheme != corev1.URISchemeHTTP && scheme != corev1.URISchemeHTTPS {
 			a.on.refuse(path+".httpGet.scheme", "%q is neither HTTP nor HTTPS", scheme)
 		}
+		if protocol := take(&get.Protocol); protocol != nil && *protocol != corev1.HTTPProtocolHTTP1 {
+			a.on.refuse(path+".httpGet.protocol", "a4s asks by HTTP/1.1, and not %s", *protocol)
+		}
 		if take(&get.Host) != "" {
 			a.on.refuse(path+".httpGet.host", "a4s asks the copy itself")
 		}
