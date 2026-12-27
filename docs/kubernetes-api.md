@@ -14,7 +14,8 @@ of this.
 **This is not a Kubernetes distribution, and it is not certified as one.** Tools for Kubernetes work, and
 so do most apps that do not talk to Kubernetes themselves. [What does not work](#what-does-not-work) is
 listed. On every change, CI [installs charts as they are published](../.github/workflows/kubernetes.yml), with real
-containers: Gitea, Grafana, Metabase, Nextcloud, podinfo, Uptime Kuma, Vaultwarden and the blackbox exporter.
+containers: Gitea, Grafana, Nextcloud, podinfo, Uptime Kuma, Vaultwarden and the blackbox exporter, and once a week
+Metabase.
 
 ## Installing it
 
