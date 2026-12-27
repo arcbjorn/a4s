@@ -25,7 +25,7 @@ func run() error {
 		Workload: "api",
 		Ingress:  []control.IngressRule{{FromWorkload: "web"}, {FromCIDR: "0.0.0.0/0", Port: 9000}},
 		Egress: []control.EgressRule{{ToWorkload: "db"}, {ToCIDR: "10.0.0.0/8", Port: 5432},
-			{ToCIDR: "0.0.0.0/0", Port: 443}, {ToHost: "*.example.com", Port: 443}},
+			{ToCIDR: "0.0.0.0/0", Port: 443}, {ToCIDR: "0.0.0.0/0", AnyPort: true}, {ToHost: "*.example.com", Port: 443}},
 	}}, "alpha")
 	if err != nil {
 		return err
@@ -34,7 +34,7 @@ func run() error {
 	script, err := node.RenderRules(rules, node.RulePeers{Host: "10.42.0.1", Resolvers: []string{"10.42.0.1", "9.9.9.9"},
 		Addresses: map[string][]string{"web": {"10.42.0.9", "10.42.0.7"}, "db": {"10.42.0.4"}},
 		Services:  map[string]netip.AddrPort{"db": netip.MustParseAddrPort("10.43.0.1:5432")},
-		Models:    netip.MustParseAddrPort("10.42.0.1:7470")})
+		Models:    netip.MustParseAddrPort("10.42.0.1:7470"), Own: []netip.Addr{netip.MustParseAddr("203.0.113.7")}})
 	if err != nil {
 		return err
 	}
