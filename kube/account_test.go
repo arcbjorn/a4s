@@ -73,17 +73,19 @@ func TestAnAppWithAnAccountReachesTheAPI(t *testing.T) {
 		token, variables, way bool
 		waits                 bool
 	}{
-		"with an account":        {text: operatorYAML("serviceAccountName: operator", ""), token: true, variables: true, way: true},
-		"by the old name":        {text: operatorYAML("serviceAccount: operator", ""), token: true, variables: true, way: true},
-		"the default one":        {text: operatorYAML("serviceAccountName: default", "")},
-		"none":                   {text: operatorYAML("terminationGracePeriodSeconds: 5", "")},
-		"that wants no token":    {text: operatorYAML("serviceAccountName: quiet", ""), variables: true, way: true},
-		"but the pod does":       {text: operatorYAML("serviceAccountName: quiet, automountServiceAccountToken: true", ""), token: true, variables: true, way: true},
-		"or the pod does not":    {text: operatorYAML("serviceAccountName: operator, automountServiceAccountToken: false", ""), variables: true, way: true},
-		"that is not there":      {text: operatorYAML("serviceAccountName: missing", ""), waits: true},
-		"closed by a policy":     {text: operatorYAML("serviceAccountName: operator", policy("{to: [{podSelector: {}}]}")), token: true, variables: true},
-		"let out on the port":    {text: operatorYAML("serviceAccountName: operator", policy("{ports: [{port: 443}]}")), token: true, variables: true, way: true},
-		"let out on another one": {text: operatorYAML("serviceAccountName: operator", policy("{ports: [{port: 80}]}")), token: true, variables: true},
+		"with an account":                 {text: operatorYAML("serviceAccountName: operator", ""), token: true, variables: true, way: true},
+		"by the old name":                 {text: operatorYAML("serviceAccount: operator", ""), token: true, variables: true, way: true},
+		"the default one":                 {text: operatorYAML("serviceAccountName: default", "")},
+		"none":                            {text: operatorYAML("terminationGracePeriodSeconds: 5", "")},
+		"that wants no token":             {text: operatorYAML("serviceAccountName: quiet", ""), variables: true, way: true},
+		"but the pod does":                {text: operatorYAML("serviceAccountName: quiet, automountServiceAccountToken: true", ""), token: true, variables: true, way: true},
+		"or the pod does not":             {text: operatorYAML("serviceAccountName: operator, automountServiceAccountToken: false", ""), variables: true, way: true},
+		"that is not there":               {text: operatorYAML("serviceAccountName: missing", ""), waits: true},
+		"closed by a policy":              {text: operatorYAML("serviceAccountName: operator", policy("{to: [{podSelector: {}}]}")), token: true, variables: true},
+		"let out on the port":             {text: operatorYAML("serviceAccountName: operator", policy("{ports: [{port: 443}]}")), token: true, variables: true, way: true},
+		"let out, but not to the cluster": {text: operatorYAML("serviceAccountName: operator", policy("{ports: [{port: 443}], to: [{ipBlock: {cidr: 0.0.0.0/0, except: [172.16.0.0/12]}}]}")), token: true, variables: true},
+		"let out, but not to others":      {text: operatorYAML("serviceAccountName: operator", policy("{ports: [{port: 443}], to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.0.0.0/8]}}]}")), token: true, variables: true, way: true},
+		"let out on another one":          {text: operatorYAML("serviceAccountName: operator", policy("{ports: [{port: 80}]}")), token: true, variables: true},
 	} {
 		app := convert(each.text)
 		if app.Waiting != each.waits {
