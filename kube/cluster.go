@@ -142,6 +142,10 @@ func (a *app) alias(on subject, object *Object, ports []corev1.ServicePort) {
 			service.Ports = append(service.Ports, control.ServicePort{Port: int(port.Port), To: int(target)})
 		}
 	}
+	if a.each {
+		// As in Kubernetes, where a StatefulSet and its Service make the names of the pods.
+		service.Replicas = a.object.Name
+	}
 	a.workload().Services = append(a.workload().Services, service)
 }
 
