@@ -16,7 +16,7 @@ import (
 // a plausible-looking version: a binary that cannot say where it came from
 // should say so, rather than claim a release it is not.
 var (
-	version = "0.7.0-dev"
+	version = "0.8.0-dev"
 	commit  = ""
 	date    = ""
 )
