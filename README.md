@@ -19,8 +19,8 @@ $ sudo a4s submit hello.json --wait
 submitted goal hello
 hello is met: https://hello.localhost
 $ sudo a4s status
-GOAL    STATE   COPIES   NODE    SERVES
-hello   met     1/1      vm-1    https://hello.localhost
+GOAL    STATE   COPIES   NODE   SERVES
+hello   met     1/1      vm-1   https://hello.localhost
 ```
 
 [Getting started](docs/getting-started.md) goes on from there. CI runs that page on new machines, for every change.
