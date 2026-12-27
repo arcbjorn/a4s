@@ -8,7 +8,7 @@ of the model below are illustrations.
 
 ## Prerequisites
 
-- a4s 0.6 or later, on a server that meets the [requirements](getting-started.md#prerequisites)
+- a4s 0.7 or later, on a server that meets the [requirements](getting-started.md#prerequisites)
 - An API key of a [supported provider](agents.md#choose-a-model). This page uses Anthropic
 
 If a4s is not installed:
