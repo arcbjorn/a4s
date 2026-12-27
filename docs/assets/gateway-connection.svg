@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="844" height="205" viewBox="0 0 844 205"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">A gateway route to a remote copy</title>
+  <desc id="description">A visitor reaches Caddy. Caddy opens the local socket for the copy. The gateway node uses TLS to reach the node serving the container.</desc>
+  <style>
+    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
+    .s-blue { stroke: #1554ac; }
+    .ink { fill: #102747; }
+    .s-flow { stroke: #1b62c7; }
+    .flow { fill: #1b62c7; }
+    .card { fill: #ffffff; stroke: #b9cbdf; }
+    .s-coast { stroke: #acbfd6; }
+    .blue { fill: #1554ac; }
+    .muted { fill: #405875; }
+    .s-teal { stroke: #006c62; }
+    .teal { fill: #006c62; }
+    .s-back { stroke: #087f71; }
+    .back { fill: #087f71; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #0e1828; stroke: #33475e; }
+      .s-blue { stroke: #8dbfff; }
+      .ink { fill: #f2f6ff; }
+      .s-flow { stroke: #78adff; }
+      .flow { fill: #78adff; }
+      .card { fill: #18263a; stroke: #445971; }
+      .s-coast { stroke: #46617f; }
+      .blue { fill: #8dbfff; }
+      .muted { fill: #c2d0e3; }
+      .s-teal { stroke: #5ce0c7; }
+      .teal { fill: #5ce0c7; }
+      .s-back { stroke: #4ed4bc; }
+      .back { fill: #4ed4bc; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="842" height="203" rx="13"/>
+  <g aria-label="Public request">
+    <path class="s-blue" transform="translate(48 65) scale(1.25)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M2 12h20 M12 2q-9 10 0 20 9-10 0-20" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="63" y="119" font-size="16" font-weight="700" text-anchor="middle">Visitor</text>
+    <path class="s-flow" d="M104 102L134 102" fill="none" stroke-width="2"/>
+    <path class="flow" d="M140 102l-8 -5l0 10Z"/>
+  </g>
+  <g aria-label="Gateway node">
+    <rect class="card" x="144" y="20" width="324" height="165" rx="10"/>
+    <path class="s-blue" transform="translate(162 37)" d="M4 19V9c0-6 7-6 7-1v8c0 5 8 5 8-1V5 M16 8l3-3 3 3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="198" y="55" font-size="18" font-weight="700">Gateway node</text>
+    <path class="s-coast" d="M162 75h288" fill="none" stroke-width="1"/>
+    <text class="blue" x="165" y="103" font-size="17" font-weight="700">Caddy</text>
+    <path class="s-flow" d="M227 98L255 98" fill="none" stroke-width="2"/>
+    <path class="flow" d="M261 98l-8 -5l0 10Z"/>
+    <text class="ink" x="273" y="103" font-size="16" font-weight="700">Local socket</text>
+    <text class="muted code" x="306" y="147" font-size="15" text-anchor="middle">/run/a4s-gateway/copy-....sock</text>
+  </g>
+  <path class="s-teal" transform="translate(524 43)" d="M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 15v2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="teal" x="536" y="86" font-size="16" font-weight="700" text-anchor="middle">Mutual TLS</text>
+  <path class="s-back" d="M469 102L594 102" fill="none" stroke-width="2"/>
+  <path class="back" d="M600 102l-8 -5l0 10Z"/>
+  <g aria-label="Serving node">
+    <rect class="card" x="604" y="20" width="220" height="165" rx="10"/>
+    <path class="s-blue" transform="translate(620 37)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="657" y="55" font-size="18" font-weight="700">Serving node</text>
+    <path class="s-coast" d="M622 75h184" fill="none" stroke-width="1"/>
+    <text class="blue" x="663" y="104" font-size="16" font-weight="700">a4s node</text>
+    <path class="s-flow" d="M632 99L632 134" fill="none" stroke-width="2"/>
+    <path class="flow" d="M632 140l5 -8l-10 0Z"/>
+    <path class="s-blue" transform="translate(622 145) scale(0.8333)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="663" y="154" font-size="16" font-weight="700">Container</text>
+  </g>
+</svg>
