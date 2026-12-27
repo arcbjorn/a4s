@@ -67,6 +67,13 @@ finish) ;;
 *) echo "$only is no platform" >&2; exit 1 ;;
 esac
 
+# Building takes minutes, and somebody may have changed a file in the meantime. That would be
+# signed, and only found out when the other machine builds something else.
+if ! git diff --quiet || ! git diff --cached --quiet || [ "$(git rev-parse HEAD)" != "$commit" ]; then
+  echo "the working tree has changed while the release was built" >&2
+  exit 1
+fi
+
 (
   cd "$out"
   if command -v sha256sum >/dev/null 2>&1; then
