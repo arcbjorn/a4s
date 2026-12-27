@@ -39,6 +39,9 @@ the exact Go of `.go-version`, no paths, no build time but that of the commit.
 ./scripts/release.sh v0.3.0 --key /path/to/release-1
 ```
 
+CI has the last release write a history and this one read it (`scripts/check-replay.sh`), and compares
+every field of an event with it. A field that was written once is written the same way for good.
+
 - `--from v0.2.4`: hosts have to run at least that version before. Without it, any version with
   the same or the last minor number will do.
 - `--security`: it closes a known hole. Hosts report `a4s_update_security` until they run it.
