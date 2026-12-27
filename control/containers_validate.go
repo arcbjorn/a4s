@@ -66,8 +66,8 @@ func validateForms(w WorkloadSpec) error {
 	if !w.Grouped() {
 		switch {
 		case len(w.Init) > 0, len(w.Configs) > 0, len(w.Scratch) > 0, len(w.HostPaths) > 0, w.DNS != nil, w.TerminationSeconds != 0,
-			len(w.Services) > 0, w.Revision != "":
-			return fmt.Errorf("init, configs, scratch, host_paths, dns, services, revision, and termination_seconds are for a workload with containers")
+			len(w.Services) > 0, w.Revision != "", w.Models != nil:
+			return fmt.Errorf("init, configs, scratch, host_paths, dns, services, models, revision, and termination_seconds are for a workload with containers")
 		}
 		for _, ref := range w.Volumes {
 			if ref.Owner != nil {
@@ -160,6 +160,9 @@ func validateGroup(w WorkloadSpec) error {
 		if index > 0 && container.Ready != nil {
 			return fmt.Errorf("container %q: ready is for the first container, which is the one that is asked for", container.Name)
 		}
+	}
+	if err := validateModels(w, has); err != nil {
+		return err
 	}
 	return checkUsed(w, has)
 }
