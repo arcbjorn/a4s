@@ -700,7 +700,7 @@ A run of a goal repeats these steps, for at most 12 rounds:
 | Limit | Value |
 | --- | --- |
 | Actions and new replicas in a proposal | 8 and 2 |
-| Interval between runs of a goal | 5 seconds, if a worker is free |
+| Interval between runs of a goal | 5 seconds, if a worker is free. A goal that was submitted, approved or removed runs at once, and again after 0.25, 0.5, 1, 2 and 4 seconds until it is met |
 | Workers | 4 (`--repair-workers`), 2 (`--deploy-workers`) |
 | Duration of a run | 15 minutes (`--goal-deadline`, at least 1 minute) |
 | Retry of a failed action | After 15 seconds, doubled for each failure in a row, at most 10 minutes. Kept in memory: a restart of the server or a changed goal retries at once |
