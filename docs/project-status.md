@@ -66,6 +66,10 @@ See the [roadmap](roadmap.md) for planned work and the [security model](security
 
 ### Control plane and nodes
 
+- **Scale:** measured with simulated nodes on one CPU core, one check of all workloads takes 0.4 seconds for 100
+  workloads on 10 nodes, and 9 seconds for 500 on 30 nodes. a4s starts it every 5 seconds, so failures are noticed later
+  with more than about 300 workloads. Submitted changes are always processed immediately. Real clusters of this size have
+  not been tested.
 - Decisions about goals are serialized. An unresponsive node can delay them for up to 2 minutes.
 - Container DNS is unavailable for 1 to 2 seconds while the node agent restarts.
 - Unused images and logs of deleted replicas are not removed automatically.
