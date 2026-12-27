@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -46,6 +48,10 @@ type HostFirewallConfig struct {
 	Services netip.Prefix
 	// Models is where the node has its model gateway, if it has one.
 	Models netip.AddrPort
+	// PortsPath, when set, is a file with more ports of the host, one in each line, that
+	// containers may reach at the address of the bridge. Something beside a4s writes it, such as
+	// the Kubernetes add-on. The network policy of a workload has to allow the port as well.
+	PortsPath string
 }
 
 // HostFirewall lets the traffic of containers through a host firewall that denies by
@@ -175,7 +181,31 @@ func (h *HostFirewall) input() []string {
 		rules = append(rules, fmt.Sprintf("-s %s -d %s/32 -i %s -p tcp -m tcp --dport %d -j ACCEPT",
 			h.config.Subnet, models.Addr(), h.config.Bridge, models.Port()))
 	}
+	bridge := h.config.Subnet.Addr().Next()
+	for _, port := range h.ports() {
+		rules = append(rules, fmt.Sprintf("-s %s -d %s/32 -i %s -p tcp -m tcp --dport %d -j ACCEPT",
+			h.config.Subnet, bridge, h.config.Bridge, port))
+	}
 	return inChain(hostInputChain, rules)
+}
+
+// ports reads the file with more ports. What is no port is left out.
+func (h *HostFirewall) ports() []int {
+	if h.config.PortsPath == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(h.config.PortsPath)
+	if err != nil {
+		return nil
+	}
+	var ports []int
+	for _, line := range strings.Fields(string(raw)) {
+		if port, err := strconv.Atoi(line); err == nil && port > 0 && port < 65536 && !slices.Contains(ports, port) {
+			ports = append(ports, port)
+		}
+	}
+	slices.Sort(ports)
+	return ports
 }
 
 // names are the rules for looking up names. They are for both ways, because a name server
