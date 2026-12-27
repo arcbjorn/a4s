@@ -572,6 +572,12 @@ func validateServices(w WorkloadSpec) error {
 	}
 	names, leads := make(map[string]bool), make(map[int]int)
 	for _, service := range w.Services {
+		if service.Replicas != "" && (!w.ownVolumes() || w.Placement != nil && w.Placement.EveryNode) {
+			return fmt.Errorf("service %q has replicas, which is for a workload with several replicas and a volume for each", service.Name)
+		}
+		if name := service.Replicas; name != "" && !namePattern.MatchString(AllocationID(name, maxReplicaNumber)) {
+			return fmt.Errorf("service %q calls its replicas %q, which with a number behind it is no name", service.Name, name)
+		}
 		if len(service.Name) > 253 || !domainPattern.MatchString(service.Name) || !strings.HasSuffix(service.Name, "."+ClusterDomain) {
 			return fmt.Errorf("service name %q must be a name below %s", service.Name, ClusterDomain)
 		}
