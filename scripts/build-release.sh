@@ -24,7 +24,8 @@ commit="$(git rev-parse HEAD)"
 # The time of the commit and not of the build.
 date="$(TZ=UTC git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd)"
 # Exactly this Go, downloaded if need be, and none of the settings of whoever builds.
-export GOTOOLCHAIN="go$(cat .go-version)" GOFLAGS="" GOAMD64=v1 GOARM64=v8.0 GOEXPERIMENT="" GOWORK=off
+GOTOOLCHAIN="go$(cat .go-version)"
+export GOTOOLCHAIN GOFLAGS="" GOAMD64=v1 GOARM64=v8.0 GOEXPERIMENT="" GOWORK=off
 
 if ! git diff --quiet || ! git diff --cached --quiet; then
   # A release built from a dirty tree cannot be reproduced from its commit,
