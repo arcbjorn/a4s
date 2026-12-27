@@ -36,6 +36,7 @@ func TestAPodOfAnOperator(t *testing.T) {
 	client := fake.NewClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop"}}, pod,
 		service("pg-r", labels), service("pg-rw", map[string]string{"cluster": "pg", "role": "primary"}),
 		&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "pg-1", Namespace: "shop"}})
+	statusOnly(client)
 	pods := client.CoreV1().Pods("shop")
 	var mu sync.Mutex
 	bound := ""
