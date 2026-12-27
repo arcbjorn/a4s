@@ -53,6 +53,7 @@ address as `METRICS`.
 | `a4s_update_available`, `a4s_update_security` | 1 while there is a later release, and 1 if that closes a known hole |
 | `a4s_controller_epoch`, `a4s_controller_superseded` | How often control was taken over, and 1 if it was taken over from this one |
 | `a4s_controller_memory_bytes` | What the server takes |
+| `a4s_gpu_copies{node,gpu}` | How many copies have each [GPU](gpus.md). 0 is a free one, and more than 1 share it |
 | `a4s_environment{environment}`, `a4s_build_info{version}`, `a4s_node_info{node,version}` | Always 1. What this is for, and which versions run |
 
 `a4s node --metrics 100.64.0.7:7482` serves what only the node knows, on the same terms:
