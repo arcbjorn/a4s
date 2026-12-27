@@ -148,7 +148,8 @@ and the [security model](security.md#model-gateway) for its rules.
 - For a local model, it connects to a ready replica of the workload on any node.
 - A provider has 30 minutes to start its response. Connections to providers are reused.
 - When the node agent stops, responses in progress have 5 seconds to complete. The rest is canceled and estimated.
-- Usage per workload, model and day is stored in `model-usage.json`, at most one second late, for 31 days.
+- Usage per workload, model and day is stored in `model-usage.json` when a request ends, at most once per second, for
+  31 days.
 
 ## Services across nodes
 
