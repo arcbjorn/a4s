@@ -29,19 +29,32 @@ go mod verify
 Do not silently lower the Go directive without compiling the Linux containerd
 adapter against the selected dependency version.
 
-## Standard change loop
+## Before a change goes out
 
 ```bash
-gofmt -w <changed-go-files>
-go test ./...
-go test -race ./...
-go vet ./...
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
-  go test -c -o /tmp/a4s-node.test ./node
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
-  go build -trimpath -o /tmp/a4s ./cmd/a4s
-git diff --check
+make check          # linters, documents, tests, design checks, the history of the last release
+make race           # the same tests with the race detector, some minutes
 ```
+
+| CI | Does | At hand |
+| --- | --- | --- |
+| race tests and vet | All tests with the race detector | `make race` |
+| linters | staticcheck, shellcheck, gofmt | `make lint` |
+| history of the last release | That release writes a history, and this source reads it. Every field of an event is compared | `make replay` |
+| documentation | Links, and pages that are made from the code | `make docs` |
+| isolated nftables check | Network policy with packets in a real kernel | `sudo ./scripts/check-nftables.sh` |
+| install | [Getting started](getting-started.md) and [recovery](recovery.md) on new machines, command by command | `sudo ./scripts/test-install.sh PARTS install`, on a machine that you can lose |
+| kubernetes | Published Helm charts with real containers | `sudo ./scripts/test-kube.sh PARTS`, on such a machine as well |
+| codeql, known vulnerabilities | Holes in the code, and in what it uses | `go run golang.org/x/vuln/cmd/govulncheck@latest ./...` |
+
+`PARTS` is a directory with what a release has: `go run ./scripts/release parts --into PARTS`, and the programs of this
+source in `PARTS/bin`.
+
+### Design checks
+
+`go test -tags=architecture ./verification` checks behavior that spans several packages: that what runs is what
+the goal asked for, that a decision still holds when it is carried out, and that success is measured. The checks use
+in-process executors and stand-ins for privileged host operations.
 
 ## Fuzzing the kernel
 
@@ -198,12 +211,6 @@ Security-sensitive changes should call out:
 
 The current version is `0.4.0-dev` and the API is v1alpha1.
 
-Release mechanics are in place:
-
-- Apache-2.0 licensed; see [LICENSE](../LICENSE).
-- CI runs race tests, vet, gofmt, `go mod tidy`, Linux cross-builds, the
-  example simulation, `govulncheck`, and documentation link checks. Fuzzing is
-  local.
 - Version, commit, and build date are injected at link time. A plain
   `go build` still self-identifies from the toolchain's VCS stamps.
 - `scripts/build-release.sh <version>` builds for linux/darwin on amd64/arm64 from a clean
@@ -218,6 +225,6 @@ Do not introduce imports, scripts, fixtures, or docs that require files above
 the repository root. If a useful integration belongs to another infrastructure
 repository, keep it there or represent it here as a generic example.
 
-`scripts/check-doc-links.sh` runs in CI and fails on a relative link that is
+`scripts/links` runs in CI and fails on a relative link that is
 broken or that escapes the repository root, so this property is checked rather
 than reviewed.
