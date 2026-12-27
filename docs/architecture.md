@@ -7,10 +7,13 @@ nodes execute, and probes verify. This page describes the components, the data f
 
 ## Design goals
 
-- **Contain untrusted workloads.** An AI agent can be controlled through its input. What it can reach, hold and consume
-  is therefore decided outside of the agent, before it starts.
+- **Run everything that a few servers need.** Services, databases, jobs and agents use the same goals, kernel and node
+  runtime.
+- **Recover from failures.** After a crash or a reboot, the system returns to the declared state without an operator.
 - **Explain every state.** For any workload, the event log shows who requested it, what was authorized, and what was
   measured.
+- **Limit agents from the outside.** An AI agent can be controlled through its input. What it can reach, hold and spend
+  is therefore decided before it starts and enforced outside of it.
 - **Operate without a model.** No language model is required to start, converge or recover.
 - **Stay small.** One control plane, a few nodes, and proven components for the data plane.
 
@@ -23,6 +26,7 @@ nodes execute, and probes verify. This page describes the components, the data f
 | Kernel | Simulates and authorizes plans. Uses only the Go standard library |
 | Event log | Append-only, hash-chained SQLite database. The only authoritative state |
 | Node agent, `a4s node` | Verifies and executes signed actions, supervises containers, reports evidence |
+| Model gateway, part of the node agent | Forwards requests of workloads to cloud and local models, holds the keys, enforces budgets |
 | containerd and runc | Run containers |
 | Caddy | Terminates HTTPS and routes requests on each gateway node |
 | Probes | Measure readiness and routes, independent of planners |
@@ -33,7 +37,7 @@ nodes execute, and probes verify. This page describes the components, the data f
 | --- | --- | --- |
 | Purpose | Proposes infrastructure plans | Performs the work that you deploy it for |
 | Runs in | The control plane | A container on a node |
-| Permissions | Action kinds that it may propose | Network policy and secrets from its goal |
+| Permissions | Action kinds that it may propose | Network policy, models, budget and secrets from its goal |
 | Can change infrastructure | No, only the kernel authorizes | No |
 
 The code and the control protocol call planners *control agents*. The two types never share permissions.
