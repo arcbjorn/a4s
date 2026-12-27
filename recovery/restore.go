@@ -284,7 +284,7 @@ func (a *Archive) Restore(to Placement, now time.Time) (Restored, error) {
 	}
 	if missing := a.missingAccounts(to); len(missing) > 0 {
 		return Restored{}, fmt.Errorf("these accounts do not exist here, and what belongs to them would go to nobody or to somebody else: %s; "+
-			"create them first, which scripts/install-beside.sh does", strings.Join(missing, ", "))
+			"create them first, which scripts/install.sh does", strings.Join(missing, ", "))
 	}
 	var conflicts []string
 	for i, file := range a.Manifest.Files {
