@@ -7,7 +7,7 @@ makes a [goal](control-protocol.md) from each workload, and writes back what bec
 
 ![Clients talk to an unmodified kube-apiserver backed by SQLite through kine. The a4s-kube adapter submits goals and returns status, pods, events and logs. The a4s server checks plans and the node runs them.](assets/kubernetes-api.svg)
 
-It is for a host from `install-beside.sh`, takes about 200 MB of memory with a handful of apps, and is not
+It is for a host from the [installer](install.md), takes about 200 MB of memory with a handful of apps, and is not
 installed unless you ask for it. To move manifests over once, [`a4s convert`](kubernetes.md) is enough and needs none
 of this.
 
