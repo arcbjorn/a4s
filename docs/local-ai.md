@@ -22,7 +22,8 @@ curl -fsSL https://github.com/arcbjorn/a4s/releases/latest/download/install.sh |
 to the container:
 
 ```bash
-a4s new model --image ghcr.io/ggml-org/llama.cpp:server-v1.1.0 --port 8080 --from agent --internet \
+a4s new model --image ghcr.io/ggml-org/llama.cpp:server-v1.1.0 --port 8080 --ready /health \
+  --from agent --internet \
   --cpu 1000 --memory 1500 --user 10001:10001 --volume models:/models --env LLAMA_CACHE=/models \
   -- -hf ggml-org/Qwen3-0.6B-GGUF:Q4_0 --ctx-size 4096 --parallel 1 --reasoning off > model.json
 sudo a4s submit model.json --wait --timeout 10m
@@ -35,6 +36,7 @@ model is met: model.a4s.internal:8080
 
 | Flag | Effect |
 | --- | --- |
+| `--ready /health` | The goal is met when this path returns a success status. llama.cpp returns an error while it loads the model |
 | `--from agent` | Only the workload `agent` can connect to the model |
 | `--internet` | The model can connect to ports 80 and 443, to download 409 MB from Hugging Face |
 | `--volume models:/models` | The download is kept across restarts |
@@ -44,7 +46,8 @@ model is met: model.a4s.internal:8080
 Create the goal again without `--internet` and submit it:
 
 ```bash
-a4s new model --image ghcr.io/ggml-org/llama.cpp:server-v1.1.0 --port 8080 --from agent \
+a4s new model --image ghcr.io/ggml-org/llama.cpp:server-v1.1.0 --port 8080 --ready /health \
+  --from agent \
   --cpu 1000 --memory 1500 --user 10001:10001 --volume models:/models --env LLAMA_CACHE=/models \
   -- -hf ggml-org/Qwen3-0.6B-GGUF:Q4_0 --ctx-size 4096 --parallel 1 --reasoning off > model.json
 sudo a4s submit model.json --wait
