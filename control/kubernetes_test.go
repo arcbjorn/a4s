@@ -23,6 +23,8 @@ func TestKubernetesFormIsBounded(t *testing.T) {
 		"an object":           {object(`{"apiVersion":"v1","kind":"Service","metadata":{"name":"web"}}`), ""},
 		"a secret's name":     {object(`{"apiVersion":"v1","kind":"Secret","metadata":{"name":"web"}}`), ""},
 		"a variable":          {object(`{"apiVersion":"v1","kind":"Pod","metadata":{"name":"web"},"spec":[{"name":"MODE","value":"live"}]}`), ""},
+		"what it follows":     {KubernetesForm{Namespace: "shop", Object: "Deployment/web", Live: true}, ""},
+		"follows nothing":     {KubernetesForm{Object: "web"}, "must be a kind and a name"},
 		"bad namespace":       {KubernetesForm{Namespace: "Shop/x"}, "namespace"},
 		"no object":           {object(`[1]`), "not a JSON object"},
 		"null":                {object(`null`), "not a JSON object"},
