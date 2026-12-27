@@ -279,7 +279,7 @@
       "additionalProperties": false,
       "properties": {
         "any_port": {
-          "description": "Allows all ports and protocols of to_cidr. A range then excludes the public addresses of the node, except their TCP ports 80 and 443. Cannot be combined with port. Default: false.",
+          "description": "Allows all ports and protocols of to_cidr. A range then excludes the public addresses on the interfaces of the node, except their TCP ports 80 and 443. Cannot be combined with port. Default: false.",
           "type": "boolean"
         },
         "port": {
