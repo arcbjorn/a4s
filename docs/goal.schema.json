@@ -148,6 +148,10 @@
           "description": "Reads the value from the replica: copy is its name, address its IP address, node the identifier of its node, nothing an empty string.",
           "type": "string"
         },
+        "live": {
+          "description": "A change of value does not replace replicas that run. New replicas get the new value. Default: false.",
+          "type": "boolean"
+        },
         "name": {
           "description": "Required. Letters, digits and underscores, not starting with a digit, at most 128 characters.",
           "type": "string"
@@ -1723,6 +1727,13 @@
         "name": {
           "description": "Unique name of the workload. Other workloads reach it as NAME.a4s.internal. Lowercase letters, digits and dashes, at most 63 characters.",
           "type": "string"
+        },
+        "names": {
+          "description": "Additional names below cluster.local that other workloads can have too, at most 16. A name leads to all ready replicas of these workloads on the node. Changing the names does not restart the workload. Used by the Kubernetes add-on for Services that select pods.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "node_loss": {
           "description": "Action when the node of a replica is unreachable for 5 minutes: replace starts a replacement on another node, wait keeps the replica assigned to its node. Default: replace, or wait for a workload with volumes, which rejects replace. wait also prevents two versions from running at once during an update.",
