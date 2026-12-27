@@ -72,8 +72,10 @@ type Supervisor struct {
 	Backoff       time.Duration
 	MaxBackoff    time.Duration
 
-	mu      sync.Mutex
-	history map[string]*restartHistory
+	mu sync.Mutex
+	// fetchFailures is by copy, see told.
+	fetchFailures map[string]int
+	history       map[string]*restartHistory
 }
 
 type restartHistory struct {
@@ -189,6 +191,18 @@ func (s *Supervisor) reconcileOne(ctx context.Context, entry DesiredAllocation) 
 	if errors.Is(err, errWithdrawn) {
 		return observations, nil
 	}
+	var missing *ImageMissing
+	if errors.As(err, &missing) {
+		// The copy did nothing wrong, so this is no restart of its budget. That its image is
+		// on the way is told by the copy not being ready. That it does not come is told here,
+		// once for every time it was tried.
+		s.takeBack(entry.ID, now)
+		if missing.Failed == s.told(entry.ID, missing.Failed) {
+			return observations, nil
+		}
+		return append(observations, s.failure(entry, state, "restart failed: "+err.Error())), nil
+	}
+	s.told(entry.ID, 0)
 	if err != nil {
 		return append(observations, s.failure(entry, state, "restart failed: "+err.Error())), nil
 	}
@@ -236,6 +250,23 @@ func (s *Supervisor) resume(ctx context.Context, entry DesiredAllocation) (contr
 		return s.Resume(ctx, entry.ID)
 	}
 	return s.Runtime.Launch(ctx, entry)
+}
+
+// told remembers how many failures to fetch its image were reported for a copy, and returns
+// how many it were before.
+func (s *Supervisor) told(id string, failed int) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	before := s.fetchFailures[id]
+	if failed == 0 {
+		delete(s.fetchFailures, id)
+		return before
+	}
+	if s.fetchFailures == nil {
+		s.fetchFailures = make(map[string]int)
+	}
+	s.fetchFailures[id] = failed
+	return before
 }
 
 // takeBack forgets a restart that was counted and did not take place.
