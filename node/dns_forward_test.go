@@ -366,6 +366,28 @@ func TestOnlyContainersMayAskForOutsideNames(t *testing.T) {
 	if resolver.passes(netip.Addr{}) {
 		t.Error("nobody in particular may ask")
 	}
+	locked := netip.MustParseAddr("10.42.0.7")
+	resolver.Outside = func(client netip.Addr) bool { return client != locked }
+	if resolver.passes(locked) || !resolver.passes(netip.MustParseAddr("10.42.0.8")) || !resolver.passes(netip.MustParseAddr("127.0.0.1")) {
+		t.Error("who may ask is not up to the network policy")
+	}
+	// What each of them hears, in the last four bits of the flags.
+	for _, each := range []struct {
+		client, name string
+		passed       bool
+		code         byte
+	}{
+		{"10.42.0.7", "example.com", false, 3}, {"::ffff:10.42.0.7", "example.com", false, 3}, {"10.42.0.8", "example.com", true, 5},
+		{"203.0.113.9", "example.com", false, 5}, {"10.42.0.7", "nobody.a4s.internal", false, 3},
+	} {
+		response, err := resolver.answer(buildQuery(t, each.name, 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if passed := resolver.beyond(response, netip.MustParseAddr(each.client)); passed != each.passed || response[3]&0x0f != each.code {
+			t.Errorf("%s asks for %s: passed on %t, code %d", each.client, each.name, passed, response[3]&0x0f)
+		}
+	}
 }
 
 func TestOneContainerDoesNotKeepOthersFromAsking(t *testing.T) {
