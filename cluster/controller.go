@@ -300,13 +300,8 @@ func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
 			}
 			continue
 		}
+		// Something that runs once goes on as it began, also with another goal: the kernel sees to that.
 		wish := a.Goal.Clone()
-		if there && !held.Equal(wish) {
-			if wish, err = c.begun(wish, held); err != nil {
-				failures = append(failures, err)
-				continue
-			}
-		}
 		if there && held.Equal(wish) {
 			continue
 		}
@@ -408,30 +403,6 @@ func (a *app) over() bool {
 		return ended(object.Status.Phase)
 	}
 	return false
-}
-
-// begun leaves something that runs once as it was when it began. In Kubernetes too, a pod is made of what
-// there was at that moment. A new token, for example, would otherwise make it run again.
-func (c *Controller) begun(wish, held control.Goal) (control.Goal, error) {
-	now, before := &wish.Workload, held.Workload
-	if now.Schedule == nil || !now.Schedule.Once || before.Schedule == nil || !before.Schedule.Once || now.Revision == "" || now.Revision != before.Revision {
-		return wish, nil
-	}
-	state, err := c.Server.State(held.ID)
-	if err != nil {
-		return wish, err
-	}
-	world, err := c.world()
-	if err != nil {
-		return wish, err
-	}
-	if run := world.Jobs[before.Name]; run == nil || run.StartedAt.Before(state.AcceptedAt) {
-		return wish, nil
-	}
-	kept := held.Clone().Workload
-	kept.Schedule, kept.Policy, kept.Names = now.Schedule, now.Policy, now.Names
-	wish.Workload = kept
-	return wish, nil
 }
 
 // run is how the one run of an app stands. a4s remembers runs for longer than goals, so there can be one of
