@@ -3,17 +3,21 @@ package main
 import (
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/internal/operator"
 	"github.com/arcbjorn/a4s/server"
+	"github.com/arcbjorn/a4s/source"
 )
 
 // operatorClient signs and issues requests against a remote control plane.
@@ -37,18 +41,41 @@ type clientFlags struct {
 
 func registerClientFlags(flags *flag.FlagSet) clientFlags {
 	return clientFlags{
-		address:  flags.String("server", "http://127.0.0.1:8443", "operator API address"),
-		keyID:    flags.String("key-id", "", "operator key id the server trusts"),
-		issuedBy: flags.String("operator", "", "operator principal name"),
-		keyPath:  flags.String("operator-key", "", "path to the base64 Ed25519 operator private key"),
+		address:  flags.String("server", "", "operator API `address`, such as http://127.0.0.1:7480"),
+		keyID:    flags.String("key-id", "", "`name` under which the server knows the operator key"),
+		issuedBy: flags.String("operator", "", "`name` of the operator for the event log (default: that of the key)"),
+		keyPath:  flags.String("operator-key", "", "`file` with the private operator key"),
 	}
 }
 
+// fill takes what no flag said from the settings.
+func (f clientFlags) fill() error {
+	known, err := loadSettings()
+	if err != nil {
+		return err
+	}
+	for flag, setting := range map[*string]string{
+		f.address: known.Server, f.keyID: known.KeyID, f.issuedBy: known.Operator, f.keyPath: known.OperatorKey,
+	} {
+		if *flag == "" {
+			*flag = setting
+		}
+	}
+	return nil
+}
+
 func (f clientFlags) client() (*operatorClient, error) {
-	if *f.keyID == "" || *f.keyPath == "" {
-		return nil, fmt.Errorf("key-id and operator-key are required")
+	if err := f.fill(); err != nil {
+		return nil, err
+	}
+	if *f.address == "" || *f.keyID == "" || *f.keyPath == "" {
+		return nil, fmt.Errorf("which server, and as whom? Give --server, --key-id and --operator-key, "+
+			"or put server, key_id and operator_key into %s", strings.Join(settingsFiles(), " or "))
 	}
 	key, err := loadPrivateKey(*f.keyPath)
+	if errors.Is(err, fs.ErrPermission) {
+		return nil, fmt.Errorf("%w; the operator key of a host belongs to root, so try it with sudo", err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -66,8 +93,10 @@ func (f clientFlags) client() (*operatorClient, error) {
 func (c *cli) submit(args []string) error {
 	flags := c.flagSet("submit")
 	connection := registerClientFlags(flags)
-	file := flags.String("file", "", "scenario or goal document to submit")
-	if err := flags.Parse(args); err != nil {
+	file := flags.String("file", "", "goal, or scenario with one, to submit")
+	wait := flags.Bool("wait", false, "return when the goal is met, and fail if it is not in time")
+	timeout := flags.Duration("timeout", 5*time.Minute, "how long to wait")
+	if err := parse(flags, args, "file"); err != nil {
 		return err
 	}
 	if *file == "" {
@@ -86,7 +115,12 @@ func (c *cli) submit(args []string) error {
 		return err
 	}
 	fmt.Fprintf(c.stdout, "submitted goal %s\n", goal.ID)
-	return nil
+	if !*wait {
+		return nil
+	}
+	ctx, stop := signalContext()
+	defer stop()
+	return c.awaitGoal(ctx, client, goal.ID, *timeout, time.Second)
 }
 
 // withdraw stops a running control plane from driving a goal.
@@ -122,7 +156,7 @@ func (c *cli) end(how string, args []string) (string, []byte, error) {
 	connection := registerClientFlags(flags)
 	goal := flags.String("goal", "", "goal to "+how)
 	reason := flags.String("reason", "", "why, for the event log")
-	if err := flags.Parse(args); err != nil {
+	if err := parse(flags, args, "goal"); err != nil {
 		return "", nil, err
 	}
 	if *goal == "" {
@@ -148,17 +182,15 @@ func loadGoal(path string) (control.Goal, error) {
 		return control.Goal{}, fmt.Errorf("read goal: %w", err)
 	}
 	var scenario struct {
-		Goal *control.Goal `json:"goal"`
+		Goal json.RawMessage `json:"goal"`
 	}
-	if err := json.Unmarshal(raw, &scenario); err == nil && scenario.Goal != nil {
-		return scenario.Goal.Inlined(beside(path))
+	if err := json.Unmarshal(raw, &scenario); err == nil && len(scenario.Goal) > 0 {
+		raw = scenario.Goal
 	}
-	var goal control.Goal
-	if err := json.Unmarshal(raw, &goal); err != nil {
-		return control.Goal{}, fmt.Errorf("decode goal: %w", err)
-	}
-	if goal.ID == "" {
-		return control.Goal{}, fmt.Errorf("document contains neither a goal nor a scenario")
+	// As strict as a goal from git: a field with a typing mistake would be left out silently.
+	goal, err := source.DecodeGoal(raw)
+	if err != nil {
+		return control.Goal{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return goal.Inlined(beside(path))
 }
@@ -176,7 +208,7 @@ func (c *cli) status(args []string) error {
 	connection := registerClientFlags(flags)
 	goalID := flags.String("goal", "", "say how one goal is, instead of the whole cluster")
 	jsonOutput := flags.Bool("json", false, "emit JSON")
-	if err := flags.Parse(args); err != nil {
+	if err := parse(flags, args, "goal"); err != nil {
 		return err
 	}
 	client, err := connection.client()
@@ -198,9 +230,15 @@ func (c *cli) status(args []string) error {
 	if err := json.Unmarshal(answer, &reported); err != nil {
 		return fmt.Errorf("decode status: %w", err)
 	}
+	if err := c.goalTable(client); err != nil {
+		return err
+	}
 	fmt.Fprintf(c.stdout, "revision %d from %d events: %d goals, %d nodes, %d allocations, %d routes\n",
 		reported.Revision, reported.Events, reported.Goals,
 		reported.Nodes, reported.Allocations, reported.Routes)
+	if missing := reported.Nodes - reported.Connected; missing > 0 {
+		fmt.Fprintf(c.stdout, "not connected: %d of %d nodes; what runs there goes on, and nothing new is started\n", missing, reported.Nodes)
+	}
 	if reported.Suspended > 0 {
 		fmt.Fprintf(c.stdout, "suspended: %d recorded goals are no longer valid; the server log names them\n",
 			reported.Suspended)
