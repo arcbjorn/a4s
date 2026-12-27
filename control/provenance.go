@@ -54,18 +54,17 @@ type ImageStatement struct {
 	ExpiresAt time.Time `json:"expires_at,omitzero"`
 }
 
-// SignedAttestation carries the exact signed bytes alongside the signature.
+// SignedAttestation is a statement of a builder about an image, with its signature.
 //
-// The bytes travel with the signature for the same reason they do in an action
-// envelope and in attested evidence: a verifier must check what was actually
-// signed rather than a re-encoding, which a later field or a different encoder
-// could render differently.
+// It carries the signed bytes, because a verifier must check what was signed and not a second
+// encoding of it.
 type SignedAttestation struct {
-	// StatementBytes is what the builder says about the image, as it was signed.
+	// Required. The statement, exactly as it was signed.
 	StatementBytes json.RawMessage `json:"statement"`
-	// KeyID names the key of the builder.
+	// Required. Identifier of the signing key, which must be among the image signers of the
+	// server.
 	KeyID string `json:"key_id"`
-	// Signature is that of the statement, in base64.
+	// Required. Ed25519 signature of the statement, in base64.
 	Signature string `json:"signature"`
 }
 
