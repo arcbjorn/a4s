@@ -36,8 +36,19 @@ of a file in the repository that has the goals, outside of the directory of the 
 | --- | --- |
 | `version` | Exactly this release |
 | `channel` | `stable`: the newest release that is not a preview |
-| `window` | When an update may begin, in UTC. Without it, at once. `days` can be left out |
+| `window` | When an update may begin, in UTC, with times as `02:30`. Without it, at once. `days` can be left out |
+| `after` | Another host goes first, see below |
 | `attempt` | A version that went back is left alone. Raise this number to try it once more |
+
+```json
+{"channel": "stable", "after": {"metrics": "http://100.64.0.7:7481/metrics", "for": "2h"}}
+```
+
+With `after` a version waits until another host has shown that it works. That host has to run the
+same version, must not have gone back, and has to have every goal met for as long as `for` says.
+Only what was seen from here counts: the time begins with the first look at which all of that is so,
+and anew after one at which it is not. A host that cannot be asked holds the version back and does
+not take that time away. Needs v0.3.0 on the host that has it in its wish.
 
 The server writes the wish next to its event log. `a4s-update.path` sees that and starts
 `a4s-update.service`; `a4s-update.timer` starts it every 15 minutes for windows, for the
@@ -57,12 +68,20 @@ ends that too.
 4. **Replace.** The server first, then the node. containerd and Caddy are only restarted if
    they change. Only parts that this host has are replaced: one that uses the containerd of
    its distribution keeps it.
-5. **Judge.** Every service that ran runs, the server says it is the new version, every node
-   that was connected is connected, and every goal that was met is met, within 90 seconds
-   (`--patience`).
-6. Otherwise it **goes back**, history included, and remembers the version as failed. What was
-   submitted or decided in those seconds is lost with it. If the host itself goes down in the
-   middle, the next start of the service goes back.
+5. **Judge.** Before anything is touched, it notes what is well: services, nodes, goals, routes,
+   and the sites the gateway has. All of that has to be so again within 90 seconds
+   (`--patience`), with a server that says it is the new version. Something that is not reported
+   any more counts as lost.
+6. Otherwise it **goes back**, history included, and holds the version back. What was submitted or
+   decided in those seconds is lost with it. Going back is judged the same way: if the old version
+   does not get everything well again either, it says so and keeps what it saved.
+
+If the host itself goes down in the middle, the next start of the service goes back and ends with
+that. The start after it tries once more. After a second interruption the version is held back.
+
+`a4s update rollback` holds the version back as well, so that a channel does not bring it again. It is
+told as pending and not as failed. A later version, a higher `attempt`, or `a4s update apply` ends
+that.
 
 Containers go on running through all of it, and sites are served. A release that brings a new
 Caddy is the exception: new connections are refused for about a tenth of a second.
@@ -75,7 +94,7 @@ say so, and step 2 finds most of what is forgotten.
 
 | | Rule |
 | --- | --- |
-| Next version | Any later one with the same or the next minor number. Never an older one |
+| Next version | Any later one with the same or the next minor number. Never an older one. A release can say in its signed file from which version on it can be reached, and then that counts instead |
 | Server and node | The server first. A node may be one minor version behind its server, and never ahead |
 | Standby | Before its primary, by hand |
 
@@ -101,7 +120,7 @@ a4s update verify release.dsse a4s-0.3.0-linux-amd64
 
 ```promql
 a4s_update_failed == 1
-max_over_time(a4s_update_pending[1d]) == 1 and min_over_time(a4s_update_pending[1d]) == 1
+a4s_update_pending == 1          # for some days
 a4s_update_security == 1
 time() - a4s_update_checked_timestamp_seconds > 86400
 ```
