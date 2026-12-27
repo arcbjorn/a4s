@@ -1,7 +1,8 @@
 # Getting started
 
 From an empty Linux machine to an app that is served over HTTPS, in about five minutes. Every command
-on this page is run by CI on a new machine, for every change of a4s.
+on this page is run by CI on a new machine, for every change of a4s. If you came for agents and models, begin with
+[a local model and an agent](local-ai.md). It installs a4s in the same way.
 
 To look at a4s without a machine, use the [simulator](#without-a-machine).
 
@@ -86,9 +87,10 @@ Everything that is decided or done is an event. So there is an answer to who did
 ```bash
 sudo a4s events --goal hello --limit 5
 sudo a4s diagnose hello
+sudo a4s logs hello --lines 5
 ```
 
-What the app itself prints is in `/var/log/a4s/allocations/hello-0.log`.
+The last one is what the app itself prints. It comes from `/var/log/a4s/allocations` on the host that runs it.
 
 ## 5. Take it away
 
@@ -107,6 +109,7 @@ curl -fsSL https://github.com/arcbjorn/a4s/releases/latest/download/uninstall.sh
 
 | You want to | Read |
 | --- | --- |
+| run an AI agent, or a model of your own | [A local model and an agent](local-ai.md), [running agents](agents.md) |
 | keep goals in git, so that a push is a deployment | [Goals from a git repository](apps.md#goals-from-a-git-repository) |
 | give an app secrets, volumes or a schedule | [Running apps](apps.md), and the [examples](../examples) |
 | run it in production | [Installing](install.md#test-or-production), [security](security.md) and [recovery](recovery.md) |
