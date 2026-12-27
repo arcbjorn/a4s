@@ -175,8 +175,16 @@ for unit in a4s-server a4s-node a4s-kine a4s-kube-apiserver a4s-kube-controller-
 	echo "$unit $(($(systemctl show "$unit" -p MemoryCurrent --value) >> 20)) MB"
 done | tee "$log/memory"
 check "deleting the namespace" kubectl delete namespace shop --timeout=60s
-check "no container is left" bash -c 'for i in $(seq 60); do [ "$(ctr --address /run/a4s-containerd/containerd.sock -n a4s containers ls -q | wc -l)" = 0 ] && exit 0; sleep 2; done
-	ctr --address /run/a4s-containerd/containerd.sock -n a4s containers ls; journalctl -u a4s-server --no-pager | tail -5; exit 1'
+# a4s takes no more than twelve copies away in ten minutes, whoever asks for it, and what comes
+# before this uses up some of them. So a few may be left, if that is what holds them back.
+check "no container is left, but for what the disruption budget holds" bash -c 'for i in $(seq 60); do
+		left=$(ctr --address /run/a4s-containerd/containerd.sock -n a4s containers ls -q | wc -l)
+		[ "$left" = 0 ] && exit 0; sleep 2
+	done
+	waiting=$(a4s status | awk "\$2 == \"leaving\" {print \$1}"); held=0
+	for goal in $waiting; do said=$(a4s events --goal "$goal" --kind proposal.denied --since 5m | tail -1); [[ $said == *"disruption budget exhausted"* ]] && held=$((held + 1)); done
+	[ "$left" -le 4 ] && [ "$held" -gt 0 ] && [ "$held" = "$(wc -w <<<"$waiting")" ] && exit 0
+	echo "$left left, $held of these are held: $waiting"; a4s status; for goal in $waiting; do a4s diagnose "$goal"; done; exit 1'
 check "nothing is mounted any more" bash -c '! grep -q "/run/a4s/files/.parts/" /proc/mounts'
 check "taking the API away" bash scripts/remove-kube.sh --yes
 check "a4s goes on without it" systemctl is-active a4s-server a4s-node
