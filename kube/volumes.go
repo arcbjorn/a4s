@@ -50,10 +50,19 @@ func (c *claim) volumeName() string {
 	if c.first != nil {
 		return control.VolumeRef{Name: c.first.volumeName(), Each: true}.Volume(c.ordinal)
 	}
-	if c.object != nil && c.object.typed.(*corev1.PersistentVolumeClaim).Labels[managedByLabel] == managedBy {
-		return c.name
+	if c.object != nil {
+		return ClaimVolume(c.object.typed.(*corev1.PersistentVolumeClaim))
 	}
 	return scoped(c.namespace, c.name)
+}
+
+// ClaimVolume is what the volume of a claim is called, unless it is one that a StatefulSet makes for a
+// later copy.
+func ClaimVolume(claim *corev1.PersistentVolumeClaim) string {
+	if claim.Labels[managedByLabel] == managedBy {
+		return claim.Name
+	}
+	return scoped(claim.Namespace, claim.Name)
 }
 
 // owner is whose volume it is: whoever writes to it, or else the first who reads it.
