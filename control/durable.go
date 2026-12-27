@@ -3,6 +3,9 @@ package control
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"os"
+	"reflect"
 	"sync"
 )
 
@@ -22,9 +25,13 @@ type EvidenceSource interface {
 // allocation and route, is replayed. A projection that cannot be rebuilt from
 // the log is a projection the server cannot recover after a crash.
 type DurableProjector struct {
-	mu    sync.Mutex
-	base  World
+	mu   sync.Mutex
+	base World
+	// world is shared with everybody who asked for it, so it is never written to. A change
+	// makes another one.
 	world World
+	// kept is a copy that nobody else has, while somebody checks that this holds.
+	kept *World
 }
 
 // NewDurableProjector rebuilds a world by replaying every recorded piece of
@@ -81,10 +88,45 @@ func replay(world World, evidence []Evidence) (World, error) {
 	return world, nil
 }
 
+// World returns the world as it is now. It is shared and read only: what is in its maps stays
+// as it is, also when the world moves on. Whoever wants to try something out takes a copy.
+//
+// It is asked for many times in every look at every goal, and a copy each time was most of
+// what a server with many workloads did.
 func (p *DurableProjector) World() World {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return cloneWorld(p.world)
+	p.checkShared()
+	return p.world
+}
+
+// Clone returns a world that the caller can change.
+func (w World) Clone() World { return cloneWorld(w) }
+
+// sharedWorldVariable has the projector look for whoever writes to a world that is shared. The
+// tests set it.
+const sharedWorldVariable = "A4S_CHECK_SHARED_WORLD"
+
+var checksSharedWorld = os.Getenv(sharedWorldVariable) != ""
+
+// ChecksSharedWorld reports whether everything that is kept is to be compared with what it was
+// made from.
+func ChecksSharedWorld() bool { return checksSharedWorld }
+
+func (p *DurableProjector) checkShared() {
+	if !checksSharedWorld {
+		return
+	}
+	now := cloneWorld(p.world)
+	if p.kept != nil {
+		before, after := reflect.ValueOf(*p.kept), reflect.ValueOf(now)
+		for i := range before.NumField() {
+			if field := before.Type().Field(i); field.IsExported() && !reflect.DeepEqual(before.Field(i).Interface(), after.Field(i).Interface()) {
+				panic("somebody has written to " + field.Name + " of a world that is shared")
+			}
+		}
+	}
+	p.kept = &now
 }
 
 func (p *DurableProjector) Project(evidence Evidence) error {
@@ -97,6 +139,7 @@ func (p *DurableProjector) Project(evidence Evidence) error {
 func (p *DurableProjector) ProjectWithRecord(evidence Evidence, record func(revision uint64) error) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.checkShared()
 	next, err := Project(p.world, evidence)
 	if err != nil {
 		return err
@@ -106,7 +149,7 @@ func (p *DurableProjector) ProjectWithRecord(evidence Evidence, record func(revi
 			return err
 		}
 	}
-	p.world = next
+	p.world, p.kept = next, nil
 	return nil
 }
 
@@ -124,8 +167,21 @@ func (p *DurableProjector) ProjectWithRecord(evidence Evidence, record func(revi
 func (p *DurableProjector) ExtendReadiness(evidence Evidence) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.checkShared()
+	defer func() { p.kept = nil }()
 	if evidence.Kind == EvidenceRouteReachable {
-		return extendRoute(&p.world, evidence)
+		route := p.world.Routes[evidence.Target]
+		if route == nil {
+			return false
+		}
+		next, extended := p.world, *route
+		next.Routes = maps.Clone(p.world.Routes)
+		next.Routes[evidence.Target] = &extended
+		if !extendRoute(&next, evidence) {
+			return false
+		}
+		p.world = next
+		return true
 	}
 	allocation, ok := p.world.Allocations[evidence.Target]
 	if !ok || evidence.Observed["ready"] != "true" ||
@@ -135,7 +191,10 @@ func (p *DurableProjector) ExtendReadiness(evidence Evidence) bool {
 		p.world.KnownGood[allocation.Workload] != allocation.Image {
 		return false
 	}
-	allocation.ReadyExpiresAt = evidence.ExpiresAt
+	extended := *allocation
+	extended.ReadyExpiresAt = evidence.ExpiresAt
+	p.world.Allocations = maps.Clone(p.world.Allocations)
+	p.world.Allocations[evidence.Target] = &extended
 	return true
 }
 
@@ -155,6 +214,6 @@ func (p *DurableProjector) Rebuild(source EvidenceSource) error {
 			return err
 		}
 	}
-	p.world = rebuilt
+	p.world, p.kept = rebuilt, nil
 	return nil
 }
