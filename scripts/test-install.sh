@@ -3,6 +3,7 @@
 #
 #   sudo scripts/test-install.sh PARTS install    docs/getting-started.md, command by command
 #   sudo scripts/test-install.sh PARTS agent      docs/local-ai.md, with a real model
+#   sudo scripts/test-install.sh PARTS cloud      docs/cloud-ai.md, with a key that the provider rejects
 #   sudo scripts/test-install.sh PARTS gpu        who gets which GPU, with devices that stand in for some
 #   sudo scripts/test-install.sh PARTS recover    docs/recovery.md: the machine is lost and rebuilt
 #
@@ -12,7 +13,7 @@ set -uo pipefail
 [ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 1; }
 [ ! -e /etc/a4s ] || { echo "there is an a4s here already, and this would take it away" >&2; exit 1; }
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
-source=$PWD parts=$(cd "${1:?name the directory with the parts}" && pwd) which=${2:?say install, agent, gpu or recover}
+source=$PWD parts=$(cd "${1:?name the directory with the parts}" && pwd) which=${2:?say install, agent, cloud, gpu or recover}
 work=$(mktemp -d)
 
 # On GitHub these lines are shown at the top of the run, where everybody can read them.
@@ -45,7 +46,8 @@ page() { # file: its commands, one block after the other
 			# The release of this source is not out yet, so its parts and scripts are from here.
 			sed -i -E "s#curl -fsSL \S*/install.sh \| sudo bash#bash $source/scripts/install.sh $parts#
 				s#curl -fsSL \S*/uninstall.sh \| sudo bash -s --#bash $source/scripts/uninstall.sh#
-				s#hello\.localhost#&$port#g" "$work/block"
+				s#hello\.localhost#&$port#g
+				s#^(sudo a4s secret .*--set)#echo sk-ant-not-a-key | \1#" "$work/block"
 			grep -q '^git clone' "$work/block" && continue
 			head -1 "$work/block" | cut -c1-100
 			# The one who reads the page has a shell that goes on, and stops when something fails.
@@ -106,8 +108,14 @@ agent)
 			check "and has no way out" bash -c '! grep -q to_cidr "$1"' _ "$work/model.json"
 			;;
 		'a4s new agent'*)
-			if grep -q chat/completions "$work/block"; then
+			if grep -q 'tokens-per-day 10 ' "$work/block"; then
+				check "a budget ends its use of the model" grep -q 'the model budget of this workload is used up: 10 tokens per day' "$work/out"
+			elif grep -q chat/completions "$work/block"; then
 				check "the agent has an answer of the model" grep -qE '"role": ?"assistant"' "$work/out"
+				check "its tokens are counted" grep -qE '^[0-9-]+ +agent +model/qwen3 +1 +[1-9]' "$work/out"
+				check "as the model reports them" bash -c '! grep -q "\"estimated\"" /var/lib/a4s/model-usage.json'
+				check "a metric says so as well" has 'a4s_model_requests_today{workload="agent",model="model/qwen3"} 1' soon 20 \
+					bash -c 'curl -fsS http://127.0.0.1:7482/metrics | grep a4s_model_requests_today'
 			else
 				check "it cannot look up a name" grep -q 'Could not resolve host: example.com' "$work/out"
 				check "it cannot connect" grep -qE '^curl: \((7|28)\).* 1\.1\.1\.1' "$work/out"
@@ -129,11 +137,48 @@ agent)
 				a4s new stranger --once --image docker.io/curlimages/curl:8.24.0 --to model:8080 \
 					-- --silent --max-time 3 http://model.a4s.internal:8080/health >"$work/stranger.json"
 				check "a stranger cannot call the model" fails 'stranger failed: allocation "stranger-0" exited' a4s submit "$work/stranger.json" --wait
+				# Neither can one ask the gateway of the node for it, whose own goal says that it may.
+				a4s new around --once --image docker.io/curlimages/curl:8.24.0 --model 'model/*' \
+					-- --silent --max-time 5 http://models.node.a4s.internal:7470/model/v1/chat/completions --data '{"model": "qwen3"}' >"$work/around.json"
+				check "another agent asks the model gateway" a4s submit "$work/around.json" --wait
+				check "and the policy of the model counts" has 'network policy of model does not let around connect' a4s logs around
 			fi
 			;;
 		esac
 	}
 	page docs/local-ai.md
+	check "nothing is left" test ! -e /etc/a4s -a ! -e /opt/a4s -a ! -e /var/lib/a4s
+	;;
+cloud)
+	after() {
+		case $(cat "$work/block") in
+		*'a4s secret keys.enc.yaml'*)
+			check "the key is encrypted" bash -c 'grep -q "ANTHROPIC_API_KEY: ENC" "$1" && ! grep -q sk-ant "$1"' _ "$work/keys.enc.yaml"
+			;;
+		*v1/messages*)
+			# The provider was asked with the key, and says that it is none.
+			check "the provider answers" grep -q '"authentication_error"' "$work/out"
+			check "the agent never has the key" bash -c '! grep -rq sk-ant "$1" /var/log/a4s /var/lib/a4s' _ "$work/agent.json"
+			;;
+		*'--to api.github.com'*)
+			check "it reaches the host that it may" grep -q 'api.github.com: [2-5]' "$work/out"
+			check "and no other one" grep -q 'example.com: 000' "$work/out"
+			# By address as well, and with the name server of somebody else.
+			a4s new sneak --once --image docker.io/curlimages/curl:8.24.0 --to api.github.com \
+				-- --silent --show-error --max-time 3 https://1.1.1.1 >"$work/sneak.json"
+			check "nor an address" fails 'sneak failed: allocation "sneak-0" exited' a4s submit "$work/sneak.json" --wait
+			# What it looked up stays open when the node agent starts again, and the rules stay the same.
+			a4s new steady --image docker.io/curlimages/curl:8.24.0 --to api.github.com -- sh -c \
+				'at=$(nslookup api.github.com | sed -n "s/^Address: *\([0-9.]*\)$/\1/p" | tail -1); while sleep 1; do
+				curl -s -o /dev/null -m 3 --resolve "api.github.com:443:$at" https://api.github.com/zen && echo yes || echo no; done' >"$work/steady.json"
+			check "a service with a host" a4s submit "$work/steady.json" --wait
+			check "gets there" soon 20 has yes a4s logs steady --lines 1
+			systemctl restart a4s-node && sleep 4
+			check "and does so after a restart of the node agent" has yes a4s logs steady --lines 1
+			;;
+		esac
+	}
+	page docs/cloud-ai.md
 	check "nothing is left" test ! -e /etc/a4s -a ! -e /opt/a4s -a ! -e /var/lib/a4s
 	;;
 gpu)
@@ -221,5 +266,5 @@ recover)
 	check "the approval is still there" has approval a4s events --goal hello --kind approval.granted
 	bash scripts/uninstall.sh --yes
 	;;
-*) echo "say install, agent, gpu or recover" >&2; exit 1 ;;
+*) echo "say install, agent, cloud, gpu or recover" >&2; exit 1 ;;
 esac
