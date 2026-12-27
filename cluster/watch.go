@@ -121,8 +121,12 @@ func (w *Watcher) noticePod(before, after any) {
 	w.Notice()
 }
 
-// shows reports whether a pod is there to show a copy, and was not created by anybody else.
-func shows(pod *corev1.Pod) bool { return pod.Annotations[copyAnnotation] != "" }
+// shows reports whether a pod is there to show a copy, and was not created by anybody else. The annotation
+// alone does not say so: somebody could give it to a pod of their own, which would then be gone at once.
+func shows(pod *corev1.Pod) bool {
+	owner := metav1.GetControllerOf(pod)
+	return pod.Annotations[copyAnnotation] != "" && owner != nil && slices.Contains([]string{"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"}, owner.Kind)
+}
 
 // Pods returns the pods that somebody created.
 func (w *Watcher) Pods() []*corev1.Pod {
