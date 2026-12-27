@@ -17,15 +17,19 @@ import (
 	"github.com/arcbjorn/a4s/recovery"
 )
 
+const recoveryUsage = `a4s recovery create [--config FILE] [--send]   on the controller: pack it, and send that away
+  a4s recovery send [--config FILE]              send again what was packed
+  a4s recovery receive --dir DIR                 on the machine that keeps the archives, over SSH
+  a4s recovery fetch --host HOST --user USER --identity-file KEY --known-hosts FILE
+  a4s recovery verify --from ARCHIVE --identity AGEKEY --public-key FILE [--binaries DIR]
+  a4s recovery restore --from ARCHIVE --identity AGEKEY --public-key FILE [--binaries DIR]`
+
 // recovery packs a controller for another machine and brings it back there.
 //
 // create and send run on a timer on the controller, receive on the machine that keeps
 // the archives, and fetch, verify and restore wherever a person rebuilds it. Only those
 // three need a private key that is kept away from both machines.
 func (c *cli) recovery(args []string) error {
-	if len(args) == 0 {
-		return fmt.Errorf("recovery needs one of create, send, receive, fetch, verify, restore")
-	}
 	switch args[0] {
 	case "create":
 		return c.recoveryCreate(args[1:])
