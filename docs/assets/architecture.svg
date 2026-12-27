@@ -1,100 +1,87 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="540" viewBox="0 0 880 540"
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="527" viewBox="0 0 880 527"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">From one homepage replica to a working HTTPS route</title>
-  <desc id="description">Agents propose how to run one homepage replica. The kernel checks each plan. The node serves HTTPS through Caddy on port 443, forwarding to port 8080. Probes verify the replica and route.</desc>
+  <title id="title">How a4s starts a research agent</title>
+  <desc id="description">The user submits a goal for the researcher. Control planners propose steps. The kernel checks each plan. A node applies network policy before starting the workload. Probes verify readiness. The researcher has memory and can call only the named model and search services.</desc>
   <style>
     .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #ffffff; stroke: #ccd7e4; }
-    .ink { fill: #12283f; }
-    .blue { fill: #124fb5; }
-    .s-coast { stroke: #acbfd6; }
-    .reverse { fill: #ffffff; }
-    .muted { fill: #405875; }
-    .teal { fill: #006957; }
-    .night { fill: #102b48; stroke: #102b48; }
-    .cloud { fill: #234364; }
-    .sky { fill: #9ccfff; }
-    .s-sky { stroke: #9ccfff; }
-    .s-glow { stroke: #6aefd4; }
+    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
+    .ink { fill: #0d2540; }
+    .blue { fill: #1055b2; }
+    .s-line { stroke: #b6cadd; }
+    .rvs { fill: #ffffff; }
+    .muted { fill: #3b556e; }
+    .teal { fill: #006959; }
+    .night { fill: #0b1c31; }
+    .s-azure { stroke: #8bcaff; }
     .white { fill: #ffffff; }
-    .glow { fill: #6aefd4; }
-    .light { fill: #deebff; }
-    .s-blue { stroke: #124fb5; }
-    .s-line { stroke: #526b90; }
+    .soft { fill: #b8cfe6; }
+    .s-dusk { stroke: #33516e; }
+    .lit { fill: #e7f2ff; }
+    .s-mint { stroke: #63efd4; }
+    .mint { fill: #63efd4; }
+    .s-apricot { stroke: #ffb588; }
+    .s-teal { stroke: #006959; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #101925; stroke: #384856; }
-      .ink { fill: #f2f6ff; }
-      .blue { fill: #8dbfff; }
-      .s-coast { stroke: #46617f; }
-      .reverse { fill: #101925; }
-      .muted { fill: #c7d7e9; }
-      .teal { fill: #5ce0c7; }
-      .night { fill: #142f4d; stroke: #456788; }
-      .cloud { fill: #2b4b6c; }
-      .s-blue { stroke: #8dbfff; }
-      .s-line { stroke: #8ca7c8; }
+      .paper { fill: #0d1929; stroke: #32465c; }
+      .ink { fill: #eef6ff; }
+      .blue { fill: #8ec6ff; }
+      .s-line { stroke: #425f79; }
+      .rvs { fill: #091523; }
+      .muted { fill: #b9cee1; }
+      .teal { fill: #60ecd0; }
+      .s-teal { stroke: #60ecd0; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="878" height="538" rx="13"/>
-  <text class="ink" x="30" y="46" font-size="26" font-weight="700">How a homepage goes live</text>
-  <text class="blue code" x="850" y="44" font-size="15" font-weight="700" text-anchor="end">examples/web-service.json</text>
-  <path class="s-coast" d="M30 68h820" fill="none" stroke-width="1"/>
-  <g aria-label="Control loop">
-    <path class="s-coast" d="M50 114V417" fill="none" stroke-width="2"/>
-    <circle class="blue" cx="50" cy="112" r="17"/>
-    <text class="reverse" x="50" y="117" font-size="15" font-weight="700" text-anchor="middle">1</text>
-    <text class="ink" x="83" y="113" font-size="19" font-weight="700">Set the goal</text>
-    <text class="muted" x="83" y="138" font-size="16">Keep one replica online at homepage.example.com.</text>
-    <circle class="blue" cx="50" cy="186" r="17"/>
-    <text class="reverse" x="50" y="191" font-size="15" font-weight="700" text-anchor="middle">2</text>
-    <text class="ink" x="83" y="187" font-size="19" font-weight="700">Propose a plan</text>
-    <text class="muted" x="83" y="212" font-size="16">Agents propose a node and a route to it.</text>
-    <circle class="ink" cx="50" cy="260" r="17"/>
-    <text class="reverse" x="50" y="265" font-size="15" font-weight="700" text-anchor="middle">3</text>
-    <text class="ink" x="83" y="261" font-size="19" font-weight="700">Check each proposal</text>
-    <text class="muted" x="83" y="286" font-size="16">The kernel simulates the plan and checks policy.</text>
-    <circle class="blue" cx="50" cy="334" r="17"/>
-    <text class="reverse" x="50" y="339" font-size="15" font-weight="700" text-anchor="middle">4</text>
-    <text class="ink" x="83" y="335" font-size="19" font-weight="700">Execute signed actions</text>
-    <text class="muted" x="83" y="360" font-size="16">The node starts the app and configures Caddy.</text>
-    <circle class="teal" cx="50" cy="408" r="17"/>
-    <text class="reverse" x="50" y="413" font-size="15" font-weight="700" text-anchor="middle">5</text>
-    <text class="ink" x="83" y="409" font-size="19" font-weight="700">Verify the result</text>
-    <text class="muted" x="83" y="434" font-size="16">Probes check readiness and the public route.</text>
+  <rect class="paper" x="1" y="1" width="878" height="525" rx="14"/>
+  <text class="ink" x="28" y="45" font-size="23" font-weight="700">How a4s starts a research agent</text>
+  <text class="blue code" x="852" y="43" font-size="14" font-weight="700" text-anchor="end">examples/local-agent.json</text>
+  <path class="s-line" d="M26 68h828" fill="none" stroke-width="1"/>
+  <g aria-label="Control plane and node">
+    <path class="s-line" d="M50 110V403" fill="none" stroke-width="2"/>
+    <circle class="blue" cx="50" cy="111" r="15"/>
+    <text class="rvs" x="50" y="116" font-size="15" font-weight="700" text-anchor="middle">1</text>
+    <text class="ink" x="82" y="112" font-size="19" font-weight="700">Submit the goal</text>
+    <text class="muted" x="82" y="137" font-size="16">One researcher with persistent memory.</text>
+    <circle class="blue" cx="50" cy="184" r="15"/>
+    <text class="rvs" x="50" y="189" font-size="15" font-weight="700" text-anchor="middle">2</text>
+    <text class="ink" x="82" y="185" font-size="19" font-weight="700">Plan the work</text>
+    <text class="muted" x="82" y="210" font-size="16">a4s planners propose typed actions.</text>
+    <circle class="ink" cx="50" cy="257" r="15"/>
+    <text class="rvs" x="50" y="262" font-size="15" font-weight="700" text-anchor="middle">3</text>
+    <text class="ink" x="82" y="258" font-size="19" font-weight="700">Authorize each plan</text>
+    <text class="muted" x="82" y="283" font-size="16">The kernel checks policy, capacity and grants.</text>
+    <circle class="blue" cx="50" cy="330" r="15"/>
+    <text class="rvs" x="50" y="335" font-size="15" font-weight="700" text-anchor="middle">4</text>
+    <text class="ink" x="82" y="331" font-size="19" font-weight="700">Run signed actions</text>
+    <text class="muted" x="82" y="356" font-size="16">The node sets network rules before startup.</text>
+    <circle class="teal" cx="50" cy="403" r="15"/>
+    <text class="rvs" x="50" y="408" font-size="15" font-weight="700" text-anchor="middle">5</text>
+    <text class="ink" x="82" y="404" font-size="19" font-weight="700">Measure readiness</text>
+    <text class="muted" x="82" y="429" font-size="16">A probe confirms that the container is ready.</text>
   </g>
-  <g aria-label="Live traffic">
-    <rect class="night" x="530" y="89" width="321" height="362" rx="16"/>
-    <rect class="cloud" x="551" y="112" width="279" height="86" rx="9"/>
-    <circle class="sky" cx="569" cy="128" r="3"/>
-    <circle class="sky" cx="581" cy="128" r="3"/>
-    <circle class="sky" cx="593" cy="128" r="3"/>
-    <path class="s-sky" d="M551 141h279" fill="none" stroke-width="1"/>
-    <path class="s-glow" transform="translate(564.5 160.5) scale(0.7917)" d="M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 15v2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="592" y="176" font-size="16" font-weight="700">homepage.example.com</text>
-    <path class="s-glow" d="M582 198L582 247" fill="none" stroke-width="2"/>
-    <path class="glow" d="M582 253l5 -8l-10 0Z"/>
-    <text class="light" x="607" y="232" font-size="16" font-weight="700">HTTPS on port 443</text>
-    <path class="s-glow" transform="translate(566 263) scale(1.3333)" d="M3 20V4h18v16 M8 20V9h8v11 M1 20h9 M14 20h9" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="614" y="276" font-size="19" font-weight="700">Caddy</text>
-    <text class="light" x="614" y="298" font-size="15">Public gateway</text>
-    <path class="s-glow" d="M582 306L582 353" fill="none" stroke-width="2"/>
-    <path class="glow" d="M582 359l5 -8l-10 0Z"/>
-    <text class="light" x="607" y="338" font-size="16" font-weight="700">HTTP on port 8080</text>
-    <rect class="cloud" x="551" y="365" width="279" height="64" rx="8"/>
-    <path class="s-glow" transform="translate(568 383) scale(1.1667)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="611" y="393" font-size="18" font-weight="700">Homepage</text>
-    <text class="glow" x="611" y="414" font-size="15" font-weight="700">1 ready replica</text>
+  <g aria-label="Workload permissions">
+    <rect class="night" x="500" y="90" width="353" height="362" rx="13"/>
+    <path class="s-azure" transform="translate(522 112) scale(1.25)" d="M5 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M12 2v4 M8 12v2 M16 12v2 M1 11v4 M23 11v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="white" x="567" y="125" font-size="20" font-weight="700">researcher</text>
+    <text class="soft" x="567" y="148" font-size="15">Untrusted workload</text>
+    <path class="s-dusk" d="M523 170h307" fill="none" stroke-width="1"/>
+    <text class="lit" x="524" y="202" font-size="16" font-weight="700">Allowed connections</text>
+    <path class="s-mint" d="M526 235L559 235" fill="none" stroke-width="2"/>
+    <path class="mint" d="M565 235l-9 -5l0 10Z"/>
+    <path class="s-mint" transform="translate(577 224) scale(0.9167)" d="M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M8 19v3 M12 19v3 M16 19v3 M2 8h3 M2 12h3 M2 16h3 M19 8h3 M19 12h3 M19 16h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="lit code" x="612" y="241" font-size="16" font-weight="700">model:8080</text>
+    <path class="s-mint" d="M526 276L559 276" fill="none" stroke-width="2"/>
+    <path class="mint" d="M565 276l-9 -5l0 10Z"/>
+    <path class="s-mint" transform="translate(577 265) scale(0.9167)" d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M16 16l6 6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="lit code" x="612" y="282" font-size="16" font-weight="700">search:8888</text>
+    <path class="s-dusk" d="M523 304h307" fill="none" stroke-width="1"/>
+    <path class="s-azure" transform="translate(528 323) scale(1)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="white code" x="565" y="340" font-size="16" font-weight="700">/memory</text>
+    <text class="soft" x="565" y="364" font-size="15">Survives a restart</text>
+    <path class="s-apricot" transform="translate(528.5 400.5) scale(0.9583)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M8.5 8.5l7 7 M8.5 15.5l7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="lit" x="565" y="418" font-size="16" font-weight="700">No direct internet access</text>
   </g>
-  <g aria-label="Hash-chained event log">
-    <path class="s-coast" d="M30 475h820" fill="none" stroke-width="1"/>
-    <path class="s-blue" transform="translate(38 494)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="77" y="512" font-size="17" font-weight="700">Event log</text>
-    <text class="muted code" x="191" y="511" font-size="14">goal.accepted</text>
-    <text class="muted code" x="367" y="511" font-size="14">allocation.ready</text>
-    <text class="muted code" x="563" y="511" font-size="14">route.reachable</text>
-    <text class="teal code" x="742" y="511" font-size="14" font-weight="700">goal.achieved</text>
-    <path class="s-line" d="M324 506h24" fill="none" stroke-width="1.8" stroke-dasharray="3 4"/>
-    <path class="s-line" d="M522 506h21" fill="none" stroke-width="1.8" stroke-dasharray="3 4"/>
-    <path class="s-line" d="M711 506h17" fill="none" stroke-width="1.8" stroke-dasharray="3 4"/>
-  </g>
+  <path class="s-line" d="M26 461h828" fill="none" stroke-width="1"/>
+  <path class="s-teal" transform="translate(31 478) scale(0.9167)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="teal" x="65" y="495" font-size="16" font-weight="700">The event log records each decision and the evidence behind it.</text>
 </svg>
