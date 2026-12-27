@@ -10,9 +10,35 @@ permissions:
   contents: read
 
 jobs:
+  # Side by side, and each from nothing: what another workflow left behind gets into no release.
+  build:
+    name: build ${{ matrix.platform }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        platform: [linux/amd64, linux/arm64, darwin/amd64, darwin/arm64]
+    env:
+      GOGC: "400"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - run: ./scripts/build-release.sh "${GITHUB_REF_NAME#v}" "$PLATFORM"
+        env:
+          PLATFORM: ${{ matrix.platform }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs-${{ strategy.job-index }}
+          path: dist/
+          retention-days: 1
+
   release:
+    needs: build
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
       id-token: write
       attestations: write
@@ -24,7 +50,6 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .go-version
-          # Nothing that another workflow left behind gets into a release.
           cache: false
       - name: the tag is on master and has a signature
         run: |
@@ -33,14 +58,21 @@ jobs:
           git merge-base --is-ancestor HEAD origin/master
           git for-each-ref --format='%(contents)' "refs/tags/$GITHUB_REF_NAME" > "$RUNNER_TEMP/tag"
           grep -q 'BEGIN A4S RELEASE SIGNATURE' "$RUNNER_TEMP/tag"
-      - name: test
-        run: go test ./...
-      - name: build
+      - name: this code went through CI
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./scripts/check-ci.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: programs-*
+          path: dist/
+          merge-multiple: true
+      - name: what a release says about them
         run: |
           FROM=$(sed -n 's/^From: \(v[0-9.]*\)$/\1/p' "$RUNNER_TEMP/tag")
           SECURITY=$(sed -n 's/^Security: \(yes\)$/\1/p' "$RUNNER_TEMP/tag")
           export FROM SECURITY
-          ./scripts/build-release.sh "${GITHUB_REF_NAME#v}"
+          ./scripts/build-release.sh "${GITHUB_REF_NAME#v}" finish
       - name: this is what was signed
         run: go run ./scripts/release seal --signatures "$RUNNER_TEMP/tag" dist/release.json > dist/release.dsse
       - name: list what is inside
