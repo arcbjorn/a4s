@@ -1,4 +1,4 @@
-# a4s
+# ![a4s](docs/assets/banner.svg)
 
 [![ci](https://github.com/arcbjorn/a4s/actions/workflows/ci.yml/badge.svg)](https://github.com/arcbjorn/a4s/actions/workflows/ci.yml)
 [![install](https://github.com/arcbjorn/a4s/actions/workflows/install.yml/badge.svg)](https://github.com/arcbjorn/a4s/actions/workflows/install.yml)
@@ -12,7 +12,7 @@ a4s runs it in a container that reaches only what you listed, asks a person befo
 stake, and keeps a log of who allowed what. The model it talks to can run beside it, on a machine that nothing leaves.
 
 <p align="center">
-  <img src="docs/assets/local-agent.svg" alt="After the model download, the agent can call llama.cpp on TCP 8080. Both goals allow that connection. External DNS and direct internet connections are blocked for both workloads." width="840">
+  <img src="docs/assets/local-agent.svg" alt="After the model download, the agent can call llama.cpp on TCP 8080. Only the model server has optional GPU access in this setup. External DNS and direct internet connections are blocked for both workloads." width="840">
 </p>
 
 ```console
