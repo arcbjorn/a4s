@@ -15,14 +15,14 @@ These instructions apply to the entire a4s repository.
   names, and reports about systems that somebody runs stay out of files and
   commit messages. Use `example.com`, `203.0.113.0/24` and made-up names.
 
-## What it is for
+## Purpose
 
-- AI agents and local models on a few servers of one's own come first, see
-  `docs/decisions/0009-agents-and-local-models-first.md`. Other apps run in the same way beside them.
-- An agent that somebody runs is an untrusted workload. A control agent is a part of a4s that proposes. Do not
-  mix up the two, in code or in documents.
-- Documents say what works. Budgets and stronger sandboxes stay named as missing until CI shows them on a real
-  machine, and GPUs as untried on real cards until somebody has tried.
+- a4s runs AI agents and local models on a few self-hosted servers, see
+  `docs/decisions/0009-agents-and-local-models-first.md`. Other workloads use the same mechanisms.
+- An *agent* is an untrusted workload that a user runs. A *planner* (control agent in the code) is a built-in component
+  that proposes plans. Keep the two apart in code and documentation.
+- Follow `docs/style-guide.md` for documentation, field comments and CLI help.
+- Document only what works. Mark features as missing, not enabled or untested until CI or a user has verified them.
 
 ## Architecture invariants
 
