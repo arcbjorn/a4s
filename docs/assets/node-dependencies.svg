@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="307" viewBox="0 0 840 307"
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="421" viewBox="0 0 840 421"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">What a node needs to start a model gateway</title>
-  <desc id="description">The node reads control actions, saves state with internal/fsutil and retrieves the encrypted provider key with internal/secretfile. Linux adapters call containerd and libcni to run and connect the gateway.</desc>
+  <title id="title">Node dependencies for running workloads</title>
+  <desc id="description">The node reads control actions, saves state with internal/fsutil and reads encrypted files with internal/secretfile. The Linux adapters use containerd and libcni. For GPU workloads, node/gpu.go uses the CDI library to apply vendor settings at container creation.</desc>
   <style>
     .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
     .paper { fill: #f9fbfe; stroke: #c9d6e5; }
@@ -13,6 +13,9 @@
     .ink { fill: #0d2540; }
     .muted { fill: #3b556e; }
     .s-line { stroke: #b6cadd; }
+    .sea { fill: #dcf6ef; }
+    .s-teal { stroke: #006959; }
+    .teal { fill: #006959; }
     @media (prefers-color-scheme: dark) {
       .paper { fill: #0d1929; stroke: #32465c; }
       .sky { fill: #163661; }
@@ -23,9 +26,12 @@
       .ink { fill: #eef6ff; }
       .muted { fill: #b9cee1; }
       .s-line { stroke: #425f79; }
+      .sea { fill: #103837; }
+      .s-teal { stroke: #60ecd0; }
+      .teal { fill: #60ecd0; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="305" rx="14"/>
+  <rect class="paper" x="1" y="1" width="838" height="419" rx="14"/>
   <rect class="sky" x="21" y="19" width="174" height="127" rx="10"/>
   <path class="s-blue" transform="translate(95.5 52.5) scale(1.0417)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
   <text class="blue code" x="108" y="107" font-size="17" font-weight="700" text-anchor="middle">node</text>
@@ -42,17 +48,26 @@
   <path class="s-flow" d="M215 128L246 128" fill="none" stroke-width="2"/>
   <path class="flow" d="M252 128l-9 -5l0 10Z"/>
   <text class="ink code" x="267" y="134" font-size="15" font-weight="700">internal/secretfile</text>
-  <text class="muted" x="514" y="134" font-size="16">Read the encrypted provider key.</text>
+  <text class="muted" x="514" y="134" font-size="16">Read encrypted secrets.</text>
   <path class="s-line" d="M263 105h547" fill="none" stroke-width="1"/>
   <path class="s-line" d="M22 164h791" fill="none" stroke-width="1"/>
   <text class="blue code" x="21" y="208" font-size="15" font-weight="700">node/containerd_linux</text>
   <path class="s-flow" d="M221 202L246 202" fill="none" stroke-width="2"/>
   <path class="flow" d="M252 202l-9 -5l0 10Z"/>
   <text class="ink code" x="267" y="208" font-size="15" font-weight="700">containerd v2 client</text>
-  <text class="muted" x="514" y="208" font-size="16">Start the gateway container.</text>
+  <text class="muted" x="514" y="208" font-size="16">Start the container.</text>
   <text class="blue code" x="21" y="265" font-size="15" font-weight="700">node/cni_linux</text>
   <path class="s-flow" d="M221 259L246 259" fill="none" stroke-width="2"/>
   <path class="flow" d="M252 259l-9 -5l0 10Z"/>
   <text class="ink code" x="267" y="265" font-size="15" font-weight="700">libcni</text>
   <text class="muted" x="514" y="265" font-size="16">Attach its network.</text>
+  <text class="blue code" x="21" y="322" font-size="15" font-weight="700">node/gpu</text>
+  <path class="s-flow" d="M221 316L246 316" fill="none" stroke-width="2"/>
+  <path class="flow" d="M252 316l-9 -5l0 10Z"/>
+  <text class="ink code" x="267" y="322" font-size="15" font-weight="700">CDI</text>
+  <text class="muted" x="514" y="322" font-size="16">Apply GPU settings at launch.</text>
+  <rect class="sea" x="21" y="350" width="798" height="51" rx="9"/>
+  <path class="s-teal" transform="translate(38 363) scale(1)" d="M2 5h20v13H2z M5 18v2h9v-2 M6 11.5a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M15 10h4 M15 13h4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="teal" x="77" y="381" font-size="16" font-weight="700">Container Device Interface</text>
+  <text class="ink code" x="796" y="381" font-size="15" font-weight="700" text-anchor="end">tags.cncf.io/container-device-interface/pkg/cdi</text>
 </svg>
