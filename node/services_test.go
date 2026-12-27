@@ -11,8 +11,10 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -499,11 +501,50 @@ func TestFirewallJudgesCallersOnOtherNodes(t *testing.T) {
 func TestRulesOpenServicesOnOtherNodes(t *testing.T) {
 	services := map[string]netip.AddrPort{"db": netip.MustParseAddrPort("10.43.0.3:5432"), "api": netip.MustParseAddrPort("10.43.0.4:80")}
 	script, err := RenderRules(control.WorkloadRules{Workload: "web", Egress: []control.Opening{
-		{Workload: "db"}, {Workload: "api", Port: 8080}, {CIDR: "192.0.2.0/24"}}}, "10.42.0.1", nil, nil, services)
+		{Workload: "db"}, {Workload: "api", Port: 8080}, {CIDR: "192.0.2.0/24"}}}, RulePeers{Host: "10.42.0.1", Services: services})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Contains([]byte(script), []byte("ip daddr 10.43.0.3 tcp dport 5432 accept")) || bytes.Contains([]byte(script), []byte("10.43.0.4")) {
 		t.Fatal(script)
+	}
+}
+
+// What the node opens for a workload ends when it is closed, also while the other side says
+// nothing, which is what a model does while it thinks.
+func TestADialedServiceIsLetGo(t *testing.T) {
+	arrived, left := make(chan struct{}, 1), make(chan struct{}, 1)
+	pair := newServicePair(t, func(conn *net.TCPConn) {
+		_, _ = io.ReadFull(conn, make([]byte, 4))
+		arrived <- struct{}{}
+		// A server that has read its request looks at nothing else until it is done.
+		for {
+			_ = conn.SetReadDeadline(time.Now().Add(10 * time.Millisecond))
+			if _, err := conn.Read(make([]byte, 1)); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
+				left <- struct{}{}
+				return
+			}
+		}
+	})
+	conn, err := pair.alpha.Dial(context.Background(), "web", "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	<-arrived
+	_ = conn.Close()
+	select {
+	case <-left:
+	case <-time.After(5 * time.Second):
+		t.Error("the connection to the service stays")
+	}
+	pair.beta.admits = func(caller, _, _ string, _ int) error { return errors.New(caller + " may not") }
+	if _, err := pair.alpha.Dial(context.Background(), "stranger", "api"); err == nil || !strings.Contains(err.Error(), "stranger may not") {
+		t.Errorf("got %v", err)
+	}
+	if _, err := pair.alpha.Dial(context.Background(), "web", "nobody"); err == nil {
+		t.Error("connected to nobody")
 	}
 }
