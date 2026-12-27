@@ -1,76 +1,83 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="374" viewBox="0 0 840 374"
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="375" viewBox="0 0 840 375"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">A TCP connection to a remote database</title>
-  <desc id="description">When shop-db has no local copy, node A answers DNS with its own service address, here 10.43.0.3. Shop connects on TCP 5432. The nodes authenticate each other, and node B checks the caller before forwarding to PostgreSQL.</desc>
+  <title id="title">Where the search name points</title>
+  <desc id="description">The researcher looks up search.a4s.internal. With no local copy, node A returns its own service address, here 10.43.0.3. It forwards TCP 8888 to node B, which checks access and selects a ready copy.</desc>
   <style>
     .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #ffffff; stroke: #ccd7e4; }
-    .ink { fill: #12283f; }
-    .blue { fill: #124fb5; }
-    .s-coast { stroke: #acbfd6; }
-    .night { fill: #102b48; stroke: #102b48; }
-    .s-glow { stroke: #6aefd4; }
-    .white { fill: #ffffff; }
-    .glow { fill: #6aefd4; }
-    .light { fill: #deebff; }
-    .s-blue { stroke: #124fb5; }
-    .muted { fill: #405875; }
-    .s-flow { stroke: #1b62c7; }
-    .flow { fill: #1b62c7; }
-    .s-back { stroke: #007664; }
-    .back { fill: #007664; }
-    .s-teal { stroke: #006957; }
-    .teal { fill: #006957; }
+    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
+    .ink { fill: #0d2540; }
+    .blue { fill: #1055b2; }
+    .s-line { stroke: #b6cadd; }
+    .rvs { fill: #ffffff; }
+    .muted { fill: #3b556e; }
+    .night { fill: #0b1c31; }
+    .lit { fill: #e7f2ff; }
+    .s-mint { stroke: #63efd4; }
+    .mint { fill: #63efd4; }
+    .sky { fill: #e4efff; }
+    .sea { fill: #dcf6ef; }
+    .teal { fill: #006959; }
+    .s-flow { stroke: #2567bd; }
+    .flow { fill: #2567bd; }
+    .s-safe { stroke: #028374; }
+    .safe { fill: #028374; }
+    .s-teal { stroke: #006959; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #101925; stroke: #384856; }
-      .ink { fill: #f2f6ff; }
-      .blue { fill: #8dbfff; }
-      .s-coast { stroke: #46617f; }
-      .night { fill: #142f4d; stroke: #456788; }
-      .s-blue { stroke: #8dbfff; }
-      .muted { fill: #c7d7e9; }
-      .s-flow { stroke: #78adff; }
-      .flow { fill: #78adff; }
-      .s-back { stroke: #4ed4bc; }
-      .back { fill: #4ed4bc; }
-      .s-teal { stroke: #5ce0c7; }
-      .teal { fill: #5ce0c7; }
+      .paper { fill: #0d1929; stroke: #32465c; }
+      .ink { fill: #eef6ff; }
+      .blue { fill: #8ec6ff; }
+      .s-line { stroke: #425f79; }
+      .rvs { fill: #091523; }
+      .muted { fill: #b9cee1; }
+      .sky { fill: #163661; }
+      .sea { fill: #103837; }
+      .teal { fill: #60ecd0; }
+      .s-flow { stroke: #81bfff; }
+      .flow { fill: #81bfff; }
+      .s-safe { stroke: #61e4cd; }
+      .safe { fill: #61e4cd; }
+      .s-teal { stroke: #60ecd0; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="372" rx="13"/>
-  <text class="ink" x="28" y="44" font-size="23" font-weight="700">What a database client connects to</text>
-  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">TCP 5432</text>
-  <path class="s-coast" d="M26 65h788" fill="none" stroke-width="1"/>
-  <g aria-label="Connection visible to the app">
-    <rect class="night" x="26" y="86" width="788" height="75" rx="10"/>
-    <path class="s-glow" transform="translate(46 110) scale(1.0833)" d="M2 4h20v16H2z M6 9l3 3-3 3 M12 15h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white code" x="86" y="129" font-size="17" font-weight="700">psql -h shop-db -p 5432</text>
-    <path class="s-glow" d="M348 123L402 123" fill="none" stroke-width="2"/>
-    <path class="glow" d="M408 123l-8 -5l0 10Z"/>
-    <text class="light" x="431" y="117" font-size="15">Local DNS answer</text>
-    <text class="glow code" x="431" y="141" font-size="17" font-weight="700">10.43.0.3</text>
-    <text class="light" x="786" y="130" font-size="16" font-weight="700" text-anchor="end">Node A only</text>
+  <rect class="paper" x="1" y="1" width="838" height="373" rx="14"/>
+  <text class="ink" x="28" y="45" font-size="23" font-weight="700">Where the search name points</text>
+  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">TCP 8888</text>
+  <path class="s-line" d="M26 68h788" fill="none" stroke-width="1"/>
+  <g aria-label="Look up the name on node A">
+    <circle class="blue" cx="43" cy="117" r="15"/>
+    <text class="rvs" x="43" y="122" font-size="15" font-weight="700" text-anchor="middle">1</text>
+    <text class="ink" x="71" y="112" font-size="17" font-weight="700">Look up search</text>
+    <text class="muted" x="71" y="135" font-size="15">DNS on node A</text>
+    <rect class="night" x="249" y="87" width="565" height="64" rx="10"/>
+    <text class="lit code" x="270" y="125" font-size="16" font-weight="700">search.a4s.internal</text>
+    <path class="s-mint" d="M483 119L571 119" fill="none" stroke-width="2"/>
+    <path class="mint" d="M577 119l-9 -5l0 10Z"/>
+    <text class="mint code" x="619" y="125" font-size="17" font-weight="700">10.43.0.3</text>
   </g>
-  <path class="s-blue" transform="translate(99 197) scale(1.25)" d="M3 7h18l1 14H2z M8 10V6a4 4 0 0 1 8 0v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="114" y="258" font-size="18" font-weight="700" text-anchor="middle">Shop</text>
-  <text class="muted" x="114" y="282" font-size="15" text-anchor="middle">Opens a TCP stream</text>
-  <path class="s-flow" d="M146 212L278 212" fill="none" stroke-width="2"/>
-  <path class="flow" d="M284 212l-8 -5l0 10Z"/>
-  <path class="s-blue" transform="translate(303 197) scale(1.25)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="318" y="258" font-size="18" font-weight="700" text-anchor="middle">Node A</text>
-  <text class="muted code" x="318" y="282" font-size="15" text-anchor="middle">10.43.0.3:5432</text>
-  <path class="s-back" d="M350 212L482 212" fill="none" stroke-width="2"/>
-  <path class="back" d="M488 212l-8 -5l0 10Z"/>
-  <path class="s-teal" transform="translate(507 197) scale(1.25)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="522" y="258" font-size="18" font-weight="700" text-anchor="middle">Node B</text>
-  <text class="muted" x="522" y="282" font-size="15" text-anchor="middle">Checks the caller</text>
-  <path class="s-flow" d="M554 212L686 212" fill="none" stroke-width="2"/>
-  <path class="flow" d="M692 212l-8 -5l0 10Z"/>
-  <path class="s-teal" transform="translate(711 197) scale(1.25)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="726" y="258" font-size="18" font-weight="700" text-anchor="middle">PostgreSQL</text>
-  <text class="muted" x="726" y="282" font-size="15" text-anchor="middle">Ready replica</text>
-  <text class="teal" x="420" y="198" font-size="14" font-weight="700" text-anchor="middle">Mutual TLS</text>
-  <path class="s-coast" d="M26 309h788" fill="none" stroke-width="1"/>
-  <path class="s-teal" transform="translate(31 326) scale(0.9167)" d="M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 15v2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="66" y="343" font-size="16" font-weight="700">The service address is local to node A. Node B enforces its own access policy.</text>
+  <path class="s-line" d="M26 170h788" fill="none" stroke-width="1"/>
+  <circle class="blue" cx="43" cy="200" r="15"/>
+  <text class="rvs" x="43" y="205" font-size="15" font-weight="700" text-anchor="middle">2</text>
+  <text class="ink" x="71" y="206" font-size="17" font-weight="700">Connect to the returned address</text>
+  <rect class="sky" x="26" y="225" width="166" height="75" rx="10"/>
+  <text class="blue" x="109" y="255" font-size="17" font-weight="700" text-anchor="middle">Researcher</text>
+  <text class="ink" x="109" y="280" font-size="15" text-anchor="middle">TCP client</text>
+  <rect class="sky" x="230" y="225" width="189" height="75" rx="10"/>
+  <text class="blue" x="324.5" y="255" font-size="17" font-weight="700" text-anchor="middle">Node A</text>
+  <text class="ink code" x="324.5" y="280" font-size="15" text-anchor="middle">10.43.0.3:8888</text>
+  <rect class="sea" x="493" y="225" width="148" height="75" rx="10"/>
+  <text class="teal" x="567" y="255" font-size="17" font-weight="700" text-anchor="middle">Node B</text>
+  <text class="ink" x="567" y="280" font-size="15" text-anchor="middle">Check policy</text>
+  <rect class="sea" x="678" y="225" width="136" height="75" rx="10"/>
+  <text class="teal" x="746" y="255" font-size="17" font-weight="700" text-anchor="middle">Search</text>
+  <text class="ink" x="746" y="280" font-size="15" text-anchor="middle">Ready copy</text>
+  <path class="s-flow" d="M193 262L220 262" fill="none" stroke-width="2"/>
+  <path class="flow" d="M226 262l-9 -5l0 10Z"/>
+  <path class="s-safe" d="M420 262L483 262" fill="none" stroke-width="2"/>
+  <path class="safe" d="M489 262l-9 -5l0 10Z"/>
+  <text class="teal" x="455" y="248" font-size="14" font-weight="700" text-anchor="middle">mTLS</text>
+  <path class="s-safe" d="M642 262L668 262" fill="none" stroke-width="2"/>
+  <path class="safe" d="M674 262l-9 -5l0 10Z"/>
+  <path class="s-line" d="M26 315h788" fill="none" stroke-width="1"/>
+  <path class="s-teal" transform="translate(31 332) scale(0.9167)" d="M2 8h19l-5-5 M22 16H3l5 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="teal" x="65" y="349" font-size="16" font-weight="700">The address belongs to node A. The search container stays on node B.</text>
 </svg>
