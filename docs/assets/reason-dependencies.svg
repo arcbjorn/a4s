@@ -1,35 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="518" height="56" viewBox="0 0 518 56"
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="112" viewBox="0 0 830 112"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">reason dependencies</title>
-  <desc id="description">The reason package depends on control. Control uses only the Go standard library.</desc>
+  <title id="title">Reasoning depends on the control package</title>
+  <desc id="description">The reason package uses control.LogDiagnoser as a fallback. Only the Go standard library sits below control.</desc>
   <style>
     .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
-    .s-blue { stroke: #1554ac; }
-    .blue { fill: #1554ac; }
+    .paper { fill: #ffffff; stroke: #ccd7e4; }
+    .haze { fill: #e9f1ff; }
+    .s-blue { stroke: #124fb5; }
+    .blue { fill: #124fb5; }
     .s-flow { stroke: #1b62c7; }
     .flow { fill: #1b62c7; }
-    .card { fill: #ffffff; stroke: #b9cbdf; }
-    .ink { fill: #102747; }
+    .mist { fill: #f2f6fa; }
+    .ink { fill: #12283f; }
+    .muted { fill: #405875; }
     @media (prefers-color-scheme: dark) {
-      .blueBox { fill: #152c4d; stroke: #38649b; }
+      .paper { fill: #101925; stroke: #384856; }
+      .haze { fill: #172f52; }
       .s-blue { stroke: #8dbfff; }
       .blue { fill: #8dbfff; }
       .s-flow { stroke: #78adff; }
       .flow { fill: #78adff; }
-      .card { fill: #18263a; stroke: #445971; }
+      .mist { fill: #182739; }
       .ink { fill: #f2f6ff; }
+      .muted { fill: #c7d7e9; }
     }
   </style>
-  <rect class="blueBox" x="2" y="2" width="126" height="46" rx="8"/>
-  <path class="s-blue" transform="translate(15 15) scale(0.8333)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="blue code" x="79" y="30" font-size="15" font-weight="700" text-anchor="middle">reason</text>
-  <path class="s-flow" d="M131 25L159 25" fill="none" stroke-width="2"/>
-  <path class="flow" d="M165 25l-8 -5l0 10Z"/>
-  <rect class="card" x="168" y="2" width="110" height="46" rx="8"/>
-  <text class="ink code" x="223" y="30" font-size="15" text-anchor="middle">control</text>
-  <path class="s-flow" d="M281 25L309 25" fill="none" stroke-width="2"/>
-  <path class="flow" d="M315 25l-8 -5l0 10Z"/>
-  <rect class="card" x="318" y="2" width="198" height="46" rx="8"/>
-  <text class="ink" x="417" y="30" font-size="15" text-anchor="middle">Go standard library only</text>
+  <rect class="paper" x="1" y="1" width="828" height="110" rx="13"/>
+  <rect class="haze" x="17" y="17" width="150" height="48" rx="9"/>
+  <path class="s-blue" transform="translate(30 31) scale(0.8333)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="blue code" x="102" y="47" font-size="16" font-weight="700" text-anchor="middle">reason</text>
+  <path class="s-flow" d="M167 41L221 41" fill="none" stroke-width="2"/>
+  <path class="flow" d="M227 41l-8 -5l0 10Z"/>
+  <rect class="mist" x="231" y="17" width="174" height="48" rx="9"/>
+  <text class="ink code" x="318" y="47" font-size="16" font-weight="700" text-anchor="middle">control</text>
+  <path class="s-flow" d="M406 41L464 41" fill="none" stroke-width="2"/>
+  <path class="flow" d="M470 41l-8 -5l0 10Z"/>
+  <text class="ink" x="488" y="47" font-size="17" font-weight="700">Go standard library only</text>
+  <text class="muted" x="27" y="92" font-size="16">If the model is unavailable, control.LogDiagnoser explains the event history.</text>
 </svg>
