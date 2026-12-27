@@ -303,6 +303,19 @@ func TestANewGoalForAnAgent(t *testing.T) {
 	if probe := served.Containers[0].Ready; probe == nil || probe.Kind != control.ProbeHTTP || probe.Path != "/health" || served.Containers[0].Ports[0].Port != 8080 {
 		t.Errorf("container %+v", served.Containers[0])
 	}
+	for _, ready := range []string{"", "/health"} {
+		args := []string{"db", "--image", "x", "--port", "5432", "--replicas", "3", "--volume", "db-data:/data", "--node", "one,two"}
+		if ready != "" {
+			args = append(args, "--ready", ready)
+		}
+		db := written(args...)
+		if w := db.Workload; w.Replicas != 3 || !w.Volumes[0].Each || !w.Stateful || !slices.Equal(db.Constraints.AllowedNodes, []string{"one", "two"}) {
+			t.Errorf("three replicas with data: %+v", w)
+		}
+	}
+	if w := written("agent", "--image", "x", "--every-node", "--volume", "buffer:/data").Workload; !w.Placement.EveryNode || w.Replicas != 1 || !w.Volumes[0].Each {
+		t.Errorf("on every node: %+v", w)
+	}
 	card := control.GPURequest{Count: 1, Kind: "nvidia.com/gpu", MemoryMB: 8000, Shared: true}
 	if got := written("model", "--image", "x", "--port", "1", "--gpu-kind", "nvidia.com/gpu", "--gpu-memory", "8000", "--gpu-shared").Workload.GPU; got == nil || *got != card {
 		t.Errorf("gpu %+v", got)
@@ -318,7 +331,7 @@ func TestANewGoalForAnAgent(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"--once", "--every", "0 6 * * *"}, {"--every", "daily"}, {"--to", "model"}, {"--to", "model:http"}, {"--to", "model:0"},
-		{"--offline", "--internet"}, {"--offline", "--to", "api.github.com"},
+		{"--every-node", "--once"}, {"--every-node", "--replicas", "2"}, {"--offline", "--internet"}, {"--offline", "--to", "api.github.com"},
 		{"--from", "bot"}, {"--env", "MODEL"}, {"--user", "me"}, {"--host", "a.example.com"},
 		{"--gpus", "-1"}, {"--gpu-shared"}, {"--ready", "/health"}, {"--port", "1", "--ready", "health"}, {"--port", "1", "--once", "--ready", "/health"},
 	} {
