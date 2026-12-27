@@ -36,6 +36,7 @@ Settings are variables in front of `bash`: `curl ... | sudo ENVIRONMENT=producti
 | `NODE_ID` | The name of the node | that of the host |
 | `RECOVERY_KEY` | The public half of an age key. With it the whole controller is packed every day, see [recovery](recovery.md) | no archives |
 | `METRICS`, `NODE_METRICS` | Where Prometheus may read the metrics of the server and the node, such as `100.64.0.7:7481` | nowhere |
+| `GATEWAY_PORTS` | The ports for visitors, which have to be free. Where something else has 443, say `8443` and give routes that port | `80 443` |
 | `SUBNET`, `SERVICE_SUBNET` | The networks of containers and services | `172.30.42.0/24`, `172.30.43.0/24` |
 | `MEMORY_MAX` | What a4s itself may use | `400M` |
 
@@ -59,7 +60,7 @@ the installer runs again.
 It can share a host with K3s, Docker or anything else that runs containers.
 
 - a4s gets its own containerd, CNI plugins and networks. It stops before it changes anything if the host
-  already uses those networks, paths or ports. Ports 80 and 443 have to be free.
+  already uses those networks, paths or ports. Ports 80 and 443 have to be free, or others under `GATEWAY_PORTS`.
 - a4s is the first to be stopped when the host runs out of memory.
 - It opens the host's firewall for its containers and for nothing else, with
   [`--open-host-firewall`](node-runtime.md#the-hosts-firewall). The bridge plugin adds one
