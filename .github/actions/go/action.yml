@@ -1,16 +1,17 @@
 # Go, with what a job of the same kind compiled before.
 #
-# Each kind has a cache of its own, and one job that fills it: the race detector, the linters and
-# a release build compile everything in another way, and the first to be done would otherwise save
-# the little that it had. It is saved once for each set of dependencies, which are most of the work.
+# Each kind has its own cache, filled by one job on master. The race detector, the linters and a
+# release build compile everything differently, so a shared cache would miss. A job restores its
+# cache faster than anything else it does if the cache holds only what the job needs: use a separate
+# kind for jobs that build one program. A cache is saved once per set of dependencies.
 name: go
-description: Go, with what a job of the same kind compiled before
+description: Set up Go with the build cache of this kind of job
 inputs:
   cache:
-    description: which cache, such as test, race, lint or build
+    description: kind of cache, such as test, race, lint, build, install or kube
     required: true
   fills:
-    description: "true for the one job that saves it"
+    description: "true for the one job that saves the cache"
     default: "false"
 runs:
   using: composite
@@ -22,7 +23,7 @@ runs:
         # a patched release.
         go-version-file: .go-version
         cache: false
-    - if: inputs.fills == 'true'
+    - if: inputs.fills == 'true' && github.ref == 'refs/heads/master'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -31,7 +32,7 @@ runs:
           ~/go/pkg/mod
         key: go-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.go-version', 'go.sum') }}
         restore-keys: go-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-
-    - if: inputs.fills != 'true'
+    - if: inputs.fills != 'true' || github.ref != 'refs/heads/master'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
