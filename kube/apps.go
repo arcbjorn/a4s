@@ -96,6 +96,9 @@ type app struct {
 	// account is the service account that the pod runs as, if it has one of its own.
 	account                string
 	mountsToken, usesToken bool
+	// bare is a pod that was created directly, and annotations are what it says about itself.
+	bare        bool
+	annotations map[string]string
 	// sources are the objects that the goal is made from.
 	sources []*Object
 	// configs says which entry of which ConfigMap a config is from.
@@ -169,6 +172,11 @@ func importObjects(objects []*Object, options Options, report *report) *importer
 			i.statefulSet(object, typed.DeepCopy())
 		case *appsv1.DaemonSet:
 			i.daemonSet(object, typed.DeepCopy())
+		case *corev1.Pod:
+			// Without a cluster behind it, a pod is only read for what is known about it.
+			if options.Cluster != nil {
+				i.barePod(object, typed.DeepCopy())
+			}
 		case *batchv1.CronJob:
 			i.cronJob(object, typed.DeepCopy())
 		case *batchv1.Job:
