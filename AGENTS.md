@@ -15,6 +15,15 @@ These instructions apply to the entire a4s repository.
   names, and reports about systems that somebody runs stay out of files and
   commit messages. Use `example.com`, `203.0.113.0/24` and made-up names.
 
+## What it is for
+
+- AI agents and local models on a few servers of one's own come first, see
+  `docs/decisions/0009-agents-and-local-models-first.md`. Other apps run in the same way beside them.
+- An agent that somebody runs is an untrusted workload. A control agent is a part of a4s that proposes. Do not
+  mix up the two, in code or in documents.
+- Documents say what works. Budgets, GPUs and stronger sandboxes stay named as missing until CI shows them on a
+  real machine.
+
 ## Architecture invariants
 
 - Agents propose; they never mutate infrastructure directly.
@@ -45,7 +54,7 @@ behavior.
 - A field of a goal needs a comment that says to a user what it is. Run
   `make generate` after changing one.
 - Update `docs/project-status.md`, `CHANGELOG.md` and affected documents in the same
-  change. `docs/getting-started.md` and `docs/recovery.md` are run by CI.
+  change. `docs/getting-started.md`, `docs/local-ai.md` and `docs/recovery.md` are run by CI.
 - Keep all project paths relative to this repository root.
 
 The complete workflow and extension checklists are in
