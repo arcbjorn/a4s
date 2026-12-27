@@ -32,7 +32,7 @@ change between minor versions. [Upgrades](upgrading.md) migrate existing data.
 | [Recovery of the control plane](recovery.md) | Supported | CI, on a wiped machine |
 | Several nodes | Supported, limited production use | Integration tests, manually on hosts |
 | [Standby](operations.md#run-a-standby) | Supported, manual promotion | Integration tests |
-| [`kubectl` and Helm](kubernetes-api.md) | Supported on one node | CI, with published charts |
+| [`kubectl`, Helm and operators](kubernetes-api.md) | Supported on one node | CI, with published charts, cert-manager and CloudNativePG |
 | Database workloads (`engine`), volume snapshots | Not enabled | Unit tests |
 
 ## Not supported
@@ -43,7 +43,7 @@ change between minor versions. [Upgrades](upgrading.md) migrate existing data.
 - IPv6 inside container networks
 - Rotating a secret without replacing replicas
 - Distributed tracing
-- Kubernetes operators and `kubectl exec`
+- `kubectl exec`, and Kubernetes operators that need it
 - Autoscaling, quotas and priorities
 
 See the [roadmap](roadmap.md) for planned work and the [security model](security.md#known-gaps) for security gaps.
