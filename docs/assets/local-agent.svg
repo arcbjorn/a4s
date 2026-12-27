@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="372" viewBox="0 0 840 372"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">An agent that reaches a local model and nothing else</title>
+  <desc id="description">On one server, an agent calls a local model on port 8080. The model has no way out, and the agent’s attempts to look up a name or to connect to the internet are refused.</desc>
+  <style>
+    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #ffffff; stroke: #ccd7e4; }
+    .ink { fill: #12283f; }
+    .blue { fill: #124fb5; }
+    .s-coast { stroke: #acbfd6; }
+    .haze { fill: #e9f1ff; }
+    .s-blue { stroke: #124fb5; }
+    .muted { fill: #405875; }
+    .sea { fill: #e1f7f1; }
+    .s-teal { stroke: #006957; }
+    .s-flow { stroke: #1b62c7; }
+    .flow { fill: #1b62c7; }
+    .sand { fill: #fff1e0; }
+    .warn { fill: #9d400e; }
+    .s-warn { stroke: #9d400e; }
+    .teal { fill: #006957; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #101925; stroke: #384856; }
+      .ink { fill: #f2f6ff; }
+      .blue { fill: #8dbfff; }
+      .s-coast { stroke: #46617f; }
+      .haze { fill: #172f52; }
+      .s-blue { stroke: #8dbfff; }
+      .muted { fill: #c7d7e9; }
+      .sea { fill: #0d3634; }
+      .s-teal { stroke: #5ce0c7; }
+      .s-flow { stroke: #78adff; }
+      .flow { fill: #78adff; }
+      .sand { fill: #39291c; }
+      .warn { fill: #ffb47c; }
+      .s-warn { stroke: #ffb47c; }
+      .teal { fill: #5ce0c7; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="838" height="370" rx="13"/>
+  <text class="ink" x="28" y="44" font-size="23" font-weight="700">An agent that reaches one model, and nothing else</text>
+  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">--to model:8080</text>
+  <path class="s-coast" d="M26 65h788" fill="none" stroke-width="1"/>
+  <rect class="s-coast" x="27" y="87" width="556" height="216" rx="13" fill="none" stroke-width="1.5" stroke-dasharray="5 5"/>
+  <text class="muted" x="45" y="114" font-size="15" font-weight="700">Your server</text>
+  <g aria-label="The agent">
+    <rect class="haze" x="45" y="133" width="190" height="112" rx="11"/>
+    <path class="s-blue" transform="translate(60 148)" d="M5 8h14v11H5z M12 8V4 M9 13h.5 M15 13h.5 M2 12v4 M22 12v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="94" y="167" font-size="18" font-weight="700">agent</text>
+    <text class="muted" x="61" y="202" font-size="15">Reads what strangers</text>
+    <text class="muted" x="61" y="224" font-size="15">write, and decides</text>
+  </g>
+  <g aria-label="The model">
+    <rect class="sea" x="375" y="133" width="190" height="112" rx="11"/>
+    <path class="s-teal" transform="translate(390 148)" d="M7 7h10v10H7z M10 3v4 M14 3v4 M10 17v4 M14 17v4 M3 10h4 M3 14h4 M17 10h4 M17 14h4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="424" y="167" font-size="18" font-weight="700">model</text>
+    <text class="muted" x="391" y="202" font-size="15">llama.cpp, with its</text>
+    <text class="muted" x="391" y="224" font-size="15">model on a volume</text>
+  </g>
+  <path class="s-flow" d="M235 189H363" fill="none" stroke-width="2"/>
+  <path class="flow" d="M371 189l-9 5v-10z"/>
+  <text class="blue code" x="303" y="177" font-size="15" font-weight="700" text-anchor="middle">8080</text>
+  <text class="muted" x="303" y="213" font-size="14" text-anchor="middle">both goals</text>
+  <text class="muted" x="303" y="231" font-size="14" text-anchor="middle">allow it</text>
+  <g aria-label="The internet">
+    <rect class="sand" x="650" y="133" width="164" height="112" rx="11"/>
+    <path class="s-warn" transform="translate(665 148)" d="M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20 M2 12h20 M12 2q-8 10 0 20 M12 2q8 10 0 20" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="699" y="167" font-size="18" font-weight="700">internet</text>
+    <text class="muted" x="666" y="202" font-size="15">example.com</text>
+    <text class="muted" x="666" y="224" font-size="15">1.1.1.1</text>
+  </g>
+  <path class="s-warn" d="M565 189H604" fill="none" stroke-width="2" stroke-dasharray="4 4"/>
+  <path class="s-warn" d="M608 180l18 18 M626 180l-18 18" fill="none" stroke-width="2.5" stroke-linecap="round"/>
+  <path class="s-warn" d="M140 245V274H617V210" fill="none" stroke-width="2" stroke-dasharray="4 4"/>
+  <text class="warn" x="158" y="293" font-size="14" font-weight="700">no connection, and no answer about a name</text>
+  <path class="s-coast" d="M26 320h788" fill="none" stroke-width="1"/>
+  <path class="s-teal" transform="translate(31 332) scale(0.9167)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="teal" x="66" y="349" font-size="16" font-weight="700">The rules are in the kernel before the process of the agent starts.</text>
+</svg>
