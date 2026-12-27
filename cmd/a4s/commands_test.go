@@ -164,6 +164,12 @@ func TestTheTableSaysHowGoalsAre(t *testing.T) {
 			t.Errorf("%s: %q, %q", want, word, reason)
 		}
 	}
+	// Something can hold a removal back, such as the budget for disruptions.
+	held := state(control.Condition{Reason: "NotMet", Status: true, Message: "why"})
+	held.Leaving = true
+	if word, reason := stateWord(held); word != "leaving" || reason != "why" {
+		t.Errorf("a removal that waits is %q, %q", word, reason)
+	}
 	job := server.GoalState{Goal: control.Goal{Workload: control.WorkloadSpec{Schedule: &control.Schedule{Cron: "0 2 * * *"}}}}
 	if got := servesWhat(job, now); got != "0 2 * * *, no good run yet" {
 		t.Error(got)
