@@ -1,783 +1,370 @@
 # Security model
 
-This document defines the intended trust boundaries and records which controls
-exist today. a4s is not production-ready. Treat every item under “required
-before production” as a blocker, not optional hardening.
+What a4s protects, which components you have to trust, which controls exist, and where each control ends.
 
-## Security objective
+a4s is alpha software and has not had a penetration test. [Known gaps](#known-gaps) lists what is missing. To report a
+vulnerability, follow the [security policy](../SECURITY.md).
 
-Allow untrusted or fallible control agents to reason about infrastructure
-without giving them direct authority over hosts, runtimes, networks, storage,
-or secrets.
+## Summary
 
-The central rule is:
+a4s separates who proposes a change, who authorizes it and who executes it:
 
-```text
-agent output is untrusted proposal data
-```
+1. **Planners propose.** Their output is untrusted data, whether code or a model produced it.
+2. **A deterministic kernel authorizes.** It checks each proposal against the goal, the policy and signed approvals.
+3. **Nodes execute.** They accept only typed actions that the control plane signed. No action runs a command on a host.
 
-Only deterministic code may convert a proposal into a signed, typed node
-capability, and only a node executor may invoke privileged host APIs.
+| a4s protects against | Main control |
+| --- | --- |
+| A planner or model that proposes more than the goal allows | [Authorization](#authorization) |
+| A goal that requests root, host access, public exposure or the removal of durable data | [Authorization](#authorization), [approvals](#approvals) |
+| An attacker on the network between the server and a node | [Node enrollment and transport](#node-enrollment-and-transport) |
+| A workload that connects to destinations its policy does not list | [Network](#network), including [DNS](#dns) |
+| Disclosure of secret values through Git, goals, events or logs of a4s | [Secrets](#secrets) |
+| Undetected changes to recorded history | [Evidence and event log](#evidence-and-event-log) |
+| A modified or older a4s release | [Updates](#updates) |
 
-## Protected assets
+| a4s does not protect against | Consequence |
+| --- | --- |
+| Root access to a node, or a compromised host kernel or containerd | Full control of the workloads, volumes and secrets on that node |
+| An escape from a container through the host kernel | The same. Containers share the kernel of the host |
+| A stolen controller signing key | Signed actions for every node that trusts the key, within the container ceiling of each node |
+| A stolen operator key | Full operator access, including approvals |
+| A malicious image that the goal names | It runs with everything the goal grants |
+| A workload that misuses access it was given | Data can leave through every allowed destination |
+| AI agents that overspend tokens or money | Not limited. See [agent workloads](#agent-workloads) |
 
-- Host root and containerd socket access.
-- Controller signing keys and node identity keys.
-- Goal, approval, and policy authenticity.
-- Event-log integrity and availability.
-- Node idempotency ledger integrity.
-- Workload image provenance and OCI configuration.
-- Service exposure and network policy.
-- Stateful ownership, volumes, snapshots, and backups.
-- Secret values and secret-backend credentials.
-- Evidence authenticity and freshness.
-- Control-plane and node availability.
+## Threat model
 
-## Threat actors and failures
+### Assets
 
-The design assumes any of these can occur:
+| Asset | Location |
+| --- | --- |
+| Root access and the containerd socket | Each node |
+| Controller signing key, event log and its anchor | Server |
+| Node identity key and age key | Each node |
+| Operator keys | Operator hosts |
+| Goals, workload policy and approvals | Server. Goals also in Git |
+| Secret values | Encrypted in Git, on the server and on nodes. Decrypted only on nodes that run the workload |
+| Volumes and their backups | Nodes and backup destinations |
 
-- A model-backed agent is prompt-injected, hallucinates, or acts adversarially.
-- A deterministic agent contains a bug.
-- An agent lies about its identity, capabilities, reasoning, or success.
-- A stale proposal races a newer world revision.
-- A client tries to embed an approval in a goal.
-- A network peer replays, delays, modifies, or redirects an action.
-- A node process crashes after mutation but before recording completion.
-- An image or registry is compromised.
-- A container attempts privilege escalation or host escape.
-- A local user tampers with the event log or node ledger.
-- Controller and node clocks differ.
-- A node or controller signing key is stolen.
-- An unavailable node is mistaken for an empty node, duplicating durable state.
-- Secret values leak through prompts, reasoning, events, logs, or evidence.
+### Actors
 
-The current implementation addresses agent authority, stale plans, concurrent
-mutation of one target, signed node actions, replay, node identity, optional session
-encryption and a baseline OCI profile. It does not yet address a
-compromised node or controller.
+| Actor | Assumed behavior |
+| --- | --- |
+| Planner | Contains bugs, or lies about its identity, its reasoning and its success |
+| AI agent or other workload | Runs code that an attacker chose, for example after a prompt injection |
+| Goal author | Submits any document through Git or the Kubernetes API, without holding an operator key |
+| Network attacker | Reads, delays, modifies, replays and redirects traffic |
+| Image publisher or registry | Serves a malicious, changed or damaged image |
+| Internet client | Sends any request to a public route and guesses passwords |
+| Local user without root | Reaches loopback listeners and replicas on the host |
+| Compromised node | Holds its own keys and reports false facts about itself |
+| Replaced controller | Returns after a restore or a failover with a valid key and an old history |
+
+### Assumptions
+
+- The host kernel, containerd, runc, CNI plugins, nftables, Caddy and sops work as documented.
+- Only trusted people have root or shell access to the server and the nodes.
+- `/run` is memory-backed. a4s does not check this.
+- Clocks of operators, server and nodes differ by less than 30 seconds.
+- Private keys stay out of Git, goals and workloads.
 
 ## Trust boundaries
 
 ![An operator defines the researcher’s network policy. A control planner proposes the steps. The kernel checks grants and the current world, then the node verifies the signed actions and installs the rules before the workload starts. Only the model in this example has access to the host GPU driver. The researcher cannot change its own permissions.](assets/trust-boundaries.svg)
 
-### Agents
+| Component | Trusted to | Not trusted to | If compromised |
+| --- | --- | --- | --- |
+| Planner | Nothing | Authorize, execute or report success | The kernel denies proposals outside the goal |
+| Workload | Nothing | Call the control plane, or change its own access | It keeps what its goal grants, and no more |
+| Kernel and server | Authorize, sign and record | Decrypt secret files, exceed the ceiling of a node | It can start any workload within the ceilings. Such a workload can receive the secrets of its node |
+| Node agent | Run and measure its own replicas | Act for other nodes, sign actions or approvals | It exposes the workloads and secrets of that node and can report false facts about them |
+| Operator key | Submit goals, approve, cordon nodes | | It grants full operator access |
+| containerd, CNI, nftables, Caddy | Execute what the node agent configures | | Goals and proposals never reach their APIs directly |
 
-Agents are never trusted, even when compiled into the server. Their process,
-model, prompt, explanation, and declared descriptor do not authorize actions.
-They receive observations, not runtime credentials.
+## Controls
+
+### Authorization
+
+| Control | Rule | Limit |
+| --- | --- | --- |
+| Planner grants | A planner can propose only fixed kinds of actions. Different planners create and remove replicas | Planners run in the server process |
+| Proposal checks | At most 8 actions, for one goal and the exact world revision. The kernel simulates the full plan first and authorizes each action again before it is sent. A lease blocks concurrent changes to one target | |
+| Goal binding | Images, containers, resources, ports, volumes, secrets and route must equal the goal. Targets must belong to the goal | |
+| Ownership | A workload name, volume, service name and route belong to one goal | A job can read every volume that does not set `readers` |
+| Compiled configuration | Firewall rules, service names and gateway targets must equal what the kernel computes from all goals | |
+| Placement | Node health, `allowed_nodes`, labels, capacity, GPUs and spread across failure domains | |
+| Disruption limits | 12 disruptive actions in 10 minutes, one failure domain at a time. Failed starts back off for 15 seconds to 10 minutes. Backoff never blocks a removal | Not configurable |
+| Cluster ceilings | `--cluster-cpu`, `--cluster-memory` and `--cluster-allocations` bound all workloads together | Off by default |
+| Workload policy | Root, capabilities and host directories need a [grant](control-protocol.md#workload-grants) in a file on the server | Workloads without `containers` are checked for root in production only |
+| Production mode | `--environment production` rejects goals without a network policy, a non-root user (or a `root` grant), `allowed_nodes` and a route node | Replicas that already run are not stopped |
+
+### Approvals
+
+An approval is a decision that an operator signs with an Ed25519 key. It travels separately from the goal, so a goal, a
+Git repository or a proposal cannot contain one.
+
+| Scope | Authorizes |
+| --- | --- |
+| `public-route` | A new public route, another name for one, or a weaker login on it |
+| `destroy-stateful` | Deleting a replica that holds durable data. The volume stays |
+| `remove-goal` | In production, ending a goal whose file was removed from Git |
+| `rollback` | Running the named previous image instead of the image in the goal |
+| `resolve-init-step` | The outcome of an init step whose end was not observed |
+| `restore-volume`, `move-volume`, `agent-mutating-tools` | Operations that the server does [not enable](project-status.md) |
+
+- An approval is valid for one goal, one scope and one generation of the goal. Every change of the goal needs a new one.
+- It expires after 1 hour by default and after 24 hours at most.
+- A revocation needs a signature too. Neither a revoked approval nor its revocation can be replayed.
+- The event log records who approved what, with which key and why. It does not store the signature.
+
+**Limits.** Every operator key can approve. There is no approver role and no second approver. An approval in the
+inventory file of the server applies to every generation of its goal. A server without operator keys rejects all
+approvals.
+
+### Operator API
+
+| Control | Rule | Limit |
+| --- | --- | --- |
+| Signed requests | A signature covers the method, path, body and expiry (at most 5 minutes) of each request | Query strings are not signed. This affects reads only |
+| Replay protection | A nonce makes each request single-use. The server rejects changes that were signed before it started | |
+| Transport | None. The API does not use TLS | Bind `--api` to loopback or use an authenticated tunnel. Responses are not signed, except replicated history |
+| Metrics | `--metrics` is a separate listener without authentication. It accepts only loopback, private and tailnet addresses. The installer binds it to loopback | Readers see goal IDs, node names and goal state |
+
+### Node enrollment and transport
+
+| Control | Rule | Limit |
+| --- | --- | --- |
+| Mutual authentication | The server first proves that it holds a key from the keyset of the node. The node then proves its enrolled key. Both sign a nonce and the session keys | The server still accepts an older handshake, in which it proves nothing |
+| Encryption | X25519 with ephemeral keys and ChaCha20-Poly1305. A later key theft does not decrypt recorded sessions | `--require-encryption=false` admits very old nodes in plain text |
+| Signed actions | Each action has its own signature, target node and expiry. The server sets 60 seconds, a node accepts at most 5 minutes. Nodes reject unknown fields | |
+| Idempotency | A node stores the result of each completed action. It returns that result for a repetition and rejects the same key for different work | A crash between a change and its record relies on [idempotent actions](node-runtime.md#action-execution) |
+| Controller epochs | A node that served a [newer controller](control-protocol.md#controller-epochs) rejects the older one | A node that only the old controller reaches still obeys it |
+| Resource limits | Handshakes end after 10 seconds or 16 KiB per direction. Messages are limited to 4 MiB. Rejections do not reveal whether a node ID exists | |
+| Node to node | TLS 1.3 with the enrolled keys of both nodes. The node with the replica applies its network policy | The calling node states which workload calls. A compromised node can name any |
+
+### Evidence and event log
+
+| Control | Rule | Limit |
+| --- | --- | --- |
+| Evidence admission | Only evidence changes the recorded state. Its kind and target must match the action or check that asked for it | |
+| Attestation | The node signs evidence with its identity key. The server rejects evidence from another node or older than 5 minutes | `--require-attestation` is off by default. The installer sets it |
+| Independent readiness | A probe, not the start of a container, makes a replica ready. The result expires after 30 seconds | |
+| Hash chain | Detects edited, inserted and reordered events. A file lock allows one writer | It does not detect truncation, a replaced file, or false events from a compromised server |
+| Anchor | `--anchor` records each chain head in a second file. The server does not start on a log that is behind or differs | The installer stores both files in one directory. An attacker who can write there can forge both |
+| Replication | The primary signs the end of each batch. A [standby](operations.md#run-a-standby) stores nothing that the signature does not cover | |
+| Archives | [Recovery archives](recovery.md) are signed, and encrypted for keys that you keep offline. The receiver cannot delete or replace one on request | |
+
+The event log contains goals in plain text, permanently.
+
+### Container sandbox
+
+| Property | Default | Exceptions |
+| --- | --- | --- |
+| Image | Pinned by SHA-256 digest and verified after the pull | None |
+| Privileges | `noNewPrivileges` is set and privileged mode is rejected | None |
+| Capabilities | None | `CHOWN`, `DAC_OVERRIDE`, `DAC_READ_SEARCH`, `FOWNER`, `KILL`, `NET_BIND_SERVICE`, `NET_RAW`, `SETGID` and `SETUID`, each with a grant |
+| Seccomp | Default profile of containerd | `--seccomp=false` on the node |
+| User | With `containers`: a numeric uid and gid are required, and uid 0 needs a grant | Without `containers`: the user of the image, which can be root. Production requires a non-root user or a grant |
+| Root filesystem | With `containers`: read-only | `writable_root`. Without `containers`: writable |
+| Namespaces | Own network, mount, PID, IPC, UTS and cgroup namespaces | No user namespace by default |
+| Resources | Limits for CPU, memory and [processes](node-runtime.md#container-defaults) | None |
+| Host directories | None | `host_paths` with a grant. Read-only unless goal, grant and ceiling allow writes |
+| Host devices | None | [GPUs](#gpus-in-containers) that the server assigned |
+
+Two parties have to allow root, capabilities and host directories. Both allow nothing by default:
+
+- **Server:** `--workload-policy` names the goal and the workload. The kernel checks it at submission and for each plan
+  that creates or starts a replica.
+- **Node:** `--container-ceiling` limits every container on that node, whatever the server allows.
+
+A host directory is rejected if its path contains a symbolic link. It is also rejected if it overlaps `/proc`, `/sys`,
+`/dev` or a directory of containerd or a4s, as `/run` does.
+
+You can restrict all containers of a node further with `--apparmor`, `--run-as`, `--read-only-root` and
+`--user-namespace`. CI does not run containers with these options. A node with `--run-as` rejects workloads that use
+`containers`.
+
+**Limits.** These controls do not make an image trustworthy, and they do not replace a separate kernel. Run code from
+untrusted sources in a virtual machine.
+
+### Network
+
+| Control | Rule | Limit |
+| --- | --- | --- |
+| Network policy | A workload with a [policy](control-protocol.md#network-policy) can use only the listed connections, in both directions. Both sides have to allow a connection | Without a policy, nothing is filtered. Production requires one |
+| Enforcement | Rules are active in the network namespace of the replica before its process starts, also after a reboot without the server. A node without nftables receives no workload that has a policy | |
+| Address ranges | `0.0.0.0/0` excludes private, tailnet and link-local addresses, including cloud metadata services | Rules match addresses, not host names |
+| Public routes | Exposure needs an approval. A gateway serves only replicas that the kernel computed and the node confirmed | |
+| Tailnet routes | The gateway answers only Tailscale address ranges and the node itself | It relies on the source address of the connection |
+| Client addresses | The gateway replaces `X-Real-IP` and `X-Forwarded-For`, except from `--gateway-trusted-proxies` | |
+| Route login | The gateway checks a password before it forwards a request. A route whose password cannot be read stays closed | No rate limit. Passwords need 12 to 72 characters. Each local user can read the bcrypt hash |
+| Shared hosts | Paths are normalized before the login of a [route](control-protocol.md#route-login) applies, so `..` and escapes do not bypass it | |
+| Access log | `Authorization` headers and cookies are masked | Secrets in URLs are not |
+| Gateway access | Caddy listens for its configuration on loopback, without authentication | Each local user can reconfigure it and can reach all replicas on the host |
+
+#### DNS
+
+A DNS query can carry data to the owner of a domain. A workload whose `egress` lists no address range therefore gets "no
+such name" for every name outside `a4s.internal`. Its firewall allows port 53 only on the DNS server of the node, not on
+the upstream servers of the host. If the node runs without `--dns`, such a workload cannot use DNS at all.
+
+A workload with any address range in `egress` can resolve every name, even if it can connect to one address only.
+
+### GPUs in containers
+
+- A container gets a GPU only if the inventory of the server and `--gpus` of the node both list it.
+- The node applies the CDI files of the vendor, whose hooks run as root on the host. It rejects files and directories
+  that anyone other than root can write.
+- A container with a GPU can reach the GPU driver in the host kernel. Give the GPU to the model server, not to the
+  agent.
+- a4s counts the memory of [shared GPUs](gpus.md#share-a-gpu) but does not enforce it.
+
+### Secrets
+
+Values are stored in files that [sops](https://getsops.io) encrypts with age. a4s adds no encryption of its own.
+[Use secrets](apps.md#use-secrets) describes the steps.
+
+| Location | What it holds |
+| --- | --- |
+| Goal, event log, evidence | Name, digest and mount path of a secret. The types have no field for a value |
+| Git and server | The encrypted file. The server has no key to decrypt it |
+| Node, on disk | The encrypted file and the age key of the node, which never leaves it |
+| Node, in memory | The decrypted value, in a directory that only root can enter, until the replica is deleted |
+| Container | A read-only file with mode `0444`, or an environment variable |
+
+- **Recipients.** Each node creates a post-quantum age key at its first start. Encrypt a file for the nodes that need it
+  and for one recovery key that you keep offline.
+- **Integrity.** A goal pins the digest of the file, because anyone with the public key of a node can create a file for
+  it. Whether a workload gets a secret therefore depends on who can change its goal.
+- **Plain text.** The CLI, the server and Git ingestion reject files that sops did not encrypt. If one was committed,
+  replace its values, because Git keeps the file. Validation rejects goals with obvious credentials: variable names such
+  as `*_PASSWORD`, URLs with a password, and private keys. It cannot recognize every secret.
+- **Decryption.** sops runs on the node with an empty environment and without a network. Errors never contain its
+  output.
+- **Environment variables.** The value is not in the files of containerd, but every process in the container can read
+  it. Prefer files.
+- **Registry logins.** They belong to the node, not to a goal: see
+  [private registries](node-runtime.md#private-registries).
+- **Sealed secrets.** `a4s seal` encrypts for the identity key of a node, which is not post-quantum. Use sops files for
+  new secrets.
+
+**Limits.** Removing a node from the recipients does not revoke what it could read: change the values. An attacker with
+the controller signing key can start a workload that receives a secret on its node. Rotation replaces replicas.
+
+### Supply chain
+
+| Input | Control | Limit |
+| --- | --- | --- |
+| Images | Goals pin a digest, which prevents changes but does not prove origin | No vulnerability or malware scan |
+| Image attestations | `a4s attest` signs a statement about a digest. The kernel verifies it against `--image-signers`. An invalid one is always rejected | Required only with `--require-signed-images`, the default in production. The installer turns it off if `/etc/a4s-server/image-signers` is empty |
+| [`update`](control-protocol.md#update-fields) in a goal | New images come only from the repository in the goal and get no additional access | Everyone who can push there decides what runs. The trial detects broken images, not malicious ones. Not possible with required attestations |
+| Goals from Git | Goals pass the same checks as API requests. Each commit must descend from the last applied one, unless an operator runs `a4s accept-commit` | Everyone who can push can deploy images within the grants. Outside production, removing a file ends the workload. Volumes stay |
+
+A Git file that cannot be parsed, or a repository without any goal, ends no workload.
+
+### Updates
+
+- A host installs only [releases](releasing.md) signed with a key that is built into the running a4s, and never an older
+  version. `a4s update rollback` restores the previous version from the host itself.
+- The server names the wanted version. It has no permission to change programs on its host. The updater runs as root.
+- The signing key is not stored on GitHub. CI rebuilds each release and publishes only identical files.
+- containerd, runc, CNI plugins, Caddy and sops are pinned by checksum. They are not built from source.
+
+**Limits.** One signature is sufficient. Release metadata does not expire, so an attacker who controls the download can
+withhold a newer release.
+
+### Kubernetes add-on
+
+- The [add-on](kubernetes-api.md) submits goals with its own operator key, `kube`. The kernel applies the same checks as
+  for every goal. To revoke its access, remove `/etc/a4s-server/operators/kube.pub` and restart the server.
+- Everyone who can create workloads in that API can start what the workload policy allows. A grant for `*` delegates the
+  whole decision to that API.
+- `a4s-kube` reads the values of Secret objects and encrypts them for the node. It never signs approvals, but its key
+  can: a process that obtains the key has full operator access.
+- It serves logs on loopback to clients with a certificate of that API, and does not support `kubectl exec`.
+- [`a4s convert`](kubernetes.md) needs no key and no connection. It drops the values of Secret objects. It rejects the
+  export of routes with a login or blocked requests, because an Ingress would remove that protection.
 
 ### Agent workloads
 
-An agent workload is untrusted cargo, not a control-plane actor. It holds no
-`ActionKind` grants and has no vocabulary for proposing infrastructure changes,
-so a compromised agent workload cannot escalate into the control plane. Its
-authority is exactly the `ToolGrant` envelope the kernel installed before it
-started, and it cannot widen that at runtime.
-
-Two properties carry the boundary:
-
-- Envelopes are stored per allocation on the node. A runtime asks the node what
-  it may call rather than deciding for itself, and there is no path from one
-  allocation's query to another's grants. Context leakage between agents comes
-  from shared runtime state rather than a shared kernel namespace, which is why
-  credentials, workspaces, and envelopes are per instance.
-- A mutating tool acts outside a4s, where no compensation, lease, or event log
-  reaches. Mutating envelopes therefore require a separately authenticated
-  `agent-mutating-tools` approval rather than an agent's judgement.
-
-Budget ceilings are a safety control, not a cost feature: an unbounded agent is
-an unbounded actor. The kernel refuses a workload whose ceilings are absent or
-zero, and refuses to start one that has already exhausted its budget.
-
-### The workload-facing runtime API
-
-Every other node surface talks to the control plane, which is authenticated and
-trusted. `a4s.agent/v1` talks to the agent, which is neither. It is the only
-place in a4s where an untrusted party initiates a request, so it is the boundary
-most worth attacking.
-
-Three properties hold it:
-
-- **Identity is issued, not asserted.** The node mints a per-allocation token at
-  creation and resolves it before any handler runs. No endpoint accepts an
-  allocation id, so an agent has no way to name another instance's budget,
-  envelope, or task slot. Without this, every per-allocation control in this
-  document would be bypassable by claiming a different identity.
-- **It is not reachable off-host.** A Unix socket, never a port. A per-instance
-  credential on a TCP listener would become a cluster-wide attack surface.
-- **The token is treated as material.** Owner-readable file, not an environment
-  variable, since env vars surface in process listings and crash dumps.
-  Re-issuing invalidates the previous token; deleting an allocation revokes it,
-  so a credential never outlives its workload.
-
-Requests carrying unknown fields are refused rather than ignored, and bodies are
-size-bounded so an untrusted caller cannot exhaust node memory without spending
-a token.
-
-### Kernel
-
-The kernel is trusted to authenticate the agent identity supplied by its caller,
-apply kernel-owned grants, reject stale proposals, simulate the complete plan,
-and enforce deterministic policy. The kernel accepts an `AgentDescriptor` from
-the engine, which is sound only because every agent runs in process. An
-out-of-process agent must have its descriptor derived from an authenticated
-session rather than taken from request JSON.
-
-### Node
-
-The node trusts locally installed controller public keys and the containerd
-socket. It rejects invalid envelopes before runtime dispatch. A node compromise
-therefore exposes that node's workloads and locally available credentials. It
-must not automatically grant authority over other nodes or controller signing
-keys.
-
-### Data-plane tools
-
-containerd, runc, CNI, nftables, volume tools, and gateways are privileged
-implementation mechanisms. Their full APIs must not cross into agent action
-schemas. Each a4s adapter exposes a smaller contract.
-
-## Implemented controls
-
-### Proposal authorization
-
-- Agent ID equality with the authenticated descriptor.
-- Kernel-owned action grants by stable agent ID.
-- Exact goal ID and world revision.
-- Maximum eight actions per proposal.
-- Unique nonempty action IDs and ordered dependencies.
-- Full-plan simulation before the first real action.
-- Goal equality for image, workload, resources, route, and exposure.
-- Node health, label, allowed-node, capacity, and replica-index checks.
-- Explicit public-route approval.
-- Privileged workload rejection. Deleting a stateful allocation requires
-  a `destroy-stateful` grant.
-- Failure-domain ceilings, so an agent cannot satisfy a replica count while
-  leaving the workload one reboot from an outage.
-- A cluster-wide disruption budget and a one-domain-at-a-time rule, so many
-  individually legal proposals cannot add up to an outage nobody authorized.
-- Per-target failure backoff, so a goal that cannot converge stops re-proposing
-  the same placement every round. Removal is never blocked by it.
-- Cluster ceilings on compute, allocation count, and agent spend.
-- Image provenance, when `RequireSignedImages` is set: a build signer's
-  attestation bound to the exact digest, verified before a pull is authorized.
-  An attestation that is supplied is verified whether or not policy demands one.
-
-### Node envelope
-
-- Ed25519 signature over the exact transmitted envelope bytes. The signature is
-  verified before the payload is decoded, so the node never interprets
-  unauthenticated input and the signature does not depend on encoder stability.
-- Unknown fields and trailing content in a signed envelope are rejected, so a
-  node never executes an envelope it did not fully understand.
-- Exact local node target.
-- Known key ID.
-- Five-minute maximum validity and strict expiration.
-- Thirty-second future-clock tolerance.
-- Action/envelope node consistency.
-- SHA-256 digest of the authorized work used for idempotency conflict detection,
-  so a retry with fresh timestamps is recognized while a key reused for
-  different work is refused.
-- A local lease check rejects a different lease on a held target until
-  envelope expiry, except for the same goal's next plan and for a node's next
-  names or rules, each built on a newer world revision. The table is
-  process-local.
-
-### Node enrollment
-
-- A node proves possession of its enrolled Ed25519 key over a server-chosen
-  32-byte nonce before any capability is issued to it.
-- The proof must name the same identity as the opening hello.
-- Refusals are generic on the wire, so an unenrolled peer cannot enumerate valid
-  node identities by probing.
-- The server proves first that it holds a signing key the node trusts already. Its
-  signature covers both ephemeral keys and the nonce, so it is good for one
-  connection only, and nobody on the path can read or change what follows.
-- A node offers no other handshake. A server also takes the older one, in which it
-  proves nothing, from nodes that have not been updated.
-- A node that has served a controller of a later epoch refuses an earlier one and
-  tells it so under its own signature. See
-  [controller epochs](control-protocol.md#controller-epochs).
-- Handshakes are deadline-bounded and limited to 16 KiB per direction.
-- Post-enrollment JSON requests and replies are each bounded to 4 MiB across
-  transport records, before decoding.
-
-Both peers offer ephemeral X25519 shares, and each signs both of them. Each
-action carries a controller signature as well. Sessions are encrypted with
-ChaCha20-Poly1305, with directional keys and a sequence number per record.
-
-The shares are ephemeral, so recording a session today and compromising a node
-identity key tomorrow does not reveal what was said. That is deliberately
-different from the sealed-secret path, which uses long-lived identity keys
-because material must survive to be decrypted later.
-
-Only a node of a very old version connects without encryption, and only to a
-server that was started with `--require-encryption=false`.
-
-### Evidence and world integrity
-
-- Evidence is the only input that advances the world projection. No executor,
-  agent, or action mutates world state directly.
-- Projection is pure and never mutates the authoritative world in place, so a
-  rejected projection cannot leave state half-updated.
-- Projection is idempotent for replayed evidence, so an action repeated after a
-  crash between host mutation and result recording does not double-count node
-  capacity or duplicate allocations.
-- Readiness is separated from execution. An executor may report
-  `allocation.running`; only a prober may report `allocation.ready`. The
-  component that started a workload cannot declare it healthy.
-- Unknown evidence kinds are rejected rather than ignored.
-- Readiness observations expire. An allocation whose readiness measurement has
-  aged out stops counting toward a goal, so a dead workload cannot keep looking
-  healthy on the strength of an old probe.
-- A probe that cannot complete produces no evidence rather than a false
-  negative. "Could not measure" and "measured as unhealthy" stay distinct.
-- The node stamps its own identity and observation time onto evidence a runtime
-  adapter produces.
-
-Evidence is signed by the reporting node's own identity key, the same key it
-proves possession of at enrollment, and verified before it reaches the world
-projection. The signature is detached and covers the serialized evidence, so a
-field edited in transit fails verification rather than being projected.
-
-Two checks carry this boundary, and only together:
-
-- The signature must verify against an enrolled node's public key, which is what
-  keeps an unenrolled peer out.
-- The signer must be the node the evidence claims observed it. Without this,
-  any enrolled node could attest to another's observations, which is precisely
-  the impersonation the attestation exists to prevent.
-
-An attestation also expires. Replay protection on an action envelope does not
-cover evidence, which travels the other way, so a captured attestation stops
-being accepted once it is older than the configured window.
-
-`--require-attestation` refuses unattested evidence outright. Without it the
-control plane falls back to trusting the authenticated channel, which cannot
-establish which node made a measurement.
-
-### Node autonomy limits
-
-The node keeps a durable record of server-authorized intent so workloads survive
-a control-plane outage. That autonomy is deliberately narrow:
-
-- The node restarts only allocations the server already authorized to run.
-- It never creates a workload, changes an image, or alters resources on its own.
-- An allocation the server stopped is not restarted, so the data plane cannot
-  override control-plane intent.
-- Restarts are bounded by a crash-loop budget, so a broken workload becomes
-  visible instead of being hidden behind an endless restart loop.
-- Orphaned containers are reported, never deleted automatically, because
-  deletion is an authorized action rather than a cleanup detail. A copy that was
-  replaced while its node was away is removed by a signed `remove_abandoned`
-  naming that node.
-- A node that is cut off keeps running what it was authorized to run, with the
-  secrets, tools and network access it already has. Replacing its work elsewhere
-  does not revoke them. If the machine may be compromised, rotate its secrets and
-  isolate it from the network.
-
-### Replay and crash behavior
-
-- Successful results are appended to a mode-`0600` ledger and synced.
-- Same key and same envelope returns prior evidence without execution.
-- Same key and different envelope is rejected.
-- Pull, create, and start also detect safe repeat conditions at containerd.
-- Controller intent is persisted before executor invocation.
-
-### Container baseline
-
-- Immutable SHA-256 image reference required.
-- Pulled target digest must equal requested digest.
-- CPU, memory, and PID limits.
-- Empty Linux capability set, but for those that a workload with containers was granted.
-- `noNewPrivileges`.
-- A workload with containers names who each of them runs as, and has a read-only root unless it
-  says otherwise. One in the short form still runs as its image says, which can be root.
-- Namespaced cgroup.
-- No device of the host, but for the [GPUs](gpus.md) that the server chose. Those have to be in the
-  inventory of the server and in `--gpus` of the node, and what comes with them is what the files of the vendor
-  say. The files have to belong to root and be writable for nobody else, since hooks in them run as root. A
-  container with a GPU reaches the driver in the kernel of the host.
-- Existing containers require a4s ownership, workload, and image labels.
-- Allocation log path is constrained beneath the configured directory.
-
-These controls do not prove image trust, application safety, or host isolation.
-
-### More than the baseline
-
-A workload with containers can ask for uid 0, for one of nine capabilities, or for a directory of
-the node. Two parties have to allow it, and neither of them is whoever wrote the goal:
-
-- The server's `--workload-policy` names the goal and the workload. It is checked at submission and
-  for every plan that makes or starts a copy.
-- The node's `--container-ceiling` bounds what any container gets there, whatever the server says.
-
-Both allow nothing when they are not set. A path of the node that is a symbolic link, or leads
-through one, is refused when the container is built. A directory that is, or has in it, something
-of the kernel, of containerd or of a4s cannot be granted. That goes for its parents too: `/run`
-would hand out every secret of the node.
-
-| Refused | What it prevents |
-|---|---|
-| No numeric user, or uid 0 without a grant | Root in a container reaching the host |
-| A capability without a grant | `DAC_READ_SEARCH` reads every file |
-| A path of the node without a grant, or through a link | Reading or changing the host |
-| A probe that runs a command | A shell under another name |
-| A secret nobody declared, or a value that looks like one | Leaks through history |
-| A volume of another workload that does not name this one | Reading somebody else's data |
-| An action or an answer about another copy | Acting on what has been replaced |
-| A second attempt at an init step whose end is not known | A migration that runs twice |
-| A field that nothing carries out | Configuration that is silently ignored |
-
-### Goals from Kubernetes objects
-
-`a4s convert` runs where somebody works, with no key and no connection. Its input counts as
-written by somebody else: names and fields are checked strictly, the values of Secrets are
-dropped while reading, and an object can bring a whole goal along in the annotation `a4s.io/goal`. What
-comes out has no more authority than any other file. It is submitted by an operator or read from
-the repository, and policy, grants, approvals and the ceiling of the node decide as always.
-
-On the way to Kubernetes, whatever keeps somebody out is never left out quietly: a route with a
-login or with blocked requests is refused, and one for the tailnet becomes no Ingress.
-
-### The Kubernetes API in front
-
-The [add-on](kubernetes-api.md) is a second way for goals to arrive, with an operator key of its own that can be
-revoked by itself. The kernel judges these goals like all others. What changes is who asks: everybody whom that
-API lets write a workload. Its admins are operators of a4s in effect, within the grants of the workload
-policy, and grants for `*` leave nothing for that policy to decide. They cannot sign approvals.
-
-`a4s-kube` sees the values of Secrets, encrypts them for the node, and keeps a digest of each to know when one
-has changed. It answers the API for logs, on loopback, and only a client with a certificate of that API. It
-runs no commands in containers and has no way to.
-
-## Approval security
-
-An approval is a separate control object because the entity requesting an
-outcome must not authorize its own elevated risk. In the simulation, approval
-records appear in the starting world for convenience.
-
-Approvals are now signed operator decisions rather than starting-world fields.
-`SignApproval` produces an Ed25519-signed grant; `VerifyApproval` is the only
-way one becomes authority. An agent has no path to either: it holds no operator
-key, and a proposal carries no signature field to smuggle one in.
-
-What is implemented:
-
-- **Authenticated principal.** A grant names its issuer and the key that signed
-  it, both inside the signed bytes. The key id must match the key that actually
-  signed, so a grant cannot be re-signed by one operator while attributing
-  itself to another.
-- **Closed scope set.** `ApprovalScopes` enumerates the seven decisions the
-  kernel gates on. A free-form scope would let a goal or an importer invent an
-  authorization the kernel never asked for, and a typo would silently grant
-  nothing while appearing to grant something. The projection re-checks the scope
-  on replay, so an ungated scope cannot be reintroduced through the log.
-- **Mandatory expiry.** Every grant records issuance and expiry, bounded by
-  `MaxApprovalLifetime`. An unbounded grant becomes standing permission nobody
-  remembers issuing. `hasApproval` checks expiry against the world's observation
-  time, so authorization is evaluated deterministically alongside every other
-  policy check.
-- **Bound to one version of the goal.** The generation is inside the signed bytes. An approval
-  is somebody's judgement of what they saw, so it does not carry over to what the goal says next.
-- **Recorded revision and reason.** The grant carries the world revision the
-  operator saw and their own words. The revision is advisory — refusing on drift
-  would make approvals unusable on a live cluster — but it is what makes a later
-  review meaningful.
-- **Authenticated revocation.** Withdrawing a grant is as consequential as
-  issuing one, so it requires the same signature. A revoked grant is kept rather
-  than deleted: an operator reviewing history needs to see that a grant existed
-  and was withdrawn, not an absence that looks like it was never issued.
-- **No signature in the log.** Evidence records that an approval was accepted
-  and by whom. Storing the signed bytes would put a replayable authorization
-  into a file meant to be readable.
-
-Remaining: a server with no configured operator keys refuses every approval,
-which is the correct default but means key distribution is still manual.
-
-## Key management requirements
-
-The current node loads one base64 Ed25519 public key. Production key management
-must add:
-
-- Controller private keys outside agent context and ordinary event payloads.
-- Node-specific trust roots or tightly scoped signing intermediates.
-- Explicit key IDs, activation windows, overlap, and revocation.
-- Secure initial node enrollment.
-- Hardware-backed storage when justified.
-- Audit events for trust-set changes.
-- Recovery procedure for controller-key loss and compromise.
-- Evidence signing by node identity distinct from controller action signing.
-
-Do not add a CLI that casually prints private keys or accepts them through
-command-line arguments. Command lines, shell history, and process listings are
-not key stores.
-
-## Audit integrity
-
-The event file hash chain detects modification, insertion, and reordering from
-the first locally available record. It does not by itself detect:
-
-- Truncating valid records from the end.
-- Replacing the entire file with an older valid copy.
-- A privileged attacker rewriting the file and every subsequent hash.
-- A compromised process emitting false-but-well-formed events.
-
-Before relying on it for security audit, periodically sign or publish the
-latest hash to an independent location, protect backup retention, and separate
-audit-reader from audit-writer authority.
-
-## Secrets policy
-
-Secret values must never appear in:
-
-- Goals or objectives.
-- Agent prompts or reasoning.
-- Proposals or actions.
-- World observations.
-- Evidence maps.
-- Events, log messages, filenames, or labels.
-- Container command-line arguments when avoidable.
-- A goal's `env`, `args`, `command`, or `files`. The event log keeps goals in
-  plain text forever, and containerd keeps the environment on disk. Validation
-  refuses the obvious cases, which catches mistakes and not intent.
-
-This is implemented. `SecretRef` carries a name, version, mount path, and the names of
-keys and variables, and has no field capable of holding a value: a struct with nowhere to
-put a secret cannot leak one however it is serialized, logged, or handed to a model.
-
-Values are in files that sops encrypted with age, a format and two programs that others
-maintain and review. A4s adds nothing of its own to the encryption:
-
-- Each node makes its own age key at its first start and never sends it anywhere. The key
-  is a post-quantum one, because an encrypted file in git can be copied today and opened
-  in twenty years. Encrypt each file for the nodes that run the workload and for one
-  recovery key that is kept offline.
-- The server stores the encrypted files and passes them on, and has no key for any of
-  them. Whoever takes over the server or a standby gets no value out of them.
-- A goal pins the digest of the file. This matters: sops proves that a file was not
-  changed, not who made it, and anybody who has a node's public key can make one. So the
-  authority over a secret is the authority over the goal.
-- `a4s secret`, the server, and git ingestion refuse a file that sops did not encrypt.
-  The CLI does so before anything is sent. A file in plain text that was already committed
-  is reported and not used, but it is in the history of git then, and has to be treated as
-  lost.
-- sops runs on the node with an empty environment but for the path of the key, and in a
-  network namespace without a network. A file can name a key service at any address, and
-  sops would ask it.
-- An error names the file, the key that is missing, or the exit code. It repeats nothing
-  that sops says or that a file holds.
-
-A secret as an environment variable is a concession to applications that read nothing else.
-The value stays out of the event log and out of containerd's files, because the node's own
-program sets it inside of the container just before it becomes the process. After that it is
-an environment like any other: every process of the container can read it, and an application
-that prints its environment in an error prints the secret. Prefer a file.
-
-The older way still works: material sealed with `a4s seal` to a node's X25519 key, which is
-derived from the Ed25519 identity it enrolls with. Name, version, and node are bound into the
-ciphertext, so a renamed file cannot impersonate another secret. That key is not a
-post-quantum one, so use it for nothing new.
-
-The node decrypts into a tmpfs directory that only root may enter, and binds the
-file read-only, `nosuid`, `nodev`, `noexec` into the container. The file itself
-has mode `0444`: containers run without the capability to override file
-permissions, so an image with its own user could not read a file of root's.
-Every process in the container can read it, and no other user of the host can
-reach it. Deleting an allocation removes
-its material. Evidence reports the name, version, and where it is mounted only.
-
-`SecretMaterial` refuses to marshal and renders as `[redacted]` under every
-formatting verb, so a debug print or wrapped error cannot expose it. Decryption
-failures report no detail, avoiding an oracle.
-
-Redaction is tested by running a real reconciliation with a secret and scanning
-every serialized artifact — goal, world, events, plan, explanation, diagnosis —
-for the value. That catches a future field that carries material, not just
-today's paths.
-
-The login for a private image registry is a secret of the node, named in
-its `--registry-logins` file and never in a goal. A goal could otherwise ask for
-an image with a login that belongs to another workload. A login that cannot be
-read fails the pull. It never falls back to an anonymous one.
-
-Remaining gaps: material is not zeroed from process memory after writing, and
-rotation replaces the allocation rather than remounting in place. Files that no goal names
-any more stay on the server and the nodes, encrypted. A node that was ever a recipient of a
-file can open every copy of it for good, so taking a node out means to change the values,
-not only to encrypt them again.
-
-## Model-backed agent policy
-
-A model integration must not precede these controls:
-
-- Isolated agent runtime with authenticated identity.
-- Strict structured proposal decoder with size limits.
-- Kernel grants independent of agent declaration.
-- Input context redaction and secret exclusion.
-- Time, token, action, and proposal-count budgets.
-- Deterministic fallback agent for bootstrap and known reconciliation.
-- Full audit of model version, prompt/template version, supplied observation
-  references, and proposal outcome without storing secret content.
-
-Never interpret natural-language model output as a shell command or direct host
-operation.
-
-### Implemented model integration: diagnosis
-
-The first model-backed agent explains why a goal did not converge. It was chosen
-because it is the smallest useful surface: it proposes nothing, holds no
-capability grants, and cannot mutate anything. A model influences what an
-operator reads, never what the kernel executes.
-
-The controls above map to code as follows:
-
-- **Isolated runtime and identity.** The model client lives in `reason`, outside
-  `control`. Nothing in `control` imports it, so the kernel and its deterministic
-  agents build and run with no model provider present.
-- **Redacted input.** `control.BuildModelContext` is the only supported way to
-  produce model input. It is built by subtraction: a field reaches a model only
-  because someone copied it there, so a new field on `World` or `Event` does not
-  silently become model input. Secret versions and mount paths, image digests,
-  spend amounts, task payloads, and other workloads' allocations are excluded.
-  Operator text is stripped of control characters, because a goal objective
-  containing role markers would otherwise read as instructions.
-- **Strict decoding.** `control.DecodeModelDiagnosis` refuses unknown fields,
-  oversized responses, and findings above a count limit, and drops any target the
-  world does not contain. The decoded type has nowhere to put an action, a
-  proposal, or a capability.
-- **Bounded context.** History is capped at `MaxModelEvents`. The `diagnose/v2`
-  prompt omits free-form event messages and evidence maps, including node
-  errors. The operator objective and model response have size limits.
-- **Deterministic fallback.** Every failure of the model path — provider down,
-  timeout, malformed output, a response naming things that do not exist — lands
-  on `LogDiagnoser`. A model can improve an explanation; it can never remove one.
-- **Full audit.** Every diagnosis records model id, template version, world
-  revision, event count, and whether it fell back, as `diagnosis.recorded`
-  evidence. The context and the model's raw output are not stored: the audit
-  answers what produced an explanation, which does not require keeping what was
-  sent.
-
-One projection rule is load-bearing: `diagnosis.recorded` changes no world state
-**and does not advance the world revision**. Advancing it would let a read-only
-explanation invalidate every in-flight proposal through the stale-revision check,
-which is a way for a model-influenced artifact to disrupt reconciliation without
-ever being authorized to act.
-
-## Supply-chain requirements
-
-Digest pinning provides immutability, not provenance.
-
-Attestation verification is implemented: a build signer signs a statement naming
-the exact digest, `a4s attest` produces it, and the kernel verifies it against
-the configured signers before authorizing a pull. Run the server with
-`--image-signers` and `--require-signed-images` to enforce it. It is off by
-default only because enabling it refuses every goal written before it existed,
-including this repository's own examples, whose digests are placeholders nothing
-ever built. A production deployment should turn it on.
-
-A goal with [`update`](control-protocol.md#update-fields) is the opposite decision, made by its
-author: whoever can push to that image repository, or to that tag, decides what runs. It stays
-within the goal. The image comes from the one repository the goal names, runs with the goal's
-permissions, secrets and network policy and no others, and is recorded by digest. The trial
-protects from an image that does not work, not from one that does harm. Use it for images
-that you build yourself. The server refuses such goals under `--require-signed-images`, since
-an image found in a registry comes without an attestation.
-
-In the same way, whoever can push to the repository of goals can stop an app by deleting its
-file. Volumes are not removed by that. A file that cannot be read, or a repository without
-any goal, ends nothing.
-
-Still to add before production:
-
-- Registry allowlists.
-- Signatures for images that a goal follows, so that `update` and `--require-signed-images`
-  work together.
-- Policy for trusted builders and source repositories, beyond the key that
-  signs. The kernel currently answers "did a trusted key vouch for this
-  digest", not "was it built from the source we expect".
-- Vulnerability and malware scanning policy.
-- SBOM retention.
-- Controlled dependency update and Go checksum verification.
-- Signed release files that expire. Today somebody who controls what a host downloads can keep a
-  later release from it. It still never takes an older one, and forgets none it has seen.
-
-## Required before production
-
-### Implemented controls and their limits
-
-- Signed releases that a host installs by itself. What replaces a4s runs as root and takes only
-  what is signed with a key built into the running a4s, of a later version. The server hands
-  on a version from the repository and has no right to change its host. The signing key is
-  not on GitHub, and a build there that differs from the signed one is not published. Limits: one
-  signature is enough, and the parts of other projects are pinned by checksum and not
-  built from source. See [releasing](releasing.md).
-- Authenticated server API and separately authenticated approvals. Operator
-  requests carry a signed envelope bound to method, path, and body, made
-  single-use by a nonce ledger. The ledger is in memory, so mutating requests
-  issued before the server started are refused outright; a restart or a
-  promoted standby cannot be fed a captured write. The query string is not
-  signed, which affects only reads.
-- Mutual authentication of node and controller, and an encrypted transport. Each
-  proves possession of its key during enrollment.
-- Authenticated replication. The primary signs the end of every batch of records
-  with its controller key, together with the nonce of the request. A standby
-  derives the hashes itself and stores nothing that does not end where the
-  signature says.
-- Admission for production. A server has to be told what it is for. With
-  `--environment production` a goal is refused, and no new copy is made of one accepted before, unless it
-  states a network policy, a user other than root, and where it runs. Images have
-  to be signed. Which workloads may start as root is in the server's
-  [workload policy](control-protocol.md#grants-for-single-workloads) and not in the goal.
-- Archives of the controller are encrypted for keys that are kept elsewhere, and
-  signed. The machine that stores them takes files under a forced SSH command that
-  can neither delete nor replace one, so whoever controls the server cannot destroy
-  its backups. See [recovering the controller](recovery.md).
-- The git source refuses a commit that does not follow the last one that was
-  applied, and in production no goal ends because its file is gone.
-- Approval replay. A grant is accepted only if it was issued after the last
-  grant and the last revocation recorded under its id, so neither the original
-  signed grant of a revoked approval nor the revocation token itself can
-  reinstate it, and no grant may claim an issue time in the future.
-- Evidence admission. Executor evidence must be a kind its action produces,
-  about the target it named; probe evidence must be the measurement its check
-  asked for. Operator decisions, diagnoses, and reachability never enter
-  through either path, so a compromised enrolled node cannot mint authority.
-- Kernel-compiled firewall rules and zones. `apply_policy` and `publish_zone`
-  are authorized only when their content matches what the kernel itself
-  compiles from all goals, and node-reported addresses must be IPv4 addresses
-  before they reach any zone or route. A policy travels as typed permissions. The
-  node checks them and writes the rules, so the server cannot send it a script.
-- Network policy on container traffic. The rules are in each container's own
-  network namespace, before its process starts and after every reboot, without
-  the server. The kernel places no copy of a filtered workload on a node that has
-  not reported the current policy.
-- The node's name server passes names on for its containers and the host only, takes only an
-  answer to the question it asked, and never sends out a name in the a4s zone.
-- **A name is a way out as well.** A question for one travels to the server of whoever owns it, and
-  what is asked can carry data. So a workload whose policy opens no address, but only other
-  workloads or nothing, hears that there are no names beyond the a4s zone. That needs the name
-  server of the node, which is there after an ordinary installation. A workload with any
-  address in its `egress` can look up every name, and whoever controls it can send small
-  amounts of data out inside of them, even if it may connect to that one address only.
-- `--open-host-firewall` adds accept rules to the host's own firewall, for the addresses of
-  the containers on their bridge only: to each other, to their name servers, to the services
-  the node stands in for, and to public addresses. It is off by default, takes nothing from
-  a goal or an agent, and never opens a way in. A workload without a policy can reach the
-  internet with it.
-- Scope checks compare action targets with the workload and resources of
-  the supplied goal. A workload, a volume and a route host belong to one goal,
-  checked when a goal is admitted, so no other goal can act on them.
-- Every further action of a plan is authorized again when it is about to be sent,
-  against the world and the goal as they are by then.
-- The addresses a gateway forwards to are worked out by the kernel, and a node
-  refuses one it did not hand out. A copy on another node is named and not addressed.
-  Its node lets a gateway in only for a workload the server has named that gateway for.
-  So a node that was taken over reaches the workloads its gateway serves, and those whose
-  policy lets in a workload it claims to run. The sockets for Caddy are open to every
-  process on the host, as the copies on the host itself are. A tailnet route answers only the tailnet's
-  address ranges and the node itself.
-- A route counts as served only after a request through the gateway was answered. One with a
-  `login` has to turn away a request without the password as well.
-- The password of a route's `login` is a secret like any other: the goal names an encrypted
-  file, and only the node with the gateway opens it. Caddy reads a bcrypt hash from a file
-  beside the upstream addresses. Its configuration names that file and holds no hash. The hash
-  is a cheap one, so that guesses do not use up the processor, and every user of the host can
-  read it. They can reach Caddy's admin API too, which lets them do more. A user name that is not
-  the right one is turned away before anything is computed. A missing hash makes Caddy
-  refuse its configuration, and a password that cannot be opened closes the route.
-- Taking the `login` away from a public route needs a `public-route` approval.
-- Two goals can share a host with a `path`. The gateway compares the cleaned path, so `..` and
-  escapes do not lead around the login of the rest.
-- Every request to the gateway is logged with the visitor's address. `Authorization` and
-  cookies are masked, and secrets that an app puts into its links are not.
-- Another name for a public route is a new exposure and needs its approval. No gateway serves
-  one name for two workloads.
-- An image is known by its digest. A node that has one starts copies from it without asking the
-  registry, whose login then says nothing about who may run it.
-- Removing a goal takes a signed request like submitting one, and says in the event log who did
-  it. Copies with durable data need their approval all the same.
-- A visitor cannot claim an address: the gateway replaces `X-Real-IP` and `X-Forwarded-For`,
-  except on connections from `--gateway-trusted-proxies`.
-- The kernel works out which run of a job is due, and under what terms.
-- A dry run, a missing firewall and a missing resolver are reported as what they
-  are and never as installed. A declared policy that is not enforced blocks its
-  goal.
-- Controller key rotation, through an active/accepted/retired keyset that
-  rotates without a coordinated fleet restart.
-- Node-attributed observations carry a measurement time. The engine
-  refreshes readiness, and live reads are evaluated at the present time.
-- The controller leases selected allocation and route targets.
-- Exclusive event-log writer ownership through a local advisory lock.
-  Introspection uses read-only WAL snapshots. Direct file approvals and
-  restores cannot take over a running server's log.
-- Tested backup and restore, including detection of a truncated archive by
-  anchoring the chain head outside the file.
-- Rollback grants name two pinned images. The recovery image must be
-  known-good for the workload at approval time. If signatures are required,
-  the replacement needs its own valid attestation before retirement begins.
-- Process, TCP and HTTP readiness observers.
-- CNI adapters.
-- A job may read the volume of any other goal by naming it as `shared`. The kernel authorizes
-  the mount and nothing else on that volume, and the node mounts it read-only. Whoever may
-  submit goals can therefore read every volume whose files the `user` they choose may read.
-- Single-writer stateful ownership: volumes are generation-fenced durably on the
-  node, and handoff is gated step by step on evidence.
-- Fuzzing of scenario validation, model output decoding, approval verification,
-  evidence projection, and event-store opening.
-- Earlier builds ran against live containerd on linux/amd64 and linux/arm64.
-- Per-node evidence signing. With `--require-attestation`, the server
-  requires a signature from the enrolled node before accepting its result.
-  The signature covers the node ID and observation time. The verifier
-  checks the signer against the node that should have made the measurement.
-- External audit-hash anchoring. Chain heads are witnessed in an append-only file
-  outside the store and checked before the projection is rebuilt, which detects
-  wholesale replacement of a log whose own chain verifies.
-- Container confinement beyond the OCI baseline: a default seccomp profile, and
-  optional AppArmor, non-root user, read-only root, and user namespaces. The
-  profile is host configuration, so an authorized action cannot request weaker
-  confinement.
-- Least-privilege service units with signal handling and graceful shutdown.
-
-- `--metrics` serves counts, goal and node names, and whether goals are met to everyone who
-  reaches its address, without a signature. It is off unless given, refuses an address that is
-  not loopback, private or tailnet, and is a listener of its own that has nothing else. Reasons,
-  images, addresses and secrets are never in it. Every reader on that network learns which
-  goals exist, so do not put anything private into a goal's ID.
-
-### Still required
-
-- Filter workloads that declare no policy outside of production, or decide that they
-  may reach the host and the provider's metadata service. Only a declared policy
-  denies anything.
-- Check what a node says about its callers. The keys prove which node a connection
-  comes from, and that node names the calling workload. A compromised node can name
-  any workload.
-- Verify restart and recovery after effects that precede ledger writes,
-  including a lost reply older than the attestation limit.
-- Fencing of a node that only a replaced controller can reach. It has not met the
-  new one, so it obeys the old one.
-- Signed answers of the operator API, other than replicated history.
-- Gateway snapshot authenticity. The node applies whole snapshots, but the
-  gateway does not verify their provenance independently.
-- Secret rotation without workload restart.
-- Resource and request limits on the agent runtime surface. Operator API
-  decoders are already bounded before authentication.
-- Non-root containers outside of production. A goal can set `user`, and a node can set one for
-  all of its containers, which wins. The default is still the image's own user, because
-  changing it breaks images not written for it.
-- Penetration and sustained-failure testing beyond the verified round trip.
-
-## Security-review trigger
-
-Create or update an architectural decision record whenever a change:
-
-- Adds an action kind or broadens action fields.
-- Changes who signs, verifies, or stores keys.
-- Moves policy into an agent or model.
-- Adds a transport or externally reachable API.
-- Handles secrets or durable data.
-- Changes audit durability or integrity.
-- Permits privileged, host-network, host-mount, device, or arbitrary OCI
-  configuration.
+An AI agent runs as a container and gets no special trust: no control-plane credentials, and no access beyond its goal.
+[Agents](agents.md) describes how to limit network access and isolate provider keys.
+
+> **Not enabled:** token and cost budgets, tool grants, task queues and the runtime API for agents. `a4s server` and
+> `a4s node` do not enforce them. They exist as a [tested library](agent-workloads.md) only. Set spending limits at the
+> provider or in a separate model gateway.
+
+### Model-assisted diagnosis
+
+`a4s diagnose GOAL --event-log PATH` can ask a hosted model why a goal is not met. It does so only if
+`ANTHROPIC_API_KEY` is set, and never with `--deterministic`. Without `--event-log`, the server answers, without a
+model. No other part of a4s calls a model.
+
+- **Authority.** The result is text for the operator. It cannot contain an action and does not reach the kernel.
+- **Sent to the provider:** the ID and objective of the goal, the names of its workload, secrets and volumes, and the
+  states of its replicas. Also the IDs, labels and free capacity of nodes, and the last 60 events, without messages.
+- **Not sent:** secret values, versions and paths, image digests, event messages, and replicas of other workloads.
+- **Response checks.** At most 32 KiB and 8 findings. Unknown fields are rejected and unknown targets removed.
+- **Fallback.** After an error or 20 seconds, the deterministic diagnosis answers. The output names the model, the
+  prompt template and the reason for a fallback. The event log does not record it.
+
+## Key management
+
+| Key | Purpose | Location with the installer | Replacement |
+| --- | --- | --- | --- |
+| Controller signing key | Signs actions, replication and archives | `/etc/a4s-server/control-1` | `a4s keys rotate`, then `a4s keys retire`. See [upgrading](upgrading.md) |
+| Node identity key | Enrollment, evidence, node-to-node TLS, sealed secrets | `/etc/a4s/node-identity` | Create a new key, replace `NODE_ID.pub` in `--node-keys`, restart server and node agent |
+| Node age key | Decrypts secret files | `/var/lib/a4s/age-key.txt` | Create a new key, then encrypt all files again |
+| Operator key | Signs requests and approvals | `/etc/a4s/ops` | Change the `.pub` files in `--operator-keys`, restart the server |
+| Image signer key | Signs attestations | Only public keys, in `/etc/a4s-server/image-signers` | Change the `.pub` files, restart the server |
+| Release key | Signs releases | Only public keys, built into `a4s` | [Releasing](releasing.md) |
+| Recovery key | Decrypts recovery archives | Not on any a4s host. Keep it offline | Change `recipients` in `/etc/a4s/recovery.json` |
+
+- Use one key per purpose and one operator key per operator. `a4s keygen --out FILE` creates a key pair and never prints
+  the private key.
+- Server and nodes read their trusted keys at startup. A rotated or removed key takes effect after a restart.
+- Every node trusts every active and accepted key in its keyset. There are no controller keys per node, no expiry dates
+  and no support for hardware-backed keys.
+- **After a node compromise:** isolate the host, remove its `.pub` file, restart the server, and change every secret
+  that the node could decrypt. Placing its work on other nodes does not stop what still runs there.
+
+## Requirements for production
+
+1. Install with `ENVIRONMENT=production`, or start the server with `--environment production`.
+2. Sign images and put the public keys of the builders into `/etc/a4s-server/image-signers`.
+3. Keep `--require-encryption` and `--require-attestation` enabled.
+4. Store the anchor, or regular backups of it, where the server cannot change old records.
+5. Bind `--api` to loopback. Keep `--listen` and `--metrics` on a private network.
+6. Move operator keys off the server and give each operator a separate key.
+7. Limit who can push to the goal repository and to the image repositories that goals follow.
+8. Grant root, capabilities and host directories to single workloads, not to `*`.
+9. Set the cluster ceilings.
+10. Send [recovery archives](recovery.md) to another host, keep the recovery key offline, and test a restore.
+11. [Back up volumes](apps.md#back-up-data) with a job that verifies the restore.
+12. [Monitor](operations.md#monitoring) goals, nodes, backups and updates.
+13. Install security updates of the operating system. a4s does not update the kernel or restart hosts.
+
+## Known gaps
+
+| Area | Gap |
+| --- | --- |
+| Sandbox | Containers share the host kernel. There is no gVisor or virtual machine option |
+| Sandbox | Outside production, a workload without `containers` can run as root in its container |
+| Network | A workload that may connect to any external address can resolve every name, and send data in queries. See [DNS](#dns) |
+| Network | Policies cannot name external hosts, only addresses. Workloads without a policy are not filtered and can reach the host and metadata services |
+| Network | A compromised node can claim to call as any workload |
+| Gateway | Caddy does not verify who configures it. Local users can use its admin API |
+| Operators | All operator keys have full rights. There are no read-only keys, roles or second approvers |
+| Operators | The API has no TLS and signs only replicated history |
+| Control plane | A replaced controller keeps control of nodes that only it can reach |
+| Control plane | Crash recovery is not verified for every action whose effect precedes its record, or for replies lost for longer than 5 minutes |
+| Keys | No expiry, no hardware storage, no controller keys per node, and changes need a restart |
+| Secrets | Rotation replaces replicas. Values are not erased from process memory. Encrypted files that no goal uses stay on the server and nodes |
+| Images | No registry allowlist, no rules about builders beyond the signing key, no scan and no stored software inventory (SBOM). `update` does not work with required attestations |
+| Updates | Release metadata does not expire |
+| Agents | Budgets, tool grants and queues are not enabled |
+| Testing | No penetration test, and no test under sustained failures |
+
+Changes to trust boundaries, signing, transports, secrets or the event log need a
+[decision record](decisions/README.md).
