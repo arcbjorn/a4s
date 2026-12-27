@@ -42,8 +42,8 @@ type clientFlags struct {
 func registerClientFlags(flags *flag.FlagSet) clientFlags {
 	return clientFlags{
 		address:  flags.String("server", "", "operator API `address`, such as http://127.0.0.1:7480"),
-		keyID:    flags.String("key-id", "", "`name` under which the server knows the operator key"),
-		issuedBy: flags.String("operator", "", "`name` of the operator for the event log (default: that of the key)"),
+		keyID:    flags.String("key-id", "", "`name` of the operator key on the server"),
+		issuedBy: flags.String("operator", "", "operator `name` for the event log (default: the key name)"),
 		keyPath:  flags.String("operator-key", "", "`file` with the private operator key"),
 	}
 }
@@ -93,9 +93,9 @@ func (f clientFlags) client() (*operatorClient, error) {
 func (c *cli) submit(args []string) error {
 	flags := c.flagSet("submit")
 	connection := registerClientFlags(flags)
-	file := flags.String("file", "", "goal, or scenario with one, to submit")
-	wait := flags.Bool("wait", false, "return when the goal is met, and fail if it is not in time")
-	timeout := flags.Duration("timeout", 5*time.Minute, "how long to wait")
+	file := flags.String("file", "", "goal or scenario to submit")
+	wait := flags.Bool("wait", false, "wait until the goal is met")
+	timeout := flags.Duration("timeout", 5*time.Minute, "maximum time to wait")
 	if err := parse(flags, args, "file"); err != nil {
 		return err
 	}
@@ -155,7 +155,7 @@ func (c *cli) end(how string, args []string) (string, []byte, error) {
 	flags := c.flagSet(how)
 	connection := registerClientFlags(flags)
 	goal := flags.String("goal", "", "goal to "+how)
-	reason := flags.String("reason", "", "why, for the event log")
+	reason := flags.String("reason", "", "reason, recorded in the event log")
 	if err := parse(flags, args, "goal"); err != nil {
 		return "", nil, err
 	}
@@ -206,7 +206,7 @@ func beside(document string) func(string) ([]byte, error) {
 func (c *cli) status(args []string) error {
 	flags := c.flagSet("status")
 	connection := registerClientFlags(flags)
-	goalID := flags.String("goal", "", "say how one goal is, instead of the whole cluster")
+	goalID := flags.String("goal", "", "show only this goal")
 	jsonOutput := flags.Bool("json", false, "emit JSON")
 	if err := parse(flags, args, "goal"); err != nil {
 		return err
