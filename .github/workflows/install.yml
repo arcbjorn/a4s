@@ -1,11 +1,10 @@
-# Does what docs/getting-started.md, docs/local-ai.md and docs/recovery.md say, on machines that are thrown away
-# afterwards. So those pages are true, or this is red.
+# Follows docs/getting-started.md, docs/local-ai.md and docs/recovery.md on disposable machines.
 name: install
 
 on:
   push:
     branches: [master, "ci/**"]
-    # These pages are part of the test, and other documents are not. scripts/check-ci.sh knows this.
+    # These pages are part of the test, other documents are not. Keep in step with scripts/check-ci.sh.
     paths: ["**", "!**.md", "!docs/**", "docs/getting-started.md", "docs/local-ai.md"]
   pull_request:
     paths: ["**", "!**.md", "!docs/**", "docs/getting-started.md", "docs/local-ai.md"]
@@ -28,14 +27,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {does: install, host: ubuntu-24.04}
+          # One job per architecture fills the cache of the others.
+          - {does: install, host: ubuntu-24.04, fills: "true"}
           - {does: install, host: ubuntu-22.04}
-          # Nobody else builds for this processor on such a machine.
           - {does: install, host: ubuntu-24.04-arm, fills: "true"}
           - {does: recover, host: ubuntu-24.04}
-          # A real model on a processor, and an agent that may reach nothing else.
+          # A real model on CPU, and an agent that can reach nothing else.
           - {does: agent, host: ubuntu-24.04}
-          # Who gets which GPU, with devices that stand in for some.
+          # GPU assignment, with substitute devices.
           - {does: gpu, host: ubuntu-24.04}
     runs-on: ${{ matrix.host }}
     timeout-minutes: 10
@@ -43,7 +42,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/go
         with:
-          cache: build
+          cache: install
           fills: ${{ matrix.fills || 'false' }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
