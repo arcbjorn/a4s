@@ -21,6 +21,7 @@ of files and options, and its section says what to do. See [releasing](docs/rele
   [ADR 0014](docs/decisions/0014-internet-open-own-network-closed.md). `--internet` now allows all ports.
 - The control plane needs much less CPU time with many workloads. One check of an idle workload takes 4 milliseconds
   with 100 workloads on 10 nodes, instead of 130. See [scale](docs/project-status.md#control-plane-and-nodes).
+- `a4s new` asks a registry again if it fails for a moment.
 
 ## v0.6.1 (2026-12-27)
 
