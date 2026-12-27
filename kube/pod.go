@@ -65,6 +65,7 @@ func (i *importer) podSpec(a *app) {
 		}
 	}
 	account := take(&pod.ServiceAccountName)
+	//lint:ignore SA1019 old manifests still have it
 	if old := take(&pod.DeprecatedServiceAccount); account == "" {
 		account = old
 	}
