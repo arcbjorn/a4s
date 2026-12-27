@@ -38,17 +38,21 @@ make race           # the same tests with the race detector, some minutes
 
 | CI | Does | At hand |
 | --- | --- | --- |
-| race tests and vet | All tests with the race detector | `make race` |
-| linters | staticcheck, shellcheck, gofmt | `make lint` |
+| tests | All tests, and the [design checks](#design-checks) | `make test` |
+| race tests | The same with the race detector, and a tenth of the random stories | `make race` |
+| linters | vet, staticcheck, shellcheck, gofmt | `make lint` |
 | history of the last release | That release writes a history, and this source reads it. Every field of an event is compared | `make replay` |
-| documentation | Links, and pages that are made from the code | `make docs` |
+| documents and examples | Links, pages that are made from the code, and every example in the simulator | `make docs` |
 | isolated nftables check | Network policy with packets in a real kernel | `sudo ./scripts/check-nftables.sh` |
 | install | [Getting started](getting-started.md) and [recovery](recovery.md) on new machines, command by command | `sudo ./scripts/test-install.sh PARTS install`, on a machine that you can lose |
-| kubernetes | Published Helm charts with real containers | `sudo ./scripts/test-kube.sh PARTS`, on such a machine as well |
-| codeql, known vulnerabilities | Holes in the code, and in what it uses | `go run golang.org/x/vuln/cmd/govulncheck@latest ./...` |
+| kubernetes | Apps of its own and published Helm charts, with real containers | `sudo ./scripts/test-kube.sh PARTS apps`, on such a machine as well |
+| known vulnerabilities, codeql | Holes in what it uses, and in the code. The second only for pull requests and every night | `go run golang.org/x/vuln/cmd/govulncheck@latest ./...` |
 
-`PARTS` is a directory with what a release has: `go run ./scripts/release parts --into PARTS`, and the programs of this
-source in `PARTS/bin`.
+`PARTS` is a directory with what a release has: `./scripts/get-parts.sh PARTS kube`.
+
+**CI should answer in two or three minutes.** What takes longer runs side by side, by the week, or not at all. Each kind of
+job has a cache of its own, see [`.github/actions/go`](../.github/actions/go/action.yml). A test that plays a story for
+many seeds does it with `eachSeed`, on all processors.
 
 ### Design checks
 
