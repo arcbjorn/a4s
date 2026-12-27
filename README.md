@@ -20,10 +20,6 @@ enforces a budget, and internet access limited to the hosts that you name.
 
 > **Status: alpha,** with one maintainer and one control plane without failover. [Project
 > status](docs/project-status.md) lists what is supported, untested and missing.
->
-> **This page describes the `master` branch.** The model gateway, budgets and host names in network policies are part of
-> v0.6, which is not released yet. The installer downloads the
-> [latest release](https://github.com/arcbjorn/a4s/releases/latest).
 
 ## Features
 
@@ -73,7 +69,7 @@ curl -k https://hello.localhost
 ```
 
 An agent needs an API key and an image of your own. This one can use one model, call one host, and spend 2 million
-tokens per day. It requires v0.6, which is not released yet:
+tokens per day:
 
 ```bash
 sudo a4s secret keys.enc.yaml --set ANTHROPIC_API_KEY
