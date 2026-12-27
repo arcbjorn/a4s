@@ -95,7 +95,7 @@ agent)
 	process() { /opt/a4s/bin/ctr --address /run/a4s-containerd/containerd.sock -n a4s tasks ls | awk '$1 ~ /^model-0(\.|$)/ {print $2}'; }
 	before=""
 	after() {
-		case $(head -1 "$work/block") in
+		case $(cat "$work/block") in
 		'a4s new model'*--internet*)
 			check "the model answers under its name" grep -q '^model is met: model.a4s.internal:8080' "$work/out"
 			before=$(process)
@@ -152,11 +152,12 @@ U
 	driver 550
 	GPUS="example.com/gpu=0,8000 example.com/gpu=1,24000" bash scripts/install.sh "$parts" >"$work/out" 2>&1 || fail "install" "$(cat "$work/out")"
 	check "the host has both" has "example.com/gpu=1" a4s gpus
-	# An app that says which GPUs it can open, as a user that is not root.
+	# An app that says which GPUs it can open, as a user that is not root. It stops when it is asked
+	# to, which busybox as the first process does not: a4s would wait 30 seconds before it kills it.
 	app() { # name, flags...
 		local name=$1; shift
 		a4s new "$name" --image docker.io/library/busybox:1.37 --port 8080 --user 10001:10001 "$@" -- sh -c \
-			'echo "driver $DRIVER"; for each in /dev/gpu*; do (: <$each) && echo "$each opens"; done; exec httpd -f -p 8080 -h /tmp' >"$work/$name.json"
+			'echo "driver $DRIVER"; for each in /dev/gpu*; do (: <$each) && echo "$each opens"; done; trap "exit 0" TERM; httpd -f -p 8080 -h /tmp & wait' >"$work/$name.json"
 	}
 	opens() { [ "$(a4s logs "$1" --lines 50 | grep -o 'gpu[01] opens' | sort -u | tr '\n' ' ')" = "$2" ]; }
 	app none && app small --gpus 1 && app large --gpus 1 --gpu-memory 20000 && app late --gpus 1 || fail "goals" "a4s new"
