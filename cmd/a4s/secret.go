@@ -16,7 +16,7 @@ func (c *cli) secret(args []string) error {
 	flags := c.flagSet("secret")
 	connection := registerClientFlags(flags)
 	file := flags.String("file", "", "file encrypted with sops for the nodes that need it")
-	if err := flags.Parse(args); err != nil {
+	if err := parse(flags, args, "file"); err != nil {
 		return err
 	}
 	if *file == "" {
