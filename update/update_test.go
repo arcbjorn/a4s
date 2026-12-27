@@ -42,6 +42,12 @@ type host struct {
 	refuses string              // the version that does not read the history
 	dies    int                 // the call at which the power goes, counted from one
 	posted  []string
+	// silent goals are not reported by a version, and a gateway that is deaf takes nothing.
+	silent map[string][]string
+	mute   string // the version whose server does not answer
+	deaf   bool
+	// other is what the metrics of the host say that goes first.
+	other string
 }
 
 type powerCut struct{}
@@ -78,7 +84,7 @@ func (h *host) Systemctl(_ context.Context, verb string, units ...string) error 
 				}
 			}
 			if unit == "a4s-caddy" {
-				h.gateway = "none"
+				h.gateway = "null"
 			}
 		}
 	}
@@ -123,12 +129,15 @@ func (h *host) Run(_ context.Context, _, program string, args ...string) (string
 func (h *host) Get(_ context.Context, address string) ([]byte, error) {
 	switch address {
 	case "http://127.0.0.1:1/metrics":
-		if !h.running["a4s-server"] {
+		if !h.running["a4s-server"] || h.server == h.mute {
 			return nil, errors.New("refused")
 		}
 		var out strings.Builder
 		fmt.Fprintf(&out, "a4s_build_info{version=\"%s+0123456789ab\"} 1\na4s_node_connected{node=\"one\"} 1\n", strings.TrimPrefix(h.server, "v"))
 		for _, goal := range []string{"web", "db"} {
+			if slices.Contains(h.silent[h.server], goal) {
+				continue
+			}
 			met := 1
 			if slices.Contains(h.unmet[h.server], goal) {
 				met = 0
@@ -137,13 +146,21 @@ func (h *host) Get(_ context.Context, address string) ([]byte, error) {
 		}
 		return []byte(out.String()), nil
 	case "http://127.0.0.1:2/config/":
-		return []byte(`{"sites":1}`), nil
+		return []byte(h.gateway), nil
+	case "http://other/metrics":
+		if h.other == "" {
+			return nil, errors.New("refused")
+		}
+		return []byte(h.other), nil
 	}
 	return nil, errors.New("unexpected address " + address)
 }
 
 func (h *host) Post(_ context.Context, address string, body []byte) error {
 	h.posted = append(h.posted, address)
+	if h.deaf {
+		return errors.New("not today")
+	}
 	h.gateway = string(body)
 	return nil
 }
@@ -174,7 +191,7 @@ func newWorld(t *testing.T) *world {
 		host: &host{t: t, root: filepath.Join(directory, "root"), log: filepath.Join(directory, "events.log"),
 			now:     time.Date(2026, 1, 7, 3, 0, 0, 0, time.UTC),
 			running: map[string]bool{"a4s-server": true, "a4s-node": true, "a4s-containerd": true, "a4s-caddy": true},
-			unmet:   map[string][]string{}, server: "v0.2.0", gateway: `{"sites":1}`},
+			unmet:   map[string][]string{}, silent: map[string][]string{}, server: "v0.2.0", gateway: sites},
 		wanted: filepath.Join(directory, "wanted.json"), files: map[string][]byte{},
 		key: ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize)),
 	}
@@ -300,6 +317,9 @@ func (w *world) run() (Status, error) {
 	return status, err
 }
 
+// sites is what the gateway has. It holds none of that on a disk.
+const sites = `{"apps":{"http":{"servers":{"one":{"routes":[{"match":[{"host":["web.example"]}]}]}}}}}`
+
 const asBefore = "a4s=v0.2.0 caddy=caddy 1 containerd=containerd 1 runc=runc 1"
 
 func (w *world) isAsBefore() {
@@ -318,7 +338,7 @@ func (w *world) isAsBefore() {
 	if w.server != "v0.2.0" {
 		w.t.Errorf("the server is %s", w.server)
 	}
-	if w.gateway != `{"sites":1}` {
+	if w.gateway != sites {
 		w.t.Errorf("the gateway has %s", w.gateway)
 	}
 	if _, err := os.Stat(w.updater.recordFile()); !errors.Is(err, os.ErrNotExist) {
@@ -353,7 +373,7 @@ func TestAnUpdateThatComesThrough(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("the services: %v", got)
 	}
-	if w.gateway != `{"sites":1}` {
+	if w.gateway != sites {
 		t.Errorf("the gateway has %s", w.gateway)
 	}
 
@@ -462,7 +482,7 @@ func interruptEverywhere(t *testing.T, unmet []string) {
 		for unit := range w.running {
 			_ = w.Systemctl(context.Background(), "start", unit)
 		}
-		w.gateway = `{"sites":1}`
+		w.gateway = sites
 		interrupted := false
 		if _, err := os.Stat(w.updater.recordFile()); err == nil {
 			interrupted = true
