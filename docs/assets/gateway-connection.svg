@@ -1,68 +1,74 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="350" viewBox="0 0 840 350"
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="390" viewBox="0 0 840 390"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">A visitor reaches a shop replica on another node</title>
-  <desc id="description">A visitor opens shop.example.com over HTTPS. Caddy on node A uses a local socket for the chosen copy. Node B authenticates the gateway and checks the named replica and port before sending traffic to shop on port 8080.</desc>
+  <title id="title">A browser request to a shared model</title>
+  <desc id="description">For an approved route, Caddy on node A accepts HTTPS for chat.example.com and connects to a socket for one replica. Node B authenticates the gateway and checks the route, replica and port before forwarding to llama.cpp.</desc>
   <style>
     .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #ffffff; stroke: #ccd7e4; }
-    .ink { fill: #12283f; }
-    .blue { fill: #124fb5; }
-    .s-coast { stroke: #acbfd6; }
-    .s-blue { stroke: #124fb5; }
-    .s-flow { stroke: #1b62c7; }
-    .flow { fill: #1b62c7; }
-    .muted { fill: #405875; }
-    .mist { fill: #f2f6fa; }
-    .sea { fill: #e1f7f1; }
-    .teal { fill: #006957; }
-    .s-teal { stroke: #006957; }
-    .s-back { stroke: #007664; }
-    .back { fill: #007664; }
+    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
+    .ink { fill: #0d2540; }
+    .blue { fill: #1055b2; }
+    .s-line { stroke: #b6cadd; }
+    .mist { fill: #edf2f8; }
+    .s-blue { stroke: #1055b2; }
+    .muted { fill: #3b556e; }
+    .sky { fill: #e4efff; }
+    .sea { fill: #dcf6ef; }
+    .s-teal { stroke: #006959; }
+    .s-flow { stroke: #2567bd; }
+    .flow { fill: #2567bd; }
+    .s-safe { stroke: #028374; }
+    .safe { fill: #028374; }
+    .teal { fill: #006959; }
+    .night { fill: #0b1c31; }
+    .s-mint { stroke: #63efd4; }
+    .lit { fill: #e7f2ff; }
+    .soft { fill: #b8cfe6; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #101925; stroke: #384856; }
-      .ink { fill: #f2f6ff; }
-      .blue { fill: #8dbfff; }
-      .s-coast { stroke: #46617f; }
-      .s-blue { stroke: #8dbfff; }
-      .s-flow { stroke: #78adff; }
-      .flow { fill: #78adff; }
-      .muted { fill: #c7d7e9; }
-      .mist { fill: #182739; }
-      .sea { fill: #0d3634; }
-      .teal { fill: #5ce0c7; }
-      .s-teal { stroke: #5ce0c7; }
-      .s-back { stroke: #4ed4bc; }
-      .back { fill: #4ed4bc; }
+      .paper { fill: #0d1929; stroke: #32465c; }
+      .ink { fill: #eef6ff; }
+      .blue { fill: #8ec6ff; }
+      .s-line { stroke: #425f79; }
+      .mist { fill: #16273c; }
+      .s-blue { stroke: #8ec6ff; }
+      .muted { fill: #b9cee1; }
+      .sky { fill: #163661; }
+      .sea { fill: #103837; }
+      .s-teal { stroke: #60ecd0; }
+      .s-flow { stroke: #81bfff; }
+      .flow { fill: #81bfff; }
+      .s-safe { stroke: #61e4cd; }
+      .safe { fill: #61e4cd; }
+      .teal { fill: #60ecd0; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="348" rx="13"/>
-  <text class="ink" x="28" y="44" font-size="23" font-weight="700">A public request for the shop</text>
-  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">shop.example.com</text>
-  <path class="s-coast" d="M26 65h788" fill="none" stroke-width="1"/>
-  <g aria-label="Visitor">
-    <path class="s-blue" transform="translate(58 148) scale(1.5)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M2 12h20 M12 2q-9 10 0 20 9-10 0-20" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="76" y="211" font-size="17" font-weight="700" text-anchor="middle">Visitor</text>
-    <path class="s-flow" d="M111 166L205 166" fill="none" stroke-width="2"/>
-    <path class="flow" d="M211 166l-8 -5l0 10Z"/>
-    <text class="blue" x="161" y="146" font-size="15" font-weight="700" text-anchor="middle">HTTPS</text>
-    <text class="muted code" x="161" y="190" font-size="15" text-anchor="middle">443</text>
-  </g>
-  <rect class="mist" x="214" y="91" width="228" height="151" rx="10"/>
-  <text class="blue" x="232" y="120" font-size="15" font-weight="700">Node A</text>
-  <path class="s-blue" transform="translate(228 150) scale(1.1667)" d="M3 20V4h18v16 M8 20V9h8v11 M1 20h9 M14 20h9" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="269" y="170" font-size="19" font-weight="700">Caddy</text>
-  <text class="muted" x="232" y="211" font-size="16">Per-replica socket</text>
-  <rect class="sea" x="586" y="91" width="228" height="151" rx="10"/>
-  <text class="teal" x="604" y="120" font-size="15" font-weight="700">Node B</text>
-  <path class="s-teal" transform="translate(600 150) scale(1.1667)" d="M3 7h18l1 14H2z M8 10V6a4 4 0 0 1 8 0v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="641" y="170" font-size="19" font-weight="700">Shop replica</text>
-  <text class="muted" x="604" y="211" font-size="16">HTTP on port 8080</text>
-  <path class="s-teal" transform="translate(503.5 103.5) scale(0.875)" d="M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 15v2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="514" y="146" font-size="15" font-weight="700" text-anchor="middle">Mutual TLS</text>
-  <path class="s-back" d="M444 166L576 166" fill="none" stroke-width="2"/>
-  <path class="back" d="M582 166l-8 -5l0 10Z"/>
-  <text class="blue code" x="28" y="281" font-size="15" font-weight="700">/run/a4s-gateway/copy-….sock</text>
-  <text class="ink" x="330" y="281" font-size="16">Caddy connects to this local socket on node A.</text>
-  <path class="s-teal" transform="translate(29 305) scale(0.9167)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="66" y="322" font-size="16" font-weight="700">Node B checks that the gateway may reach this specific replica and port.</text>
+  <rect class="paper" x="1" y="1" width="838" height="388" rx="14"/>
+  <text class="ink" x="28" y="45" font-size="23" font-weight="700">A browser request to a shared model</text>
+  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">chat.example.com</text>
+  <path class="s-line" d="M26 68h788" fill="none" stroke-width="1"/>
+  <rect class="mist" x="26" y="92" width="164" height="126" rx="10"/>
+  <path class="s-blue" transform="translate(94.5 108.5) scale(1.125)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M2 12h20 M12 2c-6 6-6 14 0 20 6-6 6-14 0-20" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="108" y="160" font-size="18" font-weight="700" text-anchor="middle">Browser</text>
+  <text class="muted" x="108" y="190" font-size="15" text-anchor="middle">Chat page</text>
+  <rect class="sky" x="288" y="92" width="226" height="126" rx="10"/>
+  <path class="s-blue" transform="translate(387.5 108.5) scale(1.125)" d="M3 20V4h18v16 M8 20V9h8v11 M1 20h9 M14 20h9" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="401" y="160" font-size="18" font-weight="700" text-anchor="middle">Caddy on A</text>
+  <text class="muted" x="401" y="190" font-size="15" text-anchor="middle">Per-replica socket</text>
+  <rect class="sea" x="610" y="92" width="204" height="126" rx="10"/>
+  <path class="s-teal" transform="translate(698.5 108.5) scale(1.125)" d="M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M8 19v3 M12 19v3 M16 19v3 M2 8h3 M2 12h3 M2 16h3 M19 8h3 M19 12h3 M19 16h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="712" y="160" font-size="18" font-weight="700" text-anchor="middle">llama.cpp on B</text>
+  <text class="muted" x="712" y="190" font-size="15" text-anchor="middle">HTTP on port 8080</text>
+  <path class="s-flow" d="M191 155L279 155" fill="none" stroke-width="2"/>
+  <path class="flow" d="M285 155l-9 -5l0 10Z"/>
+  <text class="blue" x="239" y="139" font-size="15" font-weight="700" text-anchor="middle">HTTPS</text>
+  <text class="muted code" x="239" y="181" font-size="15" text-anchor="middle">443</text>
+  <path class="s-safe" d="M515 155L601 155" fill="none" stroke-width="2"/>
+  <path class="safe" d="M607 155l-9 -5l0 10Z"/>
+  <text class="teal" x="562" y="139" font-size="15" font-weight="700" text-anchor="middle">mTLS</text>
+  <rect class="night" x="26" y="238" width="788" height="70" rx="10"/>
+  <path class="s-mint" transform="translate(44.5 259.5) scale(1.125)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="lit" x="89" y="267" font-size="17" font-weight="700">Node B checks the gateway’s route</text>
+  <text class="soft" x="89" y="291" font-size="16">The gateway may reach only the named replica on the approved port.</text>
+  <path class="s-line" d="M26 328h788" fill="none" stroke-width="1"/>
+  <path class="s-teal" transform="translate(31 345) scale(0.9167)" d="M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 15v2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="teal" x="65" y="362" font-size="16" font-weight="700">For browser access, require a login and approve the public route.</text>
 </svg>
