@@ -124,7 +124,7 @@ run; an agent, since it would be taken from its task; an attestation, since that
 digest; and any goal on a server with `--require-signed-images`.
 
 When an image is not tried, what to do with one that failed, and what the trial does not see is in
-[operations](operations.md#updates-from-an-image-registry).
+[operations](apps.md#updates-from-an-image-registry).
 
 ### Route fields
 
@@ -465,7 +465,7 @@ workload, and refuses to stop or delete the copy it belongs to.
 | The node with the step is lost | No other copy runs the step until somebody has decided. Of several replicas, each does a step `per_allocation` of its own and waits for none |
 
 A blocked attempt is decided by an operator, for good, with an
-[approval](operations.md#an-init-step-that-did-not-end-well).
+[approval](apps.md#an-init-step-that-did-not-end-well).
 
 ### Volumes
 
@@ -734,7 +734,7 @@ goal cannot refer to it.
 | Field | Allows |
 |---|---|
 | `goal`, `workload` | Who it is for |
-| `root` | Uid 0. In [production](operations.md#start-the-server) a workload in the short form needs it too, if its `user` is root or left out |
+| `root` | Uid 0. In [production](install.md#the-server) a workload in the short form needs it too, if its `user` is root or left out |
 | `capabilities` | Those that `add_capabilities` may name |
 | `host_paths` | A `path` and everything below it, to read, or also to `write` to. None that has something of the kernel, of containerd or of a4s in it |
 | `replace_stateful` | Replacing a copy with volumes without a `destroy-stateful` approval each time. Ending the workload still needs one |
@@ -1163,7 +1163,7 @@ the new version is first started beside it as a stand-in, `NAME-1`:
    goal. The kernel admits one, only while it is needed, and prefers the node the
    copy runs on.
 2. Once it is measured ready, routes and names lead to it alone. One with an
-   image [on trial](operations.md#updates-from-an-image-registry) has to stay
+   image [on trial](apps.md#updates-from-an-image-registry) has to stay
    ready for a minute first, or for half the trial if that is shorter.
 3. `NAME-0` is stopped and created again in the new version.
 4. Once that one is ready, routes and names lead back to it, and the stand-in is
@@ -1407,7 +1407,7 @@ everything there may have been started again.
 
 A workload with volumes or a database engine has 10 minutes for both, because one that crashed
 reads its journal before it answers. An image that has never served here is restarted once.
-After that its rollout has failed, which asks for a [rollback](operations.md#approving-rollback)
+After that its rollout has failed, which asks for a [rollback](apps.md#going-back-to-the-image-from-before)
 or ends its trial.
 
 ## Current capability grants
