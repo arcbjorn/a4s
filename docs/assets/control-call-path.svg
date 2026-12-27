@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="838" height="747" viewBox="0 0 838 747"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">Main control call path</title>
+  <desc id="description">cmd simulate builds a memory executor and calls Engine.Run. The agent proposes, the kernel checks a cloned world and the executor updates the in-memory world. Dispatch and completion events bracket execution, followed by verification.</desc>
+  <style>
+    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
+    .night { fill: #142e52; stroke: #142e52; }
+    .s-glow { stroke: #6aefd4; }
+    .white { fill: #ffffff; }
+    .s-line { stroke: #526b90; }
+    .line { fill: #526b90; }
+    .ink { fill: #102747; }
+    .muted { fill: #405875; }
+    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
+    .flow { fill: #1b62c7; }
+    .blue { fill: #1554ac; }
+    .mintBox { fill: #e5f7f2; stroke: #80cbbd; }
+    .back { fill: #087f71; }
+    .teal { fill: #006c62; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #0e1828; stroke: #33475e; }
+      .night { fill: #213f68; stroke: #577cab; }
+      .s-line { stroke: #8ca7c8; }
+      .line { fill: #8ca7c8; }
+      .ink { fill: #f2f6ff; }
+      .muted { fill: #c2d0e3; }
+      .blueBox { fill: #152c4d; stroke: #38649b; }
+      .flow { fill: #78adff; }
+      .blue { fill: #8dbfff; }
+      .mintBox { fill: #0e3234; stroke: #24766d; }
+      .back { fill: #4ed4bc; }
+      .teal { fill: #5ce0c7; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="836" height="745" rx="13"/>
+  <g aria-label="Entry point">
+    <rect class="night" x="19" y="17" width="800" height="58" rx="10"/>
+    <path class="s-glow" transform="translate(39 33) scale(1.0833)" d="M2 4h20v16H2z M6 9l3 3-3 3 M12 15h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="white code" x="83" y="52" font-size="18" font-weight="700">cmd simulate</text>
+  </g>
+  <g aria-label="loadScenario">
+    <path class="s-line" d="M52 73V96" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M52 108V132" fill="none" stroke-width="2"/>
+    <circle class="line" cx="52" cy="102" r="6"/>
+    <circle class="paper" cx="52" cy="102" r="2.4"/>
+    <text class="ink code" x="83" y="107" font-size="16" font-weight="700">loadScenario</text>
+    <text class="muted" x="395" y="107" font-size="15">Read the scenario.</text>
+  </g>
+  <g aria-label="NewMemoryExecutor">
+    <path class="s-line" d="M52 131V154" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M52 166V190" fill="none" stroke-width="2"/>
+    <circle class="line" cx="52" cy="160" r="6"/>
+    <circle class="paper" cx="52" cy="160" r="2.4"/>
+    <text class="ink code" x="83" y="165" font-size="16" font-weight="700">NewMemoryExecutor</text>
+    <text class="muted" x="395" y="165" font-size="15">Construct the simulated runtime.</text>
+  </g>
+  <g aria-label="NewEngine">
+    <path class="s-line" d="M52 189V212" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M52 224V248" fill="none" stroke-width="2"/>
+    <circle class="line" cx="52" cy="218" r="6"/>
+    <circle class="paper" cx="52" cy="218" r="2.4"/>
+    <text class="ink code" x="83" y="223" font-size="16" font-weight="700">NewEngine</text>
+    <text class="muted" x="395" y="223" font-size="15">Build the reconciliation engine.</text>
+  </g>
+  <g aria-label="Engine.Run">
+    <path class="s-line" d="M52 247V270" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M52 282V306" fill="none" stroke-width="2"/>
+    <circle class="line" cx="52" cy="276" r="6"/>
+    <circle class="paper" cx="52" cy="276" r="2.4"/>
+    <text class="ink code" x="83" y="281" font-size="16" font-weight="700">Engine.Run</text>
+    <text class="muted" x="395" y="281" font-size="15">Run the control loop.</text>
+  </g>
+  <g aria-label="Agent.Propose">
+    <path class="s-line" d="M52 305V324q0 10 10 10H89" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M94 340V364" fill="none" stroke-width="2"/>
+    <circle class="line" cx="94" cy="334" r="6"/>
+    <circle class="paper" cx="94" cy="334" r="2.4"/>
+    <text class="ink code" x="125" y="339" font-size="16" font-weight="700">Agent.Propose</text>
+    <text class="muted" x="395" y="339" font-size="15">Propose a plan for the current world.</text>
+  </g>
+  <g aria-label="Kernel.Authorize">
+    <path class="s-line" d="M94 363V396" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M94 408V442" fill="none" stroke-width="2"/>
+    <rect class="blueBox" x="111" y="366" width="694" height="72" rx="8"/>
+    <circle class="flow" cx="94" cy="402" r="6"/>
+    <circle class="paper" cx="94" cy="402" r="2.4"/>
+    <text class="blue code" x="125" y="407" font-size="16" font-weight="700">Kernel.Authorize</text>
+    <text class="muted" x="395" y="397" font-size="15">Run validateAction for each step.</text>
+    <text class="muted" x="395" y="419" font-size="15">Run applyAction on a cloned world.</text>
+  </g>
+  <g aria-label="action.dispatched">
+    <path class="s-line" d="M94 441V464" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M94 476V500" fill="none" stroke-width="2"/>
+    <circle class="line" cx="94" cy="470" r="6"/>
+    <circle class="paper" cx="94" cy="470" r="2.4"/>
+    <text class="ink code" x="125" y="475" font-size="16" font-weight="700">action.dispatched</text>
+    <text class="muted" x="395" y="475" font-size="15">Record dispatch before execution.</text>
+  </g>
+  <g aria-label="Executor.Execute">
+    <path class="s-line" d="M94 499V522" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M94 534V558" fill="none" stroke-width="2"/>
+    <circle class="line" cx="94" cy="528" r="6"/>
+    <circle class="paper" cx="94" cy="528" r="2.4"/>
+    <text class="ink code" x="125" y="533" font-size="16" font-weight="700">Executor.Execute</text>
+    <text class="muted" x="395" y="533" font-size="15">Run applyAction on the actual in-memory world.</text>
+  </g>
+  <g aria-label="action.completed">
+    <path class="s-line" d="M94 557V580" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M94 592V616" fill="none" stroke-width="2"/>
+    <circle class="line" cx="94" cy="586" r="6"/>
+    <circle class="paper" cx="94" cy="586" r="2.4"/>
+    <text class="ink code" x="125" y="591" font-size="16" font-weight="700">action.completed</text>
+    <text class="muted" x="395" y="591" font-size="15">Record completion.</text>
+  </g>
+  <g aria-label="verifyChecks">
+    <path class="s-line" d="M94 615V638" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M94 650V674" fill="none" stroke-width="2"/>
+    <circle class="line" cx="94" cy="644" r="6"/>
+    <circle class="paper" cx="94" cy="644" r="2.4"/>
+    <text class="ink code" x="125" y="649" font-size="16" font-weight="700">verifyChecks</text>
+    <text class="muted" x="395" y="649" font-size="15">Verify the declared checks.</text>
+  </g>
+  <g aria-label="goalAchieved">
+    <path class="s-line" d="M94 673V696" fill="none" stroke-width="2"/>
+    <rect class="mintBox" x="111" y="676" width="694" height="52" rx="8"/>
+    <circle class="back" cx="94" cy="702" r="6"/>
+    <circle class="paper" cx="94" cy="702" r="2.4"/>
+    <text class="teal code" x="125" y="707" font-size="16" font-weight="700">goalAchieved</text>
+    <text class="muted" x="395" y="707" font-size="15">Evaluate the goal against the resulting world.</text>
+  </g>
+</svg>
