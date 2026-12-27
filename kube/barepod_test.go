@@ -74,11 +74,11 @@ spec:
       - {downwardAPI: {items: [{path: namespace, fieldRef: {apiVersion: v1, fieldPath: metadata.namespace}}]}}
 status: {phase: Pending}
 ---
-{apiVersion: v1, kind: Service, metadata: {name: pg-rw, namespace: shop}, spec: {selector: {cnpg.io/cluster: pg, cnpg.io/instanceRole: primary}, ports: [{name: postgres, port: 5432, targetPort: 5432}]}}
+{apiVersion: v1, kind: Service, metadata: {name: pg-rw, namespace: shop, ownerReferences: [{apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: x, controller: true, blockOwnerDeletion: true}]}, spec: {selector: {cnpg.io/cluster: pg, cnpg.io/instanceRole: primary}, ports: [{name: postgres, port: 5432, targetPort: 5432}]}}
 ---
-{apiVersion: v1, kind: Service, metadata: {name: pg-r, namespace: shop}, spec: {selector: {cnpg.io/cluster: pg, cnpg.io/podRole: instance}, ports: [{name: postgres, port: 5432, targetPort: 5432}]}}
+{apiVersion: v1, kind: Service, metadata: {name: pg-r, namespace: shop, ownerReferences: [{apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: x, controller: true, blockOwnerDeletion: true}]}, spec: {selector: {cnpg.io/cluster: pg, cnpg.io/podRole: instance}, ports: [{name: postgres, port: 5432, targetPort: 5432}]}}
 ---
-{apiVersion: v1, kind: PersistentVolumeClaim, metadata: {name: pg-1, namespace: shop, labels: {cnpg.io/cluster: pg}}, spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}}
+{apiVersion: v1, kind: PersistentVolumeClaim, metadata: {name: pg-1, namespace: shop, labels: {cnpg.io/cluster: pg}, annotations: {cnpg.io/pvcStatus: ready, cnpg.io/nodeSerial: "1"}, finalizers: [example.com/held], ownerReferences: [{apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: x, controller: true, blockOwnerDeletion: true}]}, spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}}
 `
 }
 
