@@ -3,6 +3,8 @@
 - Status: Accepted
 - Date: 2026-07-22
 
+In this record, "agent" means a built-in component that proposes plans, which the documentation calls a planner.
+
 ## Context
 
 The project exists to make agents first-class infrastructure planners. Giving
@@ -10,9 +12,9 @@ an agent direct host, containerd, network, storage, or secret authority would
 make model errors, prompt injection, agent bugs, and stale context equivalent
 to privileged operator commands.
 
-Conventional fixed controllers avoid some model uncertainty but fragment one
-outcome across many isolated resource reconcilers. a4s needs cross-domain
-reasoning without turning reasoning into authority.
+Conventional controllers avoid model uncertainty but split one outcome across
+many isolated resource reconcilers. a4s needs cross-domain reasoning without
+giving that reasoning authority.
 
 ## Decision
 
