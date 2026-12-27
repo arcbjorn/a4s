@@ -6,6 +6,9 @@ on:
   push:
     branches: [master, "ci/**"]
     paths-ignore: ["**.md"]
+  pull_request:
+    # Where a pull request can break what charts need. The rest is checked on master.
+    paths: [go.mod, go.sum, "kube/**", "cluster/**", "node/**", "release/parts.json", "scripts/*kube.sh"]
   schedule:
     # Charts and images change without anybody changing anything here.
     - cron: "20 5 * * 1"
