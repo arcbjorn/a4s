@@ -145,6 +145,10 @@ type WorkloadSpec struct {
 	// replica that already has a volume does not wait. Requires volumes with `each`. Default:
 	// no order.
 	StartOrder string `json:"start_order,omitempty"`
+	// Additional names below `cluster.local` that other workloads can have too, at most 16. A
+	// name leads to all ready replicas of these workloads on the node. Changing the names does
+	// not restart the workload. Used by the Kubernetes add-on for Services that select pods.
+	Names []string `json:"names,omitempty"`
 	// Time limits after which a4s repairs a replica that runs but does not serve. Default: 3
 	// minutes after a start and 1 minute later on, or 10 minutes for both with volumes.
 	Health *Health `json:"health,omitempty"`
