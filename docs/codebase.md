@@ -26,7 +26,8 @@
 |-- internal/fsutil/          crash-safe file writes shared by every package
 |-- docs/                     handbook and decision records
 |-- examples/                 safe simulation inputs
-|-- scripts/                  release, doc-link, and nftables checks
+|-- scripts/                  installing, releasing, and what CI runs; links, schema and replay are programs
+|-- Makefile                  make check runs what a change has to pass
 |-- init/systemd/             service units
 |-- .github/workflows/        CI
 |-- go.mod / go.sum           pinned Go module graph
@@ -314,12 +315,14 @@ Commands:
 | `check` | Goals of a directory judged without a server |
 | `convert` | Starts `a4s-convert`, see [below](#kube-and-cmda4s-convert) |
 | `releases` / `accept-commit` | Which image each goal runs, and agreeing to a commit that does not follow the last one |
-| `submit` / `secret` / `status` / `events` / `cordon` | Signed operator requests against a running server |
+| `new` | A goal for an image, whose digest and user a registry tells |
+| `submit` / `secret` / `status` / `events` / `cordon` | Signed operator requests against a running server. `settings.go` finds the server and the key |
+| `help` / `completion` | From the table of all commands in `commands.go` |
 | `start-with-secrets` | Not for people: the first program of a container that gets secrets as variables |
 | `standby` | Follower replicating a primary's history over the operator API |
 | `version` | Stamped version, commit, and build date |
 
-Keep business and policy logic out of `main.go`. Each command lives in its own
+A new command is a line in `commands.go`, which `help`, completion and a test read. Each command lives in its own
 file, and every command is a method on `cli`, which carries the process's
 stdin, stdout, and stderr. Commands never touch `os.Stdout` directly, so tests
 drive the real command code with buffers; `server` and `node` both check their
