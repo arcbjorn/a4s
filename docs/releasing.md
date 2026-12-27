@@ -23,7 +23,8 @@ modules in `a4s` (CycloneDX), the install scripts, and a build provenance of Git
 1. A maintainer's machine builds the release and signs the manifest. The key is never on
    GitHub.
 2. The signature goes into the message of the tag.
-3. The workflow of the tag builds the same commit again and compares: the signature only fits
+3. The workflow of the tag makes sure that this very code [went through CI](../scripts/check-ci.sh), builds the same
+   commit again and compares: the signature only fits
    if every file is the same, byte for byte. If not, nothing is published.
 
 So a stolen GitHub account cannot publish what a host would take, and a changed compiler on
