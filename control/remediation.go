@@ -268,6 +268,10 @@ func evacuableAllocation(goal Goal, world World) (string, error) {
 		if allocation.Phase == AllocationCreated {
 			err = nil
 		}
+		if err == nil && len(allocation.Volumes) > 0 {
+			// Nothing moves a volume, so there is no other place for it.
+			err = fmt.Errorf("its data is on that node")
+		}
 		if err == nil {
 			err = checkRoomElsewhere(goal, world, allocation)
 		}
