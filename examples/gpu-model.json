@@ -1,0 +1,35 @@
+{
+  "goal": {
+    "api_version": "a4s.io/v1alpha1",
+    "id": "model",
+    "objective": "Serve a language model from a GPU that nothing else uses.",
+    "workload": {
+      "name": "model",
+      "image": "ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "replicas": 1,
+      "port": 8080,
+      "resources": { "cpu_millis": 2000, "memory_mb": 8000 },
+      "gpu": { "count": 1, "kind": "nvidia.com/gpu", "memory_mb": 20000 },
+      "args": ["-m", "/models/model.gguf", "--n-gpu-layers", "99", "--ctx-size", "16384"],
+      "user": "10001:10001",
+      "stateful": true,
+      "volumes": [{ "name": "models", "mount_path": "/models" }],
+      "health": { "startup": "30m" },
+      "policy": { "ingress": [{ "from_workload": "researcher" }], "egress": [] }
+    }
+  },
+  "world": {
+    "revision": 1,
+    "nodes": {
+      "one": {
+        "id": "one",
+        "capacity": { "cpu_millis": 8000, "memory_mb": 32000 },
+        "gpus": [
+          { "device": "nvidia.com/gpu=0", "memory_mb": 8192 },
+          { "device": "nvidia.com/gpu=1", "memory_mb": 24564 }
+        ],
+        "healthy": true
+      }
+    }
+  }
+}
