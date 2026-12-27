@@ -50,6 +50,9 @@ page() { # file: its commands, one block after the other
 	echo "ok    $number blocks of $file"
 }
 
+# Who has a port here already, for whoever wonders why something cannot listen.
+echo "::notice title=listeners::$(ss -Hltnp | awk '{print $4, $6}' | tr '\n' ';' | cut -c1-900)"
+
 case $which in
 install)
 	after() {
@@ -72,8 +75,10 @@ hello "*) sleep 1 ;; *) break ;; esac; done
 recover)
 	command -v age-keygen >/dev/null || fail "age" "age is not installed"
 	age-keygen -o "$work/offline.key" 2>/dev/null
+	# On a host where something else has 443, as on some machines of GitHub.
+	export GATEWAY_PORTS=8443
 	RECOVERY_KEY=$(age-keygen -y "$work/offline.key") bash scripts/install.sh "$parts" >"$work/out" 2>&1 || fail "install" "$(cat "$work/out")"
-	a4s new hello --image ghcr.io/stefanprodan/podinfo:6.17.0 --port 9898 --host hello.localhost >"$work/hello.json"
+	a4s new hello --image ghcr.io/stefanprodan/podinfo:6.17.0 --port 9898 --host hello.localhost:8443 >"$work/hello.json"
 	check "an app runs" a4s submit "$work/hello.json" --wait
 	check "an approval is given" a4s approve --goal hello --scope public-route --lifetime 24h
 	check "the controller is packed" systemctl start a4s-recovery.service
@@ -94,7 +99,7 @@ recover)
 	systemctl daemon-reload && systemctl start a4s-containerd a4s-caddy a4s-server a4s-node
 	for _ in $(seq 90); do case "$(a4s status hello 2>/dev/null)" in *"1 of 1 copies serve"*) break ;; esac; sleep 1; done
 	check "the app runs again, and nobody submitted it" has "met: " a4s submit "$work/hello.json" --wait
-	check "it answers" has podinfo curl -sk https://hello.localhost
+	check "it answers" has podinfo curl -sk https://hello.localhost:8443
 	check "history goes on where it was" test "$(a4s events --limit 1 | awk '{print $1}')" -gt "$events"
 	check "the approval is still there" has approval a4s events --goal hello --kind approval.granted
 	bash scripts/uninstall.sh --yes
