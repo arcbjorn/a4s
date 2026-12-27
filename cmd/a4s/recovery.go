@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -211,6 +212,7 @@ func (c *cli) recoveryVerify(args []string) error {
 		signer:  flags.String("public-key", "", "public half of the controller's signing key"),
 		staging: flags.String("staging", os.TempDir(), "where to unpack it for the moment"),
 	}
+	programs := flags.String("binaries", "", "directory that must have the programs the archive needs")
 	jsonOutput := flags.Bool("json", false, "emit the manifest as JSON")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -221,9 +223,24 @@ func (c *cli) recoveryVerify(args []string) error {
 	}
 	defer archive.Close()
 	if *jsonOutput {
-		return json.NewEncoder(c.stdout).Encode(archive.Manifest)
+		err = json.NewEncoder(c.stdout).Encode(archive.Manifest)
+	} else {
+		c.describe(archive)
 	}
-	c.describe(archive)
+	if err != nil || len(archive.Manifest.Binaries) == 0 {
+		return err
+	}
+	directory := cmp.Or(*programs, filepath.Dir(*opened.from))
+	said := fmt.Sprintf("programs: in %s, and what the archive says", directory)
+	if err := archive.CheckPrograms(directory); err != nil {
+		if *programs != "" {
+			return fmt.Errorf("the archive is intact, and cannot be restored with its program: %w", err)
+		}
+		said = "programs: NOT beside the archive; get what is named above as well"
+	}
+	if !*jsonOutput {
+		fmt.Fprintln(c.stdout, said)
+	}
 	return nil
 }
 
