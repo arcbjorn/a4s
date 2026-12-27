@@ -116,7 +116,8 @@ The [mapping](kubernetes.md#mapping) of `a4s convert` applies, with these differ
 | DaemonSet | One replica on the node of the add-on |
 | Pod of a workload | Read-only view with logs. To restart a workload, use `kubectl rollout restart` |
 | Pod created directly | One goal with one replica. Changed labels apply to Services without a restart. A deleted pod disappears after its container has stopped |
-| Two objects with the same goal name, such as `x-db` in namespace `shop` and `db` in `shop-x` | The object that has the goal keeps it. The other one is rejected. A volume stays with its namespace, even after its workload is removed |
+| Two objects with the same goal name, such as `x-db` in namespace `shop` and `db` in `shop-x` | The first one keeps the name, and the other one is rejected. The name is free when the first namespace is deleted. A volume stays with its namespace for as long as it exists |
+| Volume of a removed goal from Git | Belongs to the first claim that results in its name. This is how data moves from a goal to the add-on |
 | Webhook, aggregated API | Called at the address of a ready pod. EndpointSlices are maintained |
 | `httpGet` probe with `https` | The certificate is not verified, as in Kubernetes |
 | Deleted PersistentVolumeClaim | The volume remains on the node, as after every removal |
@@ -139,9 +140,9 @@ Unsupported kinds are stored without effect. A workload that uses an unsupported
 
 The objects are in the SQLite file `/var/lib/a4s-kube/objects.db`, the keys in `/etc/a4s-kube`. Copy the file with
 `sqlite3 objects.db ".backup copy.db"` and add both to the [recovery archive](recovery.md), or keep the manifests in
-Git. Without `encryption.yaml`, the Secrets in a copy cannot be read. Also keep `/var/lib/a4s-kube/volumes.json`, which
-records the namespace of each volume. Without it, a volume that no workload uses goes to the first namespace that claims
-its name.
+Git. Without `encryption.yaml`, the Secrets in a copy cannot be read. Also keep `/var/lib/a4s-kube/names.json`, which
+records the namespace of each goal and volume. Without it, a volume that no workload uses belongs to the oldest claim
+that results in its name.
 
 If the store is lost or replaced, `a4s-kube` detects it and removes no goals. It adopts workloads that you apply again
 without a restart. When all objects are back, start `a4s-kube` once with the additional option `--new-store` to remove
