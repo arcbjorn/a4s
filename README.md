@@ -25,8 +25,9 @@ adds a gateway to cloud and local models that holds the API keys and enforces a 
 
 **Orchestration**
 
-- **Services, jobs and databases** with health checks, resource limits, volumes and init steps. [GPUs](docs/gpus.md) are
-  supported, but not yet tested on real hardware.
+- **Services, jobs and databases** with health checks, resource limits, volumes and init steps, with several
+  [replicas](docs/apps.md#run-several-replicas) that have a volume each, or one replica on each node.
+  [GPUs](docs/gpus.md) are supported, but not yet tested on real hardware.
 - **HTTPS routes** with certificates from Let's Encrypt, logins, and rolling or canary updates.
 - **Deployment from Git.** The control plane follows a repository. It can also follow image tags. For workloads without
   a volume, it returns to the previous image if the new one does not become ready.
