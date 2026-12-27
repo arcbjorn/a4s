@@ -38,6 +38,8 @@ model is met: model.a4s.internal:8080
 
 ## 3. Close the door
 
+![At first, llama.cpp downloads the model from Hugging Face into the models volume. Resubmitting the model goal without --internet removes outbound access. The model stays up and reloads the file from /models after a restart.](assets/model-download.svg)
+
 It has its file and needs nothing more from outside. So write the goal again without `--internet`:
 
 ```bash
