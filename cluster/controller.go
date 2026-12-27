@@ -49,8 +49,8 @@ type Controller struct {
 	Server  ControlPlane
 	Options kube.Cluster
 	Seal    *Sealer
-	// Volumes remembers which namespace the data of a volume belongs to.
-	Volumes *Volumes
+	// Names remembers which namespace a goal and a volume belong to.
+	Names *Names
 	// Authority is the certificate that the API is recognized by, in PEM.
 	Authority string
 	// Node is the machine that the pods are shown on, and KubeletPort where their logs are.
@@ -87,8 +87,8 @@ type app struct {
 	state server.GoalState
 	// hidden says that a copy has no pod yet, because the one before is on its way out.
 	hidden bool
-	// held says that a4s has its goal, and foreign that it has one of this name which is not its own.
-	// Nothing about that one may be shown here.
+	// held says that a4s has its goal, and foreign that the name is the one of somebody else. Nothing
+	// about that one may be shown here.
 	held, foreign bool
 }
 
@@ -160,18 +160,11 @@ func (c *Controller) convert(objects []metav1.Object) {
 		}
 	}
 	options := c.Options
-	goals, err := c.goals()
-	if err != nil {
-		// Names are given away in the order of the objects then, and round looks once more.
-		c.Log.Warn("cannot ask which goals there are", slog.Any("error", err))
+	if err := c.review(objects); err != nil {
+		// round does not submit anything without this memory either, and says so.
+		c.Log.Warn("cannot find out whose names they are", slog.Any("error", err))
 	}
-	options.Holder = func(id string) (namespace, object string) {
-		if made := goals[id].Kubernetes; made != nil && made.Live {
-			return made.Namespace, made.Object
-		}
-		return "", ""
-	}
-	c.Volumes.Adopt(goals)
+	options.Holder = c.Names.Goal
 	c.apps = nil
 	for _, made := range kube.ClusterGoals(given, kube.Options{Cluster: &options, RouteNode: c.Node}) {
 		a := &app{AppGoal: made}
@@ -192,6 +185,22 @@ func (c *Controller) convert(objects []metav1.Object) {
 		}
 		c.apps = append(c.apps, a)
 	}
+}
+
+// review looks through the memory of names. Objects that the API may have lost say nothing about that.
+func (c *Controller) review(objects []metav1.Object) error {
+	if c.Keep {
+		return nil
+	}
+	goals, err := c.goals()
+	if err != nil {
+		return err
+	}
+	world, err := c.world()
+	if err != nil {
+		return err
+	}
+	return c.Names.Review(goals, world, objects)
 }
 
 // refusals puts into words why an object is no goal.
@@ -268,11 +277,18 @@ func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
 			a.problem = fmt.Sprintf("a4s has a goal %q already that %s", id, origin(held))
 			continue
 		}
+		// Without a goal, the name can still be the one of somebody else.
+		if namespace, object := c.Names.Goal(id); !there && namespace != "" && namespace != a.Object.Namespace {
+			a.foreign, a.waits = true, false
+			a.problem = fmt.Sprintf("the name %q belongs to %s in namespace %s", id, cmp.Or(object, "an object"), namespace)
+			continue
+		}
+		a.held = there
 		if a.Stopped {
 			continue
 		}
 		// One that cannot be converted any more keeps the goal that it had.
-		wanted[id], a.held = true, there
+		wanted[id] = true
 		if a.problem != "" || a.over() {
 			continue
 		}
@@ -294,15 +310,19 @@ func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
 		if there && held.Equal(wish) {
 			continue
 		}
-		if err := c.Volumes.Claim(wish.Kubernetes.Namespace, wish.Workload.Volumes); err != nil {
+		if err := c.Names.Check(wish); err != nil {
 			a.problem = err.Error()
 			continue
 		}
+		before := c.Names.Before(id)
 		if err := c.Server.Submit(wish); err != nil {
 			a.problem = err.Error()
 			continue
 		}
 		a.held = true
+		if err := c.Names.Took(wish, before); err != nil {
+			failures = append(failures, err) // the next look at the objects finds the goal, and tries again
+		}
 		c.Log.Info("submitted a goal", slog.String("goal", id), slog.String("object", a.key()))
 	}
 	for _, id := range slices.Sorted(maps.Keys(goals)) {
@@ -323,7 +343,7 @@ func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
 	unknown := make(map[*app]bool)
 	for _, a := range c.apps {
 		switch {
-		case a.held:
+		case a.held && !a.Stopped:
 			if a.state, err = c.Server.State(a.Goal.ID); err != nil {
 				failures, unknown[a], a.held = append(failures, err), true, false
 			}
