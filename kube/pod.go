@@ -70,9 +70,7 @@ func (i *importer) podSpec(a *app) {
 	if old := take(&pod.DeprecatedServiceAccount); account == "" {
 		account = old
 	}
-	if token := take(&pod.AutomountServiceAccountToken); account != "" && account != "default" || token != nil && *token {
-		a.on.change(at("serviceAccountName"), "an app has no token and no access to the control plane")
-	}
+	a.runsAs(i, at("serviceAccountName"), account, take(&pod.AutomountServiceAccountToken))
 	if len(take(&pod.ImagePullSecrets)) > 0 {
 		a.on.change(at("imagePullSecrets"), "the login for a registry belongs to the node (--registry-logins)")
 	}
@@ -148,6 +146,7 @@ func (i *importer) podSpec(a *app) {
 		// restarts what cannot be. That is left out, because it was not wanted before.
 		w.Health = &control.Health{Restart: control.RestartNever}
 	}
+	i.access(a)
 	volumes.declare(w)
 	w.Stateful = len(w.Volumes) > 0
 	if a.goal.Objective == "" {
