@@ -19,284 +19,325 @@ import (
 
 // ContainerGroup is the long form of a workload. Its fields sit directly on the workload.
 type ContainerGroup struct {
-	// Containers run side by side for as long as the allocation does. The first port of
-	// the first one is the port of the service.
+	// Selects the long form: the 1 to 8 containers that run side by side in each replica.
+	// They share one address. The first port of the first container is the port of the
+	// workload.
 	Containers []WorkloadContainer `json:"containers,omitempty"`
-	// Init are steps that run one after the other before the containers start.
+	// Steps that run in order before the containers start, at most 8. Each must exit with
+	// code 0. Requires `containers`, and is rejected for a job.
 	Init []InitStep `json:"init,omitempty"`
-	// Configs are text files that containers can mount.
+	// Text files that containers can mount, at most 128, with at most 64 KiB each and 192 KiB
+	// together. Requires `containers`.
 	Configs []Config `json:"configs,omitempty"`
-	// Scratch are directories for what nobody misses later: in memory for one container, or
-	// on the disk for all containers of a copy.
+	// Temporary directories that start empty: in memory for one container, or on disk for the
+	// whole replica. Requires `containers`.
 	Scratch []ScratchVolume `json:"scratch,omitempty"`
-	// HostPaths are directories of the node. Each needs a grant, see WorkloadPolicy.
+	// Directories and files of the node that containers can mount. Each needs a grant in the
+	// workload policy of the server and in the container ceiling of the node. Requires
+	// `containers`. See WorkloadPolicy.
 	HostPaths []HostPath `json:"host_paths,omitempty"`
-	// DNS adds to how names are looked up. The name server is always that of the node.
+	// Additional settings for name resolution. Requires `containers`.
 	DNS *DNSConfig `json:"dns,omitempty"`
-	// Services are further names of the workload, and ports that lead to one of its own.
+	// Additional names of the workload below `cluster.local`, at most 16, for applications
+	// that were written for Kubernetes. Requires `containers`.
 	Services []ServiceAlias `json:"services,omitempty"`
-	// Revision is any text. Another one replaces the copies, even if nothing else changed.
+	// Arbitrary text of at most 256 bytes. Changing it replaces the replicas even if nothing
+	// else has changed. Requires `containers`.
 	Revision string `json:"revision,omitempty"`
-	// TerminationSeconds is how long the containers may take to end once they were asked.
+	// Time that the containers have to exit after the stop signal, in seconds, 1 to 110.
+	// Default: 30. Requires `containers`.
 	TerminationSeconds int `json:"termination_seconds,omitempty"`
 }
 
-// WorkloadContainer is one container.
+// WorkloadContainer is one container of the long form.
 type WorkloadContainer struct {
-	// Name is that of the container, in its logs and measurements.
+	// Required. Unique among the containers and init steps, and used in logs and metrics.
+	// Lowercase letters, digits and single dashes.
 	Name string `json:"name"`
-	// Image is what runs, by its digest.
+	// Required. Container image pinned by digest, as in
+	// `registry.example/app:1.4@sha256:DIGEST`. The tag is informational.
 	Image string `json:"image"`
-	// Attestation and RollbackAttestation are as on a workload in the short form.
+	// Signed statement of the builder that it produced the image, verified before the image
+	// is pulled. Required on a server with `--require-signed-images`, the default in
+	// production.
 	Attestation *SignedAttestation `json:"attestation,omitempty"`
-	// RollbackAttestation is that of the image an approved rollback goes to.
+	// Signed statement for the image that an approved rollback returns to.
 	RollbackAttestation *SignedAttestation `json:"rollback_attestation,omitempty"`
-	// Command replaces the entrypoint of the image and Args its default arguments.
+	// Replaces the entrypoint of the image and drops its default arguments. At most 64
+	// entries of 4 KiB each.
 	Command []string `json:"command,omitempty"`
-	// Args replace the default arguments of the image.
+	// Replaces the default arguments of the image. At most 64 entries of 4 KiB each.
 	Args []string `json:"args,omitempty"`
-	// WorkDir is the directory it starts in, instead of that of the image.
+	// Working directory, as an absolute path. Default: that of the image.
 	WorkDir string `json:"workdir,omitempty"`
-	// Env are variables it starts with.
+	// Environment variables, at most 128. They extend and override those of the image.
 	Env []ContainerEnv `json:"env,omitempty"`
-	// Ports are the TCP ports it listens on.
+	// TCP ports that the container listens on, each unique within the workload.
 	Ports []ContainerPort `json:"ports,omitempty"`
-	// User is who it runs as, instead of whom the image names.
+	// Required. Numeric user and group that the process runs as.
 	User *ContainerUser `json:"user,omitempty"`
-	// Mounts put volumes, configs, secrets and scratch at a path.
+	// Volumes, configs, secrets, scratch directories and host paths to mount, at most 32.
 	Mounts []ContainerMount `json:"mounts,omitempty"`
-	// Requests is what a node has to have left for the container, and Limits is what it
-	// can use at most. Without limits it can use what it requests.
+	// Required. CPU and memory that a4s reserves on the node.
 	Requests Resources `json:"requests"`
-	// Limits are what it can use at most.
+	// Maximum CPU and memory that the container can use. Both values must be at least those
+	// of Requests. Default: the same as Requests.
 	Limits Resources `json:"limits,omitzero"`
-	// GPU asks for graphics processors. One container of a copy can have some.
+	// GPUs that the container uses. Allowed on one container of a workload, and on no init
+	// step.
 	GPU *GPURequest `json:"gpu,omitempty"`
-	// WritableRoot lets the container write to the files of its image. What it writes is
-	// gone with the container.
+	// Allows writes to the file system of the image. They are lost with the container.
+	// Default: `false`, read-only.
 	WritableRoot bool `json:"writable_root,omitempty"`
-	// AddCapabilities are the ones the process gets. Each needs a grant.
+	// Linux capabilities to add. Each needs a grant. Allowed: `CHOWN`, `DAC_OVERRIDE`,
+	// `DAC_READ_SEARCH`, `FOWNER`, `KILL`, `NET_BIND_SERVICE`, `NET_RAW`, `SETGID` and
+	// `SETUID`.
 	AddCapabilities []string `json:"add_capabilities,omitempty"`
-	// ShmMB is the size of /dev/shm. It counts toward the memory limit.
+	// Size of `/dev/shm` in MiB, 1 to 4096. It counts toward the memory limit. Default: 64.
 	ShmMB int `json:"shm_mb,omitempty"`
-	// StopSignal asks the process to end: TERM, INT, or QUIT.
+	// Signal that asks the process to exit: `TERM`, `INT` or `QUIT`. Default: `TERM`.
 	StopSignal string `json:"stop_signal,omitempty"`
-	// PreStopSeconds is how long to wait before the process is asked to end, so that nobody is
-	// sent there any more.
+	// Not supported yet. A goal that sets it is rejected.
 	PreStopSeconds int `json:"pre_stop_seconds,omitempty"`
-	// Ready says how it is found out that the container serves. Without it that is a
-	// connection to the port of the service, or a process that runs.
+	// Readiness probe. Allowed on the first container only, and not for a job. Default: a TCP
+	// connection to the first port, or a running process if there is no port.
 	Ready *ProbeSpec `json:"ready,omitempty"`
-	// Startup and Live are not supported yet.
+	// Not supported yet. A goal that sets it is rejected.
 	Startup *ProbeSpec `json:"startup,omitempty"`
-	// Live is not supported yet.
+	// Not supported yet. A goal that sets it is rejected.
 	Live *ProbeSpec `json:"live,omitempty"`
 }
 
-// InitStep is a container that has to end well before the workload starts.
+// InitStep is a container that must exit with code 0 before the containers of the workload
+// start. It has the fields of a container, except that `ports`, `ready` and `gpu` are
+// rejected.
 type InitStep struct {
 	WorkloadContainer
-	// Run is "per_allocation" for a step that prepares each copy, or "per_change" for
-	// one that has to be done once for a version of the steps, like a migration.
+	// When the step runs. `per_allocation` (default): once for each replica. `per_change`:
+	// once for each version of the init steps, such as a migration. `per_change` requires a
+	// workload with one replica.
 	Run string `json:"run,omitempty"`
-	// Rerun is "allowed" for a step that does no harm when it runs again, or "ask" for
-	// one that a person has to look at first if it did not end well.
+	// Action when an attempt fails or its result is unknown. `ask` (default): the goal is
+	// blocked until an operator decides. `allowed`: the step can run again without a
+	// decision.
 	Rerun string `json:"rerun,omitempty"`
-	// MaxAttempts is how often a step is tried that may run again.
+	// Maximum number of attempts, 1 to 10. More than 1 requires `rerun` to be `allowed`.
+	// Default: 1.
 	MaxAttempts int `json:"max_attempts,omitempty"`
-	// TimeoutSeconds is how long one attempt may take.
+	// Time limit of one attempt, in seconds, 1 to 86400. Default: 600.
 	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
 }
 
-// ServiceAlias is another name under which the copies of a workload are found, next to the
-// one that every workload has. Only names below ClusterDomain can be given, so that no goal
-// can take a name that somebody else has in the world.
+// ServiceAlias is an additional DNS name of a workload.
+//
+// Only names below ClusterDomain are accepted, so that no goal can take a name that belongs
+// to somebody else in public DNS.
 type ServiceAlias struct {
-	// Name is the further name, below cluster.local.
+	// Required. Full name below `cluster.local`, such as `store.shop.svc.cluster.local`. It
+	// can belong to only one goal.
 	Name string `json:"name"`
-	// Ports lead to a port that a container listens on.
+	// Port mappings, at most 32.
 	Ports []ServicePort `json:"ports,omitempty"`
 }
 
-// ServicePort is a port that a copy answers on although no container listens there. The
-// connection goes to the one it names.
+// ServicePort maps a port that clients use to a port that a container listens on. All names
+// of a workload share one address, so a port can lead to only one container port.
 type ServicePort struct {
-	// Port is the one that others ask for.
+	// Required. TCP port that clients connect to, 1 to 65535.
 	Port int `json:"port"`
-	// To is the one that a container listens on.
+	// Required. TCP port that a container listens on, 1 to 65535.
 	To int `json:"to"`
 }
 
-// ContainerEnv is a variable with a value, with one from a secret, or with something that
-// is only known once the copy exists.
+// ContainerEnv is an environment variable. Exactly one of `value`, `secret` and `from` is
+// required.
 type ContainerEnv struct {
-	// Name is that of the variable.
+	// Required. Letters, digits and underscores, not starting with a digit, at most 128
+	// characters.
 	Name string `json:"name"`
-	// Value is its value, readable for everybody who can read the goal.
+	// Literal value, at most 4 KiB. Stored in plain text in the goal and the event log.
+	// Rejected for a name that indicates a credential, such as `DB_PASSWORD`: use Secret.
 	Value string `json:"value,omitempty"`
-	// Secret has the value come from a secret.
+	// Reads the value from a secret.
 	Secret *SecretKey `json:"secret,omitempty"`
-	// From is "copy" for the name of the copy, "address" for its address, or "node" for the
-	// node it is on. "nothing" sets the variable to an empty text, which some programs tell
-	// from one that is not set.
+	// Reads the value from the replica: `copy` is its name, `address` its IP address, `node`
+	// the identifier of its node, `nothing` an empty string.
 	From string `json:"from,omitempty"`
 }
 
-// SecretKey is one entry of a secret that the workload names under secrets.
+// SecretKey selects a value from one of the `secrets` of the workload.
 type SecretKey struct {
-	// Name is one of those under secrets of the workload.
+	// Required. The `name` of an entry in `secrets` of the workload.
 	Name string `json:"name"`
-	// Key is the entry of a secret in the format "map". One in the format "raw" has none.
+	// Entry of the secret. Required if its `format` is `map`, rejected if it is `raw`.
 	Key string `json:"key,omitempty"`
 }
 
 // ContainerPort is a TCP port that a container listens on.
 type ContainerPort struct {
-	// Name lets a probe refer to the port.
+	// Identifier for use in a probe, unique within the container. Lowercase letters, digits
+	// and dashes, at most 63 characters.
 	Name string `json:"name,omitempty"`
-	// Port is its number.
+	// Required. TCP port, 1 to 65535.
 	Port int `json:"port"`
 }
 
-// ContainerUser is who the process runs as, in numbers. The image can name somebody else,
-// and nobody would know before it runs.
+// ContainerUser is the numeric identity of a process. It is required because an image can run
+// as root by default.
 type ContainerUser struct {
-	// UID is the number of the user.
+	// Required. User ID, 0 to 2147483646. 0 is root and needs a grant.
 	UID *int `json:"uid"`
-	// GID is the number of its group.
+	// Required. Primary group ID, 0 to 2147483646.
 	GID *int `json:"gid"`
-	// Groups are further groups.
+	// Supplementary group IDs, at most 16.
 	Groups []int `json:"groups,omitempty"`
 }
 
-// ContainerMount puts one thing the workload has at a path. Exactly one source is named.
+// ContainerMount mounts one source at a path. Exactly one of `volume`, `config`, `secret`,
+// `scratch`, `host_path` and `files` is required.
 type ContainerMount struct {
-	// Volume names a volume of the workload.
+	// The `name` of an entry in `volumes` of the workload.
 	Volume string `json:"volume,omitempty"`
-	// Config names one of the configs.
+	// The `name` of an entry in `configs` of the workload. Mounted read-only.
 	Config string `json:"config,omitempty"`
-	// Secret names one of the secrets.
+	// The `name` of an entry in `secrets` of the workload. Mounted read-only.
 	Secret string `json:"secret,omitempty"`
-	// Scratch names one of the scratch directories.
+	// The `name` of an entry in `scratch` of the workload.
 	Scratch string `json:"scratch,omitempty"`
-	// HostPath names one of the host paths.
+	// The `name` of an entry in `host_paths` of the workload.
 	HostPath string `json:"host_path,omitempty"`
-	// Key is the entry of a secret in the format "map".
+	// Entry of the secret. Required if its `format` is `map`, rejected if it is `raw`.
 	Key string `json:"key,omitempty"`
-	// Path is where it is in the container.
+	// Required. Absolute path in the container. Rejected: `/`, `/etc/hosts`,
+	// `/etc/resolv.conf`, and paths in `/proc`, `/sys`, `/dev` and `/.a4s`.
 	Path string `json:"path"`
-	// SubPath is a directory or file inside of a volume, or of scratch on the disk, that is
-	// mounted in place of all of it. One that is not there is made as a directory.
+	// Relative path of a directory or file inside a volume or an on-disk scratch directory,
+	// mounted instead of the whole. Created as a directory if it does not exist.
 	SubPath string `json:"sub_path,omitempty"`
-	// Executable is for a script that comes from a secret, because there is one in it. A
-	// config says that for itself.
+	// Makes a file from a secret executable. Rejected for other sources: a config has its own
+	// `executable`.
 	Executable bool `json:"executable,omitempty"`
-	// ReadOnly is for a volume or a host path. A config or a secret is never writable.
+	// Mounts a volume or a host path without write access. Required if the source is
+	// read-only. Default: `false`.
 	ReadOnly bool `json:"read_only,omitempty"`
-	// Files makes the mount a directory with exactly these files, which hides what the image
-	// has there. It is laid out like a volume of Kubernetes: each file is a link.
+	// Builds a directory from configs and secrets, at most 128 files. It hides what the image
+	// has at this path.
 	Files []MountedFile `json:"files,omitempty"`
 }
 
-// MountedFile is one file of a directory that is put together from configs and secrets.
+// MountedFile is one file of a directory that is built from configs and secrets. Exactly one
+// of `config` and `secret` is required.
 type MountedFile struct {
-	// Name is where it is, below the path of the mount.
+	// Required. File path relative to the path of the mount.
 	Name string `json:"name"`
-	// Config or Secret says what is in it, and Key which entry of a secret.
+	// The `name` of an entry in `configs` of the workload.
 	Config string `json:"config,omitempty"`
-	// Secret names the secret that the file is made of.
+	// The `name` of an entry in `secrets` of the workload.
 	Secret string `json:"secret,omitempty"`
-	// Key is the entry of that secret.
+	// Entry of the secret. Required if its `format` is `map`, rejected if it is `raw`.
 	Key string `json:"key,omitempty"`
-	// Executable is for a script that comes from a secret.
+	// Makes a file from a secret executable. Rejected for a config, which has its own
+	// `executable`.
 	Executable bool `json:"executable,omitempty"`
 }
 
-// Config is a text file, by the name that mounts use for it.
+// Config is a text file that containers can mount.
 type Config struct {
-	// Name is what mounts call it.
+	// Required. Identifier that mounts refer to. Lowercase letters, digits and dashes, at
+	// most 63 characters.
 	Name string `json:"name"`
-	// Content is what is in it.
+	// Text of the file, at most 64 KiB. Stored in plain text in the goal and the event log.
 	Content string `json:"content"`
-	// From names a file beside the goal instead, see Goal.Inlined.
+	// File beside the goal document that holds the text, as a path relative to the document.
+	// Replaces Content, see Goal.Inlined.
 	From string `json:"from,omitempty"`
-	// Executable is for a script that is started by its name.
+	// Makes the file executable. Default: `false`.
 	Executable bool `json:"executable,omitempty"`
 }
 
-// ScratchVolume is a directory that a copy begins with empty.
-//
-// In memory it belongs to one container, counts toward the limit of that one, and is empty
-// again whenever it starts. On the disk it belongs to the copy: every container and init
-// step of it sees the same files, and they stay until the copy is replaced.
+// ScratchVolume is a temporary directory that starts empty.
 type ScratchVolume struct {
-	// Name is what mounts call it.
+	// Required. Identifier that mounts refer to. Lowercase letters, digits and dashes, at
+	// most 63 characters.
 	Name string `json:"name"`
-	// SizeMB is how much it may hold in memory.
+	// Size limit of a directory in memory, in MiB, 1 to 1024. It counts toward the memory
+	// limit of the container. Required unless OnDisk is set, which has no size limit and
+	// rejects it.
 	SizeMB int `json:"size_mb"`
-	// OnDisk puts it on the disk of the node, for all containers of a copy.
+	// Stores the directory on the disk of the node. All containers and init steps of a
+	// replica can mount it, and it is kept until the replica is replaced. Default: `false`:
+	// in memory, for one container, and empty at each start of it.
 	OnDisk bool `json:"on_disk,omitempty"`
 }
 
-// HostPath is a directory or file of the node.
+// HostPath is a directory or file of the node that containers can mount.
 type HostPath struct {
-	// Name is what mounts call it.
+	// Required. Identifier that mounts refer to. Lowercase letters, digits and dashes, at
+	// most 63 characters.
 	Name string `json:"name"`
-	// Path is where it is on the node.
+	// Required. Absolute path on the node. The root directory and the directories of the
+	// kernel, of containerd and of a4s are rejected.
 	Path string `json:"path"`
-	// Write lets containers change it. Without that they can only read.
+	// Allows containers to write. Default: `false`, read-only.
 	Write bool `json:"write,omitempty"`
 }
 
-// DNSConfig is how a container looks up names. Search is tried behind a name with few dots
-// in it. Servers is not supported.
+// DNSConfig changes how containers resolve names.
 type DNSConfig struct {
-	// Servers is not supported: the name server is that of the node.
+	// Not supported yet. A goal that sets it is rejected: containers use the name server of
+	// the node.
 	Servers []string `json:"servers,omitempty"`
-	// Search are endings that are tried behind a short name.
+	// Domains to append to a name with fewer than five dots, before the name itself is tried.
+	// At most 6.
 	Search []string `json:"search,omitempty"`
 }
 
-// VolumeOwner is who the directory of a volume belongs to when it is made.
+// VolumeOwner is the owner of a volume at its creation. It does not change an existing
+// volume.
 type VolumeOwner struct {
-	// UID is the number of the user.
+	// User ID, 0 to 2147483646.
 	UID int `json:"uid"`
-	// GID is the number of the group.
+	// Group ID, 0 to 2147483646.
 	GID int `json:"gid"`
-	// Mode is in octal, like "0750".
+	// Permissions in octal. Default: `0750`.
 	Mode string `json:"mode,omitempty"`
 }
 
-// ProbeSpec says how to find out how a container is.
+// ProbeSpec describes how a4s determines whether a container serves.
 type ProbeSpec struct {
-	// Kind is "http", "tcp", "process", or "exec".
+	// Required. Condition for success. `http`: a GET request returns status 200 to 399.
+	// `tcp`: a connection opens. `exec`: a command exits with code 0. `process`: the process
+	// runs.
 	Kind string `json:"kind"`
-	// Port is the name of one of the container's ports, or empty for its first.
+	// The `name` of the container port, for `http` and `tcp`. Default: the first port.
 	Port string `json:"port,omitempty"`
-	// Path is what an http probe asks for.
+	// Absolute path of the request, for `http`. Default: `/`.
 	Path string `json:"path,omitempty"`
-	// Headers go along with an http probe.
+	// Request headers, for `http`, at most 8.
 	Headers []ProbeHeader `json:"headers,omitempty"`
-	// Command is what an exec probe runs in the container, as its user and with its limits.
-	// The copy is ready while it ends with 0. It belongs to what a copy is made of: the node
-	// takes it from there, and nobody can send it another one.
+	// Program and arguments, for `exec`, at most 64 entries. It runs in the container, as its
+	// user and within its limits.
+	//
+	// It is part of what a replica is made of. The node takes it from there, and nobody can
+	// send it another one.
 	Command []string `json:"command,omitempty"`
-	// PeriodSeconds is not supported yet: how often is up to the server.
+	// Not supported yet. A goal that sets it is rejected: the server decides how often it
+	// probes.
 	PeriodSeconds int `json:"period_seconds,omitempty"`
-	// TimeoutSeconds is how long one probe may take.
+	// Time limit of one probe, in seconds, 1 to 30. Default: 3.
 	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
-	// Failures is how many probes in a row have to fail before a copy that was ready is
-	// not any more, and Successes how many have to succeed before one is.
+	// Consecutive failures until a ready replica counts as not ready, 1 to 120. Default: 3. A
+	// process that has ended counts at once.
 	Failures int `json:"failures,omitempty"`
-	// Successes is how many in a row have to succeed before a copy is ready.
+	// Consecutive successes until a replica counts as ready, 1 to 10. Default: 1.
 	Successes int `json:"successes,omitempty"`
 }
 
-// ProbeHeader is one header of an http probe.
+// ProbeHeader is a request header of an HTTP probe.
 type ProbeHeader struct {
-	// Name is that of the header.
+	// Required. Header name. One that indicates a credential is rejected.
 	Name string `json:"name"`
-	// Value is what it says.
+	// Header value, at most 1024 bytes. Stored in plain text in the goal and the event log.
 	Value string `json:"value"`
 }
 
