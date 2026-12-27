@@ -109,7 +109,7 @@ func RollbackTarget(goal Goal, world World) (string, bool) {
 func CompensatedGoal(goal Goal, world World) (Goal, string, bool) {
 	// Everything after this asks a workload for its image, port, and size, whichever
 	// form it was written in.
-	goal = goal.Effective()
+	goal = goal.Effective().sized(world)
 	if goal.Updated != nil && goal.Updated.Undone && goal.Canary != nil {
 		// The way back is not held here either.
 		goal.Canary = &Canary{Steps: []int{100}}
@@ -281,7 +281,7 @@ func (r RolloutAgent) Propose(goal Goal, world World) (Proposal, error) {
 	}
 
 	// A copy whose successor could be started nowhere is worth more than none.
-	if goal.Workload.Policy != nil && candidate.Replica < authorizedReplicas(goal, world) &&
+	if goal.Workload.Policy != nil && hasPlace(goal, world, candidate.Replica) &&
 		standIn(goal, world) == nil {
 		node := world.Nodes[candidate.Node]
 		if node.FirewallMissing == "" && checkFiltered(goal, world, node.ID) != nil {
@@ -375,6 +375,11 @@ func driftedAllocations(goal Goal, world World) []*Allocation {
 			continue
 		}
 		matches := current(goal, world, allocation)
+		if !matches && keepsItsPlace(goal, world, allocation) && world.Nodes[allocation.Node].Cordoned {
+			// Nothing could be started there in its place. It is replaced once the node is
+			// back in service.
+			continue
+		}
 		// An agent that spent its ceiling is finished, whatever image it runs. It
 		// cannot do further work, so retiring it is what frees the budget for a
 		// replacement instance to be placed.
@@ -383,7 +388,7 @@ func driftedAllocations(goal Goal, world World) []*Allocation {
 		}
 		// Nor is one beyond the count the goal asks for wanted any more, unless
 		// it stands in for the one that is being replaced.
-		if allocation.Replica >= authorizedReplicas(goal, world) && allocation != standIn(goal, world) {
+		if !hasPlace(goal, world, allocation.Replica) && allocation != standIn(goal, world) {
 			matches = false
 		}
 		if !matches {
