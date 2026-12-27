@@ -22,6 +22,7 @@ kind: Pod
 metadata:
   name: pg-1
   namespace: shop
+  uid: 0a3c816d
   labels: {cnpg.io/cluster: pg, cnpg.io/podRole: instance` + labels + `}
   annotations: {cnpg.io/nodeSerial: "1"` + annotations + `}
   ownerReferences: [{apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: x, controller: true, blockOwnerDeletion: true}]
@@ -103,6 +104,9 @@ func TestAPodThatAnOperatorCreates(t *testing.T) {
 	}
 	const all, primary = "pg-r.shop.svc.cluster.local", "pg-rw.shop.svc.cluster.local"
 	first := convert("", `, cnpg.io/bootstrapPending: "true"`)
+	if first.Revision != "0a3c816d" {
+		t.Errorf("the next pod of this name would be the same one: revision %q", first.Revision)
+	}
 	if !slices.Equal(first.Names, []string{all}) || len(first.Services) != 0 {
 		t.Errorf("names %v, services %v", first.Names, first.Services)
 	}
@@ -150,5 +154,65 @@ func TestAPodThatAnOperatorCreates(t *testing.T) {
 	objects, _ := readAll(t, instanceYAML("", ""))
 	if goals, _ := ToGoals(objects, nil, Options{}); len(goals) != 0 {
 		t.Errorf("a pod became %d goals", len(goals))
+	}
+}
+
+// What an annotation says can be called like a password. It is none, and in a secret it could not
+// change while the pod runs.
+func TestAnAnnotationStaysChangeable(t *testing.T) {
+	convert := func(value string) AppGoal {
+		t.Helper()
+		objects, _ := readAll(t, `{apiVersion: v1, kind: Pod, metadata: {name: db, namespace: shop, uid: a, annotations: {join: "`+value+`"}}, spec: {containers: [
+  {name: a, image: "example.com/db:1", env: [{name: JOIN_TOKEN, valueFrom: {fieldRef: {fieldPath: "metadata.annotations['join']"}}}, {name: OTHER_TOKEN, value: x}]}]}}`)
+		apps := ClusterGoals(objects, clusterOptions())
+		if len(apps) != 1 || Failed(apps[0].Findings) {
+			t.Fatal(Summary(apps[0].Findings))
+		}
+		return apps[0]
+	}
+	first, second := convert("one"), convert("two")
+	if env := first.Goal.Workload.Containers[0].Env; env[0].Value != "one" || !env[0].Live || env[1].Secret == nil {
+		t.Errorf("variables %+v", env)
+	}
+	if first.Goal.Workload.Digest() != second.Goal.Workload.Digest() {
+		t.Error("another annotation replaces the copy")
+	}
+	// What is a key for certain goes nowhere in plain text, wherever it is from.
+	if env := convert("-----BEGIN PRIVATE KEY-----").Goal.Workload.Containers[0].Env; env[0].Secret == nil {
+		t.Error("a private key is in the goal")
+	}
+}
+
+// The API server says of every probe by which version of HTTP it asks.
+func TestVersionsOfHTTP(t *testing.T) {
+	pod := func(protocol string) string {
+		return `{apiVersion: v1, kind: Pod, metadata: {name: db, namespace: shop}, spec: {containers: [{name: a, image: "example.com/db:1", ports: [{containerPort: 80}],
+  readinessProbe: {httpGet: {path: /ready, port: 80, protocol: ` + protocol + `}}}]}}`
+	}
+	for protocol, kind := range map[string]string{"HTTP1": control.ProbeHTTP, "HTTP2": control.ProbeTCP} {
+		objects, _ := readAll(t, pod(protocol))
+		apps := ClusterGoals(objects, clusterOptions())
+		if Failed(apps[0].Findings) {
+			t.Fatal(Summary(apps[0].Findings))
+		}
+		if probe := apps[0].Goal.Workload.Containers[0].Ready; probe == nil || probe.Kind != kind {
+			t.Errorf("%s: %+v", protocol, probe)
+		}
+	}
+}
+
+// Of two objects that come to one name, the one keeps it that has it.
+func TestANameStaysWithItsHolder(t *testing.T) {
+	objects, _ := readAll(t, `{apiVersion: v1, kind: Pod, metadata: {name: db, namespace: shop-x}, spec: {containers: [{name: a, image: "example.com/db:1"}]}}
+---
+{apiVersion: v1, kind: Pod, metadata: {name: x-db, namespace: shop}, spec: {containers: [{name: a, image: "example.com/db:1"}]}}`)
+	for _, holder := range [][2]string{{"shop", "Pod/x-db"}, {"shop-x", "Pod/db"}, {"shop", ""}} {
+		options := clusterOptions()
+		options.Cluster.Holder = func(string) (namespace, object string) { return holder[0], holder[1] }
+		for _, app := range ClusterGoals(objects, options) {
+			if own := app.Object.Namespace == holder[0]; Failed(app.Findings) == own {
+				t.Errorf("held by %v, %s: %s", holder, app.Object, Summary(app.Findings))
+			}
+		}
 	}
 }
