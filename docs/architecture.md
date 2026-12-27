@@ -144,7 +144,7 @@ query over evidence, not a status string written by a controller.
 
 ## Architecture
 
-![An operator, Git or the API sends goals to the a4s server. The server sends signed, typed actions to main and edge over Tailscale. Each node executes actions locally and returns evidence.](assets/server-and-nodes.svg)
+![The server places one homepage replica in each of three racks. Nodes return evidence. The spare node in rack 1 gets no copy, so a single rack failure leaves two replicas.](assets/server-and-nodes.svg)
 
 ### a4s server
 
@@ -232,7 +232,7 @@ an address of that node, which carries the connection to a node with a ready cop
 The nodes speak mutual TLS with their enrollment keys, over Tailscale. This avoids Flannel VXLAN over
 the Tailscale WireGuard mesh.
 
-![A local allocation connects through the bridge to a service address. The nodes use their Tailscale addresses and mutual TLS. The remote node checks the caller before forwarding to the allocation.](assets/allocation-routing.svg)
+![With no local database copy, shop connects through the bridge to a service address on node A. The nodes use mutual TLS over Tailscale. Node B checks policy for shop before forwarding to shop-db on TCP port 5432.](assets/allocation-routing.svg)
 
 The network agent proposes service endpoints and policy. The kernel compiles
 approved intent into gateway routes and nftables rules. Workloads receive DNS
