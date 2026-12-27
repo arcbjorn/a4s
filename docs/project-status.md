@@ -17,7 +17,7 @@ has one maintainer and few users, so nobody can promise how it behaves on a host
 | Agents as jobs, once or on a schedule | Works | the same |
 | Keys that only the right node can open | Works | real containers |
 | Budgets in tokens and money, permission for tools, queues of tasks | Library only: [the design](agent-workloads.md) is tested, and the server and the node do not turn it on | unit tests |
-| GPUs | Not there. A container gets no device | |
+| [GPUs](gpus.md), alone or shared | Works with devices that stand in for some. Nobody has reported from a real card yet | the installer and containers, with two devices of the kernel |
 | A sandbox with a kernel of its own | Not there. Containers share that of the host | |
 
 ### For everything that runs here
@@ -41,8 +41,7 @@ has one maintainer and few users, so nobody can promise how it behaves on a host
 
 ## What is missing
 
-- **What agents need most:** budgets that hold, GPUs and a tighter sandbox. They are the first three steps of the
-  [roadmap](roadmap.md).
+- **What agents need most:** budgets that hold and a tighter sandbox, see the [roadmap](roadmap.md).
 - **Rules about names.** A network policy knows addresses. "Only api.example.com" cannot be said.
 - **A key that may only read.** Every operator key can also change things.
 - **High availability of the server.** One server owns the event log. While it is away, apps go on running and are
