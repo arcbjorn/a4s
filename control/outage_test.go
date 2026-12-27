@@ -15,7 +15,7 @@ import (
 // the server restarted from its history. Whatever happens, every copy that runs
 // is accounted for, and once the nodes are back the cluster settles.
 func TestRandomOutages(t *testing.T) {
-	for seed := range int64(25) {
+	eachSeed(t, 25, func(t *testing.T, seed int64) {
 		random := rand.New(rand.NewSource(seed))
 		world := spreadWorld(map[string]string{"a": "", "b": "", "c": "", "d": "", "e": ""})
 		for _, node := range world.Nodes {
@@ -103,7 +103,7 @@ func TestRandomOutages(t *testing.T) {
 		if world := h.world(); len(world.Abandoned) != 0 || len(h.fleet.running) != len(world.Allocations) {
 			t.Fatalf("seed %d: running %v, abandoned %d", seed, h.fleet.copies(), len(world.Abandoned))
 		}
-	}
+	})
 }
 
 // losingAnswers carries actions out and then sometimes fails to say so, which is
