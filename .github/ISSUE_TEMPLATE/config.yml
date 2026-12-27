@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
   - name: Vulnerability
-    url: https://github.com/arcbjorn/a4s/security
-    about: Report it privately on the Security tab.
+    url: https://github.com/arcbjorn/a4s/security/advisories/new
+    about: Report it privately, and not in an issue.
+  - name: Documentation
+    url: https://github.com/arcbjorn/a4s/blob/master/docs/index.md
+    about: How to install, use and repair a4s.
