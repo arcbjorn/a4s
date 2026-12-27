@@ -1,6 +1,7 @@
 package control
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -101,6 +102,14 @@ func TestEpochs(t *testing.T) {
 		if got := Outranks(test.served, test.offered); got != test.refused {
 			t.Errorf("served %q, offered %q: refused %v", test.served, test.offered, got)
 		}
+	}
+	// A number that is too high for a measurement is the highest, and not the lowest. Nothing comes after it.
+	const highest = "18446744073709551615-ff"
+	if !Outranks(highest, second) || Outranks(second, highest) || EpochNumber(highest) != math.MaxInt64 {
+		t.Errorf("%s counts as %d", highest, EpochNumber(highest))
+	}
+	if next, err := NextEpoch(highest); err == nil {
+		t.Errorf("after the last one comes %s", next)
 	}
 	events := []Event{EpochStarted(first, "a", "b", time.Now()), {Type: EventGoalSubmitted}, EpochStarted(second, "a", "b", time.Now())}
 	if got := CurrentEpoch(events); got != second {
