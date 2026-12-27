@@ -5,7 +5,7 @@ the original one: an unmodified `kube-apiserver` keeps the objects and answers. 
 no scheduler, no kubelet and no controller for workloads. `a4s-kube` takes their place: it
 makes a [goal](control-protocol.md) from each workload, and writes back what became of it.
 
-![Clients talk to an unmodified kube-apiserver backed by SQLite through kine. The a4s-kube adapter submits goals and returns status, pods, events and logs. The a4s server checks plans and the node runs them.](assets/kubernetes-api.svg)
+![Kubernetes stores the web Deployment in namespace shop. The a4s server refuses the shop-web goal because it lacks a root grant. The adapter reports NotAccepted and kubectl shows 0/1 ready.](assets/kubernetes-api.svg)
 
 It is for a host from the [installer](install.md), takes about 200 MB of memory with a handful of apps, and is not
 installed unless you ask for it. To move manifests over once, [`a4s convert`](kubernetes.md) is enough and needs none
