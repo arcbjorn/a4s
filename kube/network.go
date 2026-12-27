@@ -485,6 +485,9 @@ func (i *importer) egressRule(a *app, object *Object, path string, rule networki
 			return
 		}
 		left := i.leftOut(on, where, prefix, except)
+		if prefix.String() == anywhere && i.apiOpen(ports, except) {
+			a.apiOpen = true
+		}
 		for _, port := range ports {
 			if port == 0 && (left || !private(prefix)) {
 				on.refuse(where, "a rule for addresses outside of private networks has to name its ports")
