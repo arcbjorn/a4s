@@ -17,6 +17,8 @@
 #   NODE_ID       the name of this node, that of the host if not said
 #   RECOVERY_KEY  the public half of an age key that is kept elsewhere; with it the whole
 #                 controller is packed for that key every day, see docs/recovery.md
+#   GATEWAY_PORTS the ports that Caddy will serve on, which have to be free; "80 443" if not
+#                 said. Another one is for routes with that port, where something else has 443
 #   SUBNET, SERVICE_SUBNET, DNS, MEMORY_MAX    see below
 #
 # They are kept in /etc/a4s/install.env. Running this again replaces programs and units, and
@@ -55,7 +57,7 @@ for tool in curl nft iptables ip ss; do command -v $tool >/dev/null || missing="
 [ -z "$missing" ] || die "not installed:$missing. On Debian and Ubuntu: apt install curl nftables iptables iproute2"
 
 # What was said the last time goes on until somebody says something else.
-kept="NODE_ID ENVIRONMENT CPU_MILLIS MEMORY_MB SUBNET SERVICE_SUBNET DNS MEMORY_MAX METRICS NODE_METRICS RECOVERY_KEY"
+kept="NODE_ID ENVIRONMENT CPU_MILLIS MEMORY_MB SUBNET SERVICE_SUBNET DNS MEMORY_MAX METRICS NODE_METRICS GATEWAY_PORTS RECOVERY_KEY"
 if [ -e /etc/a4s/install.env ]; then
 	while IFS='=' read -r name value; do
 		case " $kept " in *" $name "*) [ -n "${!name+said}" ] || printf -v "$name" %s "$value" ;; esac
@@ -79,6 +81,8 @@ MEMORY_MB=${MEMORY_MB:-$(atleast $(($(awk '/^MemTotal/{print $2}' /proc/meminfo)
 NODE_ID=${NODE_ID:-$(hostname -s | tr '[:upper:]_' '[:lower:]-')}
 METRICS=${METRICS:-}
 NODE_METRICS=${NODE_METRICS:-}
+GATEWAY_PORTS=${GATEWAY_PORTS:-80 443}
+case $GATEWAY_PORTS in *[!0-9\ ]*) die "GATEWAY_PORTS are numbers with a space between them, and not $GATEWAY_PORTS" ;; esac
 RECOVERY_KEY=${RECOVERY_KEY:-}
 case $RECOVERY_KEY in "" | age1*) ;; *) die "RECOVERY_KEY is the public half of an age key, which begins with age1" ;; esac
 ENVIRONMENT=${ENVIRONMENT:-test}
@@ -121,9 +125,9 @@ if [ ! -e /etc/a4s/node.json ]; then
 	for path in /opt/a4s /etc/a4s /etc/a4s-server /var/lib/a4s /var/lib/a4s-server; do
 		[ ! -e $path ] || die "$path exists and is not from this script"
 	done
-	for port in 80 443 2019 7443 7480; do
+	for port in $GATEWAY_PORTS 2019 7443 7480; do
 		user=$(ss -Hltnp "sport = :$port")
-		[ -z "$user" ] || die "port $port is in use by $(sed -n 's/.*users:(("\([^"]*\)",pid=\([0-9]*\).*/\1 (process \2)/p' <<<"$user" | head -1)"
+		[ -z "$user" ] || die "port $port is in use by $(sed -n 's/.*users:(("\([^"]*\)",pid=\([0-9]*\).*/\1 (process \2)/p' <<<"$user" | head -1).$(case " $GATEWAY_PORTS " in *" $port "*) echo " To serve on another one: GATEWAY_PORTS=8443" ;; esac)"
 	done
 	# uninstall.sh goes by this name, so nobody else may have it.
 	if ip link show a4s0 >/dev/null 2>&1 || [ -n "$(iptables -t nat -S | grep 'name: \\"a4s0\\"')" ]; then
