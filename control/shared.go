@@ -146,28 +146,39 @@ func policyEnforced(goal Goal, world World) bool {
 // all the goals that run something, shared by the agent that proposes the zone
 // and the kernel that authorizes it.
 func nodeZone(goal Goal, world World, node string) ServiceZone {
-	return zoneFor(world, world.sharing(goal), node)
+	return newZones(world, world.sharing(goal)).of(node)
 }
 
 // ServiceZone renders the names one node should answer, from the goals this
 // world was given. See WithGoals.
-func (w World) ServiceZone(node string) ServiceZone { return zoneFor(w, w.goals, node) }
+func (w World) ServiceZone(node string) ServiceZone { return newZones(w, w.goals).of(node) }
 
-// zoneFor leaves out the copies that run without the policy their goal
+// zones renders the zones of all nodes from one view of the world. What serves is the same
+// for each of them and is worked out once: with many workloads on many nodes, that is most
+// of the work.
+type zones struct {
+	// all is the world as it is, and named without the copies that get no name.
+	all, named World
+	goals      []Goal
+	directory  map[string]Service
+	peers      map[string]ServicePeer
+	aliases    map[string]string
+}
+
+// newZones leaves out the copies that run without the policy their goal
 // declares. The zone is published on behalf of whichever goal notices that it
 // is out of date, so the goal concerned holding back would not be enough.
 //
 // A node that had rules and has connected again since is not one of them: it is
 // sent the rules at once, and a name must not vanish with every reconnect.
-func zoneFor(world World, goals []Goal, node string) ServiceZone {
-	gateways := gatewaysTo(world, goals, node)
-	world = withoutSuperseded(world, goals...)
+func newZones(world World, goals []Goal) *zones {
+	made := &zones{all: world, named: withoutSuperseded(world, goals...), goals: goals}
 	policed := make(map[string]bool)
 	for _, goal := range goals {
 		policed[goal.Workload.Name] = goal.Workload.Policy != nil
 	}
 	named := make(map[string]*Allocation, len(world.Allocations))
-	for id, allocation := range world.Allocations {
+	for id, allocation := range made.named.Allocations {
 		if policed[allocation.Workload] {
 			host := world.Nodes[allocation.Node]
 			if host == nil || host.FirewallMissing != "" || host.PolicyFingerprint == "" {
@@ -176,27 +187,32 @@ func zoneFor(world World, goals []Goal, node string) ServiceZone {
 		}
 		named[id] = allocation
 	}
-	world.Allocations = named
-	zone := BuildServiceZone(world, WorkloadPorts(goals), node)
-	zone.Gateways, zone.Aliases = gateways, serviceAliases(goals)
+	made.named.Allocations = named
+	made.directory = BuildDirectory(made.named, WorkloadPorts(goals))
+	made.peers, made.aliases = servicePeers(made.named), serviceAliases(goals)
+	return made
+}
+
+func (z *zones) of(node string) ServiceZone {
+	zone := serviceZone(z.named, z.directory, z.peers, node)
+	zone.Gateways, zone.Aliases = gatewaysTo(z.all, z.goals, node), z.aliases
 	return zone
 }
 
-// lapsing reports whether a running copy of a workload was last measured
-// serving and that measurement has run out, or is about to.
+// lapsing returns the workloads with a running copy that was last measured
+// serving, where that measurement has run out, or is about to.
 //
 // It is the difference between a service that is known to be down and one that
 // nobody has asked lately. Shared state is computed from both, and one goal's
 // long pull must not take the names of every other service off the nodes.
-func lapsing(world World, workload string) bool {
-	soon := world.Now().Add(DefaultReadinessTTL / 2)
+func lapsing(world World) map[string]bool {
+	soon, found := world.Now().Add(DefaultReadinessTTL/2), make(map[string]bool)
 	for _, allocation := range world.Allocations {
-		if allocation.Workload == workload && allocation.Phase == AllocationRunning &&
-			allocation.Ready && !allocation.ReadyAt(soon) {
-			return true
+		if allocation.Phase == AllocationRunning && allocation.Ready && !allocation.ReadyAt(soon) {
+			found[allocation.Workload] = true
 		}
 	}
-	return false
+	return found
 }
 
 // At returns the world as it is judged at a later moment. Whatever expires in
