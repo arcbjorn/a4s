@@ -382,10 +382,15 @@ func (r *Repository) readExactly(ctx context.Context, commit, file string) ([]by
 func DecodeGoal(raw []byte) (control.Goal, error) {
 	decoder := json.NewDecoder(strings.NewReader(string(raw)))
 	decoder.DisallowUnknownFields()
-	var goal control.Goal
-	if err := decoder.Decode(&goal); err != nil {
+	var document struct {
+		// Schema is for the editor of whoever writes the goal, and says nothing here.
+		Schema string `json:"$schema"`
+		control.Goal
+	}
+	if err := decoder.Decode(&document); err != nil {
 		return control.Goal{}, fmt.Errorf("decode goal: %w", err)
 	}
+	goal := document.Goal
 	if decoder.More() {
 		return control.Goal{}, fmt.Errorf("goal document has trailing content")
 	}
