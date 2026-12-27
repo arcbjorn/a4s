@@ -61,11 +61,21 @@ func (c *cli) approve(args []string) error {
 	if *listScopes {
 		return c.printScopes()
 	}
-	if (*address == "") == (*eventLog == "") {
+	if *address != "" && *eventLog != "" {
 		return fmt.Errorf("give either server, for a running server, or event-log, for a stopped one")
 	}
 	if *goalID == "" || *scope == "" {
 		return fmt.Errorf("goal and scope are required")
+	}
+	connection := clientFlags{address: address, keyID: keyID, issuedBy: issuedBy, keyPath: keyPath}
+	if *eventLog != "" {
+		connection.address = new(string) // the settings may name a server, and this is not about it
+	}
+	if err := connection.fill(); err != nil {
+		return err
+	}
+	if *address == "" && *eventLog == "" {
+		return fmt.Errorf("give server, for a running server, or event-log, for a stopped one")
 	}
 	if *keyPath == "" || *keyID == "" {
 		return fmt.Errorf("key and key-id are required")
