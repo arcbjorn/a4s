@@ -1,8 +1,8 @@
 # ADR 0012: Pods as the unit of the Kubernetes add-on
 
-- Status: Proposed
+- Status: Rejected, see [ADR 0013](0013-building-blocks-of-kubernetes-in-goals.md)
 - Date: 2026-12-27
-- Would extend: [ADR 0008](0008-original-kubernetes-api-in-front.md)
+- Would have extended: [ADR 0008](0008-original-kubernetes-api-in-front.md)
 
 ## Context
 
