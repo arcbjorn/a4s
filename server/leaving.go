@@ -190,6 +190,7 @@ func (s *Server) leave(id, actor, because string) (bool, error) {
 	delete(s.suspended, id)
 	s.runs.Forget(id)
 	s.retries.Forget(id)
+	s.announce(id)
 	return true, err
 }
 
@@ -214,6 +215,7 @@ func (s *Server) gone(goal control.Goal) error {
 		return err
 	}
 	s.forget(goal.ID)
+	s.announce("")
 	return err
 }
 
