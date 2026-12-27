@@ -63,6 +63,10 @@ func TestNameserversForContainers(t *testing.T) {
 		if (err != nil) != test.refused || !slices.Equal(got.containers, test.containers) || !slices.Equal(got.upstream, test.upstream) {
 			t.Errorf("nameservers %q with dns %q: got %+v and %v", test.configured, test.dnsListen, got, err)
 		}
+		// Only this server tells apart who may ask for external names.
+		if own := got.own; own != "" && !slices.Equal(got.containers, []string{own}) || own == "" && !slices.Equal(got.containers, got.upstream) {
+			t.Errorf("nameservers %q with dns %q: the server of the node is %q, and containers use %q", test.configured, test.dnsListen, own, got.containers)
+		}
 	}
 }
 
