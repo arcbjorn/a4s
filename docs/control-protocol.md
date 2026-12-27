@@ -396,8 +396,8 @@ A workload with a `policy` can use only the listed connections, in both directio
 - A wide `to_cidr` excludes private networks, `100.64.0.0/10` (tailnet) and `169.254.0.0/16` (cloud metadata):
   `0.0.0.0/0` means the internet. Without a `to_cidr` rule, the workload can resolve only the hosts in its `to_host`
   rules.
-- With `any_port`, a range excludes the public addresses of the node itself, except TCP ports 80 and 443. To allow the
-  others, name the address, as in `203.0.113.7/32`.
+- With `any_port`, a range excludes the public addresses on the interfaces of the node, except TCP ports 80 and 443. To
+  allow the others, name the address, as in `203.0.113.7/32`.
 - `to_host` names one host, or all names below a domain with `*.example.com`, and requires a `port`. It opens the public
   addresses that the [DNS server of the node](node-runtime.md#network-policy-enforcement) returns. The node must run
   with `--dns`.
