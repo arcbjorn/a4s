@@ -317,9 +317,9 @@ func TestADeletionDuringTheFirstRoundWaits(t *testing.T) {
 	s := newStepped(t, onNode("shop", "db", "1", corev1.RestartPolicyAlways))
 	s.look()
 	plane := s.Server
-	s.Server = submitting{ControlPlane: plane, then: func(control.Goal) { s.mark("shop", "db") }}
+	s.Server = idle{submitting{ControlPlane: plane, then: func(control.Goal) { s.mark("shop", "db") }}, s.plane}
 	s.step()
-	if len(s.plane.Server.Goals()) != 1 {
+	if len(s.plane.Server.Goals()) != 1 || len(s.plane.Server.World().Allocations) != 0 {
 		t.Fatal("this is not the moment that was meant")
 	}
 	if s.pod("shop", "db") == nil {
@@ -339,6 +339,14 @@ func TestADeletionDuringTheFirstRoundWaits(t *testing.T) {
 		t.Error("a pod that is being deleted was started")
 	}
 }
+
+// idle has taken a goal and not begun with it yet.
+type idle struct {
+	submitting
+	plane *inMemory
+}
+
+func (i idle) World() (control.World, error) { return i.plane.Server.World(), nil }
 
 type submitting struct {
 	ControlPlane
