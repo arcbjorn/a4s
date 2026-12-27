@@ -375,7 +375,7 @@ func TestStatefulWorkloadMustHaveOneReplica(t *testing.T) {
 	scenario.Goal.Workload.Volumes = []VolumeRef{{Name: "data", MountPath: "/data"}}
 	scenario.Goal.Workload.Replicas = 3
 	if err := scenario.NormalizeAndValidate(); err == nil ||
-		!strings.Contains(err.Error(), "exactly one replica") {
+		!strings.Contains(err.Error(), "several replicas cannot have") {
 		t.Fatalf("a multi-replica volume workload was accepted: %v", err)
 	}
 }
