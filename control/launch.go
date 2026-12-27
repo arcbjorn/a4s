@@ -105,6 +105,7 @@ func ObserveLaunch(observed map[string]string, action Action) {
 		observed["launch"] = action.Launch.Fingerprint()
 	}
 	observeJobTerms(observed, action.Job)
+	observeGPUs(observed, action)
 	if action.UID != "" {
 		observed["uid"] = action.UID
 	}
