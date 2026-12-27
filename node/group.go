@@ -129,7 +129,7 @@ func (r *ContainerRuntime) launchGroup(ctx context.Context, entry DesiredAllocat
 		specs = append(specs, spec)
 	}
 	for _, spec := range specs {
-		if _, err := r.backend.Create(ctx, spec); err != nil {
+		if _, err := r.build(ctx, spec); err != nil {
 			return control.Evidence{}, fmt.Errorf("start allocation %q: build container %q: %w", entry.ID, spec.ID, err)
 		}
 	}
