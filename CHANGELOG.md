@@ -9,8 +9,12 @@ of files and options, and its section says what to do. See [releasing](docs/rele
 before stops: agents are ordinary workloads. [ADR 0009](docs/decisions/0009-agents-and-local-models-first.md) has the reasons.
 
 - New: [a local model and an agent](docs/local-ai.md), which CI does with a real model on a new machine, and
-  [running agents](docs/agents.md). The [roadmap](docs/roadmap.md) begins with budgets that hold, GPUs and a tighter sandbox. Those are
-  not there yet, and the documents say so.
+  [running agents](docs/agents.md). The [roadmap](docs/roadmap.md) begins with budgets that hold. Those
+  are not there yet, and the documents say so.
+- **GPUs.** A goal asks for one with [`gpu`](docs/gpus.md): how many, whose, how much memory, alone or shared. The kernel chooses the
+  device and never gives one away twice, and the node puts in what the files of the vendor say (CDI), again for every
+  start. `a4s gpus` lists what a host has, the installer has the setting `GPUS`, and `nvidia.com/gpu` in a manifest becomes a goal
+  that says the same. CI tests this with devices that stand in for GPUs. Nobody has tried it on a real card yet.
 - **A workload that may reach no address looks up no names any more.** A question for a name can carry data out, and that was
   open to workloads that were closed otherwise. It concerns those whose policy has no `to_cidr`. Names of other workloads
   work as before.
