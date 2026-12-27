@@ -649,6 +649,9 @@ func (a *app) checkProbe(path string, probe *corev1.Probe) {
 	take(&probe.TimeoutSeconds)
 	take(&probe.FailureThreshold)
 	take(&probe.SuccessThreshold)
+	if a.cluster && take(&probe.TerminationGracePeriodSeconds) != nil {
+		a.on.change(path+".terminationGracePeriodSeconds", "a container has the time that its workload has")
+	}
 	switch {
 	case probe.HTTPGet != nil:
 		get := take(&probe.HTTPGet)
