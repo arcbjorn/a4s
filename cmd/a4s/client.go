@@ -120,7 +120,7 @@ func (c *cli) submit(args []string) error {
 	}
 	ctx, stop := signalContext()
 	defer stop()
-	return c.awaitGoal(ctx, client, goal.ID, *timeout, time.Second)
+	return c.awaitGoal(ctx, client, goal.ID, *timeout, 250*time.Millisecond)
 }
 
 // withdraw stops a running control plane from driving a goal.
