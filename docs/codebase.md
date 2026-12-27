@@ -52,7 +52,7 @@ a **replica**.
 
 | Area | Files |
 | --- | --- |
-| Types | `types.go`, `containers.go`, `launch.go`, `gpu.go`, `kubernetes.go` |
+| Types | `types.go`, `containers.go`, `launch.go`, `gpu.go`, `models.go`, `kubernetes.go` |
 | Validation | `validate.go`, `containers_validate.go`, `support.go` (fields rejected as unsupported), `production.go`, `inline.go` (files beside a goal), `secret_file.go` |
 | Engine | `engine.go`, `turn.go` (one goal decides at a time), `lease.go`, `standing.go` (reauthorizes each step), `retry.go`, `run_history.go`, `conditions.go` |
 | Kernel | `policy.go`, `approval.go`, `workload_policy.go`, `ownership.go`, `generation.go`, `disruption.go`, `clusterbudget.go`, `provenance.go` |
@@ -88,7 +88,8 @@ The only package that executes actions on a host.
 | Containers | `container_runtime.go`, `group.go`, `containerd_linux.go`, `ceiling.go`, `files.go`, `directory.go`, `parts*.go`, `logs.go`, `usage.go` |
 | Images and registries | `images.go`, `image_facts.go`, `refetch.go`, `registry.go` |
 | GPUs | `gpu.go`, `gpu_memory.go` |
-| Network | `network.go`, `cni*.go`, `netns_linux.go`, `firewall.go`, `hostfirewall.go`, `dns*.go`, `services*.go`, `forward.go` |
+| Network | `network.go`, `cni*.go`, `netns_linux.go`, `firewall.go`, `hosts.go`, `hostfirewall.go`, `dns*.go`, `services*.go`, `forward.go` |
+| Language models | `model_gateway.go`, `model_format.go`, `model_json.go`, `model_usage.go` |
 | Gateway | `router.go`, `gateway*.go`, `certificates.go` |
 | Secrets | `secret.go`, `sops*.go`, `secret_env.go` |
 | Volumes | `volume.go`, `snapshot.go`, `backup.go`, `handoff.go` |
