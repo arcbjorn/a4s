@@ -54,6 +54,10 @@ not.
 | `a4s_allocation_memory_limit_bytes{allocation}` | Memory limit |
 | `a4s_allocation_oom_kills{allocation}` | Processes that the kernel stopped because of this limit |
 | `a4s_allocation_restarts{allocation}` | Automatic restarts by the node agent |
+| `a4s_model_tokens_today{workload,model,kind}` | Tokens since midnight UTC. `kind` is `input`, `cached_input`, `cache_write` or `output`. `model` is `PROVIDER/MODEL` |
+| `a4s_model_requests_today{workload,model}` | Completed requests |
+| `a4s_model_cost_millis_today{workload,model}` | Cost in thousandths of a currency unit, for models with a `price` |
+| `a4s_model_tokens_limit{workload}`, `a4s_model_cost_millis_limit{workload}` | Daily [budget](agents.md#set-a-budget) |
 | `a4s_node_reboot_required` | The host needs a reboot (Debian and Ubuntu). a4s never reboots a host |
 | `a4s_node_build_info{version}` | Version of the node agent |
 
