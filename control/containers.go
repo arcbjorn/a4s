@@ -169,8 +169,8 @@ type ContainerEnv struct {
 	// Reads the value from the replica: `copy` is its name, `address` its IP address, `node`
 	// the identifier of its node, `nothing` an empty string.
 	From string `json:"from,omitempty"`
-	// A change of Value does not replace replicas that run. New replicas get the new value.
-	// Default: `false`.
+	// A change of Value does not replace replicas that run. New replicas get the new value. Such
+	// a value is public, whatever the variable is called. Default: `false`.
 	Live bool `json:"live,omitempty"`
 }
 
