@@ -171,24 +171,30 @@ spec: {podSelector: {matchLabels: {app: closed}}, policyTypes: [Ingress], ingres
 Y
 check "an app with everything" kubectl rollout status deploy/hand -n shop --timeout=180s
 check "an app with a policy" kubectl rollout status deploy/closed -n shop --timeout=120s
-check "a service by its short name, on its own port" ask short asks "wget -T 5 -qO- http://hand | grep \"phrase=$digest pod=shop-hand-0 ip=172.30.42.* step=done\""
-check "a service by its long name" ask long asks "wget -T 5 -qO- http://hand.shop.svc.cluster.local:80/ | grep $digest"
-check "the internet by its name" ask outside asks "wget -T 10 -qO- http://example.com | grep -i example"
-check "a policy lets a friend in" ask friend friend "wget -T 5 -qO- http://closed:8080/passwd"
-check "a policy keeps others out" ask stranger stranger "wget -T 5 -qO- http://closed:8080/passwd" failed
+{
+check "a service by its short name, on its own port" ask short asks "wget -T 5 -qO- http://hand | grep \"phrase=$digest pod=shop-hand-0 ip=172.30.42.* step=done\"" &
+check "a service by its long name" ask long asks "wget -T 5 -qO- http://hand.shop.svc.cluster.local:80/ | grep $digest" &
+check "the internet by its name" ask outside asks "wget -T 10 -qO- http://example.com | grep -i example" &
+check "a policy lets a friend in" ask friend friend "wget -T 5 -qO- http://closed:8080/passwd" &
+check "a policy keeps others out" ask stranger stranger "wget -T 3 -qO- http://closed:8080/passwd" failed &
+wait
+}
 check "nobody gets a shell" bash -c '! kubectl exec deploy/hand -n shop -- id'
 check "a part of a volume is on the disk of the node" test -s /var/lib/a4s/volumes/shop-disk/deep/inside/part
 # Several times: what is told of an app and what is asked of it cross each other here.
 for round in 1 2 3; do
-	check "restart $round" bash -c 'before=$(kubectl get pod shop-hand-0 -n shop -o jsonpath="{.metadata.uid}"); kubectl rollout restart deploy/hand -n shop && sleep 2 &&
+	check "restart $round" bash -c 'before=$(kubectl get pod shop-hand-0 -n shop -o jsonpath="{.metadata.uid}"); kubectl rollout restart deploy/hand -n shop && sleep 1 &&
 	kubectl rollout status deploy/hand -n shop --timeout=120s && [ "$(kubectl get pod shop-hand-0 -n shop -o jsonpath="{.metadata.uid}")" != "$before" ] ||
 	{ kubectl get deploy hand -n shop -o jsonpath="{.metadata.generation} {.metadata.resourceVersion} {.status}"; echo; a4s status shop-hand; exit 1; }'
 done
-check "an image that is not there says so" bash -c 'kubectl create deployment lost --image=ghcr.io/example/not-there:1 -n shop; sleep 5; kubectl describe deploy lost -n shop | grep -q NotAccepted'
+check "an image that is not there says so" bash -c 'kubectl create deployment lost --image=ghcr.io/example/not-there:1 -n shop
+	for _ in $(seq 100); do kubectl describe deploy lost -n shop | grep NotAccepted && exit 0; sleep 0.3; done; exit 1'
 check "secrets are encrypted in the store" bash -c "! grep -a -q $phrase /var/lib/a4s-kube/objects.db*"
 check "no secret in the history of a4s" bash -c "! grep -a -q $phrase /var/lib/a4s-server/events.log*"
 }
 
+# What runs in the background can only say in this file that it has failed.
+failed() { grep '^FAIL ' "$log/results" >/dev/null 2>&1; }
 begin=$SECONDS
 case $what in
 apps) apps ;;
@@ -202,12 +208,13 @@ for unit in a4s-server a4s-node a4s-kine a4s-kube-apiserver a4s-kube-controller-
 done | tee "$log/memory"
 check "deleting the namespace" kubectl delete namespace shop --timeout=60s
 # There are few enough for a4s to take them away at once: it stops no more than twelve in ten minutes.
-check "no container is left" bash -c 'for i in $(seq 60); do [ -z "$(ctr --address /run/a4s-containerd/containerd.sock -n a4s containers ls -q)" ] && exit 0; sleep 1; done
+check "no container is left" bash -c 'for i in $(seq 120); do [ -z "$(ctr --address /run/a4s-containerd/containerd.sock -n a4s containers ls -q)" ] && exit 0; sleep 0.5; done
 	ctr --address /run/a4s-containerd/containerd.sock -n a4s containers ls; a4s status; exit 1'
 check "nothing is mounted any more" bash -c '! grep -q "/run/a4s/files/.parts/" /proc/mounts'
 check "taking the API away" bash scripts/remove-kube.sh --yes
 check "a4s goes on without it" systemctl is-active a4s-server a4s-node
 echo "::notice title=$what $*::$(sed ':a;N;$!ba;s/\n/%0A/g' "$log/results")%0A%0A$(sed ':a;N;$!ba;s/\n/%0A/g' "$log/memory")"
+! failed || bad=1
 if [ $bad = 1 ]; then
 	echo "::error title=server::$(journalctl -u a4s-server -u a4s-node -o cat --no-pager | grep -E '"level":"(WARN|ERROR)"' | cut -c1-400 | sort | uniq -c | sort -rn | head -12 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"
 	echo "::error title=a4s-kube::$(journalctl -u a4s-kube -o cat --no-pager | grep -vE '"level":"INFO"' | cut -c1-400 | tail -12 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"
