@@ -55,19 +55,30 @@ func modelsURL(at netip.AddrPort, named bool) string {
 	return "http://" + at.String()
 }
 
-// serveModels keeps the model gateway listening, and its counts on disk. What a crash can lose
-// is the last second.
+// serveModels keeps the model gateway listening, and its counts on disk. They are written when a
+// request ends, so that a4s usage has it at once, and no more than once a second. That second is
+// what a crash can lose.
 func serveModels(ctx context.Context, logger *slog.Logger, gateway *a4snode.ModelGateway, meter *a4snode.ModelMeter, address string) {
 	go func() {
 		reported := ""
 		for ctx.Err() == nil {
-			if err := meter.Save(); err != nil && err.Error() != reported {
+			select {
+			case <-ctx.Done():
+				return
+			case <-meter.News():
+			}
+			err := meter.Save()
+			if err != nil && err.Error() != reported {
 				logger.Error("the use of models is not written down", slog.Any("error", err))
 				reported = err.Error()
 			}
 			select {
 			case <-ctx.Done():
 			case <-time.After(time.Second):
+			}
+			if err != nil {
+				// It is tried again, also if nothing else is used.
+				meter.Again()
 			}
 		}
 	}()
