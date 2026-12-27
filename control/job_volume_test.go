@@ -209,7 +209,7 @@ func TestJobVolumeValidation(t *testing.T) {
 		"both kinds":        {func(*Goal) {}, ""},
 		"shared to write":   {func(g *Goal) { g.Workload.Volumes[1].ReadOnly = false }, "only its owner writes it"},
 		"shared by service": {func(g *Goal) { g.Workload.Schedule, g.Workload.Port = nil, 8080 }, "only for a workload with a schedule"},
-		"two copies":        {func(g *Goal) { g.Workload.Replicas, g.Workload.Schedule.Completions = 2, 2 }, "exactly one replica"},
+		"two copies":        {func(g *Goal) { g.Workload.Replicas, g.Workload.Schedule.Completions = 2, 2 }, "several replicas cannot have"},
 	} {
 		scenario := Scenario{Goal: backupJob(), World: lossWorld()}
 		test.change(&scenario.Goal)
