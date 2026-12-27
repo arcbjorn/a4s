@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="527" viewBox="0 0 880 527"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
   <title id="title">How a4s starts a workload</title>
-  <desc id="description">You submit a goal for a service, job, database or agent. Control planners propose steps. The kernel checks each plan. The node applies the network policy before it starts the container. Probes verify readiness. One node runs a website, an agent, a local model, a database and a nightly job. They can reach the internet, and in your own network only what you name.</desc>
+  <desc id="description">You submit a goal for a service, job, database or agent. Control planners propose steps. The kernel checks each plan. The node applies the network policy before it starts the container. Probes verify readiness. One node runs a website, an agent, a local model, a database and a nightly job. With the network policy that a4s new writes, they can reach the internet, and in your own network only what you name.</desc>
   <style>
     .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
     .paper { fill: #f9fbfe; stroke: #c9d6e5; }
