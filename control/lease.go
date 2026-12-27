@@ -177,7 +177,7 @@ func (m *LeaseManager) taken(leaseID, target string) {
 	delete(m.claims, claimKey{leaseID, target})
 }
 
-// reserved adds to a world what the plans of other goals are going to take. The world is
+// reserved adds to a world what the plans of other goals are going to take. What the world
 // the caller's own.
 func (m *LeaseManager) reserved(goalID string, world *World) {
 	if m == nil {
@@ -194,7 +194,11 @@ func (m *LeaseManager) reserved(goalID string, world *World) {
 		world.promised.Resources = world.promised.Resources.Add(held.resources)
 		world.promised.Budget = world.promised.Budget.Add(held.budget)
 		if node := world.Nodes[held.node]; node != nil {
-			node.Used, node.BudgetUsed = node.Used.Add(held.resources), node.BudgetUsed.Add(held.budget)
+			// The world is shared, so what is about to be taken goes into a node of its own.
+			taken := *node
+			taken.Used, taken.BudgetUsed = node.Used.Add(held.resources), node.BudgetUsed.Add(held.budget)
+			world.Nodes = maps.Clone(world.Nodes)
+			world.Nodes[held.node] = &taken
 		}
 	}
 }
