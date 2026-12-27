@@ -15,6 +15,7 @@ change between minor versions. [Upgrades](upgrading.md) migrate existing data.
 | Services, jobs, init steps, probes, resource limits | Supported | CI, with containers |
 | HTTPS, routes, logins, certificates | Supported | CI, with Caddy. Logins and public certificates manually |
 | Network policies by workload, host name and address | Supported | CI, with packets through the kernel and on a new machine |
+| [Several replicas](apps.md#run-several-replicas) with a volume and a name each, one replica on each node | Supported. Not yet used with a real database cluster | CI, with containers on one node and simulated nodes that fail |
 | Volumes, [backup jobs](apps.md#back-up-data) | Supported | CI, volumes with containers. Backup jobs with unit tests, and manually |
 | Secrets with sops | Supported | CI, with containers |
 | Deployment from Git, automatic image updates | Supported | CI, with a repository and a registry |
@@ -42,7 +43,8 @@ change between minor versions. [Upgrades](upgrading.md) migrate existing data.
 - IPv6 inside container networks
 - Rotating a secret without replacing replicas
 - Distributed tracing
-- Kubernetes operators, DaemonSets and `kubectl exec`
+- Kubernetes operators and `kubectl exec`
+- Autoscaling, quotas and priorities
 
 See the [roadmap](roadmap.md) for planned work and the [security model](security.md#known-gaps) for security gaps.
 
@@ -68,8 +70,8 @@ See the [roadmap](roadmap.md) for planned work and the [security model](security
 
 - **Scale:** measured with simulated nodes on one CPU core, one check of all workloads takes 0.4 seconds for 100
   workloads on 10 nodes, and 9 seconds for 500 on 30 nodes. a4s starts it every 5 seconds, so failures are noticed later
-  with more than about 300 workloads. Submitted changes are always processed immediately. Real clusters of this size have
-  not been tested.
+  with more than about 300 workloads. Submitted changes are always processed immediately. Real clusters of this size
+  have not been tested.
 - Decisions about goals are serialized. An unresponsive node can delay them for up to 2 minutes.
 - Container DNS is unavailable for 1 to 2 seconds while the node agent restarts.
 - Unused images and logs of deleted replicas are not removed automatically.
