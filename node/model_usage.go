@@ -76,8 +76,9 @@ type ModelMeter struct {
 	file ModelUsageFile
 	// held is what requests under way may still use, by workload.
 	held map[string]modelHold
-	// changed says that the file is behind.
+	// changed says that the file is behind, and news tells whoever writes it.
 	changed bool
+	news    chan struct{}
 }
 
 type modelHold struct {
@@ -92,7 +93,7 @@ func OpenModelMeter(path string) (*ModelMeter, error) {
 	if err != nil {
 		return nil, err
 	}
-	meter := &ModelMeter{path: path, now: time.Now, file: file, held: make(map[string]modelHold)}
+	meter := &ModelMeter{path: path, now: time.Now, file: file, held: make(map[string]modelHold), news: make(chan struct{}, 1)}
 	if meter.file.Workloads == nil {
 		meter.file.Workloads = make(map[string]*ModelDay)
 	}
@@ -251,6 +252,9 @@ func (t *modelTicket) end() {
 		day.CostNanos = addUp(day.CostNanos, charge.costNanos)
 		m.changed = true
 	}
+	if m.changed {
+		m.Again()
+	}
 }
 
 // maxModelsCounted is how many models of a workload are counted by name on one day.
@@ -279,6 +283,17 @@ func (m *ModelMeter) Usage() map[string]ModelDay {
 		used[workload] = copied
 	}
 	return used
+}
+
+// News has something when there are counts that the file does not have.
+func (m *ModelMeter) News() <-chan struct{} { return m.news }
+
+// Again has News say so once more, after a Save that failed.
+func (m *ModelMeter) Again() {
+	select {
+	case m.news <- struct{}{}:
+	default:
+	}
 }
 
 // Save writes the counts to the file if there are new ones.
