@@ -1443,35 +1443,7 @@ abandoned copies and nothing else, so it cannot touch a replica that counts.
 
 ## Reconciliation sequence
 
-```text
-goal accepted
-    |
-    v
-fresh world snapshot -> agent proposes against revision R
-    |
-    v
-kernel authenticates actor and simulates every action
-    |
-    +---- deny ----> denial event -> next agent or blocked goal
-    |
-  approve
-    |
-    v
-persist action.dispatched -> execute -> project evidence
-    |
-    v
-persist action.completed
-    |
-    v
-independent probes observe -> project probe evidence
-    |
-    v
-verify declared evidence against projected world
-    |
-    +---- fail ----> goal.blocked
-    |
-  next revision / next agent / goal.achieved
-```
+![An agent proposes a plan at revision R. The kernel authenticates and simulates it. A denial is recorded. Approved actions are dispatched and completed, then fresh evidence determines whether to continue, block or finish.](assets/reconciliation.svg)
 
 Placement intentionally proposes no more than two missing replicas per world
 revision, and no more than the eight actions a proposal may hold. That keeps each
@@ -1819,12 +1791,7 @@ the trust model.
 A node connects to the server and proves its identity before receiving any
 capability:
 
-```text
-node  -> hello      { version, node_id, ephemeral_key }
-server -> challenge { version, nonce, server_key_id, ephemeral_key, epoch, signature }
-node  -> proof      { version, node_id, signature, superseded_by, build }
-server -> enrolled  { version, accepted, server_key_id }
-```
+![The node sends hello, the server replies with a signed challenge, the node sends its proof and the server returns enrolled. Fields appear in transmission order.](assets/enrollment.svg)
 
 This is version 2. The server goes first: its signature covers the node ID, the nonce, both
 ephemeral keys, the name of its key and its epoch. The node's ephemeral key is new for every
@@ -2041,9 +2008,7 @@ Moving durable data is the most dangerous operation in the system, so it is a
 sequence of evidenced steps rather than one action. Each phase is entered only
 on evidence from the previous one:
 
-```text
-quiesce -> snapshot -> transfer -> adopt
-```
+![Quiesce, snapshot, transfer and adopt. Each step requires evidence from the previous one.](assets/volume-handoff.svg)
 
 | Phase | Meaning |
 |---|---|
