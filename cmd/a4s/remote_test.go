@@ -115,7 +115,7 @@ func TestRemoteCommandsRequireOperatorKey(t *testing.T) {
 		{"status"}, {"events"}, {"submit", "--file", "x"}, {"cordon", "--node", "base"},
 	} {
 		_, _, err := runCLI(t, append(args, "--server", "http://127.0.0.1:1")...)
-		if err == nil || !strings.Contains(err.Error(), "key-id and operator-key are required") {
+		if err == nil || !strings.Contains(err.Error(), "which server, and as whom?") {
 			t.Fatalf("%s without a key: want a missing-flag error, got %v", args[0], err)
 		}
 	}
