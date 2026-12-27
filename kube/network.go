@@ -101,7 +101,9 @@ func (i *importer) placement(a *app) {
 				a.on.refuse(path, "a4s keeps the copies of one app on different nodes, and does not place it by where another one is")
 				continue
 			}
-			a.workload().Placement = &control.Placement{MaxPerDomain: 1}
+			if a.workload().Placement == nil {
+				a.workload().Placement = &control.Placement{MaxPerDomain: 1}
+			}
 		}
 	}
 }
