@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="610" viewBox="0 0 840 610"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
   <title id="title">Two servers, one control plane</title>
-  <desc id="description">The server sends signed actions to two enrolled nodes and receives evidence. Node A runs a website, an agent and a nightly job. Node B has a GPU and runs the local model, a database and a search service. Workloads call each other across the nodes over mutual TLS.</desc>
+  <desc id="description">The server sends signed actions to two enrolled nodes and receives evidence. Node A runs a website, an agent and a nightly job. Node B has a GPU and runs a local model and a database. Workloads call each other across the nodes over mutual TLS.</desc>
   <style>
     .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
     .paper { fill: #f9fbfe; stroke: #c9d6e5; }
