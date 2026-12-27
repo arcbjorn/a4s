@@ -95,8 +95,8 @@ retried unless you set `retries`. See [Run jobs](apps.md#run-jobs).
 - Store the prompt in the image or in [`configs`](goal-reference.md), so that every change is a commit.
 - [Follow an image registry](apps.md#follow-an-image-registry) to update automatically. a4s rolls back an image that
   does not become ready.
-- Define a [readiness probe](control-protocol.md#containers) that checks access to the model. Without one, an agent
-  with an expired key still counts as ready.
+- Define a readiness probe that checks access to the model, with `--ready PATH` or the field
+  [`ready`](control-protocol.md#containers). Without one, an agent with an expired key still counts as ready.
 
 ## Audit an agent
 
