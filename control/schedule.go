@@ -26,7 +26,7 @@ type Schedule struct {
 	// ranges, steps, and a wildcard. Named months and weekdays are deliberately
 	// absent, because "JAN" and "1" meaning the same thing is a second parser for
 	// no additional expressiveness.
-	Cron string `json:"cron,omitempty"`
+	Cron string `json:"cron"`
 	// After names the workload of another job, in place of Cron. This one then runs once
 	// for every run of that one that succeeded, as soon as it has.
 	//
