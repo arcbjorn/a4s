@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -91,11 +92,19 @@ func (l *Logs) show(answer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	defer file.Close()
+	// Somebody else can have had this name before.
+	before := l.Controller.Names.foreign(goalOf(name), name)
+	if info, err := file.Stat(); err != nil || info.Size() < before {
+		before = 0 // it was cut off since, and began anew
+	}
 	if lines, err := strconv.Atoi(query.Get("tailLines")); err == nil && lines >= 0 {
 		if err := seekTail(file, lines); err != nil {
 			http.Error(answer, "the log cannot be read", http.StatusInternalServerError)
 			return
 		}
+	}
+	if at, err := file.Seek(0, io.SeekCurrent); err == nil && at < before {
+		_, _ = file.Seek(before, io.SeekStart)
 	}
 	var out io.Writer = &flusher{to: answer}
 	left := int64(-1)
@@ -129,6 +138,12 @@ func (l *Logs) show(answer http.ResponseWriter, request *http.Request) {
 			_, _ = file.Seek(0, io.SeekStart)
 		}
 	}
+}
+
+// goalOf is which goal a log is from: the file is called after the copy and the container.
+func goalOf(file string) string {
+	allocation, _, _ := strings.Cut(file, ".")
+	return allocation[:max(0, strings.LastIndexByte(allocation, '-'))]
 }
 
 type flusher struct{ to http.ResponseWriter }
