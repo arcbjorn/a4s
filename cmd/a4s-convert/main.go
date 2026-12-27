@@ -18,7 +18,7 @@ import (
 
 // Injected at link time, like those of a4s.
 var (
-	version = "0.4.0-dev"
+	version = "0.5.0-dev"
 	commit  = ""
 	date    = ""
 )
