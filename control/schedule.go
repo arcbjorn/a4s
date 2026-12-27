@@ -8,53 +8,41 @@ import (
 	"time"
 )
 
-// Schedule declares when a workload should run and how a run completes.
+// Schedule turns a workload into a job. Exactly one of `cron`, `after` and `once` is
+// required. A job cannot have a route, an `engine` or a `runtime`.
 //
-// A scheduled workload is not a service with replicas held up forever. It starts
-// when its schedule says a run is due, and it is done when the container exits
-// successfully. Declaring the schedule is what lets the kernel treat it that
-// way: a service that exits is a failure, and a batch job that exits is a
-// success, and nothing but the goal can distinguish them.
-//
-// Evaluation is a pure function of the observed world's time, never of a wall
-// clock inside an agent. A schedule that consulted time.Now would make placement
-// non-deterministic and untestable, and two agents evaluating it a second apart
-// could disagree about whether a run had already started.
+// The schedule is part of the goal because nothing else tells a service that exits, which is
+// a failure, from a job that exits, which is a success. It is evaluated against the observed
+// time of the world and never against a clock, so that placement is deterministic.
 type Schedule struct {
-	// Cron is a five-field expression: minute hour day-of-month month day-of-week.
-	// Only the subset a deployment actually needs is supported: numbers, commas,
-	// ranges, steps, and a wildcard. Named months and weekdays are deliberately
-	// absent, because "JAN" and "1" meaning the same thing is a second parser for
-	// no additional expressiveness.
-	Cron string `json:"cron"`
-	// After names the workload of another job, in place of Cron. This one then runs once
-	// for every run of that one that succeeded, as soon as it has.
+	// Times at which the job runs, in UTC, as `minute hour day-of-month month day-of-week`.
+	// Supports numbers, `*`, lists, ranges and steps, but not names of months and days. The
+	// day of the week is 0 (Sunday) to 6.
 	//
-	// It is what holds a backup together: one job writes a copy, the next takes it off
-	// the machine, and the last one restores it. By the clock alone, a copy that takes
-	// longer than usual would have the others send and check the one from the day before,
-	// and report that all is well.
+	// See ParseCron for how the two day fields combine.
+	Cron string `json:"cron"`
+	// Workload of another job. This job runs once after each successful run of that one.
+	//
+	// This is what makes a chain of backup jobs reliable: write a copy, transfer it, restore
+	// it. With fixed times, a slow first job would have the others verify the copy of the
+	// previous day.
 	After string `json:"after,omitempty"`
-	// Once has the job run one time, as soon as the goal is there, in place of Cron. It runs
-	// again when the workload changes, and not because the server or a node was restarted.
+	// Runs the job one time, when the goal is accepted, and again when the workload changes.
+	// A restart of the server or of a node does not repeat it.
 	Once bool `json:"once,omitempty"`
-	// Protects lists the workloads whose data a success of this job proves to be
-	// restorable. It belongs on the job that has restored a copy and looked at it, not on
-	// the one that has written it.
+	// Workloads whose backup is proven by a success of this job. Set it on the job that
+	// restores and verifies the backup. `a4s check` and the backup metrics use it.
 	Protects []string `json:"protects,omitempty"`
-	// Deadline bounds how long one run may take before it is considered failed.
-	// Zero means DefaultRunDeadline. A batch job with no deadline can wedge a
-	// schedule forever by never finishing.
+	// Time limit of one run, including retries. Default: `1h`. See DefaultRunDeadline.
 	Deadline Duration `json:"deadline,omitempty"`
-	// Concurrency decides what happens when a run is due while one is active.
+	// Action when a run is due while another one is active: `forbid` (default) skips it,
+	// `replace` stops the active run.
 	Concurrency ConcurrencyPolicy `json:"concurrency,omitempty"`
-	// Completions is how many copies have to succeed to make one run complete.
-	// Zero means one. A parallel batch job declares more, and as many replicas:
-	// every copy has its own share and has to finish it.
+	// Number of replicas that must succeed in each run. Must equal `replicas` of the
+	// workload. Default: 1.
 	Completions int `json:"completions,omitempty"`
-	// Retries is how many failed copies one run may replace before it has failed.
-	// Zero means the first failure ends it, which is the safe default: a job that
-	// failed for a real reason should not be repeated silently.
+	// Number of failed replicas that one run may replace. Default: 0, and the first failure
+	// ends the run.
 	Retries int `json:"retries,omitempty"`
 }
 
