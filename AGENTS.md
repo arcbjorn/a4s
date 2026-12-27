@@ -21,8 +21,8 @@ These instructions apply to the entire a4s repository.
   `docs/decisions/0009-agents-and-local-models-first.md`. Other apps run in the same way beside them.
 - An agent that somebody runs is an untrusted workload. A control agent is a part of a4s that proposes. Do not
   mix up the two, in code or in documents.
-- Documents say what works. Budgets, GPUs and stronger sandboxes stay named as missing until CI shows them on a
-  real machine.
+- Documents say what works. Budgets and stronger sandboxes stay named as missing until CI shows them on a real
+  machine, and GPUs as untried on real cards until somebody has tried.
 
 ## Architecture invariants
 
