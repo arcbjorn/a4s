@@ -299,7 +299,14 @@ func checkSuccessorFiltered(goal Goal, world World, allocation *Allocation) erro
 // withoutSuperseded returns the world as those who send requests should see it.
 func withoutSuperseded(world World, goals ...Goal) World {
 	leaving := make(map[string]bool)
+	copies := make(map[string][]*Allocation, len(goals))
+	for _, allocation := range world.Allocations {
+		copies[allocation.Workload] = append(copies[allocation.Workload], allocation)
+	}
 	for _, goal := range goals {
+		if allStay(goal, world, copies[goal.Workload.Name]) {
+			continue
+		}
 		for id := range superseded(goal, world) {
 			leaving[id] = true
 		}
@@ -315,6 +322,31 @@ func withoutSuperseded(world World, goals ...Goal) World {
 	}
 	world.Allocations = kept
 	return world
+}
+
+// allStay reports whether superseded has nothing to say about a goal, from its copies alone.
+// That is how nearly every goal is at any time, and asking about each of them in full would
+// look at all copies of all workloads each time.
+//
+// It holds when no copy is outdated, beyond the count, used up, or on a node that an operator
+// is emptying, and no more of them serve than are asked for. Whenever that is not certain,
+// the answer is no.
+func allStay(goal Goal, world World, copies []*Allocation) bool {
+	if goal.Workload.Schedule != nil || len(copies) == 0 {
+		return true
+	}
+	goal, _, _ = CompensatedGoal(goal, world)
+	authorized, serving, now := authorizedReplicas(goal, world), 0, world.Now()
+	for _, allocation := range copies {
+		if node := world.Nodes[allocation.Node]; node == nil || node.Cordoned ||
+			!current(goal, world, allocation) || allocation.Exhausted() || allocation.Replica >= authorized {
+			return false
+		}
+		if allocation.ReadyAt(now) {
+			serving++
+		}
+	}
+	return serving <= desiredReplicas(goal, world)
 }
 
 // checkCovered refuses to stop a copy while it is unknown which copies serve, or
@@ -432,12 +464,13 @@ func checkRelieved(goal Goal, world World, allocation *Allocation) error {
 				route.Node, host, allocation.ID)
 		}
 	}
+	zones := newZones(world, world.sharing(goal))
 	for _, id := range sortedNames(world.Nodes) {
 		node := world.Nodes[id]
 		if !node.Healthy || node.ResolverMissing || node.ZoneFingerprint == "" {
 			continue
 		}
-		if node.ZoneFingerprint != nodeZone(goal, world, id).Fingerprint() {
+		if node.ZoneFingerprint != zones.of(id).Fingerprint() {
 			return fmt.Errorf("node %q may still answer with the address of %q", id, allocation.ID)
 		}
 	}
