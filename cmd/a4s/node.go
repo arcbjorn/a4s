@@ -84,6 +84,9 @@ func (c *cli) runNode(args []string) error {
 	nftCommand := flags.String("nft", "nft", "nft binary for network policy (empty disables enforcement)")
 	nftDryRun := flags.Bool("nft-dry-run", false, "accept network policy without enforcing it")
 	openHostFirewall := flags.Bool("open-host-firewall", false, "let containers through a host firewall that denies by default: to each other, to their name servers, to services on other nodes, and to the internet")
+	models := flags.String("models", modelsBesideNames, "address of the model gateway, which containers call language models through ("+modelsBesideNames+": the address of --dns with port 7470; empty disables it)")
+	modelUsage := flags.String("model-usage", "/var/lib/a4s/model-usage.json", "what workloads used of language models, kept across a restart")
+	policyHosts := flags.String("policy-hosts", "/var/lib/a4s/network-policy-hosts.json", "addresses of the hosts in network policy, kept across a restart")
 	policyState := flags.String("policy-state", "/var/lib/a4s/network-policy.json", "network policy kept across a restart")
 	serviceSubnet := flags.String("service-subnet", "10.43.0.0/24", "where services on other nodes get an address on this one (empty disables them)")
 	serviceState := flags.String("service-state", "/var/lib/a4s/service-addresses.json", "those addresses, kept across a restart")
@@ -182,6 +185,15 @@ func (c *cli) runNode(args []string) error {
 		logger.Warn("containers cannot get secrets as environment variables", slog.Any("error", err))
 	}
 	runtime.Nameservers = names.containers
+	modelsAt, err := modelsAddress(*models, names.own)
+	if err != nil {
+		return err
+	}
+	if broker == nil {
+		// A key comes out of a secret.
+		modelsAt = netip.AddrPort{}
+	}
+	runtime.ModelsURL = modelsURL(modelsAt, names.own != "")
 	if len(names.upstream) == 0 {
 		logger.Warn("containers cannot look up names outside a4s: the host has no name server for them")
 	}
@@ -337,7 +349,7 @@ func (c *cli) runNode(args []string) error {
 		for _, entry := range entries {
 			allocations = append(allocations, a4snode.FilteredAllocation{
 				ID: entry.ID, Workload: entry.Workload, Address: entry.Address, Port: entry.Probe.Port,
-				Namespace: network.Namespace(entry.ID),
+				Namespace: network.Namespace(entry.ID), Models: entry.Group != nil && entry.Group.Models != nil,
 			})
 		}
 		return allocations
@@ -345,6 +357,7 @@ func (c *cli) runNode(args []string) error {
 	filter := a4snode.FirewallConfig{
 		Command: nft, DryRun: *nftDryRun, Absent: nft == "",
 		StatePath: *policyState, Resolvers: names.reachable(), OwnResolver: names.own, Allocations: allocations,
+		Models: modelsAt, HostsPath: *policyHosts,
 	}
 	// The firewall opens the way to services on other nodes, and they ask it
 	// about callers. Each needs the other, so one is told about it afterwards.
@@ -356,6 +369,7 @@ func (c *cli) runNode(args []string) error {
 		return services.Address(workload)
 	}
 	firewall := a4snode.NewFirewall(filter)
+	defer firewall.Close()
 	if err := firewall.Restore(*nodeID); err != nil {
 		logger.Error("starting without network policy, and starting no workload before the server is back",
 			slog.Any("error", err))
@@ -377,7 +391,13 @@ func (c *cli) runNode(args []string) error {
 		}
 		// The host itself asks from the address that the name server has.
 		here, _ := netip.ParseAddrPort(*dnsListen)
-		resolver.Outside = func(client netip.Addr) bool { return client == here.Addr() || firewall.AsksOutside(client) }
+		resolver.Outside = func(client netip.Addr, name string) a4snode.Verdict {
+			if client == here.Addr() {
+				return a4snode.LookupAll
+			}
+			return firewall.Asks(client, name)
+		}
+		resolver.Learn, resolver.Models = firewall.Learn, modelsAt.Addr()
 		if err := resolver.Restore(); err != nil {
 			// The server sends the current names once it is connected.
 			logger.Warn("starting without service names", slog.Any("error", err))
@@ -407,7 +427,7 @@ func (c *cli) runNode(args []string) error {
 	}
 
 	hostFirewall := a4snode.HostFirewallConfig{
-		Open: *openHostFirewall, Bridge: *cniNetwork, Nameservers: names.reachable(),
+		Open: *openHostFirewall, Bridge: *cniNetwork, Nameservers: names.reachable(), Models: modelsAt,
 	}
 	if hostFirewall.Subnet, err = netip.ParsePrefix(*allocationSubnet); err != nil {
 		return fmt.Errorf("subnet: %w", err)
@@ -462,6 +482,25 @@ func (c *cli) runNode(args []string) error {
 	}
 	jobs := a4snode.NewJobs(runtime, desired)
 
+	var meter *a4snode.ModelMeter
+	if modelsAt.IsValid() {
+		if meter, err = a4snode.OpenModelMeter(*modelUsage); err != nil {
+			return err
+		}
+		config := a4snode.ModelGatewayConfig{Meter: meter, Key: secrets.Read, Caller: desired.At, Logger: logger}
+		for _, subnet := range []string{*allocationSubnet, *serviceSubnet} {
+			if network, err := netip.ParsePrefix(subnet); err == nil {
+				config.Inside = append(config.Inside, network)
+			}
+		}
+		if services != nil {
+			config.Dial = services.Dial
+		}
+		gateway := a4snode.NewModelGateway(config)
+		go serveModels(ctx, logger, gateway, meter, modelsAt.String())
+		defer gateway.Close()
+	}
+
 	dispatcher := a4snode.Dispatcher{
 		NodeID:  *nodeID,
 		Keys:    trustedKeys,
@@ -502,6 +541,9 @@ func (c *cli) runNode(args []string) error {
 		metrics.SetGauges("a4s_node_build_info", "version", map[string]int64{buildVersion(): 1})
 		usage := a4snode.NewUsageReader(runtime, desired)
 		go recordUsage(ctx, logger, metrics, usage)
+		if meter != nil {
+			go recordModels(ctx, metrics, meter, desired)
+		}
 		handler := http.NewServeMux()
 		handler.HandleFunc("GET /metrics", func(writer http.ResponseWriter, _ *http.Request) {
 			writer.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
