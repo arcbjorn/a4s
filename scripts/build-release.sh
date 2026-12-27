@@ -13,9 +13,11 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-version="${1:-}"
+# With a platform it only builds the programs for that one, and with "finish" it does the rest with
+# the programs that are in dist/ already. The workflow of a release builds side by side like this.
+version="${1:-}" only="${2:-}"
 if [ -z "$version" ]; then
-  echo "usage: $0 <version>" >&2
+  echo "usage: $0 <version> [linux/amd64 | ... | finish]" >&2
   echo "example: $0 0.3.0" >&2
   exit 1
 fi
@@ -35,7 +37,7 @@ if ! git diff --quiet || ! git diff --cached --quiet; then
 fi
 
 out="$root/dist"
-rm -rf "$out"
+[ "$only" = finish ] || rm -rf "$out"
 mkdir -p "$out"
 
 ldflags="-s -w -X main.version=$version -X main.commit=$commit -X main.date=$date"
@@ -58,10 +60,12 @@ build() {
     go build -trimpath -buildvcs=false -ldflags "$ldflags" -o "$out/a4s-kube-$version-$goos-$goarch" ./cmd/a4s-kube
 }
 
-build linux amd64
-build linux arm64
-build darwin amd64
-build darwin arm64
+case "$only" in
+"") for platform in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do build "${platform%/*}" "${platform#*/}"; done ;;
+finish) ;;
+*/*) build "${only%/*}" "${only#*/}"; exit 0 ;;
+*) echo "$only is no platform" >&2; exit 1 ;;
+esac
 
 (
   cd "$out"
