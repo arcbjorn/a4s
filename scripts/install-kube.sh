@@ -10,7 +10,7 @@
 #
 # Four services are added, as a user of their own: kine keeps the objects in a file,
 # kube-apiserver answers, kube-controller-manager only cleans up what is deleted, and a4s-kube
-# makes goals from workloads. They take about 400 MB. Nothing else runs as root, and nobody
+# makes goals from workloads. They take about 200 MB. Nothing else runs as root, and nobody
 # but this user reaches the store. What the goals may do is decided by a4s, as before.
 #
 # Running it again replaces the programs and units and keeps keys and objects.
