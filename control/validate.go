@@ -336,11 +336,17 @@ func validateSecretName(ref SecretRef) error {
 	return nil
 }
 
+const (
+	maxVolumeName = 63
+	// maxReplicaNumber is the longest number that has to fit into the name of a volume.
+	maxReplicaNumber = 9999
+)
+
 // validateVolumes enforces what a stateful workload may declare.
 //
-// A workload with volumes is single-writer by construction: more than one
-// replica writing the same local volume is data corruption, not a scaling
-// strategy. Refusing it here is far cheaper than detecting it later.
+// A volume is single-writer by construction: more than one replica writing the
+// same local volume is data corruption, not a scaling strategy. Refusing it here
+// is far cheaper than detecting it later. Several replicas have one volume each.
 func validateVolumes(w WorkloadSpec) error {
 	if len(w.Volumes) == 0 {
 		if w.Stateful {
@@ -348,9 +354,7 @@ func validateVolumes(w WorkloadSpec) error {
 		}
 		return nil
 	}
-	if w.Replicas != 1 {
-		return fmt.Errorf("a workload with volumes must have exactly one replica, not %d", w.Replicas)
-	}
+	several := w.Replicas != 1 || w.Placement != nil && w.Placement.EveryNode
 	seenNames := make(map[string]bool, len(w.Volumes))
 	seenPaths := make(map[string]bool, len(w.Volumes))
 	for _, ref := range w.Volumes {
@@ -371,6 +375,16 @@ func validateVolumes(w WorkloadSpec) error {
 		}
 		if !w.Grouped() && seenPaths[ref.MountPath] {
 			return fmt.Errorf("two volumes share mount path %q", ref.MountPath)
+		}
+		switch {
+		case ref.As != "":
+			return fmt.Errorf("volume %q has as, which is for the control plane alone", ref.Name)
+		case ref.Each && ref.Shared:
+			return fmt.Errorf("volume %q belongs to another workload, so it is not one for each replica", ref.Name)
+		case several && !ref.Each:
+			return fmt.Errorf("several replicas cannot have volume %q together; set each, which gives every replica its own", ref.Name)
+		case several && len(ref.Volume(maxReplicaNumber)) > maxVolumeName:
+			return fmt.Errorf("volume name %q is too long for one with the number of a replica behind it", ref.Name)
 		}
 		if ref.Shared && !ref.ReadOnly {
 			return fmt.Errorf("volume %q is shared, so it has to be read_only: only its owner writes it", ref.Name)
