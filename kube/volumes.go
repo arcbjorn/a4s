@@ -252,7 +252,7 @@ func (i *importer) podVolumes(a *app, volumes []corev1.Volume, security podSecur
 		made.unread(a.on)
 	}
 	for name, claimName := range a.templates {
-		v.byName[name] = &podVolume{path: "spec.volumeClaimTemplates", claim: claimName}
+		v.byName[name] = &podVolume{path: templatesPath, claim: claimName}
 	}
 	return v
 }
@@ -266,6 +266,8 @@ func (v *podVolumes) declare(w *control.WorkloadSpec) {
 	}
 	w.Volumes, w.Configs, w.Scratch, w.HostPaths = v.refs, v.configs, v.scratch, v.hosts
 }
+
+const templatesPath = "spec.volumeClaimTemplates"
 
 const shmPath = "/dev/shm"
 
@@ -336,6 +338,9 @@ func (v *podVolumes) durable(a *app, where string, volume *podVolume, target str
 		return mount
 	}
 	ref := control.VolumeRef{Name: name}
+	if owner == a && volume.path == templatesPath {
+		ref.Each = a.each
+	}
 	if owner != a {
 		ref.Shared, ref.ReadOnly = true, true
 	} else {
