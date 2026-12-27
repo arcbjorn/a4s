@@ -1,395 +1,129 @@
 # Architecture
 
-This document describes the target architecture. What exists today is in
-[project status](project-status.md).
-
-## Scope
-
-a4s runs AI agents and local models on a few servers, with what they need beside
-them: databases, search engines, sites, jobs. [ADR 0009](decisions/0009-agents-and-local-models-first.md)
-has the reasons.
-
-An agent is a workload that nobody has to trust. It may be talked into anything
-by what it reads, so what it can reach, hold and use up is decided outside of it
-and before it starts. That is worth having for every other workload as well, which
-is why there is one kind of goal, one kernel and one node runtime for all of them.
-
-The same rule holds inside: a4s plans with agents of its own, and none of them
-can act. **Whatever thinks may only propose.**
-
-### The word “agent” names two different objects
-
-A **control agent** is control-plane machinery: a registered decision-maker that
-proposes typed plans and holds `ActionKind` capability grants. This document is
-about those.
-
-An **agent workload** is scheduled cargo: a container whose cost is measured in
-tokens rather than cpu-seconds, which acts on the world through granted tools.
-It proposes nothing and holds no infrastructure capability. It is a workload
-kind alongside service, task, and database, declared by a `runtime` block the
-way a database is declared by an `engine`.
-
-The two never share an authority path, and their grant vocabularies are
-deliberately disjoint: a control agent's grants are actions the kernel executes,
-an agent workload's grants are tools that mean nothing to the kernel. See
-[agent workloads](agent-workloads.md).
-
-## Why agents need something else than a container platform
-
-A container platform assumes that a workload is wrong by accident. It restarts
-what crashed, and lets everything talk to everything until somebody forbids it.
-An agent is a program that others steer through its input, so the assumptions turn
-around:
-
-| A service | An agent |
-|---|---|
-| Does what its code says | Does what its input talks it into |
-| Open network, closed where it matters | Closed network, open where the goal says |
-| Holds its credentials | Is better off without them |
-| Costs what its limits say | Costs tokens, which no limit of a container sees |
-| A second copy is harmless | A second copy acts twice |
-| Failed when it exits | Can run, answer, and be wrong |
-
-The first three are enforced today. For the fourth there is
-[a design](agent-workloads.md) that is tested and not switched on, and the
-[roadmap](roadmap.md) begins with it.
-
-## Why build this instead of another Kubernetes distribution
-
-K3s packages Kubernetes into a smaller operational unit, but its conceptual
-unit remains the Kubernetes object graph. Deploying one application can involve
-a Namespace, Deployment, Service, Ingress, Certificate, Secret annotations,
-PVC, NetworkPolicies, RBAC, an ArgoCD Application, and operator-specific custom
-resources. Each controller understands only its resource slice.
-
-A small platform on Kubernetes shows both the strength and the cost of the model:
-for a handful of applications, the policies, quotas, issuers, controllers and
-operator resources around them outnumber the workloads several times over, and
-the node runs an agent, an overlay network and their watchdogs beside them.
-
-The alternative is not to remove reconciliation. It is to reconcile outcomes
-through a smaller set of stable primitives and let specialized agents compose
-plans across domains.
-
-## What “agentic” means here
-
-An a4s control agent is a registered decision-maker with:
-
-- A role and event subscriptions.
-- A bounded view of observations and prior decisions.
-- An explicit set of action kinds it may propose.
-- Time, token, action-count, and blast-radius budgets.
-- A required explanation, expected evidence, and compensation plan.
-- No direct credentials for containerd, the network, storage, or hosts.
-
-Agents may be deterministic Go modules, WASM components, local models, remote
-models, or human-operated planners. The authority contract is identical.
-Model-backed reasoning is an enhancement, never a bootstrap dependency.
-
-The built-in deterministic agents keep ordinary reconciliation working when a
-model provider or the internet is unavailable. Model-backed agents are most
-valuable for diagnosis, choosing among safe alternatives, planning unusual
-migrations, optimizing placement, and synthesizing recovery plans.
-
-## Non-negotiable invariants
-
-1. **Agents propose; they do not mutate.** Only the deterministic executor has
-   host capabilities.
-2. **Observations are facts, not prompts.** Node daemons and probes sign or
-   attest evidence; an agent cannot claim its own plan succeeded.
-3. **Every proposal names a world revision.** A stale proposal is rejected.
-4. **The whole plan is checked before its first action.** Capacity, policy,
-   dependencies, conflicts, approvals, and compensations are simulated.
-5. **Actions are typed and idempotent.** There is no general remote shell in the
-   control protocol.
-6. **Hard policy is code/data outside the model.** Image provenance, privilege,
-   secret scope, public exposure, protected volumes, and resource ceilings are
-   not negotiable through reasoning.
-7. **Blast radius is bounded.** The kernel limits actions per proposal and
-   simultaneous disruption per service, cell, and node.
-8. **Verification is independent.** A verifier consumes fresh probes after
-   execution and decides whether the goal is satisfied.
-9. **All decisions are auditable.** Goals, observations, proposals, denials,
-   approvals, actions, evidence, and operator interventions form an append-only
-   event log. Secret values never enter it.
-10. **The platform boots without the platform.** Server and node daemons are
-    static binaries launched by systemd; core recovery does not require a
-    healthy workload scheduler.
-
-## Native control objects
-
-The small stable vocabulary is:
-
-### Goal
-
-An outcome requested by an operator, Git source, API client, schedule, or
-higher-level agent. A goal combines a service/task/database outcome, success
-conditions, constraints, risk policy, and required approval scopes. Actual
-approvals are separately authenticated operator events, never fields an agent
-or goal may self-assert.
-
-Example: “Keep two healthy API replicas on the `edge` nodes, expose HTTPS at
-`api.example.com`, never move the PostgreSQL volume automatically, and keep
-one replica available during rollout.”
-
-### Observation
-
-An immutable fact with source, time, expiry, and world revision: node capacity,
-container state, image presence, probe result, certificate expiry, route
-reachability, snapshot checksum, or provider availability.
-
-### Agent
-
-A control-plane actor registered with a role, subscriptions, proposal schema,
-capability grants, budgets, and runtime. Agents do not own infrastructure state;
-they produce proposals against observed state.
-
-### Proposal
-
-A revision-bound plan containing reasoning, typed actions, dependencies,
-preconditions, expected evidence, risk, and compensating actions. Multiple
-agents can submit competing proposals. The coordinator may rank them, but the
-kernel independently validates the selected one.
-
-### Action
-
-A narrow capability such as `pull_image`, `create_allocation`,
-`attach_network`, `mount_volume`, `start_allocation`, `publish_route`,
-`rotate_certificate`, `snapshot_volume`, or `restore_snapshot`.
-
-### Policy
-
-Deterministic constraints and approval gates. Policy decides what is possible;
-agents decide what is useful within that space.
-
-### Evidence
-
-Executor- or probe-produced proof of the observed result. Goal completion is a
-query over evidence, not a status string written by a controller.
-
-## Architecture
+a4s separates proposing a change from authorizing and executing it. Planners propose, a deterministic kernel authorizes,
+nodes execute, and probes verify. This page describes the components, the data flow and the behavior on failure.
 
 ![In this example, the server sends signed actions to two enrolled nodes and receives evidence. The researcher on CPU-only node A calls the model and search service on node B over mutual TLS. Only the model has access to the GPU.](assets/server-and-nodes.svg)
 
-### a4s server
+## Design goals
 
-There is one server, with an embedded SQLite WAL database. The database stores the append-only event log and rebuildable
-materialized views. That matches the current single-server control plane and
-keeps backup and recovery understandable.
+- **Contain untrusted workloads.** An AI agent can be controlled through its input. What it can reach, hold and consume
+  is therefore decided outside of the agent, before it starts.
+- **Explain every state.** For any workload, the event log shows who requested it, what was authorized, and what was
+  measured.
+- **Operate without a model.** No language model is required to start, converge or recover.
+- **Stay small.** One control plane, a few nodes, and proven components for the data plane.
 
-High availability is not a v1 requirement. If the workload proves that three
-control-plane servers are justified, the event log can move behind Raft. Do not
-introduce consensus merely to claim cluster semantics: node daemons continue
-running their last accepted allocations when the server is unavailable.
+## Components
 
-### a4s node
+| Component | Responsibility |
+| --- | --- |
+| Control plane, `a4s server` | Accepts goals, runs planners and kernel, signs actions, stores the event log |
+| Planners | Propose plans for placement, rollout, networking, storage and repair. Deterministic Go code without credentials |
+| Kernel | Simulates and authorizes plans. Uses only the Go standard library |
+| Event log | Append-only, hash-chained SQLite database. The only authoritative state |
+| Node agent, `a4s node` | Verifies and executes signed actions, supervises containers, reports evidence |
+| containerd and runc | Run containers |
+| Caddy | Terminates HTTPS and routes requests on each gateway node |
+| Probes | Measure readiness and routes, independent of planners |
 
-One static daemon per Linux node:
+## Two meanings of "agent"
 
-- Registers node identity, labels, installed capabilities, and capacity.
-- Maintains an outbound authenticated stream to the server over Tailscale.
-- Executes only signed, leased, typed actions.
-- Uses containerd for OCI content, snapshots, containers, and tasks.
-- Invokes standard CNI plugins for network namespace lifecycle.
-- Owns local volume mounts, health probes, allocation logs, and garbage
-  collection.
-- Reports evidence and heartbeats; it does not make cluster-wide decisions.
+| | Planner | Agent workload |
+| --- | --- | --- |
+| Purpose | Proposes infrastructure plans | Performs the work that you deploy it for |
+| Runs in | The control plane | A container on a node |
+| Permissions | Action kinds that it may propose | Network policy and secrets from its goal |
+| Can change infrastructure | No, only the kernel authorizes | No |
 
-The server can fail without killing workloads. The node refuses new actions
-whose leases or signatures are invalid and enters an observable disconnected
-mode.
+The code and the control protocol call planners *control agents*. The two types never share permissions.
 
-### Agent coordinator
+## Control loop
 
-The coordinator turns state changes into evaluation sessions. It sends the
-same bounded context to relevant agents, accepts proposals, removes structurally
-invalid candidates, and selects one or asks for operator approval. It is not an
-executor and cannot bypass the policy kernel.
+1. An operator or a Git repository submits a **goal**.
+2. The control plane builds its view of the world from the event log.
+3. A planner submits a **proposal**: ordered, typed actions with the world revision they are based on and the evidence
+   they expect.
+4. The kernel simulates the complete plan and authorizes or denies it.
+5. The control plane signs each action and sends it to the node.
+6. The node verifies signature, target, expiry and lease, then executes the action at most once and returns
+   **evidence**.
+7. Probes measure the result. The goal is **met** when the evidence satisfies it. Otherwise the loop repeats.
 
-### Deterministic kernel
+## Invariants
 
-The kernel is the trusted core. It:
+1. Planners propose and never execute.
+2. A plan is authorized as a whole, before its first action.
+3. A proposal is valid only for the exact world revision it was based on.
+4. Actions are typed and idempotent. The protocol has no generic shell.
+5. Policy is code and data outside of any model.
+6. The kernel limits how many replicas can be disrupted at the same time.
+7. Verification relies on measurements, not on statements by planners or workloads.
+8. All decisions and results are recorded. Secret values are never recorded.
+9. Control plane and node agent are static binaries started by systemd. They do not depend on a4s workloads.
 
-- Checks agent capability grants.
-- Rejects stale world revisions.
-- Acquires target leases and detects conflicting plans.
-- Simulates every action and dependency against a cloned world.
-- Recalculates resource fit and placement constraints.
-- Enforces image, privilege, network, secret, and volume policy.
-- Requires approvals for public exposure, destructive storage actions, and
-  changes above the configured blast radius.
-- Issues short-lived signed action envelopes to node daemons.
-- Verifies evidence and triggers compensation or escalation on failure.
+## Placement
 
-This core should remain small enough to reason about and fuzz thoroughly.
+1. The kernel determines the feasible nodes: health, labels, CPU, memory, GPUs, volumes, failure domains, policy.
+2. The placement planner ranks them, by default by free memory.
+3. The kernel checks feasibility again before it authorizes the plan.
 
-## Data plane choices
+## Networking
 
-The goal is a smaller control plane, not a rewrite of mature Linux plumbing.
+Each node has its own container subnet, managed with CNI plugins. There is no cluster-wide overlay network.
 
-### Containers: keep containerd and runc
-
-containerd already separates persistent container metadata from live tasks,
-manages OCI images and snapshots, and exposes a supported Go API. a4s should use
-its native client rather than implement an OCI runtime or pretend Docker CLI
-calls are an orchestration API.
-
-Initial action mapping:
-
-| a4s action | data-plane operation |
-|---|---|
-| `pull_image` | containerd content fetch by digest |
-| `create_allocation` | snapshot + OCI spec + container metadata |
-| `start_allocation` | containerd task start |
-| `stop_allocation` | task signal, wait, kill deadline |
-| `delete_allocation` | task/container/snapshot cleanup after policy |
-
-### Networking: keep CNI, remove the cluster overlay
-
-CNI is a small runtime-to-plugin contract with lifecycle operations including
-ADD, DEL, CHECK, and GC. The first node implementation can use the reference
-`bridge`, `host-local`, `portmap`, and `firewall` plugins.
-
-Each node receives a local allocation subnet. Cross-node traffic does not need
-pod-IP transparency. A service without a copy on the caller's node resolves to
-an address of that node, which carries the connection to a node with a ready copy.
-The nodes speak mutual TLS with their enrollment keys, over Tailscale. This avoids Flannel VXLAN over
-the Tailscale WireGuard mesh.
+- A network policy is compiled to nftables rules in the network namespace of each replica.
+- Workloads find each other by name, `NAME.a4s.internal`, through a DNS server in the node agent.
+- A connection to a workload on another node goes through a proxy on both nodes, over mutual TLS.
 
 ![When search has no local replica, node A accepts the researcher’s connection on its service address. It carries the stream over mutual TLS to node B, which checks access before forwarding to search on TCP 8888.](assets/allocation-routing.svg)
 
-The network agent proposes service endpoints and policy. The kernel compiles
-approved intent into gateway routes and nftables rules. Workloads receive DNS
-names, not stable cluster IP assumptions.
+See [node runtime](node-runtime.md) for details.
 
-This trades Kubernetes-transparent pod routing for a materially simpler and
-more observable service boundary. Direct allocation-to-allocation routing can
-be added later if a real workload requires it.
+## Storage and secrets
 
-### Public ingress and TLS
-
-Run one local gateway per public node, initially Caddy or Envoy. The gateway is
-not a control plane; it consumes an atomic, signed route snapshot. It handles
-HTTP/TCP routing and ACME certificates. A network agent can reason about route
-placement and certificate renewal, while the kernel requires explicit approval
-for new public exposure.
-
-This takes the place of an ingress controller, a load balancer and a certificate
-manager where every node has one public address.
-
-### Service discovery
-
-The server maintains a directory of service names to healthy gateway
-endpoints. Node-local DNS serves that directory with a last-known-good cache.
-Discovery derives only from verified allocations; agents cannot directly write
-healthy endpoints. The node serves UDP replies of up to 512 bytes, sets
-the truncation flag when further records would exceed that limit and drops
-oversized requests. It has no TCP fallback.
-
-### Storage
-
-Volumes are explicit durable objects with an owner, node affinity, filesystem,
-backup policy, and last verified snapshot. Local storage stays local by
-default.
-
-- A stateful allocation is never automatically duplicated or relocated merely
-  because a heartbeat disappeared.
-- Movement requires quiescence evidence, a verified snapshot/checkpoint,
-  transfer, restore verification, and an explicit ownership handoff.
-- A storage agent may propose the sequence, but destructive steps require a
-  kernel lease and usually operator approval.
-- Restic/object storage or filesystem-native snapshots can back the first
-  implementation.
-
-PostgreSQL deserves a database-specific control agent eventually: backup,
-restore, replication health, promotion, and schema migration are domain actions,
-not generic container restarts. Until that agent exists, PostgreSQL migration
-remains late in the replacement plan.
-
-### Secrets
-
-Secrets never enter goals, agent context, proposals, events, or logs.
-
-The node receives opaque, node-scoped encrypted material from a secret broker,
-decrypts it into a tmpfs or runtime credential mount, and reports only secret
-version evidence. The material is a file that sops encrypted with age for the nodes that
-need it. The goal pins its digest, the server passes it on without being able to open it, and
-each node has a key of its own. There is no secrets service to run, and none that a start
-depends on. See [the secrets policy](security.md#secrets-policy).
-
-### Observability
-
-Node daemons emit allocation logs, metrics, traces, events, and probe evidence.
-OpenTelemetry collectors, VictoriaMetrics, Grafana, and log storage can run as
-ordinary workloads. Kubernetes-specific kube-state metrics disappear; the a4s
-event log and world view are the platform-state source.
-
-## Scheduling without an omnipotent scheduler agent
-
-Placement has two phases:
-
-1. The kernel computes the feasible set from hard facts: healthy nodes,
-   architecture, labels, resources, volume affinity, ports, isolation, and
-   policy.
-2. A placement agent ranks only that feasible set using soft goals: bin packing,
-   failure spread, locality, energy/cost, recent instability, or operator
-   preference.
-
-The kernel then recomputes feasibility before accepting the proposal. A model
-can explain or improve ranking but cannot place onto an infeasible node.
+- A volume is a directory on one node with one writer at a time. a4s never moves or deletes a volume without approval.
+- Secrets are files encrypted with sops for individual nodes. The control plane cannot decrypt them. See
+  [secrets](security.md#secrets).
 
 ## Failure behavior
 
-| Failure | Required behavior |
-|---|---|
-| Model/provider unavailable | Deterministic agents continue known reconciliation; novel decisions wait. |
-| a4s server unavailable | Existing allocations and last route snapshot continue; nodes reject expired new actions. |
-| Node disconnected | Mark observations stale; replace stateless replicas after five minutes and remove the old copies when the node returns; never duplicate stateful workloads automatically. |
-| Action fails | Record evidence, stop dependent actions, run authorized compensation, then re-observe. |
-| Agent loops or thrashes | Action and round budgets trip; goal becomes blocked with evidence. |
-| Conflicting proposals | Target leases and revision checks reject the loser. |
-| Bad rollout | Availability policy stops blast radius; rollout agent proposes rollback to prior digest. |
-| Secret backend unavailable | Existing mounted version continues until policy expiry; no secret is exposed to an agent. |
+| Failure | Behavior |
+| --- | --- |
+| Control plane unavailable | Workloads and routes keep running. Nodes restart crashed containers. No new decisions |
+| Node unavailable | After 5 minutes, stateless replicas are replaced on other nodes. Stateful workloads wait for the node |
+| Node returns | Replaced replicas are removed from it |
+| Action fails | Dependent actions stop. The planner proposes again with a backoff |
+| New version not ready | The old version keeps serving. An automatic image update is rolled back |
+| Host reboot | The node agent restores its workloads without the control plane |
+| Control plane lost | [Rebuild it from an archive](recovery.md) |
 
-## Where Kubernetes concepts went
+There is one control plane without automatic failover. A [standby](operations.md#run-a-standby) can be promoted
+manually.
+
+## Relationship to Kubernetes
 
 | Kubernetes | a4s |
-|---|---|
-| Kubernetes API objects | Goals, policies, observations, events, materialized world |
-| kube-apiserver | Small goal/event API on a4s server |
-| controller manager/operators | Registered domain control agents |
-| scheduler | Kernel feasibility + placement agent ranking |
-| kubelet | a4s node daemon |
-| containerd/runc | Retained directly |
-| Flannel and kube-proxy | Per-node CNI bridge + service gateways over Tailscale |
-| CoreDNS | Node-local DNS backed by verified service directory |
-| Service/Ingress | Service and route goals, gateway snapshots |
-| cert-manager | Gateway ACME plus certificate agent/evidence |
-| local-path provisioner | Explicit node-affine volume manager |
-| Secrets/Vault injector | Opaque secret broker and tmpfs credential mounts |
-| ArgoCD | Git source agent submitting versioned goals |
-| Helm/Kustomize | Recipes that compile high-level goals; `a4s convert` takes what they render |
-| NetworkPolicy | Policy intent compiled to gateway/nftables rules |
-| probes and restart policy | Node supervisor plus external evidence |
-| etcd/Kine/SQLite object store | Append-only SQLite event log; optional Raft only when justified |
+| --- | --- |
+| API objects joined by labels | One goal per workload |
+| Controllers and operators | Planners that propose, one kernel that authorizes |
+| Scheduler | Kernel feasibility and placement planner |
+| kubelet | Node agent |
+| CoreDNS, kube-proxy, CNI overlay | DNS server and service proxy in the node agent |
+| Ingress controller, cert-manager | Caddy, configured by the node agent |
+| NetworkPolicy | `policy` in the goal |
+| Secrets | sops files encrypted for single nodes |
+| Argo CD, Flux | Built-in Git source |
+| etcd | Event log in SQLite |
 
-## Compatibility stance
+The Kubernetes API is not implemented by a4s. An optional add-on runs the original API server in front of it, see
+[Kubernetes API](kubernetes-api.md).
 
-Do not implement the Kubernetes API in the server. That path ends with recreating
-Kubernetes. The [original one can stand in front](kubernetes-api.md), with a client of a4s
-between the two, see [ADR 0008](decisions/0008-original-kubernetes-api-in-front.md).
+## Non-goals
 
-[`a4s convert`](kubernetes.md) translates a fixed set of Kubernetes objects into goals
-and goals into objects, outside of the control plane. See
-[ADR 0007](decisions/0007-convert-goals-and-kubernetes-objects.md).
-
-## What not to build yet
-
-- An imitation of the Kubernetes API, or a system of custom resources.
-- A generic shell capability for control agents.
-- Multi-server consensus.
-- Transparent cross-node allocation IPs.
-- Automatic relocation of stateful workloads.
-- A model dependency in bootstrap or steady-state health repair.
-- A framework for writing agents, or a loop of our own. An agent is an image.
-- A general plugin marketplace before the trusted action vocabulary settles.
+- A Kubernetes distribution, custom resources or operators
+- A framework for writing agents, or an agent loop
+- Consensus between several control planes
+- Automatic relocation of stateful workloads
+- A generic way to run commands on hosts
+- Any dependency on a model for bootstrap, convergence or recovery
