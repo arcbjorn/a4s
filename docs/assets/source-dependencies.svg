@@ -1,35 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="514" height="56" viewBox="0 0 514 56"
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="120" viewBox="0 0 830 120"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">source dependencies</title>
-  <desc id="description">Source depends on control and agentic-git/pkg/gitcmd.</desc>
+  <title id="title">source imports</title>
+  <desc id="description">The source package uses agentic-git/pkg/gitcmd to fetch Git changes and control.Goal to represent a submitted workload.</desc>
   <style>
     .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
-    .s-blue { stroke: #1554ac; }
-    .blue { fill: #1554ac; }
+    .paper { fill: #ffffff; stroke: #ccd7e4; }
+    .haze { fill: #e9f1ff; }
+    .s-blue { stroke: #124fb5; }
+    .blue { fill: #124fb5; }
     .s-flow { stroke: #1b62c7; }
     .flow { fill: #1b62c7; }
-    .card { fill: #ffffff; stroke: #b9cbdf; }
-    .ink { fill: #102747; }
+    .ink { fill: #12283f; }
+    .muted { fill: #405875; }
     .s-coast { stroke: #acbfd6; }
     @media (prefers-color-scheme: dark) {
-      .blueBox { fill: #152c4d; stroke: #38649b; }
+      .paper { fill: #101925; stroke: #384856; }
+      .haze { fill: #172f52; }
       .s-blue { stroke: #8dbfff; }
       .blue { fill: #8dbfff; }
       .s-flow { stroke: #78adff; }
       .flow { fill: #78adff; }
-      .card { fill: #18263a; stroke: #445971; }
       .ink { fill: #f2f6ff; }
+      .muted { fill: #c7d7e9; }
       .s-coast { stroke: #46617f; }
     }
   </style>
-  <rect class="blueBox" x="2" y="2" width="126" height="46" rx="8"/>
-  <path class="s-blue" transform="translate(15 15) scale(0.8333)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="blue code" x="79" y="30" font-size="15" font-weight="700" text-anchor="middle">source</text>
-  <path class="s-flow" d="M131 25L159 25" fill="none" stroke-width="2"/>
-  <path class="flow" d="M165 25l-8 -5l0 10Z"/>
-  <rect class="card" x="168" y="2" width="344" height="46" rx="8"/>
-  <text class="ink code" x="220" y="30" font-size="15" text-anchor="middle">control</text>
-  <path class="s-coast" d="M272 14v22" fill="none" stroke-width="1"/>
-  <text class="ink code" x="392" y="30" font-size="15" text-anchor="middle">agentic-git/pkg/gitcmd</text>
+  <rect class="paper" x="1" y="1" width="828" height="118" rx="13"/>
+  <g aria-label="source">
+    <rect class="haze" x="17" y="36" width="150" height="48" rx="9"/>
+    <path class="s-blue" transform="translate(30 50) scale(0.8333)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="blue code" x="102" y="66" font-size="16" font-weight="700" text-anchor="middle">source</text>
+    <path class="s-flow" d="M167 60H192" fill="none" stroke-width="1.8"/>
+    <path class="s-flow" d="M192 38V82" fill="none" stroke-width="1.8"/>
+  </g>
+  <path class="s-flow" d="M192 38L214 38" fill="none" stroke-width="1.8"/>
+  <path class="flow" d="M220 38l-8 -5l0 10Z"/>
+  <text class="ink code" x="232" y="43" font-size="15" font-weight="700">agentic-git/pkg/gitcmd</text>
+  <text class="muted" x="466" y="43" font-size="15">Fetch the latest Git revision.</text>
+  <path class="s-flow" d="M192 82L214 82" fill="none" stroke-width="1.8"/>
+  <path class="flow" d="M220 82l-8 -5l0 10Z"/>
+  <text class="ink code" x="232" y="87" font-size="15" font-weight="700">control</text>
+  <text class="muted" x="466" y="87" font-size="15">Decode shop.json into a control.Goal.</text>
+  <path class="s-coast" d="M232 60h570" fill="none" stroke-width="1"/>
 </svg>
