@@ -172,6 +172,22 @@ func TestMetricsWaitForTheirAddress(t *testing.T) {
 	}
 }
 
+// A backup that never ran is told as expected, and not as good.
+func TestABackupThatNeverRanIsNotVerified(t *testing.T) {
+	metrics := obs.NewMetrics()
+	job := func(id string, accepted int64) control.Goal {
+		return control.Goal{ID: id, AcceptedAt: time.Unix(accepted, 0),
+			Workload: control.WorkloadSpec{Name: id, Schedule: &control.Schedule{Cron: "0 1 * * *", Protects: []string{"db"}}}}
+	}
+	goals := []control.Goal{job("copy", 100), job("other", 50)}
+	recordBackups(metrics, goals, control.World{})
+	reports(t, metrics, `a4s_backup_expected_timestamp_seconds{workload="db"} 50`, `!a4s_backup_verified_timestamp_seconds{`,
+		`!a4s_job_generation_timestamp_seconds{`)
+	recordBackups(metrics, goals, control.World{Jobs: map[string]*control.JobRun{"copy": {CompletedSlot: time.Unix(70, 0)}}})
+	reports(t, metrics, `a4s_backup_verified_timestamp_seconds{workload="db"} 70`, `a4s_job_generation_timestamp_seconds{goal="copy"} 70`,
+		`!a4s_job_generation_timestamp_seconds{goal="other"}`)
+}
+
 func TestLastGoodRunsAreReported(t *testing.T) {
 	metrics := obs.NewMetrics()
 	job := func(id string) control.Goal {
@@ -184,8 +200,9 @@ func TestLastGoodRunsAreReported(t *testing.T) {
 		"broken-job": {Failed: 1, LastExit: time.Unix(300, 0)},
 	}}
 	recordJobs(metrics, []control.Goal{job("backup"), job("broken"), job("new"), {ID: "web"}}, world)
-	reports(t, metrics, `a4s_job_success_timestamp_seconds{goal="backup"} 200`, `a4s_job_success_timestamp_seconds{goal="broken"} 100`,
-		`a4s_job_success_timestamp_seconds{goal="new"} 100`, `!goal="web"`)
+	reports(t, metrics, `a4s_job_success_timestamp_seconds{goal="backup"} 200`, `!a4s_job_success_timestamp_seconds{goal="broken"}`,
+		`!a4s_job_success_timestamp_seconds{goal="new"}`, `a4s_job_accepted_timestamp_seconds{goal="new"} 100`,
+		`a4s_job_accepted_timestamp_seconds{goal="backup"} 100`, `!goal="web"`)
 	recordJobs(metrics, []control.Goal{job("new")}, world)
 	reports(t, metrics, `!goal="backup"`)
 }
