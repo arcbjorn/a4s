@@ -24,21 +24,25 @@ make race           # required for code changes, takes some minutes
 
 | CI job | Checks | Run locally |
 | --- | --- | --- |
+| documents and examples | Links, generated pages, whitespace, and every scenario in `examples/` in the simulator | `make docs`, and `go run ./cmd/a4s simulate FILE` |
 | tests | All tests and the [design checks](#design-checks) | `make test` |
-| race tests | The same with the race detector and a tenth of the random seeds | `make race`, and `go test -race -tags=architecture ./verification` |
-| linters | `gofmt`, `go vet`, `staticcheck`, `shellcheck`, tidy modules, whitespace | `make lint`, and `go mod verify && go mod tidy -diff && git diff --check` |
-| linux cross-build | `a4s` links no Kubernetes package. All programs build for amd64 and arm64 | `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/a4s` |
-| documents and examples | Links, generated pages, and every scenario in `examples/` in the simulator | `make docs`, and `go run ./cmd/a4s simulate FILE` |
-| history of the last release | This source reads an event log of the last release and encodes it identically | `make replay` |
-| isolated nftables check | Network policy and host firewall rules with real packets | `./scripts/check-nftables.sh`, as root or with Docker |
-| known vulnerabilities | Reachable vulnerabilities in dependencies and the Go toolchain | `go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...` |
+| race tests | The same with the race detector and a tenth of the random seeds, in two jobs | `make race`, and `go test -race -tags=architecture ./verification` |
+| linters | `gofmt`, `go vet`, `staticcheck`, `shellcheck`, tidy modules | `make lint`, and `go mod verify && go mod tidy -diff` |
+| linux builds and firewall rules | `a4s` links no Kubernetes package. All programs build for amd64 and arm64. Network policy and host firewall rules with real packets | `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/a4s`, and `./scripts/check-nftables.sh` as root or with Docker |
+| last release and known vulnerabilities | This source reads an event log of the last release and encodes it identically. No reachable vulnerabilities in dependencies and the Go toolchain | `make replay`, and `go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...` |
 | install, kubernetes | Installation, tutorials, recovery, GPU assignment, manifests and Helm charts | [On a disposable host](#tests-on-a-disposable-host) |
 | codeql | Security analysis, for pull requests and nightly | CI only |
 
-The install and kubernetes workflows also run weekly. They skip changes that affect only documents, except
-`getting-started.md` and `local-ai.md`, which the install workflow executes. For a pull request, the kubernetes workflow
-runs only if the change can affect charts. Keep CI at two to three minutes per push: run slower jobs in parallel or
-weekly.
+A change that affects only documents runs only the first job, and the install workflow if it changes
+`getting-started.md` or `local-ai.md`. For a pull request, the kubernetes workflow runs only if the change can affect
+charts. The install and kubernetes workflows also run weekly.
+
+Keep every job below 90 seconds:
+
+- Wait for a condition, not for a fixed time.
+- Run independent checks at the same time, and split a job that takes longer than the others.
+- Give jobs that build one program their own cache kind in `.github/actions/go`. Restoring a large cache takes longer
+  than most tests.
 
 ### Design checks
 
