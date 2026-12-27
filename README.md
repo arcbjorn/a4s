@@ -11,11 +11,11 @@ a4s runs services, databases, websites, scheduled jobs and AI agents in containe
 each workload in one JSON file. a4s starts it, checks that it works, restarts it after a crash or a reboot, and updates
 it when you submit a new version of the file or push it to Git.
 
-Two capabilities are built for agents: access to cloud and local models through a gateway that holds the API keys and
-enforces a budget, and internet access limited to the hosts that you name.
+Every workload can use the internet by default, and nothing in your own network that you do not name. For agents, a4s
+adds a gateway to cloud and local models that holds the API keys and enforces a daily budget.
 
 <p align="center">
-  <img src="docs/assets/model-gateway.svg" alt="An agent without a key sends a request to the model gateway on its node. The gateway checks the model and the budget, adds the key and forwards the request to a cloud provider or a local model. The agent has no direct route to the internet." width="840">
+  <img src="docs/assets/workloads.svg" alt="Six types of workload run side by side: websites and APIs, AI agents, local models, databases, scheduled jobs and one-time tasks. By default each can reach the internet, or only the hosts that you name, and nothing in your own network that you do not name." width="840">
 </p>
 
 > **Status: alpha,** with one maintainer and one control plane without failover. [Project
@@ -39,14 +39,18 @@ enforces a budget, and internet access limited to the hosts that you name.
 
 **AI agents**
 
+<p align="center">
+  <img src="docs/assets/model-gateway.svg" alt="An agent, app or job without a key sends a request to the model gateway on its node. The gateway checks the model and the budget, adds the key and forwards the request to a cloud provider or a local model. For everything else the workload uses the internet, or only the hosts that you name." width="840">
+</p>
+
 - **Cloud models.** Claude, OpenAI, Gemini, Grok, Mistral, DeepSeek, Qwen, Kimi, GLM, MiniMax, Groq, OpenRouter, and any
   other OpenAI- or Anthropic-compatible API. The container gets no API key, and the SDKs of OpenAI and Anthropic find
   the gateway without configuration. Not yet tested with a valid key: addresses and authentication are verified,
   responses and token counts only with simulated providers and a local model.
 - **Local models.** llama.cpp or any other server with a compatible API, through the same gateway.
 - **Budgets.** A daily limit on tokens or cost, enforced by the node and not by the agent. Each node counts separately.
-- **Network access by host name.** Allow `api.github.com` instead of the whole internet. The node then resolves no other
-  external names for the workload.
+- **Network access.** Open to the internet and closed to your own network: other workloads, private addresses, cloud
+  metadata and the server. `--to api.github.com` limits an agent to single hosts, and `--offline` to none.
 
 **Control**
 
@@ -68,13 +72,13 @@ sudo a4s submit hello.json --wait
 curl -k https://hello.localhost
 ```
 
-An agent needs an API key and an image of your own. This one can use one model, call one host, and spend 2 million
+An agent needs an API key and an image of your own. This one can use the internet and one model, and spend 2 million
 tokens per day:
 
 ```bash
 sudo a4s secret keys.enc.yaml --set ANTHROPIC_API_KEY
 a4s new agent --image IMAGE --memory 512 --user 10001:10001 --model anthropic/claude-opus-5-6 --keys keys.enc.yaml \
-  --tokens-per-day 2000000 --to api.github.com > agent.json
+  --tokens-per-day 2000000 > agent.json
 sudo a4s submit agent.json --wait
 sudo a4s usage
 ```
@@ -85,7 +89,7 @@ model](docs/cloud-ai.md), [Run a local model and an agent](docs/local-ai.md).
 ## How it works
 
 <p align="center">
-  <img src="docs/assets/architecture.svg" alt="The user submits a goal for the researcher. Control planners propose steps. The kernel checks each plan. A node applies network policy before starting the workload. Probes verify readiness. The researcher has memory and can call only the named model and search services." width="880">
+  <img src="docs/assets/architecture.svg" alt="You submit a goal for a service, job, database or agent. Control planners propose steps. The kernel checks each plan. The node applies the network policy before it starts the container. Probes verify readiness. One node runs a website, an agent, a local model, a database and a nightly job." width="880">
 </p>
 
 1. You submit a **goal**: the workload, its limits, its network policy and its route.
@@ -108,7 +112,7 @@ model](docs/security.md).
 | Maturity | Stable | Stable | Alpha |
 | Deployment from Git | Separate tool | Separate tool, such as Argo CD | Included |
 | HTTPS and certificates | Separate proxy | Separate controller | Included |
-| Outbound connections | Open, or blocked per network | Open until you add network policies | Open until the goal has a network policy. `a4s new` always writes one, and the `production` environment requires one |
+| Outbound connections by default | Open, also to the server and private networks | Open until you add network policies | With `a4s new`, open to the internet and closed to your own network. Without a network policy, open. The `production` environment requires a policy |
 | Outbound access by host name | No | With some network plugins | Included |
 | Model gateway with budgets | Separate tool | Separate tool | Included |
 
