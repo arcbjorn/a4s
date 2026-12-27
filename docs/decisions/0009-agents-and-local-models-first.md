@@ -29,7 +29,7 @@ documents begin with, and what an example shows.
   a local one.
 - **a4s needs no model.** It starts, converges and recovers without one, as before.
 - **No framework.** a4s does not say how an agent is written. An agent is an image.
-- **The documents say what works.** Budgets, GPUs and stronger sandboxes are named as missing until CI shows them on a real
+- **The documents say what works.** What agents need and a4s does not have is named as missing until CI shows it on a real
   machine.
 
 ## Consequences
@@ -37,7 +37,7 @@ documents begin with, and what an example shows.
 Benefits:
 
 - A reader knows within a minute whether this is for them.
-- The [roadmap](../roadmap.md) has an order: overspending, GPUs, walls for code that an agent wrote.
+- The [roadmap](../roadmap.md) has an order: overspending, local models, walls for code that an agent wrote.
 - Properties that were built for the control plane become the product.
 
 Costs:
