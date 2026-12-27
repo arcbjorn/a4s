@@ -236,6 +236,13 @@ func (i *importer) metadata(meta *metav1.ObjectMeta) (annotations map[string]str
 	take(&meta.SelfLink)
 	// Those of Kubernetes itself are there on many objects of a running cluster. One of
 	// somebody else means that deleting the object has consequences.
+	if i.options.Cluster != nil {
+		// What an operator makes belongs to an object of its own. Kubernetes cleans up behind that
+		// by itself, and what holds an object back when it is deleted is for the API to know.
+		take(&meta.OwnerReferences)
+		take(&meta.Finalizers)
+		take(&meta.GenerateName)
+	}
 	meta.Finalizers = slices.DeleteFunc(meta.Finalizers, func(name string) bool { return strings.HasPrefix(name, "kubernetes.io/") })
 	return take(&meta.Annotations)
 }
