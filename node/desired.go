@@ -63,6 +63,9 @@ type DesiredAllocation struct {
 	// Digest and Group describe a copy with several containers.
 	Digest string                  `json:"digest,omitempty"`
 	Group  *control.ContainerGroup `json:"group,omitempty"`
+	// GPU is what the copy asked for in GPUs, and Devices the ones it has.
+	GPU     *control.GPURequest `json:"gpu,omitempty"`
+	Devices []string            `json:"devices,omitempty"`
 }
 
 // DesiredState is the node's durable record of server-authorized intent.
@@ -185,6 +188,11 @@ func (d DesiredAllocation) clone() DesiredAllocation {
 		d.Exit = &exit
 	}
 	d.Group = d.Group.Clone()
+	if d.GPU != nil {
+		gpu := *d.GPU
+		d.GPU = &gpu
+	}
+	d.Devices = slices.Clone(d.Devices)
 	return d
 }
 
