@@ -357,6 +357,48 @@ func TestALostStoreEndsNothing(t *testing.T) {
 	is("c", false, true)
 }
 
+// The object that a round begins with can be older than what this program wrote itself a moment
+// ago: the watcher had not seen that yet. The API refuses it then as often as it is sent, and
+// nobody tells of a change, because a status is none. kubectl waited for ever.
+func TestAStatusIsWrittenToTheObjectAsItIsNow(t *testing.T) {
+	old := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "demo", Namespace: "shop", UID: "one", Generation: 2, ResourceVersion: "5"}}
+	now := old.DeepCopy()
+	now.ResourceVersion, now.Status.UpdatedReplicas = "6", 0
+	client := fake.NewClientset(now)
+	refused := 0
+	client.PrependReactor("update", "deployments", func(action clienttest.Action) (bool, runtime.Object, error) {
+		sent := action.(clienttest.UpdateAction).GetObject().(*appsv1.Deployment)
+		if sent.ResourceVersion == "6" {
+			return false, nil, nil
+		}
+		refused++
+		return true, nil, apierrors.NewConflict(schema.GroupResource{Group: "apps", Resource: "deployments"}, "demo", errors.New("changed"))
+	})
+	c := newController(t, client, newControlPlane(t))
+	c.Now, c.told = time.Now, map[string]string{}
+	shown := &app{typed: old, problem: "not like this", AppGoal: kube.AppGoal{Object: &kube.Object{APIVersion: "apps/v1", Kind: "Deployment", Name: "demo", Namespace: "shop"}}}
+	if err := c.report(t.Context(), shown, control.World{}); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := client.AppsV1().Deployments("shop").Get(t.Context(), "demo", metav1.GetOptions{})
+	if err != nil || stored.Status.ObservedGeneration != 2 || refused != 1 {
+		t.Errorf("err %v, refused %d times, status %+v", err, refused, stored.Status)
+	}
+
+	// Somebody wants something else of it by now. What is known is not about that.
+	now.Generation, now.ResourceVersion, now.Status = 3, "7", appsv1.DeploymentStatus{}
+	if err := client.Tracker().Update(appsv1.SchemeGroupVersion.WithResource("deployments"), now, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	shown.typed = old
+	if err := c.report(t.Context(), shown, control.World{}); err != nil {
+		t.Fatal(err)
+	}
+	if stored, _ = client.AppsV1().Deployments("shop").Get(t.Context(), "demo", metav1.GetOptions{}); stored.Status.ObservedGeneration != 0 {
+		t.Errorf("it says that generation 3 is known: %+v", stored.Status)
+	}
+}
+
 func read(t *testing.T, objects []metav1.Object) []*kube.Object {
 	t.Helper()
 	var given []*kube.Object
