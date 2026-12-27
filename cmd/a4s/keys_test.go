@@ -210,8 +210,8 @@ func TestKeysRetireUnknownKeyFails(t *testing.T) {
 }
 
 func TestKeysSubcommandErrors(t *testing.T) {
-	if _, _, err := runCLI(t, "keys"); err == nil || !strings.Contains(err.Error(), "requires a subcommand") {
-		t.Fatalf("want a missing-subcommand error, got %v", err)
+	if _, stderr, err := runCLI(t, "keys"); err == nil || !strings.Contains(stderr, "a4s keys rotate") {
+		t.Fatalf("want the subcommands, got %q and %v", stderr, err)
 	}
 	if _, _, err := runCLI(t, "keys", "burn"); err == nil || !strings.Contains(err.Error(), "unknown keys subcommand") {
 		t.Fatalf("want an unknown-subcommand error, got %v", err)
