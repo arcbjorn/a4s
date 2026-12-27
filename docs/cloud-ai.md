@@ -1,7 +1,7 @@
 # Run an agent on a cloud model
 
-Run an agent that uses a model over an API, such as Claude, GPT, DeepSeek or Qwen. Its container gets no API key, has a
-daily budget, and can connect only to the hosts that you list. This takes about 5 minutes.
+Run an agent that uses a model over an API, such as Claude, GPT, DeepSeek or Qwen. Its container gets no API key and has
+a daily budget. You can limit it to single hosts on the internet. This takes about 5 minutes.
 
 CI runs these steps on a new machine, with a build of this source and a key that Anthropic rejects. The sample answers
 of the model below are illustrations.
@@ -72,9 +72,10 @@ YYYY-MM-DD   agent      anthropic/claude-opus-5-6   1          N       N        
 
 Rejected requests are not counted. The column `COST` has a value if the goal contains [prices](agents.md#set-a-budget).
 
-## 3. Allow one host
+## 3. Limit the internet access
 
-The container can connect to nothing except the model gateway. Allow a host by its name:
+By default, the agent can connect to the whole internet, and to nothing in your own network. To limit it, name the hosts
+that it needs:
 
 ```bash
 a4s new agent --once --image docker.io/curlimages/curl:8.24.0 --to api.github.com \
@@ -93,7 +94,8 @@ example.com: 000
 ```
 
 The log also contains the output of the earlier run. The node opens the addresses of `api.github.com` on port 443. It
-does not resolve other names, because a DNS query can carry data to the owner of a name.
+does not resolve other names, because a DNS query can carry data to the owner of a name. `--offline` instead of `--to`
+allows no host at all, and models still work.
 
 These rules apply to the container. A model provider can open connections of its own if the agent asks for it, for
 example with a web search tool or the URL of an image. See [what a4s enforces](agents.md#what-a4s-enforces).
