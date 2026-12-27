@@ -15,7 +15,7 @@ change between minor versions. [Upgrades](upgrading.md) migrate existing data.
 | Services, jobs, init steps, probes, resource limits | Supported | CI, with containers |
 | HTTPS, routes, logins, certificates | Supported | CI, with Caddy. Logins and public certificates manually |
 | Network policies by workload, host name and address | Supported | CI, with packets through the kernel and on a new machine |
-| [Several replicas](apps.md#run-several-replicas) with a volume and a name each, one replica on each node | Supported. Not yet used with a real database cluster | CI, with containers on one node and simulated nodes that fail |
+| [Several replicas](apps.md#run-several-replicas) with a volume and a name each, one replica on each node | Supported. Not yet used on several real hosts | CI, with a PostgreSQL primary and two replicas on one node, and with simulated nodes that fail |
 | Volumes, [backup jobs](apps.md#back-up-data) | Supported | CI, volumes with containers. Backup jobs with unit tests, and manually |
 | Secrets with sops | Supported | CI, with containers |
 | Deployment from Git, automatic image updates | Supported | CI, with a repository and a registry |
