@@ -23,22 +23,19 @@ import (
 	"github.com/arcbjorn/a4s/update"
 )
 
-const updateUsage = `usage:
-  a4s update check                     what runs, what is wanted, and what is the newest release
-  a4s update plan [VERSION]            what an update would do; it changes nothing
-  a4s update apply [VERSION]           update this host, and go back if it does not come through
-  a4s update rollback                  go back to the version before the last update
-  a4s update fetch --into DIR [VERSION] get and check all parts of a release, for install-beside.sh;
-                                       with --add-on kube those for install-kube.sh
-  a4s update run --wanted FILE         do what the file says, once; for a4s-update.service
-  a4s update verify FILE [PROGRAM...]  check a release.dsse, and programs against it
-Without a version it is the newest release. Plan, apply, rollback and run need root.`
+const updateUsage = `a4s update check                      what runs, what is wanted, and what is the newest release
+  a4s update plan [VERSION]             what an update would do; it changes nothing
+  a4s update apply [VERSION]            update this host, and go back if it does not come through
+  a4s update rollback                   go back to the version before the last update
+  a4s update fetch --into DIR [VERSION] get and check all parts of a release, for install.sh;
+                                        with --add-on kube those for install-kube.sh
+  a4s update run --wanted FILE          do what the file says, once; for a4s-update.service
+  a4s update verify FILE [PROGRAM...]   check a release.dsse, and programs against it
+
+Without a version it is the newest release. Plan, apply, rollback and run need root`
 
 // update replaces the a4s of this host with a release.
 func (c *cli) update(args []string) error {
-	if len(args) == 0 {
-		return errors.New(updateUsage)
-	}
 	if args[0] == "verify" {
 		return c.updateVerify(args[1:])
 	}
@@ -75,7 +72,7 @@ func (c *cli) update(args []string) error {
 		return c.updateFetch(ctx, place, *into, *addOn, flags)
 	}
 	if !slices.Contains([]string{"plan", "apply", "rollback", "run"}, args[0]) {
-		return errors.New(updateUsage)
+		return fmt.Errorf("a4s update has no %q; a4s help update says what it has", args[0])
 	}
 	if os.Geteuid() != 0 {
 		return fmt.Errorf("a4s update %s needs root", args[0])
@@ -208,7 +205,7 @@ func (c *cli) updateVerify(args []string) error {
 		return err
 	}
 	if flags.NArg() == 0 {
-		return errors.New(updateUsage)
+		return errors.New("name the release.dsse to check")
 	}
 	raw, err := os.ReadFile(flags.Arg(0))
 	if err != nil {
