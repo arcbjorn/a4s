@@ -61,9 +61,12 @@ type ImageStatement struct {
 // signed rather than a re-encoding, which a later field or a different encoder
 // could render differently.
 type SignedAttestation struct {
+	// StatementBytes is what the builder says about the image, as it was signed.
 	StatementBytes json.RawMessage `json:"statement"`
-	KeyID          string          `json:"key_id"`
-	Signature      string          `json:"signature"`
+	// KeyID names the key of the builder.
+	KeyID string `json:"key_id"`
+	// Signature is that of the statement, in base64.
+	Signature string `json:"signature"`
 }
 
 // SignImageAttestation produces a builder's signed statement about an image.
