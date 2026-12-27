@@ -111,7 +111,10 @@ jobs:
           wait $other
       # Real packets against a real kernel, in network namespaces of their own.
       - name: network policy and host firewall rules
-        run: ./scripts/check-nftables.sh
+        run: |
+          # For the legacy variant of iptables, which a container cannot load by itself.
+          sudo modprobe -a ip_tables iptable_filter iptable_nat || true
+          ./scripts/check-nftables.sh
 
   # A server that cannot read the event log of the release before does not start.
   release:
