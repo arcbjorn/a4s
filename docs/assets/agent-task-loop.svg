@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="824" height="260" viewBox="0 0 824 260"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">Agent task loop</title>
+  <desc id="description">Read the token, check identity and claim a task. Authorize each tool call and report spend while working. Acknowledge or requeue the task before claiming again. Stop asking when draining or exhausted.</desc>
+  <style>
+    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
+    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
+    .s-blue { stroke: #1554ac; }
+    .ink { fill: #102747; }
+    .s-flow { stroke: #1b62c7; }
+    .flow { fill: #1b62c7; }
+    .card { fill: #ffffff; stroke: #b9cbdf; }
+    .muted { fill: #405875; }
+    .mintBox { fill: #e5f7f2; stroke: #80cbbd; }
+    .teal { fill: #006c62; }
+    .s-back { stroke: #087f71; }
+    .back { fill: #087f71; }
+    .s-stop { stroke: #b8541b; }
+    .stop { fill: #b8541b; }
+    .warnBox { fill: #fff3e8; stroke: #e8b186; }
+    .warn { fill: #9d400e; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #0e1828; stroke: #33475e; }
+      .blueBox { fill: #152c4d; stroke: #38649b; }
+      .s-blue { stroke: #8dbfff; }
+      .ink { fill: #f2f6ff; }
+      .s-flow { stroke: #78adff; }
+      .flow { fill: #78adff; }
+      .card { fill: #18263a; stroke: #445971; }
+      .muted { fill: #c2d0e3; }
+      .mintBox { fill: #0e3234; stroke: #24766d; }
+      .teal { fill: #5ce0c7; }
+      .s-back { stroke: #4ed4bc; }
+      .back { fill: #4ed4bc; }
+      .s-stop { stroke: #ffad7d; }
+      .stop { fill: #ffad7d; }
+      .warnBox { fill: #39291f; stroke: #a15c34; }
+      .warn { fill: #ffb47c; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="822" height="258" rx="13"/>
+  <rect class="blueBox" x="20" y="24" width="166" height="58" rx="9"/>
+  <path class="s-blue" transform="translate(35 42) scale(0.9167)" d="M13 14a6 6 0 1 0-3-3l-8 8v3h4v-3h3v-2h1z M16 7h1" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="68" y="59" font-size="16" font-weight="700">Read token</text>
+  <path class="s-flow" d="M187 53L210 53" fill="none" stroke-width="2"/>
+  <path class="flow" d="M216 53l-8 -5l0 10Z"/>
+  <rect class="blueBox" x="220" y="24" width="165" height="58" rx="9"/>
+  <path class="s-blue" transform="translate(235 42) scale(0.9167)" d="M3 9V3h6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="268" y="59" font-size="16" font-weight="700">Get identity</text>
+  <path class="s-flow" d="M386 53L409 53" fill="none" stroke-width="2"/>
+  <path class="flow" d="M415 53l-8 -5l0 10Z"/>
+  <rect class="blueBox" x="419" y="24" width="158" height="58" rx="9"/>
+  <path class="s-blue" transform="translate(434 42) scale(0.9167)" d="M8 5H4v17h16V5h-4 M8 3h8v4H8z M8 14l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="467" y="59" font-size="16" font-weight="700">Claim task</text>
+  <path class="s-flow" d="M578 53L589 53" fill="none" stroke-width="2"/>
+  <path class="flow" d="M595 53l-8 -5l0 10Z"/>
+  <rect class="card" x="599" y="24" width="205" height="99" rx="10"/>
+  <text class="ink" x="616" y="53" font-size="18" font-weight="700">Work on task</text>
+  <text class="muted" x="616" y="79" font-size="16">Authorize each tool</text>
+  <text class="muted" x="616" y="101" font-size="16">call and report spend.</text>
+  <path class="s-flow" d="M702 124L702 169" fill="none" stroke-width="2"/>
+  <path class="flow" d="M702 175l5 -8l-10 0Z"/>
+  <rect class="mintBox" x="599" y="178" width="205" height="58" rx="10"/>
+  <text class="teal" x="702" y="213" font-size="17" font-weight="700" text-anchor="middle">Ack or requeue</text>
+  <path class="s-back" d="M599 207H504Q492 207 492 195V125" fill="none" stroke-width="2" stroke-dasharray="6 4"/>
+  <path class="s-back" d="M492 125L492 92" fill="none" stroke-width="2" stroke-dasharray="6 4"/>
+  <path class="back" d="M492 86l-5 8l10 0Z"/>
+  <text class="teal" x="475" y="150" font-size="15" font-weight="700" text-anchor="end">Claim again while eligible</text>
+  <g aria-label="Empty claim">
+    <path class="s-stop" d="M446 82V101Q446 111 436 111H88Q78 111 78 121V140" fill="none" stroke-width="2" stroke-dasharray="5 4"/>
+    <path class="s-stop" d="M78 140L78 168" fill="none" stroke-width="2" stroke-dasharray="5 4"/>
+    <path class="stop" d="M78 174l5 -8l-10 0Z"/>
+    <rect class="warnBox" x="20" y="178" width="382" height="58" rx="9"/>
+    <text class="warn" x="40" y="202" font-size="16" font-weight="700">Draining or exhausted</text>
+    <text class="ink" x="40" y="223" font-size="15">An empty claim ends the loop.</text>
+  </g>
+</svg>
