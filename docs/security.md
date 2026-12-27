@@ -306,8 +306,9 @@ withhold a newer release.
   can: a process that obtains the key has full operator access.
 - A pod with a service account of its own gets a token for that API and a network rule for its port. An attacker who
   takes over the container has the permissions of this account, as in Kubernetes. All other pods get neither.
-- Goals and volumes belong to the namespace that created them. An object of another namespace with the same resulting
-  name is rejected.
+- Goals, volumes and logs belong to the namespace that created them. An object of another namespace with the same
+  resulting name is rejected. Exception: a volume that a removed goal from Git left behind belongs to the first claim
+  that results in its name.
 - It serves logs on loopback to clients with a certificate of that API, and does not support `kubectl exec`.
 - [`a4s convert`](kubernetes.md) needs no key and no connection. It drops the values of Secret objects. It rejects the
   export of routes with a login or blocked requests, because an Ingress would remove that protection.
