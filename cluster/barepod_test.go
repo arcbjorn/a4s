@@ -60,6 +60,16 @@ func TestAPodOfAnOperator(t *testing.T) {
 		t.Fatal(err)
 	}
 	plane := newControlPlane(t, func(config *server.Config) { config.OperatorKeys = map[string]ed25519.PublicKey{"ops": public} })
+	var ended bool
+	client.PrependReactor("delete", "pods", func(action clienttest.Action) (bool, runtime.Object, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if plane.Server.World().Allocations["shop-pg-1-0"] != nil {
+			t.Error("the pod is said to be gone, and its copy still runs")
+		}
+		ended = true
+		return false, nil, nil
+	})
 	controller := newController(t, client, plane)
 	ctx, stop := context.WithCancel(t.Context())
 	watcher, err := NewWatcher(ctx, client)
@@ -113,16 +123,6 @@ func TestAPodOfAnOperator(t *testing.T) {
 	marked := now().DeepCopy()
 	marked.DeletionTimestamp = &metav1.Time{Time: time.Now()}
 	marked.Finalizers = []string{"kept"}
-	var ended bool
-	client.PrependReactor("delete", "pods", func(action clienttest.Action) (bool, runtime.Object, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		if plane.Server.World().Allocations["shop-pg-1-0"] != nil {
-			t.Error("the pod is said to be gone, and its copy still runs")
-		}
-		ended = true
-		return false, nil, nil
-	})
 	if err := client.Tracker().Update(corev1.SchemeGroupVersion.WithResource("pods"), marked, "shop"); err != nil {
 		t.Fatal(err)
 	}
