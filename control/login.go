@@ -6,22 +6,27 @@ import (
 	"regexp"
 )
 
-// RouteLogin is what a gateway asks for before it passes anything on, by HTTP Basic
-// (RFC 7617). It says where the password is and never what it is.
+// RouteLogin protects a route with a user name and a password (HTTP Basic, RFC 7617). The
+// password must have 12 to 72 characters.
 type RouteLogin struct {
-	// User is the name that a visitor has to give.
+	// Required. Name that clients log in with: letters, digits and any of `. _ @ -`, at most
+	// 64 characters.
 	User string `json:"user"`
-	// Secret, Version and Key name the password like a SecretRef does: an entry of an
-	// encrypted file, or a secret that was sealed for the node with the gateway.
+	// Required. Identifier of the secret that holds the password. For a secret from `a4s
+	// seal`, the name that it was sealed under.
 	Secret string `json:"secret"`
-	// Version is the version of the secret with the password.
+	// Pinned version: `sha256:` and the digest of the encrypted file, or the version given to
+	// `a4s seal`. The node that serves the route must be able to decrypt it. Required unless
+	// From is set.
 	Version string `json:"version"`
-	// From names an encrypted file beside the goal instead of the version.
+	// Encrypted file beside the goal document, as a path relative to the document. Replaces
+	// Version. The file name must contain `.enc.`, as in `web.enc.yaml`.
 	From string `json:"from,omitempty"`
-	// Key is the entry of the secret, if it has several.
+	// Entry of the encrypted file that holds the password. Required for an encrypted file,
+	// rejected for a secret from `a4s seal`.
 	Key string `json:"key,omitempty"`
-	// Except lists paths that everybody may ask for, such as one that a program calls
-	// with a token of its own. A * at the end stands for whatever follows.
+	// Paths that need no login, at most 16. A `*` at the end matches everything that starts
+	// with the path. The start of the route always needs it.
 	Except []string `json:"except,omitempty"`
 }
 
