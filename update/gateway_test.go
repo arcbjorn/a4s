@@ -16,7 +16,7 @@ import (
 )
 
 // caddy is a host whose gateway is a real one, started from a configuration without sites
-// as in the unit of install-beside.sh.
+// as in the unit of install.sh.
 type caddy struct {
 	Host
 	program, config, home string
