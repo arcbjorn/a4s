@@ -84,6 +84,18 @@ sudo ./scripts/test-kube.sh parts apps
 | `A4S_SOPS_TEST` | Path of a sops binary, 3.12 or later | `node` |
 | `A4S_LAB`, `A4S_LAB_RUN` | A kubeconfig, and the command to run against that API server | `cluster` |
 
+`A4S_CHECK_SHARED_WORLD=1` makes any test fail if code writes to the world that all readers share. CI sets it. To
+change a world, call `Clone` first.
+
+### Scale
+
+```bash
+NODES=30 GOALS=500 go test ./server -run - -bench Cluster -benchtime 200x
+```
+
+This reports the time for one look at an idle workload, for a look at all of them (`s/round`), for a deployment and for
+a restart, with simulated nodes.
+
 ### Fuzzing
 
 CI runs the seed inputs only. Fuzz locally after a change to a parser, validation, authorization or projection:
