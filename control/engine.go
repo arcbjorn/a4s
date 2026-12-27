@@ -1000,7 +1000,7 @@ func goalAchieved(goal Goal, world World) bool {
 	// One copy too many is not what the goal asks for either: it serves a version
 	// that may be outdated, and takes room.
 	for _, allocation := range world.Allocations {
-		if allocation.Workload == goal.Workload.Name && allocation.Replica >= authorizedReplicas(goal, world) {
+		if allocation.Workload == goal.Workload.Name && !hasPlace(goal, world, allocation.Replica) {
 			return false
 		}
 	}
