@@ -371,6 +371,9 @@ func (c *cli) runNode(args []string) error {
 		if resolver.Clients, err = netip.ParsePrefix(*allocationSubnet); err != nil {
 			return fmt.Errorf("subnet: %w", err)
 		}
+		// The host itself asks from the address that the name server has.
+		here, _ := netip.ParseAddrPort(*dnsListen)
+		resolver.Outside = func(client netip.Addr) bool { return client == here.Addr() || firewall.AsksOutside(client) }
 		if err := resolver.Restore(); err != nil {
 			// The server sends the current names once it is connected.
 			logger.Warn("starting without service names", slog.Any("error", err))
