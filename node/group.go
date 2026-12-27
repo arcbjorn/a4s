@@ -269,7 +269,7 @@ func (r *ContainerRuntime) addMount(spec *ContainerSpec, entry DesiredAllocation
 		}
 		spec.FileMounts = append(spec.FileMounts, FileMountSpec{Source: directory, Destination: mount.Path, Executable: holdsProgram(files)})
 	case mount.Volume != "":
-		index := slices.IndexFunc(entry.Volumes, func(ref control.VolumeRef) bool { return ref.Name == mount.Volume })
+		index := slices.IndexFunc(entry.Volumes, func(ref control.VolumeRef) bool { return ref.Declared() == mount.Volume })
 		if index < 0 || r.VolumePath == nil {
 			return fmt.Errorf("volume %q is not attached to it", mount.Volume)
 		}
