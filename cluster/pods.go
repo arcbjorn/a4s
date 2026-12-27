@@ -89,6 +89,12 @@ func (c *Controller) showPods(ctx context.Context, world control.World, watcher 
 			continue
 		}
 		a.hidden = false
+		if pod := a.pod(); pod != nil {
+			if err := c.barePod(ctx, a, pod, world, logs); err != nil {
+				failures = append(failures, err)
+			}
+			continue
+		}
 		for _, id := range sortedCopies(world, a.Goal.Workload.Name) {
 			allocation := world.Allocations[id]
 			for _, container := range append(slices.Clone(a.Goal.Workload.Containers), steps(a.Goal.Workload)...) {
@@ -312,11 +318,16 @@ func sameRoom(a, b corev1.ResourceList) bool {
 func (c *Controller) showClaims(ctx context.Context, watcher *Watcher) error {
 	used := make(map[string]bool)
 	for _, a := range c.apps {
-		template := templateOf(a.typed)
-		if template == nil || a.problem != "" {
+		var volumes []corev1.Volume
+		if template := templateOf(a.typed); template != nil {
+			volumes = template.Spec.Volumes
+		} else if pod := a.pod(); pod != nil {
+			volumes = pod.Spec.Volumes
+		}
+		if a.problem != "" {
 			continue
 		}
-		for _, volume := range template.Spec.Volumes {
+		for _, volume := range volumes {
 			if volume.PersistentVolumeClaim != nil {
 				used[a.Object.Namespace+"/"+volume.PersistentVolumeClaim.ClaimName] = true
 			}
