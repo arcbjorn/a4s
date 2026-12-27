@@ -18,7 +18,7 @@ import (
 )
 
 // workloadKinds are the objects that a goal stands for. The others belong to one of them.
-var workloadKinds = []string{"Deployment", "StatefulSet", "CronJob", "Job"}
+var workloadKinds = []string{"Deployment", "StatefulSet", "DaemonSet", "CronJob", "Job"}
 
 func (o *Object) isWorkload() bool { return slices.Contains(workloadKinds, o.Kind) }
 
