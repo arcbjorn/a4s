@@ -72,6 +72,8 @@ sudo ./scripts/test-kube.sh parts apps
 | `test-install.sh parts recover` | Loses the host and restores it from an archive. Needs `age-keygen` |
 | `test-kube.sh parts apps` | Manifests that cover the supported fields |
 | `test-kube.sh parts sets` | A StatefulSet with three pods and claims, and a DaemonSet |
+| `test-kube.sh parts operators cert-manager` | The operator issues a certificate, webhooks, tokens and their permissions |
+| `test-kube.sh parts operators cloudnative-pg` | A PostgreSQL cluster of the operator, with a failover |
 | `test-kube.sh parts charts NAME...` | Published Helm charts. Needs `helm` |
 
 ### Tests with external programs
