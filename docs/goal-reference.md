@@ -36,6 +36,7 @@ A field that is not listed here is refused.
 | `replicas` | integer | `replicas` is how many copies there are, 1 at least. |
 | `port` | integer | `port` is the TCP port the process listens on. A job needs none. |
 | `resources` | [Resources](#resources) | `resources` are what one copy gets. The memory is a limit, the processor a share. |
+| `gpu` | [GPURequest](#gpurequest) | `gpu` asks for graphics processors. With containers it belongs in the one that uses them. |
 | `privileged` | bool | `privileged` has to be false. Nothing in a4s runs a container with the rights of its host. |
 | `stateful` | bool | `stateful` says that the workload keeps data. It has a volume then, and exactly one copy. |
 | `command` | list of string | `command` replaces the image's entrypoint. Naming one also drops the image's default arguments, which were written for the entrypoint it replaces. |
@@ -71,6 +72,17 @@ A field that is not listed here is refused.
 | --- | --- | --- |
 | `cpu_millis` | integer | **Required.** `cpu_millis` are thousandths of a processor. |
 | `memory_mb` | integer | **Required.** `memory_mb` is memory in megabytes. |
+
+## GPURequest
+
+GPURequest says which graphics processors one copy gets.
+
+| Field | Type | |
+| --- | --- | --- |
+| `count` | integer | `count` is how many. |
+| `kind` | string | `kind` is whose they are, such as "nvidia.com/gpu" or "amd.com/gpu". An image is made for one of them as a rule. Without it any will do, and all of them are of the same kind. |
+| `memory_mb` | integer | `memory_mb` is how much memory each of them has to have, in megabytes. With `shared` it is how much the copy takes of each. |
+| `shared` | bool | `shared` lets other copies that say so too use the same ones at the same time, as long as what they all take fits. That is counted and not enforced: a GPU does not keep a program from using more. Without it the copy has them alone. |
 
 ## EnvVar
 
@@ -246,6 +258,7 @@ WorkloadContainer is one container.
 | `mounts` | list of [ContainerMount](#containermount) | `mounts` put volumes, configs, secrets and scratch at a path. |
 | `requests` | [Resources](#resources) | `requests` is what a node has to have left for the container, and `limits` is what it can use at most. Without limits it can use what it requests. |
 | `limits` | [Resources](#resources) | `limits` are what it can use at most. |
+| `gpu` | [GPURequest](#gpurequest) | `gpu` asks for graphics processors. One container of a copy can have some. |
 | `writable_root` | bool | `writable_root` lets the container write to the files of its image. What it writes is gone with the container. |
 | `add_capabilities` | list of string | `add_capabilities` are the ones the process gets. Each needs a grant. |
 | `shm_mb` | integer | `shm_mb` is the size of /dev/shm. It counts toward the memory limit. |
@@ -368,6 +381,7 @@ InitStep is a container that has to end well before the workload starts.
 | `mounts` | list of [ContainerMount](#containermount) | `mounts` put volumes, configs, secrets and scratch at a path. |
 | `requests` | [Resources](#resources) | `requests` is what a node has to have left for the container, and `limits` is what it can use at most. Without limits it can use what it requests. |
 | `limits` | [Resources](#resources) | `limits` are what it can use at most. |
+| `gpu` | [GPURequest](#gpurequest) | `gpu` asks for graphics processors. One container of a copy can have some. |
 | `writable_root` | bool | `writable_root` lets the container write to the files of its image. What it writes is gone with the container. |
 | `add_capabilities` | list of string | `add_capabilities` are the ones the process gets. Each needs a grant. |
 | `shm_mb` | integer | `shm_mb` is the size of /dev/shm. It counts toward the memory limit. |
