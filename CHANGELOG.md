@@ -3,7 +3,7 @@
 What changed in each version. There is no version 1 yet: a new minor number may change the form
 of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
-## v0.3.0 (2026-12-26)
+## v0.3.0 (2026-12-27)
 
 **`kubectl` and Helm work with a4s.** An add-on puts an original, unmodified Kubernetes API in front.
 `a4s-kube` makes goals from Deployments, StatefulSets, Jobs and CronJobs and what belongs to them, and
@@ -30,6 +30,30 @@ New in goals, for apps from Kubernetes and for others:
 `a4s convert` knows all of these and Job objects, and refuses less: an `emptyDir` is on the disk as in
 Kubernetes, and a longer `terminationGracePeriodSeconds` becomes 110 seconds with a warning.
 
+**Updates are judged more strictly:**
+
+- What was well before has to be reported as well again: goals, nodes, routes, and the sites of the gateway. A
+  goal that was not reported any more used to pass.
+- Going back is a success only when the old version has everything well again. `a4s update rollback` can be
+  interrupted at any moment, and the next start finishes it.
+- A version somebody went back from is not installed by the channel again. An interrupted update is tried once
+  more, and then held back.
+- `after` in the wanted release lets another host go first. `stable` refuses a preview. A window needs
+  times such as `05:00`.
+
+**Backups:**
+
+- `a4s_job_success_timestamp_seconds` and `a4s_backup_verified_timestamp_seconds` are only there once a run
+  succeeded. Until now they began with the time the goal was accepted. That is in
+  `a4s_job_accepted_timestamp_seconds` and `a4s_backup_expected_timestamp_seconds` now. **Alerts need both**, see
+  [operations](docs/operations.md).
+- Every archive of the controller that stays keeps the program it was made with. A stored program that is
+  damaged is stored again. `a4s recovery verify --binaries DIR` checks them as well.
+
+**Also:**
+
+- A commit counts as applied only when that is on the disk.
+- CI has the last release write a history and this one read it, and compares every field of an event.
 - Replacing Caddy is tested with a real one: its sites are away for about a tenth of a second.
 
 ## v0.2.0 (2026-12-26)
