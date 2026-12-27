@@ -21,7 +21,7 @@ for workflow in documents ci install kubernetes; do
 	while read -r sha status conclusion; do
 		git merge-base --is-ancestor "$sha" "$commit" 2>/dev/null || continue
 		git diff --quiet "$sha" "$commit" -- "${code[@]}" || break
-		[ $workflow != install ] || git diff --quiet "$sha" "$commit" -- docs/getting-started.md docs/local-ai.md || break
+		[ $workflow != install ] || git diff --quiet "$sha" "$commit" -- docs/getting-started.md docs/local-ai.md docs/cloud-ai.md || break
 		# A later push cancelled it.
 		[ "$conclusion" != cancelled ] || continue
 		verdict=$conclusion
