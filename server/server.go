@@ -810,7 +810,7 @@ func (s *Server) ObserveSessions(sessions map[string]uint64) error {
 // changing anything. Cordoning stops new work arriving; this says what is still
 // there and which of it holds data that cannot simply be recreated elsewhere.
 func (s *Server) Evacuation(nodeID string) control.NodeEvacuation {
-	return control.PlanEvacuation(s.projector.World(), nodeID)
+	return control.PlanEvacuation(s.View(), nodeID)
 }
 
 // OperatorKeys returns the public keys permitted to sign operator statements.
