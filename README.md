@@ -12,7 +12,7 @@ a4s runs it in a container that reaches only what you listed, asks a person befo
 stake, and keeps a log of who allowed what. The model it talks to can run beside it, on a machine that nothing leaves.
 
 <p align="center">
-  <img src="docs/assets/local-agent.svg" alt="On one server, an agent calls a local model on port 8080. The model has no way out, and the agent's attempts to look up a name or to connect to the internet are refused." width="840">
+  <img src="docs/assets/local-agent.svg" alt="After the model download, the agent can call llama.cpp on TCP 8080. Both goals allow that connection. External DNS and direct internet connections are blocked for both workloads." width="840">
 </p>
 
 ```console
@@ -75,7 +75,7 @@ the rest for your model.
 ## How it works
 
 <p align="center">
-  <img src="docs/assets/architecture.svg" alt="Agents propose how to run one homepage replica. The kernel checks each plan. The node serves HTTPS through Caddy on port 443, forwarding to port 8080. Probes verify the replica and route." width="880">
+  <img src="docs/assets/architecture.svg" alt="The user submits a goal for the researcher. Control planners propose steps. The kernel checks each plan. A node applies network policy before starting the workload. Probes verify readiness. The researcher has memory and can call only the named model and search services." width="880">
 </p>
 
 **Whatever thinks may only propose.** a4s is built the way it treats your agents:
