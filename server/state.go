@@ -4,6 +4,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/arcbjorn/a4s/control"
 )
@@ -14,6 +15,9 @@ type GoalState struct {
 	Goal control.Goal `json:"goal"`
 	// Generation counts the versions of the goal. An approval names the one it is for.
 	Generation uint64 `json:"generation"`
+	// AcceptedAt is since when its schedule applies. A run for an earlier time was one of
+	// another version.
+	AcceptedAt time.Time `json:"accepted_at,omitzero"`
 	// Leaving says that the goal is being taken away.
 	Leaving bool `json:"leaving,omitempty"`
 	// Suspended says why a goal in history is not driven. Nothing in Status is about now.
@@ -47,6 +51,7 @@ func (s *Server) goalState(goalID string, world control.World) (GoalState, bool)
 		goal, state.Suspended = held.goal, held.reason
 	}
 	state.Goal, state.Generation, state.Job = goal.Clone(), goal.Generation, world.Jobs[goal.Workload.Name]
+	state.AcceptedAt = goal.AcceptedAt
 	state.Serving, state.Wanted, state.Nodes = control.Copies(goal, world)
 	return state, true
 }
