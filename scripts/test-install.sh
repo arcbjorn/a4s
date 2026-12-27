@@ -92,7 +92,7 @@ install)
 	;;
 agent)
 	# The process of the model, which has to be the same one after its network was closed.
-	process() { /opt/a4s/bin/ctr --address /run/a4s-containerd/containerd.sock -n a4s tasks ls | awk '$1 == "model-0" {print $2}'; }
+	process() { /opt/a4s/bin/ctr --address /run/a4s-containerd/containerd.sock -n a4s tasks ls | awk '$1 ~ /^model-0(\.|$)/ {print $2}'; }
 	before=""
 	after() {
 		case $(head -1 "$work/block") in
