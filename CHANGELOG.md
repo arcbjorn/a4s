@@ -3,6 +3,35 @@
 What changed in each version. There is no version 1 yet: a new minor number may change the form
 of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
+## Unreleased
+
+a4s is a simplified alternative to Kubernetes with built-in support for AI agents, on cloud and on local models. This
+replaces the narrower focus of v0.5.0. See [ADR 0011](docs/decisions/0011-general-orchestrator-with-agents.md).
+
+### Upgrade notes
+
+- Upgrading from v0.5.0 requires no action and replaces no running container.
+- The node agent listens on port 7470 of the container bridge, for the model gateway.
+- Upgrade all nodes before you use `models` or `to_host`. Older nodes reject goals with these fields.
+
+### Added
+
+- **Model gateway.** The goal field [`models`](docs/agents.md) gives a workload access to Claude, OpenAI, Gemini, Grok,
+  Mistral, Groq, OpenRouter, DeepSeek, Qwen, Kimi, GLM, MiniMax, any compatible API, and local models. The node holds
+  the API key, permits only the listed models, and sets the variables that the OpenAI and Anthropic SDKs read. Not yet
+  tested with a valid key.
+- **Budgets.** Limits on tokens or cost per day, enforced by the gateway from the usage that the provider reports.
+- **Host names in network policies.** `{"to_host": "api.github.com", "port": 443}` allows one host, and `*.example.com`
+  all names below a domain.
+- **`a4s usage`** shows requests, tokens and cost per workload and model on a host. Metrics `a4s_model_*`.
+- **`a4s new`** has the flags `--model`, `--keys` and `--tokens-per-day`, and `--to` accepts host names.
+- **`a4s secret FILE --set NAME`** creates or changes an encrypted file.
+- **Documentation:** tutorial [Run an agent on a cloud model](docs/cloud-ai.md).
+
+### Changed
+
+- `a4s submit` uploads the encrypted files that a goal names with `from`.
+
 ## v0.5.0 (2026-12-27)
 
 a4s now focuses on AI agents and local models. Existing workloads are not affected. See
