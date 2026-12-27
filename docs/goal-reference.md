@@ -294,7 +294,7 @@ ContainerEnv is an environment variable. Exactly one of `value`, `secret` and `f
 | `value` | string | Literal value, at most 4 KiB. Stored in plain text in the goal and the event log. Rejected for a name that indicates a credential, such as `DB_PASSWORD`: use `secret`. |
 | `secret` | [SecretKey](#secretkey) | Reads the value from a secret. |
 | `from` | string | Reads the value from the replica: `copy` is its name, `address` its IP address, `node` the identifier of its node, `nothing` an empty string. |
-| `live` | bool | A change of `value` does not replace replicas that run. New replicas get the new value. Default: `false`. |
+| `live` | bool | A change of `value` does not replace replicas that run. New replicas get the new value. Such a value is public, whatever the variable is called. Default: `false`. |
 
 ## SecretKey
 
@@ -663,5 +663,6 @@ KubernetesForm holds the Kubernetes objects that a goal was converted from. It d
 | Field | Type | Description |
 | --- | --- | --- |
 | `namespace` | string | Kubernetes namespace of the objects. a4s has no namespaces. |
+| `object` | string | Set by the Kubernetes API add-on: the object that the goal follows, such as `Deployment/web`. `objects` of other names or namespaces cannot take over the goal. |
 | `objects` | list of any | Original objects, without the fields that a cluster adds. At most 64, with 256 KiB together. A Secret must not contain values. |
 | `live` | bool | Set by the Kubernetes API add-on for a goal that follows an object in that API. The add-on changes and removes only such goals. |
