@@ -184,6 +184,10 @@ func TestGatewayUsesInternalIssuerWhenConfigured(t *testing.T) {
 	if strings.Contains(string(body), "acme") {
 		t.Fatalf("ACME was requested for a tailnet route: %s", body)
 	}
+	// Nor does the whole host come to trust an authority whose key is on it.
+	if !strings.Contains(string(body), `"install_trust":false`) {
+		t.Fatalf("Caddy may change whom this host trusts: %s", body)
+	}
 }
 
 // A tailnet route must not request a public certificate, which ACME could not
