@@ -404,7 +404,8 @@ func (a *app) over() bool {
 // an app that had the same name before.
 func (a *app) run(world control.World) *control.JobRun {
 	run := world.Jobs[a.Goal.Workload.Name]
-	if run == nil || !a.held || a.state.Goal.Workload.Revision != a.Goal.Workload.Revision || run.StartedAt.Before(a.state.AcceptedAt) {
+	if run == nil || !a.held || a.state.Goal.Workload.Revision != a.Goal.Workload.Revision ||
+		run.Slot.Before(a.state.AcceptedAt.Truncate(time.Second)) {
 		return nil
 	}
 	return run
