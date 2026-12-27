@@ -61,7 +61,7 @@ var choices = map[string][]string{
 	"WorkloadSpec.node_loss": {control.NodeLossReplace, control.NodeLossWait},
 	"ContainerGroup.replace": {control.ReplaceStartFirst, control.ReplaceStopFirst},
 	"Schedule.concurrency":   {string(control.ConcurrencyForbid), string(control.ConcurrencyReplace)},
-	"ProbeSpec.kind":         {control.ProbeTCP, control.ProbeHTTP, control.ProbeExec},
+	"ProbeSpec.kind":         {control.ProbeTCP, control.ProbeHTTP, control.ProbeExec, control.ProbeProcess},
 }
 
 // required are the fields without which nothing is accepted. Others depend on each other.
@@ -237,14 +237,14 @@ func (g *generator) schema() ([]byte, error) {
 		}
 		definitions[name] = definition
 	}
-	definitions["Goal"].(object)["properties"].(object)["$schema"] = object{"type": "string", "description": "Where this schema is, for editors."}
+	definitions["Goal"].(object)["properties"].(object)["$schema"] = object{"type": "string", "description": "URL of this schema, for editors."}
 	var out bytes.Buffer
 	encoder := json.NewEncoder(&out)
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
 	err := encoder.Encode(object{
 		"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": address,
-		"title": "a4s goal", "description": "What should run on servers with a4s, " + control.APIVersion + ".",
+		"title": "a4s goal", "description": "A goal of a4s, API version " + control.APIVersion + ".",
 		"$ref": "#/$defs/Goal", "$defs": definitions,
 	})
 	return out.Bytes(), err
@@ -283,24 +283,27 @@ func (g *generator) reference() []byte {
 	var out bytes.Buffer
 	fmt.Fprintf(&out, `# Goal reference
 
-Every field of a goal, API `+"`%s`"+`. This page is generated from the code by `+"`go run ./scripts/schema`"+`: do not
-edit it. How the fields work together is in the [control protocol](control-protocol.md), and
-[examples](../examples) has whole goals.
+All fields of a goal, API `+"`%s`"+`. The [control protocol](control-protocol.md) describes how the fields work
+together. The [examples](../examples) contain complete goals.
 
-Editors complete and check a goal that says where its [schema](goal.schema.json) is:
+a4s rejects a goal with an unknown field. To complete and check goals in an editor, refer to the
+[JSON Schema](goal.schema.json):
 
 `+"```json"+`
 {"$schema": "%s"}
 `+"```"+`
 
-A field that is not listed here is refused.
+A field is optional unless its description says that it is required. A duration is a string such as `+"`90s`, `15m` or `36h`"+`.
+
+This page is generated from the Go types in `+"`control/`"+`. To change it, edit their comments and run
+`+"`go run ./scripts/schema`"+`.
 `, control.APIVersion, address)
 	for _, name := range g.names {
 		fmt.Fprintf(&out, "\n## %s\n\n", name)
 		if about := said(g.abouts[name], nil); about != "" {
 			fmt.Fprintf(&out, "%s\n\n", about)
 		}
-		fmt.Fprint(&out, "| Field | Type | |\n| --- | --- | --- |\n")
+		fmt.Fprint(&out, "| Field | Type | Description |\n| --- | --- | --- |\n")
 		for _, each := range g.objects[name] {
 			about := each.about
 			if allowed := choices[name+"."+each.name]; len(allowed) > 0 {
