@@ -9,8 +9,8 @@
 # kube-apiserver, kube-controller-manager, kubectl, kine and a4s-kube.
 #
 # Four services are added, as a user of their own: kine keeps the objects in a file,
-# kube-apiserver answers, kube-controller-manager only cleans up what is deleted, and a4s-kube
-# makes goals from workloads. They take about 200 MB. Nothing else runs as root, and nobody
+# kube-apiserver answers, kube-controller-manager cleans up what is deleted and tells the API where
+# Services lead, and a4s-kube makes goals from workloads. They take about 200 MB. Nothing else runs as root, and nobody
 # but this user reaches the store. What the goals may do is decided by a4s, as before.
 #
 # Running it again replaces the programs and units and keeps keys and objects.
@@ -38,6 +38,8 @@ command -v openssl >/dev/null || die "openssl is not installed"
 
 value() { sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" /etc/a4s/node.json; }
 node=$(value node) subnet=$(value subnet)
+# Where containers with a service account reach the API: a4s-kube passes them on from there.
+bridge=${subnet%.*}.1
 seal_to=$(sed -n 's/^# public key: //p' /var/lib/a4s/age-key.txt)
 api=$(sed -n 's/.*--api \([^ ]*\).*/\1/p' /etc/systemd/system/a4s-server.service | head -1)
 [ -n "$node" ] && [ -n "$subnet" ] && [ -n "$seal_to" ] && [ -n "$api" ] || die "cannot tell how a4s is set up here"
@@ -66,7 +68,7 @@ certificate() { # name, subject, usage, names
 	openssl x509 -req -in "$1.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -days 3650 -extfile "$1.ext" -out "$1.crt" 2>/dev/null
 	rm -f "$1.csr" "$1.ext"
 }
-names="DNS:localhost,DNS:kubernetes,DNS:kubernetes.default.svc.cluster.local,IP:127.0.0.1"
+names="DNS:localhost,DNS:kubernetes,DNS:kubernetes.default.svc,DNS:kubernetes.default.svc.cluster.local,IP:127.0.0.1,IP:$bridge"
 [ "$ADDRESS" = 127.0.0.1 ] || names="$names,IP:$ADDRESS"
 # Made anew each time, because the names can be other ones.
 certificate apiserver /CN=kube-apiserver serverAuth "$names${MORE_NAMES:+,$MORE_NAMES}" again
@@ -167,20 +169,21 @@ ExecStart=/opt/a4s/bin/kube-apiserver --etcd-servers=unix:///run/a4s-kine/kine.s
     --service-account-issuer=https://kubernetes.default.svc.cluster.local --service-account-key-file=$pki/service-account.key \\
     --service-account-signing-key-file=$pki/service-account.key --service-cluster-ip-range=$SERVICE_RANGE \\
     --authorization-mode=RBAC --anonymous-auth=false --profiling=false --encryption-provider-config=$etc/encryption.yaml \\
-    --disable-admission-plugins=ServiceAccount,StorageObjectInUseProtection
+    --enable-aggregator-routing=true --disable-admission-plugins=ServiceAccount,StorageObjectInUseProtection
 [Install]
 WantedBy=multi-user.target
 U
 unit a4s-kube-controller-manager.service <<U
 [Unit]
-Description=Cleans up behind deleted objects of the Kubernetes API in front of a4s
+Description=Cleans up behind deleted objects of the Kubernetes API in front of a4s, and finds the pods of Services
 After=a4s-kube-apiserver.service
 Requires=a4s-kube-apiserver.service
 [Service]
 Type=exec
 $confined
 ExecStart=/opt/a4s/bin/kube-controller-manager --kubeconfig=$etc/controller-manager.kubeconfig --leader-elect=false --secure-port=0 \\
-    --controllers=namespace-controller,garbage-collector-controller,serviceaccount-controller,ttl-after-finished-controller
+    --root-ca-file=$pki/ca.crt \\
+    --controllers=namespace-controller,garbage-collector-controller,serviceaccount-controller,ttl-after-finished-controller,endpointslice-controller,root-ca-certificate-publisher-controller
 [Install]
 WantedBy=multi-user.target
 U
@@ -196,10 +199,11 @@ StateDirectory=a4s-kube
 StateDirectoryMode=0700
 ExecStart=/opt/a4s/bin/a4s-kube --kubeconfig $etc/a4s-kube.kubeconfig --server http://$api --key-id kube --operator-key $etc/operator \\
     --node $node --network $subnet --seal-to $seal_to --logs /var/log/a4s/allocations \\
-    --listen 127.0.0.1:10250 --tls-cert $pki/logs.crt --tls-key $pki/logs.key --client-ca $pki/ca.crt --log-format json
+    --api-for-containers $bridge:6443 --listen 127.0.0.1:10250 --tls-cert $pki/logs.crt --tls-key $pki/logs.key --client-ca $pki/ca.crt --log-format json
 [Install]
 WantedBy=multi-user.target
 U
+echo 6443 >/etc/a4s/host-ports
 systemctl daemon-reload
 [ $new_operator = no ] || systemctl restart a4s-server
 systemctl enable a4s-kine a4s-kube-apiserver a4s-kube-controller-manager a4s-kube 2>/dev/null
