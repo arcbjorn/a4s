@@ -8,12 +8,12 @@ workload and writes the result back. No scheduler, kubelet or workload controlle
 
 **This is not a certified Kubernetes distribution.** See [unsupported features](#unsupported-features). After code
 changes, CI installs published charts with real containers: Gitea, Grafana, Nextcloud, podinfo, Uptime Kuma,
-Vaultwarden, the blackbox exporter, and once a week Metabase. To convert manifests once, use
-[`a4s convert`](kubernetes.md).
+Vaultwarden, the blackbox exporter, the [operators](#use-operators) cert-manager and CloudNativePG, and once a week
+Metabase. To convert manifests once, use [`a4s convert`](kubernetes.md).
 
 ## Install
 
-You need a host from the [installer](install.md) and about 200 MB of memory.
+You need a host from the [installer](install.md) and about 200 MB of memory, or 350 MB with operators.
 
 ```bash
 a4s update fetch --add-on kube --into kube-parts      # downloads and verifies the programs
@@ -70,6 +70,32 @@ that a4s supports:
   "replace_stateful": true, "end_stateful": true}]}
 ```
 
+## Use operators
+
+An operator is a program that watches its own kinds of objects and creates workloads for them. Install its chart as
+usual:
+
+```bash
+helm install cert-manager cert-manager --repo https://charts.jetstack.io -n cert-manager --create-namespace \
+  --set crds.enabled=true --wait
+```
+
+- **Access to the API.** A pod that names a service account of its own gets a token and can connect to the API. Its
+  permissions are the roles that the chart creates (RBAC). Pods with the `default` account get neither.
+- **What an operator creates becomes a goal.** The a4s kernel applies the same grants and approvals. An operator that
+  replaces pods with volumes, as databases do, needs the grants `replace_stateful` and `end_stateful`. Without them the
+  pod stays in the state `Terminating` until you approve its end.
+- **Tokens** are valid for one year. `a4s-kube` replaces them 60 days before they expire, which restarts the pods. A
+  running Job keeps its token.
+
+| Tested in CI | Verified |
+| --- | --- |
+| cert-manager | Issues a certificate, and its webhook rejects an invalid object |
+| CloudNativePG | A PostgreSQL cluster with two instances, a write through the Service of the primary, and a failover |
+
+Other operators can fail. Common reasons are `exec`, a privileged container, or a kind from the list of
+[unsupported features](#unsupported-features). The events of the pod name the reason.
+
 ## Supported features
 
 The [mapping](kubernetes.md#mapping) of `a4s convert` applies, with these differences:
@@ -81,14 +107,18 @@ The [mapping](kubernetes.md#mapping) of `a4s convert` applies, with these differ
 | No `runAsUser` | The user of the image |
 | No requests or limits | 50 millicores and 128 MiB. Memory limit: 512 MiB, or twice the request if that is more |
 | No NetworkPolicy, or for one direction only | The rest is open: other workloads and the internet, but no other private addresses, and of the node itself only ports 80 and 443 on its public addresses |
-| `httpGet` with `https`, `grpc` probe | A TCP connection to the port |
+| `grpc` probe | A TCP connection to the port |
 | Secret | Encrypted in the store of the API and for the node, in memory on the node. Values must be text |
 | Credential as a literal in `env` | Moved to a secret, because goals are stored in plain text |
 | `kubectl rollout restart`, changed template annotation | Replaces the replicas |
 | `replicas: 0` | Removes the goal |
 | StatefulSet | Replicas have the names `db-1.db-headless` and `db-1.db-headless.shop.svc.cluster.local`, and a volume each |
 | DaemonSet | One replica on the node of the add-on |
-| Pod | Read-only view with logs. To restart a workload, use `kubectl rollout restart` |
+| Pod of a workload | Read-only view with logs. To restart a workload, use `kubectl rollout restart` |
+| Pod created directly | One goal with one replica. Changed labels apply to Services without a restart. A deleted pod disappears after its container has stopped |
+| Two objects with the same goal name, such as `x-db` in namespace `shop` and `db` in `shop-x` | The object that has the goal keeps it. The other one is rejected. A volume stays with its namespace, even after its workload is removed |
+| Webhook, aggregated API | Called at the address of a ready pod. EndpointSlices are maintained |
+| `httpGet` probe with `https` | The certificate is not verified, as in Kubernetes |
 | Deleted PersistentVolumeClaim | The volume remains on the node, as after every removal |
 
 ## Unsupported features
@@ -98,20 +128,20 @@ Unsupported kinds are stored without effect. A workload that uses an unsupported
 | Feature | Alternative or reason |
 | --- | --- |
 | `kubectl exec`, `attach`, `port-forward`, `cp`, `logs --previous` | a4s gives no access to running containers and keeps one log for each |
-| Operators, and workloads that call the Kubernetes API | Containers receive no token |
-| ReplicaSet, standalone Pod | Use a Deployment |
+| ReplicaSet | Use a Deployment |
 | Service of type `LoadBalancer` or `NodePort` | Reachable only inside. Use an Ingress |
 | UDP ports | Only TCP is supported |
 | Privileged containers, host network, host processes | Use added capabilities and `hostPath`, with a grant |
 | Autoscaling, quotas, priorities | Set `replicas` |
 | Several nodes | All workloads run on the node of this host |
-| Aggregated APIs, admission webhooks in the cluster | The API server cannot reach Services |
 
 ## Back up and restore
 
 The objects are in the SQLite file `/var/lib/a4s-kube/objects.db`, the keys in `/etc/a4s-kube`. Copy the file with
 `sqlite3 objects.db ".backup copy.db"` and add both to the [recovery archive](recovery.md), or keep the manifests in
-Git. Without `encryption.yaml`, the Secrets in a copy cannot be read.
+Git. Without `encryption.yaml`, the Secrets in a copy cannot be read. Also keep `/var/lib/a4s-kube/volumes.json`, which
+records the namespace of each volume. Without it, a volume that no workload uses goes to the first namespace that claims
+its name.
 
 If the store is lost or replaced, `a4s-kube` detects it and removes no goals. It adopts workloads that you apply again
 without a restart. When all objects are back, start `a4s-kube` once with the additional option `--new-store` to remove
@@ -123,4 +153,7 @@ the goals that no longer have an object.
 - `a4s-kube` changes only the goals that it created (`kubernetes.live`). Goals from Git can run on the same host.
 - `a4s-kube` signs no approvals, but the server accepts them from its operator key, `/etc/a4s-kube/operator`. Protect
   this file. [Security](security.md#kubernetes-add-on) describes how to revoke it and what a grant for `*` means.
-- `kube-controller-manager` runs only for namespaces, garbage collection, service accounts and finished Jobs.
+- `kube-controller-manager` runs only for namespaces, garbage collection, service accounts, finished Jobs,
+  EndpointSlices and the certificate authority of the API.
+- Port 6443 of the container bridge leads to the API, for pods with a service account. The file `/etc/a4s/host-ports`
+  opens it in the host firewall.
