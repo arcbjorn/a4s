@@ -5,7 +5,8 @@ name: kubernetes
 on:
   push:
     branches: [master, "ci/**"]
-    paths-ignore: ["**.md"]
+    # scripts/check-ci.sh knows this.
+    paths: ["**", "!**.md", "!docs/**"]
   pull_request:
     # Where a pull request can break what charts need. The rest is checked on master.
     paths: [go.mod, go.sum, "kube/**", "cluster/**", "node/**", "release/parts.json", "scripts/*kube.sh"]
@@ -22,21 +23,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  charts:
-    name: charts on a4s
+  kubernetes:
+    name: ${{ matrix.test }}
+    strategy:
+      fail-fast: false
+      matrix:
+        test:
+          - apps
+          - charts podinfo kuma vault blackbox
+          - charts grafana gitea nextcloud
+          # It takes three minutes to start, so it is only tried by the week.
+          - ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'charts metabase' || 'nothing' }}
+        exclude:
+          - test: nothing
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/go
+        with: {cache: build}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          go-version-file: .go-version
+          path: others
+          key: parts-kube-${{ runner.arch }}-${{ hashFiles('release/parts.json') }}
       - name: build, and get the parts of others
-        run: |
-          mkdir -p parts/bin
-          (go run ./scripts/release parts --into parts && go run ./scripts/release parts --add-on kube --into parts) & fetch=$!
-          for program in a4s a4s-kube; do CGO_ENABLED=0 go build -trimpath -o "parts/bin/$program" "./cmd/$program"; done
-          wait $fetch
-          ls -la parts/bin parts/cni
-      - name: charts and apps
-        run: sudo env "PATH=$PATH" ./scripts/test-kube.sh parts
+        env:
+          CGO_ENABLED: "0"
+        run: ./scripts/get-parts.sh parts kube
+      - name: ${{ matrix.test }}
+        run: sudo env "PATH=$PATH" ./scripts/test-kube.sh parts ${{ matrix.test }}
