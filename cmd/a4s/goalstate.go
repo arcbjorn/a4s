@@ -110,7 +110,10 @@ func stateWord(state server.GoalState) (word, reason string) {
 	case state.Suspended != "":
 		return "suspended", state.Suspended
 	case state.Leaving:
-		return "leaving", ""
+		if state.Status != nil {
+			reason = state.Status.Conditions[control.ConditionBlocked].Message
+		}
+		return "leaving", reason
 	case state.Status == nil || state.Status.Generation != state.Generation:
 		return "new", ""
 	}
