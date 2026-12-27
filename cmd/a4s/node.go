@@ -88,6 +88,7 @@ func (c *cli) runNode(args []string) error {
 	serviceSubnet := flags.String("service-subnet", "10.43.0.0/24", "where services on other nodes get an address on this one (empty disables them)")
 	serviceState := flags.String("service-state", "/var/lib/a4s/service-addresses.json", "those addresses, kept across a restart")
 	initJournal := flags.String("init-journal", "/var/lib/a4s/init-journal.jsonl", "attempts at init steps, kept so that none is made twice")
+	gpus := flags.String("gpus", "", "GPUs that containers of this node may get, by the `names` that `a4s gpus` lists, with commas between them; empty hands out none")
 	containerCeiling := flags.String("container-ceiling", "", "file that says what this node lets containers have at most: root, capabilities, host paths (empty allows nothing)")
 	controllerState := flags.String("controller-state", "/var/lib/a4s/controller.json", "remembers the latest controller this node has served, so that one that was replaced cannot come back")
 	metricsListen := flags.String("metrics", "", "loopback, private or tailnet address to serve /metrics about the copies on this node, without a signature (empty disables it)")
@@ -236,7 +237,10 @@ func (c *cli) runNode(args []string) error {
 	if err != nil {
 		return err
 	}
-	runtime.Record = desired.Get
+	runtime.Record, runtime.Records = desired.Get, desired.List
+	if runtime.GPUs, err = openGPUs(logger, *gpus); err != nil {
+		return err
+	}
 	journal, err := a4snode.OpenStepJournal(*initJournal)
 	if err != nil {
 		return err
