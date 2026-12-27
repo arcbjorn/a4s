@@ -3,6 +3,7 @@
 #
 #   sudo scripts/test-install.sh PARTS install    docs/getting-started.md, command by command
 #   sudo scripts/test-install.sh PARTS agent      docs/local-ai.md, with a real model
+#   sudo scripts/test-install.sh PARTS gpu        who gets which GPU, with devices that stand in for some
 #   sudo scripts/test-install.sh PARTS recover    docs/recovery.md: the machine is lost and rebuilt
 #
 # It installs a4s and takes it away again, so it is for a machine that can be lost. CI has
@@ -11,7 +12,7 @@ set -uo pipefail
 [ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 1; }
 [ ! -e /etc/a4s ] || { echo "there is an a4s here already, and this would take it away" >&2; exit 1; }
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
-source=$PWD parts=$(cd "${1:?name the directory with the parts}" && pwd) which=${2:?say install, agent or recover}
+source=$PWD parts=$(cd "${1:?name the directory with the parts}" && pwd) which=${2:?say install, agent, gpu or recover}
 work=$(mktemp -d)
 
 # On GitHub these lines are shown at the top of the run, where everybody can read them.
@@ -116,6 +117,58 @@ agent)
 	page docs/local-ai.md
 	check "nothing is left" test ! -e /etc/a4s -a ! -e /opt/a4s -a ! -e /var/lib/a4s
 	;;
+gpu)
+	# No machine here has a GPU. Two devices of the kernel that a container cannot open stand in,
+	# with a file about them like that of a vendor. Everything but the computing is real.
+	mknod -m 600 /dev/a4s-gpu0 c 10 229 && mknod -m 600 /dev/a4s-gpu1 c 10 237 || fail "devices" "mknod"
+	mkdir -p /etc/cdi
+	driver() { # version
+		cat >/etc/cdi/a4s-test.json <<U
+{"cdiVersion": "0.6.0", "kind": "example.com/gpu", "containerEdits": {"env": ["DRIVER=$1"]}, "devices": [
+  {"name": "0", "containerEdits": {"deviceNodes": [{"path": "/dev/gpu0", "hostPath": "/dev/a4s-gpu0"}]}},
+  {"name": "1", "containerEdits": {"deviceNodes": [{"path": "/dev/gpu1", "hostPath": "/dev/a4s-gpu1"}]}},
+  {"name": "all", "containerEdits": {"deviceNodes": [{"path": "/dev/gpu0", "hostPath": "/dev/a4s-gpu0"}, {"path": "/dev/gpu1", "hostPath": "/dev/a4s-gpu1"}]}}]}
+U
+	}
+	driver 550
+	GPUS="example.com/gpu=0,8000 example.com/gpu=1,24000" bash scripts/install.sh "$parts" >"$work/out" 2>&1 || fail "install" "$(cat "$work/out")"
+	check "the host has both" has "example.com/gpu=1" a4s gpus
+	# An app that says which GPUs it can open, as a user that is not root.
+	app() { # name, flags...
+		local name=$1; shift
+		a4s new "$name" --image docker.io/library/busybox:1.37 --port 8080 --user 10001:10001 "$@" -- sh -c \
+			'echo "driver $DRIVER"; for each in /dev/gpu*; do (: <$each) && echo "$each opens"; done; exec httpd -f -p 8080 -h /tmp' >"$work/$name.json"
+	}
+	opens() { [ "$(a4s logs "$1" --lines 50 | grep -o 'gpu[01] opens' | sort -u | tr '\n' ' ')" = "$2" ]; }
+	app none && app small --gpus 1 && app large --gpus 1 --gpu-memory 20000 && app late --gpus 1 || fail "goals" "a4s new"
+	for name in none small large; do check "$name runs" a4s submit "$work/$name.json" --wait; done
+	check "who asks for none sees none" opens none ""
+	check "the smallest that will do" opens small "gpu0 opens "
+	check "the one with enough memory" opens large "gpu1 opens "
+	check "a third one has to wait" bash -c '! a4s submit "$1" --wait --timeout 20s' _ "$work/late.json"
+	check "and is told for whom" has "small-0 has example.com/gpu=0 alone" a4s diagnose late
+	a4s remove small >/dev/null
+	check "it starts once that has gone" a4s submit "$work/late.json" --wait
+	check "with the GPU that is free" opens late "gpu0 opens "
+
+	a4s remove large >/dev/null
+	for name in first second; do
+		app "$name" --gpu-shared --gpu-memory 10000
+		check "$name shares" a4s submit "$work/$name.json" --wait
+		check "$name has the large one" opens "$name" "gpu1 opens "
+	done
+	app third --gpu-shared --gpu-memory 10000
+	check "until it is full" bash -c '! a4s submit "$1" --wait --timeout 20s' _ "$work/third.json"
+
+	# The driver is updated, and the app starts again some time later.
+	driver 560
+	/opt/a4s/bin/ctr --address /run/a4s-containerd/containerd.sock -n a4s tasks kill -s KILL late-0
+	for _ in $(seq 60); do a4s logs late | grep "driver 560" >/dev/null && break; sleep 1; done
+	check "a container is made anew for another driver" has "driver 560" a4s logs late
+	check "and still has its GPU" opens late "gpu0 opens "
+	bash scripts/uninstall.sh --yes
+	rm -f /etc/cdi/a4s-test.json /dev/a4s-gpu0 /dev/a4s-gpu1
+	;;
 recover)
 	command -v age-keygen >/dev/null || fail "age" "age is not installed"
 	age-keygen -o "$work/offline.key" 2>/dev/null
@@ -148,5 +201,5 @@ recover)
 	check "the approval is still there" has approval a4s events --goal hello --kind approval.granted
 	bash scripts/uninstall.sh --yes
 	;;
-*) echo "say install, agent or recover" >&2; exit 1 ;;
+*) echo "say install, agent, gpu or recover" >&2; exit 1 ;;
 esac
