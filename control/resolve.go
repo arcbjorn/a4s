@@ -66,13 +66,11 @@ func ParseServiceName(name string) (string, bool) {
 		return "", false
 	}
 	if suffix := "." + ServiceDomain; strings.HasSuffix(name, suffix) {
-		workload := strings.TrimSuffix(name, suffix)
-		if workload == "" || strings.Contains(workload, ".") {
-			// A multi-label prefix is not a workload name, and treating it as
-			// one would resolve something nobody declared.
-			return "", false
-		}
-		return workload, true
+		// Two labels are a copy of a workload. Any others are no name of a4s, and treating
+		// them as one would resolve something nobody declared.
+		service := strings.TrimSuffix(name, suffix)
+		_, _, ok := SplitReplicaName(service)
+		return service, ok
 	}
 	if strings.Contains(name, ".") {
 		return "", false
@@ -288,6 +286,15 @@ func serviceAliases(goals []Goal) map[string]string {
 				aliases = make(map[string]string)
 			}
 			aliases[service.Name] = goal.Workload.Name
+			if service.Replicas == "" {
+				continue
+			}
+			for replica := range goal.Workload.Replicas {
+				// A copy finds out what it is called from its host name, which is the second one.
+				for _, name := range []string{service.Replicas, goal.Workload.Name} {
+					aliases[AllocationID(name, replica)+"."+service.Name] = ReplicaName(goal.Workload.Name, replica)
+				}
+			}
 		}
 	}
 	return aliases
