@@ -1,5 +1,13 @@
 # Documentation
 
+## Agents and local models
+
+| | |
+| --- | --- |
+| [A local model and an agent](local-ai.md) | Ten minutes, on a machine without a GPU: a model that nothing leaves, and an agent that reaches only that |
+| [Running agents](agents.md) | Network, keys, memory, schedules, and agents that look after servers. What a4s holds, and what is left to you |
+| [Budgets, tools and queues](agent-workloads.md) | The design for agents that spend tokens. It is not switched on yet |
+
 ## Use a4s
 
 | | |
@@ -35,7 +43,6 @@
 | [Security model](security.md) | Who is trusted with what, what is enforced, and what is not |
 | [Control protocol](control-protocol.md) | Objects, actions, events and signatures, exactly |
 | [Node runtime](node-runtime.md) | What happens on a host: containers, networks, volumes, the gateway |
-| [Agent workloads](agent-workloads.md) | Workloads whose cost is tokens |
 | [Decision records](decisions/README.md) | Why things are as they are |
 
 ## Take part
