@@ -5,58 +5,86 @@
 [![Release](https://img.shields.io/github/v/release/arcbjorn/a4s)](https://github.com/arcbjorn/a4s/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**Run AI agents and local language models on your own Linux servers, isolated by default.**
+**A simplified alternative to Kubernetes for your own Linux servers, with built-in support for AI agents.**
 
-a4s is a small container orchestrator for untrusted workloads. You declare each workload in one JSON file. A
-deterministic policy engine authorizes every change, and a hash-chained event log records it.
+a4s runs services, databases, websites, scheduled jobs and AI agents in containers, on one or a few servers. You declare
+each workload in one JSON file. a4s starts it, checks that it works, restarts it after a crash or a reboot, and updates
+it when you submit a new version of the file or push it to Git.
+
+Two capabilities are built for agents: access to cloud and local models through a gateway that holds the API keys and
+enforces a budget, and internet access limited to the hosts that you name.
 
 <p align="center">
-  <img src="docs/assets/local-agent.svg" alt="After the model download, the agent can call llama.cpp on TCP 8080. Only the model server has optional GPU access in this setup. External DNS and direct internet connections are blocked for both workloads." width="840">
+  <img src="docs/assets/model-gateway.svg" alt="An agent without a key sends a request to the model gateway on its node. The gateway checks the model and the budget, adds the key and forwards the request to a cloud provider or a local model. The agent has no direct route to the internet." width="840">
 </p>
 
-> **Status: alpha.** The API is `v1alpha1` and can change. See [project status](docs/project-status.md) for what is
-> supported, untested and missing.
+> **Status: alpha,** with one maintainer and one control plane without failover. [Project
+> status](docs/project-status.md) lists what is supported, untested and missing.
+>
+> **This page describes the `master` branch.** The model gateway, budgets and host names in network policies are part of
+> v0.6, which is not released yet. The installer downloads the
+> [latest release](https://github.com/arcbjorn/a4s/releases/latest).
 
 ## Features
 
-- **Default-deny networking.** A workload reaches only the workloads and addresses that its network policy lists. The
-  rules are active before the process starts and also cover DNS. Production mode requires a policy for every workload.
-- **Local models.** Run llama.cpp or any other model server without internet access, on CPU or on
-  [GPU](docs/gpus.md) (not yet verified on real hardware).
-- **Approvals.** Exposing a workload to the internet and replacing or deleting data require a signed approval.
-- **Verified state.** A goal is met when probes confirm it, not when a command has finished.
-- **Audit log.** Every goal, plan, denial, approval, action and result is recorded and can be replayed.
-- **GitOps.** The control plane follows a Git repository. A failed image update is rolled back automatically.
-- **Production basics.** HTTPS, rolling and canary updates, volumes, [sops](https://getsops.io) secrets, scheduled
-  jobs, backups and Prometheus metrics.
-- **Small footprint.** One binary next to containerd and Caddy: about 160 MB of memory with 25 workloads.
+**Orchestration**
+
+- **Services, jobs and databases** with health checks, resource limits, volumes and init steps. [GPUs](docs/gpus.md) are
+  supported, but not yet tested on real hardware.
+- **HTTPS routes** with certificates from Let's Encrypt, logins, and rolling or canary updates.
+- **Deployment from Git.** The control plane follows a repository. It can also follow image tags. For workloads without
+  a volume, it returns to the previous image if the new one does not become ready.
+- **Operations.** [sops](https://getsops.io) secrets, Prometheus metrics, backup jobs that report the last verified
+  restore, recovery of the control plane from an archive, and signed upgrades with rollback.
+- **Kubernetes tools.** Convert manifests to goals and back. An optional [API server](docs/kubernetes-api.md) accepts
+  `kubectl` and Helm, on one node.
+- **Small footprint.** One binary next to containerd and Caddy. The installer limits all of them together to 400 MB of
+  memory.
+
+**AI agents**
+
+- **Cloud models.** Claude, OpenAI, Gemini, Grok, Mistral, DeepSeek, Qwen, Kimi, GLM, MiniMax, Groq, OpenRouter, and any
+  other OpenAI- or Anthropic-compatible API. The container gets no API key, and the SDKs of OpenAI and Anthropic find
+  the gateway without configuration. Not yet tested with a valid key: addresses and authentication are verified,
+  responses and token counts only with simulated providers and a local model.
+- **Local models.** llama.cpp or any other server with a compatible API, through the same gateway.
+- **Budgets.** A daily limit on tokens or cost, enforced by the node and not by the agent. Each node counts separately.
+- **Network access by host name.** Allow `api.github.com` instead of the whole internet. The node then resolves no other
+  external names for the workload.
+
+**Control**
+
+- **Authorized changes.** A deterministic kernel checks every plan before it runs. Public exposure and the replacement
+  of stateful workloads require a signed approval.
+- **Event log.** Goals, plans, decisions and results are recorded in a hash chain and can be replayed.
 
 ## Quick start
 
-You need a Linux server with systemd, 3 GB of memory, and ports 80 and 443 free.
+You need a Linux server with systemd, 2 GB of memory, and ports 80 and 443 free.
 
 ```bash
 # Install a4s
 curl -fsSL https://github.com/arcbjorn/a4s/releases/latest/download/install.sh | sudo bash
 
-# Run a language model that only the workload "agent" can call
-a4s new model --image ghcr.io/ggml-org/llama.cpp:server-v1.1.0 --port 8080 --ready /health \
-  --from agent --internet \
-  --cpu 1000 --memory 1500 --user 10001:10001 --volume models:/models --env LLAMA_CACHE=/models \
-  -- -hf ggml-org/Qwen3-0.6B-GGUF:Q4_0 --ctx-size 4096 --parallel 1 > model.json
-sudo a4s submit model.json --wait
-
-# Run an agent that can call the model and nothing else
-a4s new agent --once --image docker.io/curlimages/curl:8.24.0 --to model:8080 -- https://example.com > agent.json
-sudo a4s submit agent.json --wait || sudo a4s logs agent
+# Run a web application over HTTPS
+a4s new hello --image ghcr.io/stefanprodan/podinfo:6.17.0 --port 9898 --host hello.localhost > hello.json
+sudo a4s submit hello.json --wait
+curl -k https://hello.localhost
 ```
 
-```text
-a4s: agent failed: allocation "agent-0" exited with code 6; 1 of 1 attempts failed. Output: a4s logs agent
-curl: (6) Could not resolve host: example.com
+An agent needs an API key and an image of your own. This one can use one model, call one host, and spend 2 million
+tokens per day. It requires v0.6, which is not released yet:
+
+```bash
+sudo a4s secret keys.enc.yaml --set ANTHROPIC_API_KEY
+a4s new agent --image IMAGE --memory 512 --user 10001:10001 --model anthropic/claude-opus-5-6 --keys keys.enc.yaml \
+  --tokens-per-day 2000000 --to api.github.com > agent.json
+sudo a4s submit agent.json --wait
+sudo a4s usage
 ```
 
-Continue with the tutorial [Run a local model and an agent](docs/local-ai.md).
+The tutorials explain each step: [Getting started](docs/getting-started.md), [Run an agent on a cloud
+model](docs/cloud-ai.md), [Run a local model and an agent](docs/local-ai.md).
 
 ## How it works
 
@@ -67,7 +95,7 @@ Continue with the tutorial [Run a local model and an agent](docs/local-ai.md).
 1. You submit a **goal**: the workload, its limits, its network policy and its route.
 2. **Planners** propose typed actions to reach the goal. They hold no credentials.
 3. The **kernel** simulates the whole plan and authorizes or denies it, based on policy, capacity and approvals.
-4. **Nodes** verify and execute the signed actions, each at most once.
+4. **Nodes** verify and execute the signed actions.
 5. **Probes** measure the result. The goal is met only when they confirm it.
 
 No step depends on a language model. See [architecture](docs/architecture.md) and the [security
@@ -75,19 +103,27 @@ model](docs/security.md).
 
 ## Comparison
 
-| | Scale | Isolation by default | Approvals and audit log |
+| | Docker Compose | Kubernetes | a4s |
 | --- | --- | --- | --- |
-| Docker Compose | One host | Open network | Not included |
-| Kubernetes | Any | Open network until you add policies and a plugin that enforces them | RBAC, API audit log |
-| a4s | A few hosts, one control plane | Denied unless listed, enforced by the node | Signed approvals, replayable event log |
+| Servers | One | Any number | One to a few |
+| Failover of the control plane | Not applicable | Yes, with several control plane servers | No |
+| Autoscaling | No | Yes | No |
+| Ecosystem | Large | Largest: operators, charts, managed services | Small |
+| Maturity | Stable | Stable | Alpha |
+| Deployment from Git | Separate tool | Separate tool, such as Argo CD | Included |
+| HTTPS and certificates | Separate proxy | Separate controller | Included |
+| Outbound connections | Open, or blocked per network | Open until you add network policies | Open until the goal has a network policy. `a4s new` always writes one, and the `production` environment requires one |
+| Outbound access by host name | No | With some network plugins | Included |
+| Model gateway with budgets | Separate tool | Separate tool | Included |
 
-Use Kubernetes if you need a highly available control plane, operators or more than a handful of servers. Use virtual
-machines for code that you do not trust to share a kernel with the host.
+Use Kubernetes if you need a highly available control plane, autoscaling, operators or more than a handful of servers.
+Use virtual machines for code that you do not trust to share a kernel with the host.
 
 ## Documentation
 
-- **Tutorials:** [Getting started](docs/getting-started.md), [Run a local model and an agent](docs/local-ai.md)
-- **Guides:** [Agents](docs/agents.md), [GPUs](docs/gpus.md), [Workloads](docs/apps.md),
+- **Tutorials:** [Getting started](docs/getting-started.md), [Run an agent on a cloud model](docs/cloud-ai.md),
+  [Run a local model and an agent](docs/local-ai.md)
+- **Guides:** [Workloads](docs/apps.md), [Agents](docs/agents.md), [GPUs](docs/gpus.md),
   [Installation](docs/install.md), [Operations](docs/operations.md), [Kubernetes API](docs/kubernetes-api.md)
 - **Reference:** [Goal fields](docs/goal-reference.md), [Control protocol](docs/control-protocol.md),
   [Support matrix](docs/support-matrix.md)
