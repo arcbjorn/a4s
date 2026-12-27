@@ -3,6 +3,8 @@ package cluster
 import (
 	"context"
 	"errors"
+	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -59,8 +61,13 @@ func NewWatcher(ctx context.Context, client kubernetes.Interface) (*Watcher, err
 	}); err != nil {
 		return nil, err
 	}
-	// A pod that somebody deleted is shown again.
-	if _, err := w.pods.AddEventHandler(cache.ResourceEventHandlerFuncs{}); err != nil {
+	// A pod that shows a copy is only looked at: one that somebody deleted is shown again. One that
+	// somebody created is an app.
+	if _, err := w.pods.AddEventHandler(cache.ResourceEventHandlerFuncs{
+		AddFunc:    func(object any) { w.noticePod(nil, object) },
+		DeleteFunc: func(object any) { w.noticePod(nil, object) },
+		UpdateFunc: func(before, after any) { w.noticePod(before, after) },
+	}); err != nil {
 		return nil, err
 	}
 	factory.Start(ctx.Done())
@@ -98,6 +105,35 @@ func (w *Watcher) notice(object any) {
 		return
 	}
 	w.Notice()
+}
+
+// noticePod is notice for pods. Their labels and annotations count, for which the API counts no
+// versions, and their status does not.
+func (w *Watcher) noticePod(before, after any) {
+	pod, is := meta(after).(*corev1.Pod)
+	if !is || shows(pod) || ignored(pod) {
+		return
+	}
+	if old, is := before.(*corev1.Pod); is && old.UID == pod.UID && maps.Equal(old.Labels, pod.Labels) && maps.Equal(old.Annotations, pod.Annotations) &&
+		(old.DeletionTimestamp == nil) == (pod.DeletionTimestamp == nil) && reflect.DeepEqual(old.Spec, pod.Spec) {
+		return
+	}
+	w.Notice()
+}
+
+// shows reports whether a pod is there to show a copy, and was not created by anybody else.
+func shows(pod *corev1.Pod) bool { return pod.Annotations[copyAnnotation] != "" }
+
+// Pods returns the pods that somebody created.
+func (w *Watcher) Pods() []*corev1.Pod {
+	var pods []*corev1.Pod
+	for _, held := range w.pods.GetStore().List() {
+		if pod := held.(*corev1.Pod); !shows(pod) && !ignored(pod) {
+			pods = append(pods, pod)
+		}
+	}
+	slices.SortFunc(pods, func(a, b *corev1.Pod) int { return strings.Compare(a.Namespace+"/"+a.Name, b.Namespace+"/"+b.Name) })
+	return pods
 }
 
 // Notice says that something is different that the API does not know of.
@@ -138,6 +174,11 @@ func (w *Watcher) Snapshot() []metav1.Object {
 			copied.GetObjectKind().SetGroupVersionKind(kindOf(copied))
 			objects = append(objects, copied.(metav1.Object))
 		}
+	}
+	for _, pod := range w.Pods() {
+		copied := pod.DeepCopy()
+		copied.SetGroupVersionKind(kindOf(copied))
+		objects = append(objects, copied)
 	}
 	slices.SortStableFunc(objects, func(a, b metav1.Object) int {
 		return strings.Compare(a.GetNamespace()+"/"+a.GetName(), b.GetNamespace()+"/"+b.GetName())
