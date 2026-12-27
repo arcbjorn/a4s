@@ -217,6 +217,7 @@ func (i *importer) metadata(meta *metav1.ObjectMeta) (annotations map[string]str
 	take(&meta.Generation)
 	take(&meta.CreationTimestamp)
 	take(&meta.ManagedFields)
+	//lint:ignore SA1019 old objects still have it
 	take(&meta.SelfLink)
 	// Those of Kubernetes itself are there on many objects of a running cluster. One of
 	// somebody else means that deleting the object has consequences.
