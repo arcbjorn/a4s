@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -242,7 +243,7 @@ func (o *RuntimeObserver) ask(target control.ProbeTarget) (bool, map[string]stri
 		_ = conn.Close()
 		return true, observed, nil
 
-	case control.ProbeHTTP:
+	case control.ProbeHTTP, control.ProbeHTTPS:
 		address, err := o.endpoint(target)
 		if err != nil {
 			return false, observed, err
@@ -259,7 +260,7 @@ func (o *RuntimeObserver) ask(target control.ProbeTarget) (bool, map[string]stri
 		if err != nil || probeURL.Scheme != "" || probeURL.Host != "" || !strings.HasPrefix(path, "/") {
 			return false, observed, fmt.Errorf("probe path %q must be an absolute path", path)
 		}
-		probeURL.Scheme, probeURL.Host = "http", address
+		probeURL.Scheme, probeURL.Host = target.Kind, address
 		observed["url"] = probeURL.String()
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, probeURL.String(), nil)
 		if err != nil {
@@ -277,6 +278,9 @@ func (o *RuntimeObserver) ask(target control.ProbeTarget) (bool, map[string]stri
 		// requests at any address the host can reach, and report a dead
 		// workload ready because the redirect target answered.
 		client := *o.client()
+		if target.Kind == control.ProbeHTTPS {
+			client.Transport = unverified
+		}
 		client.Timeout = timeout
 		client.CheckRedirect = func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -333,6 +337,13 @@ func (o *RuntimeObserver) endpoint(target control.ProbeTarget) (string, error) {
 	// Refusing is safer than guessing. A probe against the wrong address either
 	// reports a dead workload healthy or a healthy one dead.
 	return "", fmt.Errorf("allocation %q has no known address to probe", target.Allocation)
+}
+
+// unverified asks a copy over TLS with whatever certificate it has. It is asked at its own address on
+// this node, and all that is learned is a status.
+var unverified = &http.Transport{
+	TLSClientConfig:   &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12},
+	DisableKeepAlives: true,
 }
 
 func (o *RuntimeObserver) client() *http.Client {
