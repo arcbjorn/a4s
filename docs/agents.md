@@ -159,8 +159,9 @@ second barrier.
 ## Limit network access
 
 By default, an agent from `a4s new` can connect to the whole internet and to nothing in your own network. Closed are
-other workloads, private and tailnet addresses, the metadata service of a cloud provider, and the server itself, except
-for its websites on ports 80 and 443.
+other workloads, private and tailnet addresses, the metadata service of a cloud provider, and the server itself. Two
+exceptions: ports 80 and 443 on the public addresses of the server, for its websites, and port 53 of the DNS servers
+that the host uses, also in a private network. `--offline` and `--to HOST` close both.
 
 | Access | Flag | Policy entry |
 | --- | --- | --- |
@@ -193,7 +194,7 @@ data.
 
 | Risk | Enforced by a4s | Your responsibility |
 | --- | --- | --- |
-| Data exfiltration | With a network policy, connections that it does not list are denied, and DNS lookups too if it has no address range | An agent can send data to every host and model provider that you allow. Providers with hosted tools (web search, remote MCP servers, image URLs) can pass it on. Disable these tools if your provider allows it |
+| Data exfiltration | With a network policy, connections that it does not list are denied, and DNS lookups too if it has no address range. The default of `a4s new` lists the whole internet, so this protects only with `--to HOST` or `--offline` | An agent can send data to every host and model provider that you allow. Providers with hosted tools (web search, remote MCP servers, image URLs) can pass it on. Disable these tools if your provider allows it |
 | Credential theft | Containers get no provider keys. Other secrets are decrypted only on the assigned node and never appear in goals, events or a4s logs | An agent can disclose any secret that you mount |
 | Excessive cost | The budget, if the goal has one. CPU and memory limits, job duration | Correct prices in the goal, and a spending limit at the provider |
 | Host compromise | No capabilities, no privilege escalation, seccomp. Workloads with `containers` also run as an explicit non-root user with a read-only root file system | Containers share the host kernel. Run untrusted code in a virtual machine |
