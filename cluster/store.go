@@ -7,8 +7,12 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/arcbjorn/a4s/internal/fsutil"
@@ -21,7 +25,16 @@ import (
 // gave its first namespace as an identity, and with another one no goal is taken away until
 // somebody says that this is meant.
 func SameStore(ctx context.Context, client kubernetes.Interface, plane ControlPlane, path string, accept bool) (bool, error) {
-	system, err := client.CoreV1().Namespaces().Get(ctx, metav1.NamespaceSystem, metav1.GetOptions{})
+	// The API answers a moment before it has made its first namespaces.
+	var system *corev1.Namespace
+	err := wait.PollUntilContextTimeout(ctx, 200*time.Millisecond, time.Minute, true, func(ctx context.Context) (bool, error) {
+		var err error
+		system, err = client.CoreV1().Namespaces().Get(ctx, metav1.NamespaceSystem, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		return err == nil, err
+	})
 	if err != nil {
 		return false, fmt.Errorf("find out which store this is: %w", err)
 	}
