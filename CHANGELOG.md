@@ -3,6 +3,13 @@
 What changed in each version. There is no version 1 yet: a new minor number may change the form
 of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
+## Unreleased
+
+### Changed
+
+- The control plane needs much less CPU time with many workloads. One check of an idle workload takes 4 milliseconds
+  with 100 workloads on 10 nodes, instead of 130. See [scale](docs/project-status.md#control-plane-and-nodes).
+
 ## v0.6.1 (2026-12-27)
 
 v0.6.0 was tagged and not published, because its signature did not match the build of its commit.
