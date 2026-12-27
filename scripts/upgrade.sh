@@ -5,7 +5,7 @@
 #   upgrade.sh <a4s binary> [sha256]       replace it
 #   upgrade.sh --check <a4s binary>        only try whether the new build reads the history
 #
-# For a host that was set up with install-beside.sh: server and node are systemd units and
+# For a host that was set up with install.sh: server and node are systemd units and
 # share one binary. Containers and the gateway go on running meanwhile.
 #
 # What it does: a trial with a copy of the event log, a copy of everything an older build
@@ -48,7 +48,7 @@ option() { # the value of an option of the server
 		case ${line[i]} in "--$1") echo "${line[i + 1]:-}"; return ;; "--$1="*) echo "${line[i]#*=}"; return ;; esac
 	done
 }
-binary=${line[0]} log=$(option event-log) anchor=$(option anchor) inventory=$(option file) metrics=$(option metrics)
+binary=${line[0]} log=$(option event-log) anchor=$(option anchor) metrics=$(option metrics)
 user=$(systemctl show "$SERVER" -p User --value); user=${user:-root}
 [ -x "$binary" ] && [ -s "$log" ] || die "cannot tell from $SERVER where its binary and event log are"
 [ "$(readlink -f "$binary")" = "$binary" ] || die "$binary is a link"
@@ -58,7 +58,7 @@ if cmp -s "$work/a4s" "$binary"; then say "$old runs already"; exit 0; fi
 # The trial. The options that decide whether goals are valid are those of the unit file,
 # which may have changed since the server was started.
 unit=$(systemctl cat "$SERVER" | sed ':a;/\\$/{N;s/\\\n/ /;ba}' | sed -n 's/^ExecStart=//p' | tail -1)
-words=($unit); trial=(--event-log "$work/try/events.log" --status)
+read -ra words <<<"$unit"; trial=(--event-log "$work/try/events.log" --status)
 for ((i = 0; i < ${#words[@]}; i++)); do
 	case ${words[i]} in --file | --environment | --workload-policy) trial+=("${words[i]}" "${words[i + 1]}") ;; esac
 done
