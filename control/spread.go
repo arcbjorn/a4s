@@ -5,26 +5,17 @@ import (
 	"sort"
 )
 
-// Placement declares how a workload's replicas must be distributed across
-// failure domains.
+// Placement spreads the replicas of a workload across failure domains. A node without a
+// declared domain is a domain of its own.
 //
-// Without it nothing stops every replica of a workload landing in one place:
-// selection prefers the node with the most free memory, which is the same node
-// for every replica until it fills. The availability floor, the canary step
-// ladder, and rolling replacement all reason about how many replicas are ready,
-// and all three are satisfied by four replicas that a single reboot ends. The
-// constraint is what makes those guarantees describe reality rather than a
-// count.
+// Without it, every replica can land on the node with the most free memory. The availability
+// floor, the canary and the rollout count ready replicas, and a single reboot could end them
+// all.
 //
-// It is expressed as a ceiling per domain rather than as a skew tolerance
-// because the ceiling is the property an operator actually wants to state, and
-// because a ceiling is decidable against a single candidate node. A skew rule
-// can only be evaluated against a whole placement, which would mean the kernel
-// could not authorize one allocation at a time.
+// It is a maximum for each domain and not a permitted skew, because a maximum can be checked
+// for one node at a time, as the kernel authorizes one allocation at a time.
 type Placement struct {
-	// MaxPerDomain bounds how many live replicas may run in one failure domain.
-	// Zero means unconstrained, which is the behaviour of every goal written
-	// before this existed.
+	// Maximum number of replicas in one failure domain. Default: 0, no limit.
 	MaxPerDomain int `json:"max_per_domain,omitempty"`
 }
 
