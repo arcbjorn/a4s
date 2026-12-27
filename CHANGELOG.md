@@ -3,6 +3,41 @@
 What changed in each version. There is no version 1 yet: a new minor number may change the form
 of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
+## Unreleased
+
+### Upgrade notes
+
+- Run [`install-kube.sh`](docs/kubernetes-api.md#install) again if you use the Kubernetes add-on. Until then, pods get
+  no tokens.
+- **A network rule for a wide address range without a port no longer includes the node itself.** This affects ranges
+  that contain the address of the container bridge, such as `172.30.42.0/24`. To allow a port of the node, add a rule
+  for its address.
+- These add-on workloads are restarted once: those with a service account of their own, because they get a token; those
+  with an `https` probe, because the probe now sends a request; and those that mount an optional Secret or ConfigMap
+  that does not exist, because they now get an empty directory. Jobs that have finished or are running are not affected.
+
+### Added
+
+- **Operators in the Kubernetes add-on.** Pods with a service account get a token and access to the API, webhooks work,
+  and pods that an operator creates directly run as goals. Tested with cert-manager and CloudNativePG. See [use
+  operators](docs/kubernetes-api.md#use-operators) and [ADR 0015](docs/decisions/0015-operators-in-the-add-on.md).
+- **`https` probes** in goals, for services with a self-signed certificate.
+- `names` gives workloads a common name below `cluster.local`, and `live` marks variables that change without a restart.
+  Both are used by the add-on.
+
+### Fixed
+
+Except for the network rule, these concern the Kubernetes add-on.
+
+- **A workload could take over the goal and the volume of another namespace** if both resulted in the same name, such as
+  `x-db` in `shop` and `db` in `shop-x`. The first one now keeps both.
+- A workload whose name matched a goal from Git showed the status and logs of that goal.
+- A Job that was deleted and created again was reported as complete before it ran.
+- With a network rule for the range of the containers, which add-on workloads without an egress policy have, a workload
+  could connect to ports of the node on that network, unless a host firewall blocked them.
+- The status of pods was written again every few seconds without a change.
+- `a4s-kube` stopped once with an error if it started before the API had created its first namespaces.
+
 ## v0.7.0 (2026-12-27)
 
 Several replicas with a volume each, one replica on every node, and new goals that can use the internet. This is the
