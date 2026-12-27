@@ -42,15 +42,23 @@ run='
   done
   for each in $running; do wait "$each" || failed=1; done
   cat "$3"/*.log
-  # A pattern that matches nothing passes as well.
+  # A pattern that matches no test passes as well.
   [ "$(cat "$3"/*.log | grep -c "^--- PASS")" = 3 ] || failed=1
   exit $failed
 '
+# On GitHub, the result is shown at the top of the run, with what was skipped.
+report() {
+  [ -n "${GITHUB_ACTIONS:-}" ] || return 0
+  if [ "$1" = 0 ]; then level=notice lines='^ *--- |no tables for'; else level=error lines=.; fi
+  echo "::$level title=firewall rules::$(cat "$work"/*.log | grep -E "$lines" | tail -40 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+}
 
 if [ "$(id -u)" = "0" ] && command -v nft >/dev/null 2>&1 && command -v iptables >/dev/null 2>&1 &&
     command -v ip >/dev/null 2>&1 && command -v unshare >/dev/null 2>&1; then
-  sh -c "$run" sh "$check" "$tests" "$work"
-  exit 0
+  result=0
+  sh -c "$run" sh "$check" "$tests" "$work" || result=$?
+  report $result
+  exit $result
 fi
 
 if ! command -v docker >/dev/null 2>&1; then
@@ -58,7 +66,10 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 1
 fi
 
+result=0
 docker run --rm --privileged -v "$work":/work alpine:3 sh -ec '
   apk add --no-cache nftables iptables iptables-legacy iproute2 util-linux >/dev/null
   sh -c "$1" sh "$2" "$3" /work
-' sh "$run" "$check" "$tests"
+' sh "$run" "$check" "$tests" || result=$?
+report $result
+exit $result
