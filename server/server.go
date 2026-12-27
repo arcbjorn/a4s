@@ -81,6 +81,8 @@ type Server struct {
 	leases    *control.LeaseManager
 	maxRounds int
 	goals     map[string]control.Goal
+	// changed announces changes to whoever drives the goals, see wake.go.
+	changed chan string
 	// suspended holds goals recorded in history that cannot be driven, with the
 	// reason. They are reported rather than driven, and still own what they
 	// name: only withdrawing a goal gives that up.
@@ -260,7 +262,7 @@ func Open(config Config, agents ...control.Agent) (*Server, error) {
 		nodeKeys:  maps.Clone(config.NodeKeys),
 		fileGoals: make(map[string][]byte), operatorKeys: keys,
 		anchor: anchor, policy: policy, runs: control.NewRunHistory(),
-		retries: &control.Retries{},
+		retries: &control.Retries{}, changed: make(chan string, wakes),
 	}
 	if config.SecretFiles != "" {
 		server.files = &secretfile.Store{Dir: config.SecretFiles}
@@ -588,6 +590,7 @@ func (s *Server) Approve(signed control.SignedApproval) (control.ApprovalGrant, 
 func (s *Server) recordDecision(grant control.ApprovalGrant, evidence control.Evidence,
 	message string) error {
 
+	defer s.announce(grant.GoalID)
 	return s.appendObservation("operator:"+grant.IssuedBy, grant.GoalID, grant.ID,
 		message+": "+grant.Scope, evidence)
 }
