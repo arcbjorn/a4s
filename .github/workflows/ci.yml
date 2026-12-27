@@ -158,9 +158,12 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   docs:
-    name: documentation links
+    name: documentation
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: check relative links resolve
-        run: ./scripts/check-doc-links.sh
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+      - name: links, and pages that are made from the code
+        run: make docs
