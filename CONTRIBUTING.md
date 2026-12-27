@@ -1,8 +1,8 @@
 # Contributing
 
-Bug reports, questions, corrections and patches are welcome. a4s has a narrow scope: running
-[AI agents and local models](docs/decisions/0009-agents-and-local-models-first.md) on a few servers, with a control
-plane that one person can review. Open an issue before you work on a change that widens it.
+Bug reports, questions, corrections and patches are welcome. a4s is a [simplified alternative to Kubernetes with
+built-in support for AI agents](docs/decisions/0011-general-orchestrator-with-agents.md), for a few servers and with a
+control plane that one person can review. Open an issue before you work on a change that widens this scope.
 
 ## Report a problem
 
