@@ -1,51 +1,50 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="795" height="168" viewBox="0 0 795 168"
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="266" viewBox="0 0 830 266"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">node dependencies</title>
-  <desc id="description">The node package uses control, internal/fsutil and internal/secretfile. The Linux adapters use the containerd v2 client and libcni respectively.</desc>
+  <title id="title">What the node uses to start a workload</title>
+  <desc id="description">The node uses control for actions, internal/fsutil for durable files and internal/secretfile for encrypted data. Its Linux adapters use the containerd v2 client and libcni.</desc>
   <style>
     .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
-    .s-blue { stroke: #1554ac; }
-    .blue { fill: #1554ac; }
+    .paper { fill: #ffffff; stroke: #ccd7e4; }
+    .blue { fill: #124fb5; }
     .s-flow { stroke: #1b62c7; }
     .flow { fill: #1b62c7; }
-    .card { fill: #ffffff; stroke: #b9cbdf; }
-    .ink { fill: #102747; }
+    .ink { fill: #12283f; }
+    .muted { fill: #405875; }
     .s-coast { stroke: #acbfd6; }
     @media (prefers-color-scheme: dark) {
-      .blueBox { fill: #152c4d; stroke: #38649b; }
-      .s-blue { stroke: #8dbfff; }
+      .paper { fill: #101925; stroke: #384856; }
       .blue { fill: #8dbfff; }
       .s-flow { stroke: #78adff; }
       .flow { fill: #78adff; }
-      .card { fill: #18263a; stroke: #445971; }
       .ink { fill: #f2f6ff; }
+      .muted { fill: #c7d7e9; }
       .s-coast { stroke: #46617f; }
     }
   </style>
-  <rect class="blueBox" x="2" y="2" width="272" height="46" rx="8"/>
-  <path class="s-blue" transform="translate(15 15) scale(0.8333)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="blue code" x="152" y="30" font-size="15" font-weight="700" text-anchor="middle">node</text>
-  <path class="s-flow" d="M277 25L305 25" fill="none" stroke-width="2"/>
-  <path class="flow" d="M311 25l-8 -5l0 10Z"/>
-  <rect class="card" x="314" y="2" width="479" height="46" rx="8"/>
-  <text class="ink code" x="365.5" y="30" font-size="15" text-anchor="middle">control</text>
-  <path class="s-coast" d="M417 14v22" fill="none" stroke-width="1"/>
-  <text class="ink code" x="501.5" y="30" font-size="15" text-anchor="middle">internal/fsutil</text>
-  <path class="s-coast" d="M586 14v22" fill="none" stroke-width="1"/>
-  <text class="ink code" x="689.5" y="30" font-size="15" text-anchor="middle">internal/secretfile</text>
-  <rect class="blueBox" x="2" y="58" width="272" height="46" rx="8"/>
-  <path class="s-blue" transform="translate(15 71) scale(0.8333)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="blue code" x="152" y="86" font-size="15" font-weight="700" text-anchor="middle">node/containerd_linux</text>
-  <path class="s-flow" d="M277 81L305 81" fill="none" stroke-width="2"/>
-  <path class="flow" d="M311 81l-8 -5l0 10Z"/>
-  <rect class="card" x="314" y="58" width="479" height="46" rx="8"/>
-  <text class="ink" x="553.5" y="86" font-size="15" text-anchor="middle">containerd v2 client</text>
-  <rect class="blueBox" x="2" y="114" width="272" height="46" rx="8"/>
-  <path class="s-blue" transform="translate(15 127) scale(0.8333)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="blue code" x="152" y="142" font-size="15" font-weight="700" text-anchor="middle">node/cni_linux</text>
-  <path class="s-flow" d="M277 137L305 137" fill="none" stroke-width="2"/>
-  <path class="flow" d="M311 137l-8 -5l0 10Z"/>
-  <rect class="card" x="314" y="114" width="479" height="46" rx="8"/>
-  <text class="ink code" x="553.5" y="142" font-size="15" text-anchor="middle">libcni</text>
+  <rect class="paper" x="1" y="1" width="828" height="264" rx="13"/>
+  <text class="blue code" x="22" y="91" font-size="15" font-weight="700">node</text>
+  <path class="s-flow" d="M253 40L278 40" fill="none" stroke-width="1.8"/>
+  <path class="flow" d="M284 40l-8 -5l0 10Z"/>
+  <text class="ink code" x="300" y="45" font-size="15" font-weight="700">control</text>
+  <text class="muted" x="523" y="45" font-size="15">Read a signed action’s payload.</text>
+  <path class="s-flow" d="M100 86H253 M253 40V132" fill="none" stroke-width="1.8"/>
+  <path class="s-flow" d="M253 86L278 86" fill="none" stroke-width="1.8"/>
+  <path class="flow" d="M284 86l-8 -5l0 10Z"/>
+  <text class="ink code" x="300" y="91" font-size="15" font-weight="700">internal/fsutil</text>
+  <text class="muted" x="523" y="91" font-size="15">Save desired state to disk.</text>
+  <path class="s-flow" d="M253 132L278 132" fill="none" stroke-width="1.8"/>
+  <path class="flow" d="M284 132l-8 -5l0 10Z"/>
+  <text class="ink code" x="300" y="137" font-size="15" font-weight="700">internal/secretfile</text>
+  <text class="muted" x="523" y="137" font-size="15">Read encrypted files.</text>
+  <path class="s-coast" d="M20 153h788" fill="none" stroke-width="1"/>
+  <text class="blue code" x="22" y="184" font-size="15" font-weight="700">node/containerd_linux</text>
+  <path class="s-flow" d="M253 178L278 178" fill="none" stroke-width="1.8"/>
+  <path class="flow" d="M284 178l-8 -5l0 10Z"/>
+  <text class="ink" x="300" y="183" font-size="15" font-weight="700">containerd v2 client</text>
+  <text class="muted" x="523" y="183" font-size="15">Create and start the container.</text>
+  <text class="blue code" x="22" y="230" font-size="15" font-weight="700">node/cni_linux</text>
+  <path class="s-flow" d="M253 224L278 224" fill="none" stroke-width="1.8"/>
+  <path class="flow" d="M284 224l-8 -5l0 10Z"/>
+  <text class="ink code" x="300" y="229" font-size="15" font-weight="700">libcni</text>
+  <text class="muted" x="523" y="229" font-size="15">Attach its network.</text>
 </svg>
