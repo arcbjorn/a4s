@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="784" height="449" viewBox="0 0 784 449"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">Node enrollment, protocol version 2</title>
+  <desc id="description">The node sends hello, the server replies with a signed challenge, the node sends its proof and the server returns enrolled. Fields appear in transmission order.</desc>
+  <style>
+    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
+    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
+    .s-blue { stroke: #1554ac; }
+    .ink { fill: #102747; }
+    .s-coast { stroke: #acbfd6; }
+    .night { fill: #142e52; stroke: #142e52; }
+    .s-glow { stroke: #6aefd4; }
+    .white { fill: #ffffff; }
+    .blue { fill: #1554ac; }
+    .flow { fill: #1b62c7; }
+    .s-flow { stroke: #1b62c7; }
+    .teal { fill: #006c62; }
+    .back { fill: #087f71; }
+    .s-back { stroke: #087f71; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #0e1828; stroke: #33475e; }
+      .blueBox { fill: #152c4d; stroke: #38649b; }
+      .s-blue { stroke: #8dbfff; }
+      .ink { fill: #f2f6ff; }
+      .s-coast { stroke: #46617f; }
+      .night { fill: #213f68; stroke: #577cab; }
+      .blue { fill: #8dbfff; }
+      .flow { fill: #78adff; }
+      .s-flow { stroke: #78adff; }
+      .teal { fill: #5ce0c7; }
+      .back { fill: #4ed4bc; }
+      .s-back { stroke: #4ed4bc; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="782" height="447" rx="13"/>
+  <rect class="blueBox" x="22" y="19" width="140" height="48" rx="10"/>
+  <path class="s-blue" transform="translate(37.5 31.5) scale(0.9583)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="106" y="49" font-size="18" font-weight="700" text-anchor="middle">Node</text>
+  <path class="s-coast" d="M92 67V422" fill="none" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <rect class="night" x="622" y="19" width="140" height="48" rx="10"/>
+  <path class="s-glow" transform="translate(637.5 31.5) scale(0.9583)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="white" x="706" y="49" font-size="18" font-weight="700" text-anchor="middle">Server</text>
+  <path class="s-coast" d="M692 67V422" fill="none" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <g aria-label="hello">
+    <text class="blue code" x="392" y="106" font-size="17" font-weight="700" text-anchor="middle">hello</text>
+    <text class="ink code" x="392" y="130" font-size="15" text-anchor="middle">version, node_id, ephemeral_key</text>
+    <circle class="flow" cx="92" cy="142" r="5"/>
+    <path class="s-flow" d="M92 142L686 142" fill="none" stroke-width="2"/>
+    <path class="flow" d="M692 142l-8 -5l0 10Z"/>
+  </g>
+  <g aria-label="challenge">
+    <text class="teal code" x="392" y="187" font-size="17" font-weight="700" text-anchor="middle">challenge</text>
+    <text class="ink code" x="392" y="211" font-size="15" text-anchor="middle">version, nonce, server_key_id,</text>
+    <text class="ink code" x="392" y="232" font-size="15" text-anchor="middle">ephemeral_key, epoch, signature</text>
+    <circle class="back" cx="692" cy="244" r="5"/>
+    <path class="s-back" d="M692 244L98 244" fill="none" stroke-width="2"/>
+    <path class="back" d="M92 244l8 5l0 -10Z"/>
+  </g>
+  <g aria-label="proof">
+    <text class="blue code" x="392" y="289" font-size="17" font-weight="700" text-anchor="middle">proof</text>
+    <text class="ink code" x="392" y="313" font-size="15" text-anchor="middle">version, node_id, signature,</text>
+    <text class="ink code" x="392" y="334" font-size="15" text-anchor="middle">superseded_by, build</text>
+    <circle class="flow" cx="92" cy="346" r="5"/>
+    <path class="s-flow" d="M92 346L686 346" fill="none" stroke-width="2"/>
+    <path class="flow" d="M692 346l-8 -5l0 10Z"/>
+  </g>
+  <g aria-label="enrolled">
+    <text class="teal code" x="392" y="389" font-size="17" font-weight="700" text-anchor="middle">enrolled</text>
+    <text class="ink code" x="392" y="413" font-size="15" text-anchor="middle">version, accepted, server_key_id</text>
+    <circle class="back" cx="692" cy="425" r="5"/>
+    <path class="s-back" d="M692 425L98 425" fill="none" stroke-width="2"/>
+    <path class="back" d="M92 425l8 5l0 -10Z"/>
+  </g>
+</svg>
