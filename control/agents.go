@@ -155,6 +155,10 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 		if checkFiltered(goal, world, node.ID) != nil {
 			return proposal, node.ID, nil
 		}
+		devices, err := world.pickGPUs(goal.Workload, *node)
+		if err != nil {
+			return proposal, "", err
+		}
 		var pulls []string
 		for index, image := range goal.Workload.images() {
 			if node.Images[image] {
@@ -176,6 +180,7 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 			Replica: replica, Resources: goal.Workload.Resources,
 			Port: goal.Workload.Port, Launch: goal.Workload.LaunchSpec.action(), Job: job,
 			Group: goal.Workload.carried(), Digest: goal.Workload.Digest(), DependsOn: pulls,
+			GPU: goal.Workload.GPU.clone(), Devices: devices,
 		}
 		if runtime := goal.Workload.Runtime; runtime != nil {
 			create.Budget = runtime.Budget
@@ -191,6 +196,7 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 			break
 		}
 		reserved[node.ID] = reserved[node.ID].Add(goal.Workload.Resources)
+		world = world.claimingGPUs(node.ID, allocationID, goal.Workload.GPU, devices)
 		if runtime := goal.Workload.Runtime; runtime != nil {
 			reservedBudget[node.ID] = reservedBudget[node.ID].Add(runtime.Budget)
 		}
@@ -357,6 +363,7 @@ func selectNode(goal Goal, world World, reserved map[string]Resources,
 	crowded := 0
 	var unserved error
 	var unfiltered *PolicyUnenforced
+	var withoutGPU error
 	for _, id := range ids {
 		node := world.Nodes[id]
 		if !node.Schedulable() || !nodeAllowed(goal.Constraints, *node) {
@@ -380,6 +387,10 @@ func selectNode(goal Goal, world World, reserved map[string]Resources,
 		}
 		used := node.Used.Add(reserved[id]).Add(goal.Workload.Resources)
 		if !used.Fits(node.Capacity) {
+			continue
+		}
+		if _, err := world.pickGPUs(goal.Workload, *node); err != nil {
+			withoutGPU = cmp.Or(withoutGPU, err)
 			continue
 		}
 		if runtime != nil {
@@ -417,6 +428,9 @@ func selectNode(goal Goal, world World, reserved map[string]Resources,
 		}
 		if unfiltered != nil {
 			return nil, unfiltered
+		}
+		if withoutGPU != nil {
+			return nil, withoutGPU
 		}
 		return nil, fmt.Errorf("no healthy node satisfies placement and capacity constraints")
 	}
