@@ -40,7 +40,8 @@ You need a Linux server with systemd, 3 GB of memory, and ports 80 and 443 free.
 curl -fsSL https://github.com/arcbjorn/a4s/releases/latest/download/install.sh | sudo bash
 
 # Run a language model that only the workload "agent" can call
-a4s new model --image ghcr.io/ggml-org/llama.cpp:server-v1.1.0 --port 8080 --from agent --internet \
+a4s new model --image ghcr.io/ggml-org/llama.cpp:server-v1.1.0 --port 8080 --ready /health \
+  --from agent --internet \
   --cpu 1000 --memory 1500 --user 10001:10001 --volume models:/models --env LLAMA_CACHE=/models \
   -- -hf ggml-org/Qwen3-0.6B-GGUF:Q4_0 --ctx-size 4096 --parallel 1 > model.json
 sudo a4s submit model.json --wait
