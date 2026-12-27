@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"runtime"
 	"slices"
 	"sync"
@@ -12,6 +11,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -85,7 +85,7 @@ func (c *Controller) showPods(ctx context.Context, world control.World, watcher 
 		}
 	}
 	for _, a := range c.apps {
-		if a.typed == nil {
+		if a.typed == nil || a.foreign {
 			continue
 		}
 		a.hidden = false
@@ -121,7 +121,7 @@ func (c *Controller) showPods(ctx context.Context, world control.World, watcher 
 			}
 			fresh := pod.DeepCopy()
 			c.podStatus(fresh, a, allocation, world)
-			if !reflect.DeepEqual(fresh.Status, pod.Status) {
+			if !equality.Semantic.DeepEqual(fresh.Status, pod.Status) {
 				if _, err := pods.Pods(pod.Namespace).UpdateStatus(ctx, fresh, metav1.UpdateOptions{FieldManager: "a4s"}); err != nil &&
 					!apierrors.IsConflict(err) && !apierrors.IsNotFound(err) {
 					failures = append(failures, fmt.Errorf("status of pod %s: %w", id, err))
@@ -189,6 +189,10 @@ func (c *Controller) pod(a *app, allocation *control.Allocation) *corev1.Pod {
 	return pod
 }
 
+func ended(phase corev1.PodPhase) bool {
+	return phase == corev1.PodSucceeded || phase == corev1.PodFailed
+}
+
 func (c *Controller) podStatus(pod *corev1.Pod, a *app, allocation *control.Allocation, world control.World) {
 	status := &pod.Status
 	ready := allocation.ReadyAt(world.ObservedAt)
@@ -196,6 +200,7 @@ func (c *Controller) podStatus(pod *corev1.Pod, a *app, allocation *control.Allo
 	if allocation.CreatedAt.IsZero() {
 		begin = pod.CreationTimestamp
 	}
+	begin = begin.Rfc3339Copy() // the API keeps whole seconds, and this must not look new every time
 	status.StartTime, status.HostIP = &begin, c.NodeAddress
 	if allocation.Address != "" {
 		status.PodIP, status.PodIPs = allocation.Address, []corev1.PodIP{{IP: allocation.Address}}
@@ -204,13 +209,27 @@ func (c *Controller) podStatus(pod *corev1.Pod, a *app, allocation *control.Allo
 	case control.AllocationRunning:
 		status.Phase = corev1.PodRunning
 	case control.AllocationStopped:
-		if status.Phase = corev1.PodSucceeded; allocation.ExitCode != 0 {
+		switch policy := pod.Spec.RestartPolicy; {
+		case a.pod() != nil && ended(status.Phase):
+			// Its run is over, and says so.
+		case a.pod() != nil, policy == "", policy == corev1.RestartPolicyAlways:
+			// One that is to run always, or is tried again, has not ended with its container. The API lets a
+			// pod that has ended go at once, and then the next one would come before this one is gone.
+			status.Phase = corev1.PodRunning
+		case allocation.ExitCode != 0:
 			status.Phase = corev1.PodFailed
+		default:
+			status.Phase = corev1.PodSucceeded
 		}
 	default:
 		status.Phase = corev1.PodPending
 	}
-	running := status.Phase == corev1.PodRunning
+	stopped := allocation.Phase == control.AllocationStopped
+	running := status.Phase == corev1.PodRunning && !stopped
+	exit := &corev1.ContainerStateTerminated{ExitCode: int32(allocation.ExitCode), Reason: "Completed", StartedAt: begin}
+	if allocation.ExitCode != 0 {
+		exit.Reason = "Error"
+	}
 	for _, condition := range []struct {
 		kind  corev1.PodConditionType
 		holds bool
@@ -230,16 +249,15 @@ func (c *Controller) podStatus(pod *corev1.Pod, a *app, allocation *control.Allo
 				one.ImageID = made.Image
 			}
 		}
-		switch status.Phase {
-		case corev1.PodRunning:
+		switch {
+		case running:
 			one.State.Running = &corev1.ContainerStateRunning{StartedAt: begin}
-		case corev1.PodPending:
-			one.State.Waiting = &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}
+		case ended(status.Phase):
+			one.State.Terminated = exit
+		case stopped && allocation.ExitCode != 0 && allocation.Restarts > 0:
+			one.State.Waiting, one.LastTerminationState.Terminated = &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}, exit
 		default:
-			one.State.Terminated = &corev1.ContainerStateTerminated{ExitCode: int32(allocation.ExitCode), Reason: "Completed", StartedAt: begin}
-			if allocation.ExitCode != 0 {
-				one.State.Terminated.Reason = "Error"
-			}
+			one.State.Waiting = &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}
 		}
 		status.ContainerStatuses = append(status.ContainerStatuses, one)
 	}
@@ -292,7 +310,7 @@ func (c *Controller) showNode(ctx context.Context, world control.World) error {
 		condition.LastTransitionTime = metav1.Time{Time: c.Now()}
 		fresh.Status.Conditions[at] = condition
 	}
-	if reflect.DeepEqual(fresh.Status, node.Status) {
+	if equality.Semantic.DeepEqual(fresh.Status, node.Status) {
 		return nil
 	}
 	if _, err := nodes.UpdateStatus(ctx, fresh, metav1.UpdateOptions{FieldManager: "a4s"}); err != nil && !apierrors.IsConflict(err) {
