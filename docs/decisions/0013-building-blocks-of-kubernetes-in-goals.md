@@ -28,8 +28,8 @@ A block is only added if it solves the whole task, without a second product:
 | Name and traffic | Service. Encryption between nodes needs a network plugin or a service mesh | `NAME.a4s.internal`, with mutual TLS between nodes | Exists for TCP |
 | Network access | NetworkPolicy. Needs a network plugin that enforces it, and has no host names | `policy`, enforced by the node, with host names | Exists |
 | Disruption budget | PodDisruptionBudget, a separate object | All replicas but one stay ready. A single replica stops only after its replacement is ready, if a node has room for both | Exists without a volume |
-| Volume for each replica | StatefulSet | A stable name and an own volume for each replica, updated one after the other | To build |
-| One replica on each node | DaemonSet | A setting in `placement`. A new node gets its replica without a change | To build |
+| Volume for each replica | StatefulSet | A stable name and an own volume for each replica, updated one after the other. A workload keeps its data when it grows from one replica to several | Exists |
+| One replica on each node | DaemonSet | A setting in `placement`. A new node gets its replica without a change, and a failed one does not block updates | Exists |
 | Autoscaling | HorizontalPodAutoscaler, with a metrics server | A minimum and a maximum in the goal, based on CPU and requests, which nodes have to measure first. Zero replicas until the first request, for agents and models | To build |
 | Teams | Namespace, Role, RoleBinding, ResourceQuota, LimitRange | One object: who may submit, on which nodes, with how much CPU, memory, GPU and model budget | To build |
 | Priority | PriorityClass | A number in the goal. A lower one makes room if a node fails | To build |
@@ -39,7 +39,7 @@ A block is only added if it solves the whole task, without a second product:
 
 | Step | Exit criterion |
 | --- | --- |
-| 1. One replica on each node, a volume for each replica | A monitoring agent on each node. A database with three replicas survives the loss of one |
+| 1. One replica on each node, a volume for each replica. Done | A monitoring agent on each node. A database with three replicas survives the loss of one |
 | 2. Autoscaling | A service grows under load and shrinks after it. A model without requests uses no GPU |
 | 3. Teams | Two operators cannot see or exhaust the workloads of the other |
 | 4. Failover | The control plane loses its host, and goals are met again without an operator |
