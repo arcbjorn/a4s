@@ -21,12 +21,15 @@ import (
 func GoalID(namespace, name string) string { return scoped(namespace, name) }
 
 func (i *importer) barePod(object *Object, p *corev1.Pod) {
+	made := string(p.UID)
 	template := &corev1.PodTemplateSpec{Spec: p.Spec}
 	template.Labels = p.Labels
 	annotations := p.Annotations
 	a := i.newApp(object, &p.ObjectMeta, template, "")
 	a.path, a.bare, a.annotations = "spec", true, annotations
-	a.workload().Revision = ""
+	// The next pod with this name is another one: it begins at the beginning, and runs again if
+	// the one before was over.
+	a.workload().Revision = made
 	take(&a.pod.NodeName)
 	if policy := a.pod.RestartPolicy; policy == corev1.RestartPolicyNever || policy == corev1.RestartPolicyOnFailure {
 		// It runs once and is over then.
