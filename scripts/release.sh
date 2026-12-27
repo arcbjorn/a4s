@@ -38,13 +38,7 @@ commit=$(git rev-parse HEAD)
 [ -z "$(git tag -l "$version")" ] || die "$version exists already. A release is never made twice: take the next number"
 go run ./scripts/release notes --version "$version" CHANGELOG.md >/dev/null
 
-# Every check of this commit, with nothing but curl.
-runs=$(curl -fsSL "https://api.github.com/repos/arcbjorn/a4s/commits/$commit/check-runs?per_page=100")
-good=$(jq '[.check_runs[] | select(.conclusion == "success")] | length' <<<"$runs")
-other=$(jq -r '.check_runs[] | select(.conclusion != "success") | "\(.name): \(.conclusion // .status)"' <<<"$runs")
-[ -z "$other" ] || die "the checks of this commit are not green: $other"
-[ "$good" -gt 0 ] || die "this commit has not been checked yet"
-say "$good checks of $commit are green"
+./scripts/check-ci.sh "$commit" || die "$commit has not gone through CI"
 
 FROM=$from SECURITY=$security ./scripts/build-release.sh "${version#v}"
 go run ./scripts/release sign --key "$key" --key-id "$key_id" dist/release.json >dist/signature
