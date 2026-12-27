@@ -8,7 +8,9 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -499,14 +501,83 @@ func TestFirewallJudgesCallersOnOtherNodes(t *testing.T) {
 // A filtered workload may go to the address of a service it is allowed to call,
 // on the port of that service. Any other port there is the node itself.
 func TestRulesOpenServicesOnOtherNodes(t *testing.T) {
-	services := map[string]netip.AddrPort{"db": netip.MustParseAddrPort("10.43.0.3:5432"), "api": netip.MustParseAddrPort("10.43.0.4:80")}
+	services := map[string][]netip.AddrPort{"db": {netip.MustParseAddrPort("10.43.0.3:5432"), netip.MustParseAddrPort("10.43.0.5:5432")},
+		"api": {netip.MustParseAddrPort("10.43.0.4:80")}}
 	script, err := RenderRules(control.WorkloadRules{Workload: "web", Egress: []control.Opening{
 		{Workload: "db"}, {Workload: "api", Port: 8080}, {CIDR: "192.0.2.0/24"}}}, RulePeers{Host: "10.42.0.1", Services: services})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains([]byte(script), []byte("ip daddr 10.43.0.3 tcp dport 5432 accept")) || bytes.Contains([]byte(script), []byte("10.43.0.4")) {
+	if !bytes.Contains([]byte(script), []byte("ip daddr 10.43.0.3 tcp dport 5432 accept")) ||
+		!bytes.Contains([]byte(script), []byte("ip daddr 10.43.0.5 tcp dport 5432 accept")) || bytes.Contains([]byte(script), []byte("10.43.0.4")) {
 		t.Fatal(script)
+	}
+}
+
+// Two copies of a workload on another node have names of their own, and each name leads to its copy.
+func TestANameLeadsToOneCopy(t *testing.T) {
+	answer := func(word string) func(*net.TCPConn) {
+		return func(conn *net.TCPConn) {
+			_, _ = io.ReadFull(conn, make([]byte, 4))
+			_, _ = conn.Write([]byte(word))
+			conn.Close()
+		}
+	}
+	p := newServicePair(t, answer("zero"))
+	second, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.51:%d", p.port))
+	if err != nil {
+		t.Skipf("the port is taken there: %v", err)
+	}
+	defer second.Close()
+	go func() {
+		for {
+			conn, err := second.Accept()
+			if err != nil {
+				return
+			}
+			go answer("one!")(conn.(*net.TCPConn))
+		}
+	}()
+	p.beta.allocations = []FilteredAllocation{{ID: "api-0", Workload: "api", Address: "127.0.0.50", Port: p.port}, {ID: "api-1", Workload: "api", Address: "127.0.0.51", Port: p.port}}
+	asked := map[string]bool{}
+	p.beta.config.Admits = func(caller, _, workload string, _ int) error {
+		asked[caller+" "+workload] = true
+		return nil
+	}
+	zone := control.ServiceZone{Node: "alpha", Peers: p.peers, Records: map[string][]control.ResolvedEndpoint{}}
+	for _, copy := range []string{"api-0", "api-1"} {
+		zone.Records[control.ServiceName(copy+".api")] = []control.ResolvedEndpoint{{
+			Address: p.beta.peer.Address, Port: p.beta.peer.Port, Allocation: copy, Node: "beta", ServicePort: p.port}}
+	}
+	if err := p.alpha.Apply(zone); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.alpha.Addresses("api"); len(got) != 2 || got[0] == got[1] {
+		t.Fatalf("addresses %v", got)
+	}
+	for copy, want := range map[string]string{"api-0": "zero", "api-1": "one!"} {
+		address, ok := p.alpha.Address(copy + ".api")
+		if !ok {
+			t.Fatalf("%s has no address", copy)
+		}
+		for range 3 {
+			dialer := net.Dialer{Timeout: 2 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP(web)}}
+			conn, err := dialer.Dial("tcp4", address.String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+			_, _ = conn.Write([]byte("ping"))
+			got := make([]byte, 4)
+			if _, err := io.ReadFull(conn, got); err != nil || string(got) != want {
+				t.Fatalf("%s answers %q, %v", copy, got, err)
+			}
+			conn.Close()
+		}
+	}
+	// The network policy is that of the workload, and not of a copy.
+	if !maps.Equal(asked, map[string]bool{"web api": true}) {
+		t.Errorf("asked about %v", asked)
 	}
 }
 
