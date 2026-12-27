@@ -179,8 +179,10 @@ func TestTheTableSaysHowGoalsAre(t *testing.T) {
 		t.Error(got)
 	}
 	site := server.GoalState{Goal: control.Goal{Route: &control.RouteSpec{Host: "a.example.com", Port: 8443, Path: "/x"}}}
-	if got := servesWhat(site, now); got != "https://a.example.com:8443/x" {
-		t.Error(got)
+	for port, want := range map[int]string{8443: "https://a.example.com:8443/x", 443: "https://a.example.com/x", 80: "http://a.example.com/x"} {
+		if site.Goal.Route.Port = port; servesWhat(site, now) != want {
+			t.Errorf("port %d: %s", port, servesWhat(site, now))
+		}
 	}
 }
 
