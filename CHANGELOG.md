@@ -15,6 +15,10 @@ of files and options, and its section says what to do. See [releasing](docs/rele
 
 ### Fixed
 
+- **The gateway no longer adds its own certificate authority to the trust store of the host.** Caddy did this for
+  internal certificates if it ran as root or as a user with `sudo`. The services that a4s installs run it without these
+  rights. If yours has them, remove `Caddy_Local_Authority_*.crt` from `/usr/local/share/ca-certificates` and run
+  `update-ca-certificates --fresh`.
 - A node that connects to another one rejects a peer without a usable key, even if the server did not say which key to
   expect. The server never sends such an entry, so no connection was affected.
 
