@@ -73,6 +73,7 @@ WorkloadSpec describes what to run, in one of two forms. The short form is a sin
 | `termination_seconds` | integer | Time that the containers have to exit after the stop signal, in seconds, 1 to 110. Default: 30. Requires `containers`. |
 | `replace` | string | Update order for a workload with one replica. `start_first` (default) starts the new version before it stops the old one, if a node has room. `stop_first` never runs both at once. Workloads with volumes always stop first and reject `start_first`. |
 | `start_order` | string | Order in which replicas start for the first time. `by_replica` starts a replica when all replicas with a lower number are ready, as some databases need it to form a cluster. A replica that already has a volume does not wait. Requires volumes with `each`. Default: no order. |
+| `names` | list of string | Additional names below `cluster.local` that other workloads can have too, at most 16. A name leads to all ready replicas of these workloads on the node. Changing the names does not restart the workload. Used by the Kubernetes add-on for Services that select pods. |
 | `health` | [Health](#health) | Time limits after which a4s repairs a replica that runs but does not serve. Default: 3 minutes after a start and 1 minute later on, or 10 minutes for both with volumes. |
 
 ## Resources
@@ -293,6 +294,7 @@ ContainerEnv is an environment variable. Exactly one of `value`, `secret` and `f
 | `value` | string | Literal value, at most 4 KiB. Stored in plain text in the goal and the event log. Rejected for a name that indicates a credential, such as `DB_PASSWORD`: use `secret`. |
 | `secret` | [SecretKey](#secretkey) | Reads the value from a secret. |
 | `from` | string | Reads the value from the replica: `copy` is its name, `address` its IP address, `node` the identifier of its node, `nothing` an empty string. |
+| `live` | bool | A change of `value` does not replace replicas that run. New replicas get the new value. Default: `false`. |
 
 ## SecretKey
 
