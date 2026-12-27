@@ -1,6 +1,16 @@
-# Installing
+# Install a4s
 
-One command for one host, what it puts there, and how to set up several hosts.
+Install a4s on one Linux host with one command, change its settings, remove it, or add nodes. For a walkthrough with a
+first application, see [Getting started](getting-started.md).
+
+## Requirements
+
+- Linux on amd64 or arm64 with systemd and cgroup v2, and 1 GB of memory
+- Root access, and the commands `curl`, `nft`, `iptables`, `ip` and `ss`
+- Free TCP ports: 80 and 443 for the gateway, and 2019, 7443 and 7480 to 7482 on loopback
+- Two unused networks: `172.30.42.0/24` for containers and `172.30.43.0/24` for services
+
+The [support matrix](support-matrix.md) lists tested platforms and versions.
 
 ## Install
 
@@ -8,11 +18,10 @@ One command for one host, what it puts there, and how to set up several hosts.
 curl -fsSL https://github.com/arcbjorn/a4s/releases/latest/download/install.sh | sudo bash
 ```
 
-It needs Linux with systemd and cgroup v2, `curl`, `nft`, `iptables`, `ip` and `ss`. It gets the newest
-release, checks the signature of everything in it, and starts a4s. [Getting started](getting-started.md)
-goes on from there.
+The installer checks the host, downloads the latest release and starts a4s. It stops without changing anything if the
+host already uses the paths, ports or networks. Run `sudo a4s status` to verify that the server answers.
 
-To read it first, or for a version of your choice:
+To read the script first or to choose a version:
 
 ```bash
 curl -fsSLO https://github.com/arcbjorn/a4s/releases/latest/download/install.sh
@@ -20,207 +29,180 @@ less install.sh
 sudo bash install.sh --version v0.5.0
 ```
 
-The first program is compared with the checksum on the release page. It has the public keys of a4s built in and
-checks the rest, itself included. To check that first program against its source as well:
-`gh attestation verify a4s-0.5.0-linux-amd64 --repo arcbjorn/a4s`.
+The installer compares the `a4s` binary with the checksum on the release page. That binary contains the public release
+keys and verifies the signature of all parts, including itself. To also verify where the binary was built, download it
+and run `gh attestation verify a4s-0.5.0-linux-amd64 --repo arcbjorn/a4s`.
 
-### Settings
+## Settings
 
-Settings are variables in front of `bash`: `curl ... | sudo ENVIRONMENT=production bash`. They are kept in
-`/etc/a4s/install.env`, so an installation that runs again does not lose them.
+Settings are environment variables of the installer, as in `curl ... | sudo ENVIRONMENT=production bash`. To change one,
+run the installer again.
 
-| Variable | Says | Without it |
+| Variable | Description | Default |
 | --- | --- | --- |
-| `ENVIRONMENT` | `production` refuses goals that leave their network policy, user or node open, and ends no app because its file is gone from git. See [below](#test-or-production) | `test` |
-| `CPU_MILLIS`, `MEMORY_MB` | What all workloads may use together, in thousandths of a processor and in megabytes | half a processor and 768 MB less than the host has |
-| `NODE_ID` | The name of the node | that of the host |
-| `RECOVERY_KEY` | The public half of an age key. With it the whole controller is packed every day, see [recovery](recovery.md) | no archives |
-| `GPUS` | Which [GPUs](gpus.md) containers may get: `none`, or names as `a4s gpus` lists them, with spaces between | `auto`, which is all that the files of the vendors describe |
-| `METRICS`, `NODE_METRICS` | Where Prometheus may read the metrics of the server and the node, such as `100.64.0.7:7481` | nowhere |
-| `GATEWAY_PORTS` | The ports for visitors, which have to be free. Where something else has 443, say `8443` and give routes that port | `80 443` |
-| `SUBNET`, `SERVICE_SUBNET` | The networks of containers and services | `172.30.42.0/24`, `172.30.43.0/24` |
-| `MEMORY_MAX` | What a4s itself may use | `400M` |
+| `ENVIRONMENT` | `test` or `production`, see [Test and production](#test-and-production) | `test` |
+| `CPU_MILLIS` | CPU for all workloads together, in thousandths of a CPU | All CPUs minus 500, at least 500 |
+| `MEMORY_MB` | Memory for all workloads together | Host memory minus 768 MB, at least 128 |
+| `MEMORY_MAX` | Memory limit for a4s itself, with containerd and Caddy | `400M` |
+| `NODE_ID` | Name of the node: lowercase letters, digits and dashes. Do not change it after the first installation | Host name |
+| `GATEWAY_PORTS` | Ports of the gateway, separated by spaces. If another program uses 443, set `8443` and use that port in routes | `80 443` |
+| `SUBNET`, `SERVICE_SUBNET` | Networks of containers and services | `172.30.42.0/24`, `172.30.43.0/24` |
+| `DNS` | Address of the name server for containers | First address of `SUBNET`, port 53 |
+| `GPUS` | [GPUs](gpus.md) that containers may use: `auto`, `none`, or names from `a4s gpus`, separated by spaces. `NAME,16000` sets the memory in MB if it cannot be detected | `auto` |
+| `METRICS`, `NODE_METRICS` | Address for the [metrics](operations.md#monitoring) of server and node. Set a private address to scrape them from another host. [Updates](upgrading.md#automatic-updates) require `METRICS` | `127.0.0.1:7481`, `127.0.0.1:7482` |
+| `RECOVERY_KEY` | Public age key. Enables a daily encrypted [archive](recovery.md) of the control plane | No archives |
 
-Everything else is an option of the [server and the node](#several-hosts), in their units. Changes there stay until
-the installer runs again.
+The installer stores the settings in `/etc/a4s/install.env` and reuses them. A new run keeps keys, event log and
+volumes, and replaces the following:
 
-### What is where
+- The programs. Without `--version`, it installs the latest release without the checks of an [update](upgrading.md).
+- The systemd units and `/etc/a4s-server/inventory.json`. Add your own flags and further nodes again after each run.
 
-| Path | Has |
+## File layout
+
+| Path | Content |
 | --- | --- |
-| `/opt/a4s` | the programs: a4s, containerd, runc, the CNI plugins, Caddy, sops |
-| `/etc/a4s`, `/etc/a4s-server` | keys, settings and the inventory |
-| `/var/lib/a4s-server` | the event log, which is the one thing that everything else follows from |
-| `/var/lib/a4s` | what the node remembers, and volumes |
-| `/var/log/a4s` | what apps print, and the requests of visitors |
-| `a4s-server`, `a4s-node`, `a4s-containerd`, `a4s-caddy` | the services, together in `a4s.slice` |
-| `a4s-update.*` | [updates](upgrading.md#a4s-updates-itself) |
+| `/opt/a4s` | Programs: a4s, containerd, runc, CNI plugins, Caddy, sops |
+| `/etc/a4s`, `/etc/a4s-server` | Keys, settings and the inventory |
+| `/var/lib/a4s-server` | Event log, its anchor and encrypted secret files |
+| `/var/lib/a4s` | State of the node agent, and volumes |
+| `/var/log/a4s` | Output of workloads, and the access log of the gateway |
+| `a4s-server`, `a4s-node`, `a4s-containerd`, `a4s-caddy` | systemd services, in `a4s.slice` |
+| `a4s-update.*`, `a4s-recovery.*` | systemd units for [updates](upgrading.md#automatic-updates) and [archives](recovery.md) |
 
-### Next to something else
+## Share a host with other software
 
-It can share a host with K3s, Docker or anything else that runs containers.
+a4s has its own containerd, CNI plugins and networks, and runs beside Docker, K3s and other container runtimes.
 
-- a4s gets its own containerd, CNI plugins and networks. It stops before it changes anything if the host
-  already uses those networks, paths or ports. Ports 80 and 443 have to be free, or others under `GATEWAY_PORTS`.
-- a4s is the first to be stopped when the host runs out of memory.
-- It opens the host's firewall for its containers and for nothing else, with
-  [`--open-host-firewall`](node-runtime.md#the-hosts-firewall). The bridge plugin adds one
-  outbound NAT rule per container. Removal takes all of them away.
-- A K3s load balancer takes its own IPv4 address before the host sees it, so a gateway of a4s can have IPv6
-  on the same machine.
-- **Do not take K3s away with its own `k3s-killall.sh` or uninstall script while a4s is there.** They delete every
-  NAT rule whose name starts with `CNI-` and all of `/var/lib/cni`, which the bridge plugin uses
-  for a4s as well: the apps lose the internet and their addresses are given out twice. Stop its
-  service and containers, and remove only its own rules (`KUBE-`, `FLANNEL-`) and networks (`cbr0`).
+- **Memory:** if the host runs out of memory, the kernel stops a4s before other programs.
+- **Firewall:** the node agent [opens the host firewall](node-runtime.md#host-firewall) for its containers only. The CNI
+  bridge plugin adds one outbound NAT rule per container and enables IPv4 forwarding.
+- **K3s load balancer:** it redirects IPv4 traffic for its ports before the a4s gateway receives it. On the same ports,
+  the gateway receives IPv6 traffic only.
 
-### Remove it
+**Do not remove K3s with `k3s-killall.sh` or its uninstall script while a4s is installed.** Both delete all NAT rules
+that start with `CNI-` and all of `/var/lib/cni`. Workloads of a4s then lose internet access, and their addresses are
+assigned twice. Stop the K3s service and its containers, then remove only its `KUBE-` and `FLANNEL-` rules and the
+`cbr0` network.
+
+## Uninstall
 
 ```bash
 curl -fsSL https://github.com/arcbjorn/a4s/releases/latest/download/uninstall.sh | sudo bash -s -- --yes
 ```
 
-This takes everything away, with all apps, their volumes and their certificates. Archives of the controller in
-`/var/lib/a4s-recovery` stay.
+**This deletes all workloads, volumes, certificates and keys.** It keeps the archives in `/var/lib/a4s-recovery` and
+leaves IPv4 forwarding enabled.
 
-## Test or production
+## Test and production
 
-`--environment` says what the control plane is for, and a server does not start without it.
-`production` refuses what a goal leaves open: a goal has to state its network policy, a user other than
-root, the nodes it may run on and the node of its route, and its image has to be
-[signed](security.md#supply-chain-requirements). A policy may be empty, which lets nobody in
-and nothing out. A grant with `root` in the
-[workload policy](control-protocol.md#grants-for-single-workloads) lets a workload start as root, and
-`--require-signed-images=false` lifts the last rule, which goals with `update` need. A goal
-that was accepted before goes on as it runs, and gets no new copies until it says what is
-missing. With `test` none of this applies.
+The server requires `--environment`, which the installer sets from `ENVIRONMENT`. `production` rejects goals that leave
+security decisions open:
 
-## Several hosts
+| Rule | `production` | `test` |
+| --- | --- | --- |
+| Network policy | Required. An empty policy denies all traffic | Optional |
+| User | Not root, unless a [workload grant](control-protocol.md#workload-grants) has `root` | Any |
+| `constraints.allowed_nodes`, and `node` of a route | Required | Optional |
+| [Signed images](security.md#supply-chain) | Required, unless `--require-signed-images=false` | Only with `--require-signed-images` |
+| [Goal file deleted](apps.md#deploy-from-git) from Git | The workload runs until a `remove-goal` approval | The workload is removed |
 
-One server decides for several nodes. The installer sets up a host with both; a further node is set up by hand,
-with the units in [`init/systemd`](../init/systemd) and the paths of your choice.
+- The installer requires signed images only if `/etc/a4s-server/image-signers` contains a `.pub` key when it runs.
+- A server that requires signed images rejects goals with [`update`](control-protocol.md#update-fields).
+- After a change to `production`, existing replicas keep running. A goal that breaks a rule gets no new replicas.
 
-Every node needs what the first one has: containerd 2.x with runc and a snapshotter, the CNI plugins `bridge` and
-`host-local`, `nft`, a clock that is right, and an allocation network that nothing else on the host uses. A node with
-a gateway needs a Caddy of its own. The [support matrix](support-matrix.md) has the versions.
+## Add a node
 
-### Keys
+One server controls several nodes. The installer sets up a server with one node. Set up each further node by hand.
 
-There are three identities. Do not use one for another.
+A node needs containerd 2.x with runc and a snapshotter, the CNI plugins `bridge` and `host-local`, `nft`, a
+synchronized clock, and an unused container network. A node that serves routes also needs Caddy. With the `a4s` binary
+of a release, `a4s update fetch --into DIR` downloads and verifies the matching versions of these programs.
 
-```bash
-# Controller signing keyset. The private key stays on the server.
-a4s keys init --keyset /etc/a4s/keyset.json --key-id control-1 --out /etc/a4s/control-1
+1. On the server, replace `127.0.0.1:7443` with a private address, such as `100.64.0.1:7443`, in
+   `/etc/systemd/system/a4s-server.service` (`--listen`) and `a4s-node.service` (`--server`).
+2. On the new node, create its identity key with `sudo a4s keygen --out /etc/a4s/node-identity`.
+3. Copy `node-identity.pub` to the server as `/etc/a4s-server/nodes/NODE_ID.pub`, readable by the user `a4s`. Copy
+   `/etc/a4s/keyset.json` from the server to the node.
+4. Add the node to the [inventory](#configure-the-server). Run `sudo systemctl daemon-reload` and
+   `sudo systemctl restart a4s-server a4s-node`.
+5. On the new node, install [`a4s-node.service`](../init/systemd/a4s-node.service), set its
+   [flags](#configure-the-node), and start it.
+6. Run `sudo a4s status` on the server. It prints `not connected:` while a node is missing.
 
-# Node identity. The node proves possession of this during enrollment.
-a4s keygen --out /etc/a4s/node-edge-1
+### Configure the server
 
-# Operator key. Authority for API requests originates here.
-a4s keygen --out ~/.a4s/ops
-```
+[`a4s-server.service`](../init/systemd/a4s-server.service) is a template for a server without the installer. Each role
+has its own key. Do not use one key for two roles.
 
-Distribute the keyset (public parts) to every node, `node-edge-1.pub` to the
-server's `--node-keys` directory, and `ops.pub` to its `--operator-keys`
-directory. A node absent from `--node-keys` cannot enroll.
+| Key | Create | Private key | Public key |
+| --- | --- | --- | --- |
+| Server signing key | `a4s keys init --keyset keyset.json --key-id control-1 --out control-1` | Server | `keyset.json` on every node |
+| Node identity | `a4s keygen --out node-identity` | Node | `NODE_ID.pub` in `--node-keys` |
+| Operator key | `a4s keygen --out ops` | Operator | `KEY_ID.pub` in `--operator-keys` |
 
-Rotate the controller key with `a4s keys rotate` and retire the old one only
-after every node holds the new keyset; see [upgrading](upgrading.md).
-
-### The server
-
-The inventory says which nodes there are and what they have. It is part of what history is read with, so keep it
-together with the event log. Each node has an entry. One with [GPUs](gpus.md) lists them as `"gpus": [{"device": "nvidia.com/gpu=0", "memory_mb": 24564}]`, and
-its node agent is told the same names with `--gpus`:
+The inventory (`--file`) lists every node. The server needs it to read the event log, so back up both together.
 
 ```json
 {"world": {"revision": 0, "nodes": {
-  "edge-1": {"id": "edge-1", "labels": {"pool": "edge"}, "capacity": {"cpu_millis": 4000, "memory_mb": 8192}, "healthy": true}
+  "edge-1": {"id": "edge-1", "labels": {"pool": "edge"}, "healthy": true,
+             "capacity": {"cpu_millis": 4000, "memory_mb": 8192},
+             "gpus": [{"device": "nvidia.com/gpu=0", "memory_mb": 24564}],
+             "address": "100.64.0.2", "gateway_port": 7444}
 }}}
 ```
 
-```bash
-a4s server \
-  --event-log /var/lib/a4s-server/events.log --anchor /var/lib/a4s-server/anchor.jsonl \
-  --file /etc/a4s-server/inventory.json \
-  --signing-key /etc/a4s-server/control-1 --key-id control-1 \
-  --listen 100.64.0.1:7443 --node-keys /etc/a4s-server/nodes \
-  --api 127.0.0.1:7480 --operator-keys /etc/a4s-server/operators \
-  --environment production --image-signers /etc/a4s-server/image-signers
-```
+`gpus`, `address` and `gateway_port` are optional. The last two make services reachable
+[from other nodes](node-runtime.md#services-across-nodes).
 
-Nodes always connect through an encrypted channel. Only ones of a very old version
-do not, and `--require-encryption=false` would let them. The operator API has no TLS
-of its own, so bind it to localhost or a trusted interface and reach it over an
-authenticated tunnel: request authenticity does not depend on the transport, but
-confidentiality does, and so does the integrity of most of what the server sends back.
-The history a standby gets is signed.
+| Flag of `a4s server` | Description |
+| --- | --- |
+| `--event-log`, `--anchor` | Event log, and the external record of its last entry |
+| `--listen` | Address for nodes. The connection is encrypted, and both sides authenticate with their keys |
+| `--api` | Address of the operator API. It has no TLS, so bind it to loopback or reach it through a tunnel |
+| `--metrics` | Address for [metrics](operations.md#monitoring), without authentication |
+| `--image-signers`, `--workload-policy` | Public keys of image builders, and [workload grants](control-protocol.md#workload-grants) |
+| `--git-remote`, `--git-release` | [Goals](apps.md#deploy-from-git) and [a4s version](upgrading.md#automatic-updates) from Git |
 
-What a build makes of a history, without starting anything:
+`a4s help server` and `a4s help node` list all flags. With `--status`, the server reads the event log, prints a summary
+and exits.
 
-```bash
-a4s server --event-log /var/lib/a4s-server/events.log --file /etc/a4s-server/inventory.json --environment production --status
-```
+### Configure the node
 
-### A node
+| Flag of `a4s node` | Description | Default |
+| --- | --- | --- |
+| `--node-id`, `--server` | Name in the inventory, and address of the server | Required |
+| `--identity-key`, `--keyset` | Private key of the node, and trusted server keys | Required |
+| `--subnet` | Container network | `10.42.0.0/24` |
+| `--dns` | Name server for containers: the first address of `--subnet`, such as `10.42.0.1:53`. Required for service names | Disabled |
+| `--open-host-firewall` | Allow container traffic on hosts with ufw, Docker or Kubernetes | Disabled |
+| `--gpus` | GPUs for containers, with the names from the inventory, separated by commas | None |
+| `--gateway-admin` | Admin API of Caddy, such as `127.0.0.1:2019`. Required to serve routes | Disabled |
+| `--registry-logins` | Logins for private registries, see below | Disabled |
 
-```bash
-a4s node \
-  --node-id edge-1 --server 100.64.0.1:7443 \
-  --identity-key /etc/a4s/node-edge-1 --keyset /etc/a4s/keyset.json \
-  --containerd /run/containerd/containerd.sock --namespace a4s \
-  --ledger /var/lib/a4s/node-ledger.jsonl --desired-state /var/lib/a4s/desired-state.jsonl \
-  --log-dir /var/log/a4s/allocations --cni-bin /opt/cni/bin --subnet 10.42.0.0/24
-```
+If the host firewall denies incoming traffic, open `gateway_port` for the private network only, for example with
+`sudo ufw allow in on tailscale0 to any port 7444 proto tcp`.
 
-Two options are worth adding on most nodes. `--dns 10.42.0.1:53`, the bridge's
-address, makes the node their name server. Service names work then, and services on
-[other nodes](node-runtime.md#services-on-other-nodes) can be reached. For that, give each
-node its tailnet `address` and a free `gateway_port` in the server's inventory. Where
-the host has a firewall that denies by default, open that port to the tailnet only:
+The node agent does not start with invalid flags, a damaged ledger, or without its key or containerd. Its log names the
+cause.
 
-```bash
-ufw allow in on tailscale0 to any port 7444 proto tcp
-```
+### Log in to a private registry
 
-`--open-host-firewall` is the other one, for the same hosts. ufw refuses what passes the
-host, and Docker drops it, so containers have no way out and, beside Docker or
-Kubernetes, none to each other. With this option the node lets them through, and nobody
-else. See [the host's firewall](node-runtime.md#the-hosts-firewall).
-
-`--registry-logins` names
-the login for each private registry; see
-[private registries](node-runtime.md#private-registries):
+Encrypt the login for the node, and reference it in the file for `--registry-logins`. See
+[Private registries](node-runtime.md#private-registries) for the format.
 
 ```bash
-printf '{"username":"%s","password":"%s"}' "$USER_NAME" "$TOKEN" > pull.json   # mode 0600
-a4s seal --secret ghcr-pull --version v1 --node edge-1 \
-  --node-key /etc/a4s/nodes/edge-1.pub --in pull.json --out /var/lib/a4s/secrets
+umask 077
+printf '{"username":"%s","password":"%s"}' "$REGISTRY_USER" "$REGISTRY_TOKEN" > pull.json
+sudo a4s seal --secret ghcr-pull --version v1 --node edge-1 \
+  --node-key /etc/a4s/node-identity.pub --in pull.json --out /var/lib/a4s/secrets
 rm pull.json
-echo '{"ghcr.io":{"secret":"ghcr-pull","version":"v1"}}' > /etc/a4s/registries.json
+echo '{"ghcr.io": {"secret": "ghcr-pull", "version": "v1"}}' | sudo tee /etc/a4s/registries.json
 ```
 
-A node does not start with a configuration that is wrong, without its key or containerd, or with a ledger that is
-damaged. It says which.
+### Adapt the systemd units
 
-### The units
-
-`init/systemd/a4s-server.service` runs the control plane as an unprivileged
-`a4s` user with `ProtectSystem=strict`, an empty capability set, and a
-`@system-service` syscall filter. It needs only its state directory and its keys.
-
-`init/systemd/a4s-node.service` cannot be unprivileged: it drives containerd,
-creates network namespaces, and installs nftables rules in them. Its
-`CapabilityBoundingSet` names exactly the capabilities that work needs and drops
-the rest, which is the meaningful confinement available to a process that must be
-able to do those things.
-
-Do not harden the node unit with `PrivateTmp`, `ProtectHome`, `ProtectSystem` or
-any other setting that gives it a mount namespace of its own. The network
-namespaces it creates are mounts, and containerd would not see them.
-
-Both units keep their state in `/var/lib/a4s`, the server as `a4s` and the node
-as root, and systemd gives the directory to whichever starts last. On a host that
-runs both, give the server another `StateDirectory` and matching paths.
-
-Both stop with SIGTERM and are given 30 seconds to unwind. Stopping either is not
-an outage: containers keep running, though with `--dns` they cannot look up names while the
-node is stopped. The node holds no workload process as a child.
+- **Do not add settings to the node unit that create a mount namespace,** such as `PrivateTmp`, `ProtectSystem` or
+  `ProtectHome`. containerd then cannot access the network namespaces, and containers with a network do not start.
+- Both templates use `/var/lib/a4s`. On a host with server and node, set another `StateDirectory` and matching paths for
+  the server.
