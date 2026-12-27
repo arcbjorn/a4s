@@ -248,11 +248,6 @@ func softened(on subject, path string, probe *corev1.Probe) *corev1.Probe {
 		return nil
 	}
 	switch {
-	case probe.HTTPGet != nil && probe.HTTPGet.Scheme == corev1.URISchemeHTTPS:
-		probe = probe.DeepCopy()
-		probe.TCPSocket = &corev1.TCPSocketAction{Port: probe.HTTPGet.Port}
-		probe.HTTPGet = nil
-		on.change(path, "a4s asks by http and not by https, so it only looks whether the port answers")
 	case probe.GRPC != nil:
 		probe = probe.DeepCopy()
 		probe.TCPSocket = &corev1.TCPSocketAction{Port: *portValue(probe.GRPC.Port)}
