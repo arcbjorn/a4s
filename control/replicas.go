@@ -360,6 +360,41 @@ func (s ServiceAlias) names(workload, name string) bool {
 	})
 }
 
+// maxNames is how many names a workload can have that it shares with others.
+const maxNames = 16
+
+// validateNames checks the names that a workload shares with others.
+func validateNames(w WorkloadSpec) error {
+	if len(w.Names) > maxNames {
+		return fmt.Errorf("a workload has at most %d names", maxNames)
+	}
+	for index, name := range w.Names {
+		if len(name) > 253 || !domainPattern.MatchString(name) || !strings.HasSuffix(name, "."+ClusterDomain) {
+			return fmt.Errorf("name %q must be below %s", name, ClusterDomain)
+		}
+		if slices.Contains(w.Names[:index], name) || slices.ContainsFunc(w.Services, func(own ServiceAlias) bool {
+			return own.Name == name || own.names(w.Name, name)
+		}) {
+			return fmt.Errorf("the workload has the name %q twice", name)
+		}
+	}
+	return nil
+}
+
+// sharedServices lists what the names lead to that workloads share.
+func sharedServices(directory map[string]Service, goals []Goal) map[string]Service {
+	shared := make(map[string]Service)
+	for _, goal := range goals {
+		for _, name := range goal.Workload.Names {
+			service := shared[name]
+			service.Name = name
+			service.Endpoints = append(service.Endpoints, directory[goal.Workload.Name].Endpoints...)
+			shared[name] = service
+		}
+	}
+	return shared
+}
+
 // validateReplicas checks what is about copies that differ from each other.
 func validateReplicas(w WorkloadSpec) error {
 	every := w.Placement != nil && w.Placement.EveryNode
