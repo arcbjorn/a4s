@@ -665,6 +665,16 @@ func (p *podMaker) container(c control.WorkloadContainer) corev1.Container {
 		}
 	}
 	made.Resources = corev1.ResourceRequirements{Requests: list(c.Requests), Limits: list(usable)}
+	if gpu := c.GPU; gpu != nil {
+		if gpu.Kind == "" {
+			p.on.refuse("workload.containers.gpu", "Kubernetes wants to know whose it is: say so in kind, such as nvidia.com/gpu")
+		} else {
+			made.Resources.Limits[corev1.ResourceName(gpu.Kind)] = *resource.NewQuantity(int64(gpu.Count), resource.DecimalSI)
+		}
+		if gpu.MemoryMB > 0 {
+			p.on.change("workload.containers.gpu.memory_mb", "Kubernetes knows nothing about the memory of a GPU, and gives it to one container alone")
+		}
+	}
 	for _, port := range c.Ports {
 		name := port.Name
 		if name == "" || len(validation.IsValidPortName(name)) > 0 {
