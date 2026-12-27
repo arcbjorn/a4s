@@ -225,6 +225,18 @@ func (v *podVolume) unread(on subject) {
 				take(&source.Secret.Optional)
 				items(source.Secret.Items)
 			}
+			if token := source.ServiceAccountToken; token != nil {
+				// How long one lasts is up to a4s-kube, and whom it is for to the API.
+				take(&token.Path)
+				take(&token.ExpirationSeconds)
+			}
+			if told := source.DownwardAPI; told != nil {
+				for at := range told.Items {
+					take(&told.Items[at].Path)
+					take(&told.Items[at].FieldRef)
+					take(&told.Items[at].Mode)
+				}
+			}
 		}
 		leftovers(rest, v.path+".projected", on)
 	}
@@ -487,6 +499,32 @@ func (v *podVolumes) directory(a *app, volume *podVolume, target string) []contr
 		if volume.projected != nil {
 			where = fmt.Sprintf("%s.projected.sources[%d]", volume.path, index)
 		}
+		if from := source.ServiceAccountToken; from != nil {
+			if v.ofAccount(a, where+".serviceAccountToken") {
+				add(control.MountedFile{Name: path.Clean(from.Path), Secret: AccountSecret, Key: AccountToken})
+			}
+			continue
+		}
+		if from := source.DownwardAPI; from != nil {
+			for at, each := range from.Items {
+				if each.FieldRef == nil || each.FieldRef.FieldPath != "metadata.namespace" {
+					a.on.refuse(fmt.Sprintf("%s.downwardAPI.items[%d]", where, at), "a file can hold the namespace, and nothing else about the pod")
+					continue
+				}
+				if v.ofAccount(a, where+".downwardAPI") {
+					add(control.MountedFile{Name: path.Clean(each.Path), Secret: AccountSecret, Key: AccountNamespace})
+				}
+			}
+			continue
+		}
+		if from := source.ConfigMap; from != nil && from.Name == rootAuthority && v.importer.options.Cluster != nil {
+			for _, each := range files([]string{AccountAuthority}, from.Items) {
+				if each.key == AccountAuthority && v.ofAccount(a, where+".configMap") {
+					add(control.MountedFile{Name: path.Clean(each.path), Secret: AccountSecret, Key: AccountAuthority})
+				}
+			}
+			continue
+		}
 		if from := source.ConfigMap; from != nil {
 			data, found := v.importer.configMap(a, where+".configMap", from.Name, from.Optional)
 			if !found {
@@ -529,6 +567,20 @@ func (v *podVolumes) directory(a *app, volume *podVolume, target string) []contr
 		return nil
 	}
 	return []control.ContainerMount{mount}
+}
+
+// rootAuthority is the ConfigMap that Kubernetes puts into every namespace, with the certificate that
+// its API is recognized by.
+const rootAuthority = "kube-root-ca.crt"
+
+// ofAccount reports whether a pod can be given what belongs to its service account.
+func (v *podVolumes) ofAccount(a *app, where string) bool {
+	if a.account == "" {
+		a.on.refuse(where, "only a pod with a service account of its own has access to the API")
+		return false
+	}
+	a.usesToken = true
+	return true
 }
 
 // held returns the name of the config that has one entry of a ConfigMap.
