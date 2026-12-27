@@ -260,6 +260,7 @@ func projectInto(world *World, evidence Evidence) error {
 			volume.Owner = owner
 			volume.Generation++
 		}
+		volume.held(allocation.Workload)
 		// Detach releases the writer lease. The allocation remains stateful
 		// until deletion, even if a later goal drops its volume declaration.
 		allocation.Stateful = true
