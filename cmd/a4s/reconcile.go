@@ -162,6 +162,7 @@ func (r *reconciler) loop(ctx context.Context) error {
 			r.metrics.SetGauge("a4s_connected_nodes", int64(len(connected)))
 			r.metrics.SetGauges("a4s_node_connected", "node", nodeStates(r.inventory, connected))
 			recordNodeBuilds(r.metrics, r.registry.Builds())
+			recordGPUs(r.metrics, r.instance.World())
 			if !settled && settling(time.Since(started), r.instance.World(), connected) {
 				continue
 			}
