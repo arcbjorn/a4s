@@ -135,7 +135,7 @@ func run(args []string) error {
 		},
 		Authority: string(config.CAData),
 		Seal:      &cluster.Sealer{Command: *sops, Recipients: strings.Split(*sealTo, ","), Path: filepath.Join(*state, "sealed.json")},
-		Volumes:   &cluster.Volumes{Path: filepath.Join(*state, "volumes.json")},
+		Names:     &cluster.Names{Path: filepath.Join(*state, "names.json"), Logs: *logs},
 		Node:      *nodeID, NodeAddress: host, KubeletPort: int32(port), Log: log,
 	}
 	if *pods != "" {
