@@ -26,7 +26,13 @@ check() { # what, command...
 	local what=$1 out; shift
 	if out=$("$@" 2>&1); then echo "ok    $what"; else fail "$what" "$* says: $out"; fi
 }
+fails() { local text=$1; shift; ! "$@" >"$work/said" 2>&1 && grep -F -- "$text" "$work/said" >/dev/null || { cat "$work/said"; return 1; }; }
 has() { local text=$1; shift; "$@" 2>&1 | tee "$work/said" | grep -F -- "$text" >/dev/null || { cat "$work/said"; return 1; }; }
+
+soon() { # seconds, command...: repeats it until it succeeds
+	local end=$((SECONDS + $1)); shift
+	until "$@"; do [ $SECONDS -lt $end ] || return 1; sleep 0.2; done
+}
 
 page() { # file: its commands, one block after the other
 	local file=$1 number=0 block=""
@@ -69,9 +75,7 @@ install)
 		'curl -k'*) check "the app answers" grep -q podinfo "$work/out" ;;
 		'sed -i'*) check "two copies serve" grep -qE '^hello +met +2/2' "$work/out" ;;
 		'sudo a4s remove'*)
-			for _ in $(seq 30); do case "$(a4s status)" in *"
-hello "*) sleep 1 ;; *) break ;; esac; done
-			check "the app is gone" has "No goals." a4s status
+			check "the app is gone" soon 30 has "No goals." a4s status
 			;;
 		*install.sh*"$parts")
 			check "running it again changes nothing" bash "$source/scripts/install.sh" "$parts"
@@ -113,15 +117,18 @@ agent)
 				check "one with --internet can do both" a4s submit "$work/free.json" --wait
 				# Nor past the DNS server of the node, at the one that the host asks.
 				upstream=$(awk '/^nameserver/ && $2 !~ /^127\./ {print $2; exit}' /run/systemd/resolve/resolv.conf /etc/resolv.conf)
-				lookup() { a4s new lookup --once --image docker.io/library/busybox:1.37 --user 10001:10001 "$@" -- nslookup -type=a example.com "$upstream" >"$work/lookup.json"; }
-				lookup --internet
-				check "with --internet it reaches the DNS server of the host" a4s submit "$work/lookup.json" --wait
-				lookup --to model:8080
-				check "and without it does not" bash -c '! a4s submit "$1" --wait' _ "$work/lookup.json"
-				check "a stranger cannot call the model" bash -c '
-					a4s new stranger --once --image docker.io/curlimages/curl:8.24.0 --to model:8080 \
-						-- --silent --max-time 5 http://model.a4s.internal:8080/health >"$1/stranger.json"
-					! a4s submit "$1/stranger.json" --wait' _ "$work"
+				# A job does not run again when only its policy changes, so each lookup is one of its own.
+				lookup() { # name, flags...
+					local name=$1; shift
+					a4s new "$name" --once --image docker.io/library/busybox:1.37 --user 10001:10001 "$@" \
+						-- nslookup -type=a example.com "$upstream" >"$work/$name.json"
+				}
+				lookup open --internet && lookup closed --to model:8080 || fail "lookups" "a4s new"
+				check "with --internet it reaches the DNS server of the host" a4s submit "$work/open.json" --wait
+				check "and without it does not" fails 'closed failed: allocation "closed-0" exited' a4s submit "$work/closed.json" --wait
+				a4s new stranger --once --image docker.io/curlimages/curl:8.24.0 --to model:8080 \
+					-- --silent --max-time 3 http://model.a4s.internal:8080/health >"$work/stranger.json"
+				check "a stranger cannot call the model" fails 'stranger failed: allocation "stranger-0" exited' a4s submit "$work/stranger.json" --wait
 			fi
 			;;
 		esac
@@ -157,8 +164,8 @@ U
 	check "who asks for none sees none" opens none ""
 	check "the smallest that will do" opens small "gpu0 opens "
 	check "the one with enough memory" opens large "gpu1 opens "
-	check "a third one has to wait" bash -c '! a4s submit "$1" --wait --timeout 20s' _ "$work/late.json"
-	check "and is told for whom" has "small-0 has example.com/gpu=0 alone" a4s diagnose late
+	check "a third one is accepted" a4s submit "$work/late.json"
+	check "waits, and is told for whom" soon 30 has "small-0 has example.com/gpu=0 alone" a4s diagnose late
 	a4s remove small >/dev/null
 	check "it starts once that has gone" a4s submit "$work/late.json" --wait
 	check "with the GPU that is free" opens late "gpu0 opens "
@@ -170,13 +177,13 @@ U
 		check "$name has the large one" opens "$name" "gpu1 opens "
 	done
 	app third --gpu-shared --gpu-memory 10000
-	check "until it is full" bash -c '! a4s submit "$1" --wait --timeout 20s' _ "$work/third.json"
+	check "a third is accepted" a4s submit "$work/third.json"
+	check "and waits, because the GPU is full" soon 30 has "example.com/gpu=1 has 4000 of 24000 MB left" a4s diagnose third
 
 	# The driver is updated, and the app starts again some time later.
 	driver 560
 	/opt/a4s/bin/ctr --address /run/a4s-containerd/containerd.sock -n a4s tasks kill -s KILL late-0
-	for _ in $(seq 60); do a4s logs late | grep "driver 560" >/dev/null && break; sleep 1; done
-	check "a container is made anew for another driver" has "driver 560" a4s logs late
+	check "a container is made anew for another driver" soon 60 has "driver 560" a4s logs late
 	check "and still has its GPU" opens late "gpu0 opens "
 	bash scripts/uninstall.sh --yes
 	rm -f /etc/cdi/a4s-test.json /dev/a4s-gpu0 /dev/a4s-gpu1
@@ -206,7 +213,7 @@ recover)
 	systemctl daemon-reload && systemctl start a4s-containerd a4s-caddy a4s-server a4s-node
 	# Nobody submits anything. The image is not on this machine, and history says that the app runs.
 	begin=$SECONDS
-	for _ in $(seq 100); do case "$(curl -sk -m 5 "https://hello.localhost$port")" in *podinfo*) break ;; esac; sleep 2; done
+	soon 200 has podinfo curl -sk -m 5 "https://hello.localhost$port" >/dev/null
 	check "the app is back by itself after $((SECONDS - begin)) s" has podinfo curl -sk "https://hello.localhost$port"
 	check "and a4s says so" has "met: " a4s submit "$work/hello.json" --wait
 	check "history goes on where it was" test "$(a4s events --limit 1 | awk '{print $1}')" -gt "$events"
