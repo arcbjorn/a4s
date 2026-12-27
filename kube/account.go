@@ -92,6 +92,22 @@ func (i *importer) access(a *app) {
 	}
 }
 
+// apiOpen reports whether a rule for all addresses, but for some, lets an app connect to the API.
+func (i *importer) apiOpen(ports []int, except []string) bool {
+	if i.options.Cluster == nil {
+		return false
+	}
+	at, err := netip.ParseAddrPort(i.options.Cluster.API)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(ports, func(port int) bool { return port == 0 || port == 443 || port == int(at.Port()) }) &&
+		!slices.ContainsFunc(except, func(text string) bool {
+			prefix, err := netip.ParsePrefix(text)
+			return err != nil || prefix.Contains(at.Addr())
+		})
+}
+
 // reachAPI lets an app with an account connect to the API, which is on the node and so is not part of
 // what "everything" means in a policy. One whose policies name what it may reach gets there if they
 // let it go anywhere on that port, as they would have to in Kubernetes.
@@ -103,9 +119,7 @@ func (i *importer) reachAPI(a *app, policy *control.NetworkPolicy, restricted bo
 	if err != nil {
 		return
 	}
-	if restricted && !slices.ContainsFunc(policy.Egress, func(rule control.EgressRule) bool {
-		return rule.ToCIDR == anywhere && (rule.AnyPort || rule.Port == 443 || rule.Port == int(at.Port()))
-	}) {
+	if restricted && !a.apiOpen {
 		return
 	}
 	policy.Egress = append(policy.Egress, control.EgressRule{ToCIDR: at.Addr().String() + "/32", Port: int(at.Port())})
