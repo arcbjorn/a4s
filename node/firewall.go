@@ -58,8 +58,8 @@ type FirewallConfig struct {
 	// Allocations lists what this node runs, or is about to.
 	Allocations func() []FilteredAllocation
 	// Services tells where workloads here reach a service that runs on other
-	// nodes. Nil means that they do not.
-	Services func(workload string) (netip.AddrPort, bool)
+	// nodes: under its name, and under those of its copies. Nil means that they do not.
+	Services func(workload string) []netip.AddrPort
 }
 
 // FilteredAllocation is what has to be known about one allocation to judge who may
@@ -456,13 +456,13 @@ func (f *Firewall) script(allocation FilteredAllocation, addresses map[string][]
 	if err != nil {
 		return "", fmt.Errorf("find the address of this node: %w", err)
 	}
-	services := map[string]netip.AddrPort{}
+	services := map[string][]netip.AddrPort{}
 	for _, opening := range rules.Egress {
 		if opening.Workload == "" || f.config.Services == nil {
 			continue
 		}
-		if address, ok := f.config.Services(opening.Workload); ok {
-			services[opening.Workload] = address
+		if found := f.config.Services(opening.Workload); len(found) > 0 {
+			services[opening.Workload] = found
 		}
 	}
 	peers := RulePeers{Host: host, Resolvers: f.resolvers(rules), Addresses: addresses, Services: services, Own: f.config.Own()}
@@ -543,7 +543,7 @@ type RulePeers struct {
 	// Addresses are those of the copies here, by workload. Services are where a workload is
 	// reached that runs on other nodes.
 	Addresses map[string][]string
-	Services  map[string]netip.AddrPort
+	Services  map[string][]netip.AddrPort
 	// Models is the model gateway, if the allocation may use it.
 	Models netip.AddrPort
 	// Own are the public addresses of this host.
@@ -592,9 +592,10 @@ func RenderRules(rules control.WorkloadRules, peers RulePeers) (string, error) {
 		}
 		// Only the port of the service itself. This address belongs to the node,
 		// so on any other port the workload would reach the node.
-		if service, ok := peers.Services[opening.Workload]; ok && opening.Workload != "" &&
-			(opening.Port == 0 || opening.Port == int(service.Port())) {
-			out = append(out, fmt.Sprintf("ip daddr %s tcp dport %d accept", service.Addr(), service.Port()))
+		for _, service := range peers.Services[opening.Workload] {
+			if opening.Workload != "" && (opening.Port == 0 || opening.Port == int(service.Port())) {
+				out = append(out, fmt.Sprintf("ip daddr %s tcp dport %d accept", service.Addr(), service.Port()))
+			}
 		}
 		if own := ownWithin(opening, peers.Own); len(own) > 0 {
 			// What listens on this host may be hidden from the internet by a firewall in front
