@@ -1,12 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"flag"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -186,6 +191,17 @@ func TestTheTableSaysHowGoalsAre(t *testing.T) {
 	}
 }
 
+func TestAnAppWithoutARouteIsShownByItsName(t *testing.T) {
+	model := server.GoalState{Goal: control.Goal{Workload: control.WorkloadSpec{Name: "model", Port: 8080}}}
+	if got := servesWhat(model, time.Now()); got != "model.a4s.internal:8080" {
+		t.Error(got)
+	}
+	model.Goal.Workload = control.WorkloadSpec{Name: "bot", ContainerGroup: control.ContainerGroup{Containers: []control.WorkloadContainer{{Name: "bot"}}}}
+	if got := servesWhat(model, time.Now()); got != "-" {
+		t.Error(got)
+	}
+}
+
 func TestANewGoalCanBeSubmitted(t *testing.T) {
 	asked := ""
 	before := inspectImage
@@ -221,6 +237,102 @@ func TestANewGoalCanBeSubmitted(t *testing.T) {
 		if _, _, err := runCLI(t, append([]string{"new"}, args...)...); err == nil {
 			t.Errorf("%v was taken", args)
 		}
+	}
+}
+
+func TestANewGoalForAnAgent(t *testing.T) {
+	before := inspectImage
+	t.Cleanup(func() { inspectImage = before })
+	inspectImage = func(context.Context, string) (node.ImageFacts, error) {
+		return node.ImageFacts{Digest: "sha256:" + strings.Repeat("a", 64), UID: 100, GID: 101}, nil
+	}
+	written := func(args ...string) control.Goal {
+		t.Helper()
+		out := mustRun(t, append([]string{"new"}, args...)...)
+		goal, err := source.DecodeGoal([]byte(out))
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		mustRun(t, "validate", writeFile(t, filepath.Join(t.TempDir(), "goal.json"), out))
+		return goal
+	}
+
+	// It asks others and nobody asks it, so it has no port. What follows -- is its own, even
+	// if it looks like something for a4s.
+	bot := written("bot", "--image", "example.com/bot:1", "--to", "model:8080", "--to", "search:8888", "--env", "MODEL=http://model:8080/?a=b",
+		"--volume", "bot-memory:/data", "--", "run", "--image", "x")
+	inside := bot.Workload.Containers[0]
+	if !slices.Equal(inside.Args, []string{"run", "--image", "x"}) || inside.Env[0].Name != "MODEL" || inside.Env[0].Value != "http://model:8080/?a=b" ||
+		*inside.User.UID != 100 || *inside.User.GID != 101 || inside.Mounts[0].Path != "/data" || !bot.Workload.Stateful {
+		t.Errorf("container %+v", inside)
+	}
+	want := []control.EgressRule{{ToWorkload: "model", Port: 8080}, {ToWorkload: "search", Port: 8888}}
+	if policy := bot.Workload.Policy; !slices.Equal(policy.Egress, want) || len(policy.Ingress) != 0 {
+		t.Errorf("it may do %+v", policy)
+	}
+
+	model := written("model", "--image", "example.com/model:1", "--port", "8080", "--from", "bot", "--user", "10001:10001", "--", "--offline")
+	if policy := model.Workload.Policy; len(policy.Ingress) != 1 || policy.Ingress[0].FromWorkload != "bot" || len(policy.Egress) != 0 {
+		t.Errorf("it may do %+v", policy)
+	}
+	if !slices.Equal(model.Workload.Args, []string{"--offline"}) || model.Workload.User != "10001:10001" {
+		t.Errorf("workload %+v", model.Workload)
+	}
+	if once := written("ask", "--image", "x", "--once").Workload.Schedule; once == nil || !once.Once {
+		t.Errorf("schedule %+v", once)
+	}
+	if daily := written("ask", "--image", "x", "--every", "0 6 * * *", "--volume", "notes:/data").Workload; daily.Schedule.Cron != "0 6 * * *" || daily.Stateful {
+		t.Errorf("workload %+v", daily)
+	}
+	for _, args := range [][]string{
+		{"--once", "--every", "0 6 * * *"}, {"--every", "daily"}, {"--to", "model"}, {"--to", "model:http"}, {"--to", "model:0"},
+		{"--from", "bot"}, {"--env", "MODEL"}, {"--user", "me"}, {"--host", "a.example.com"},
+	} {
+		if out, _, err := runCLI(t, append([]string{"new", "ask", "--image", "x"}, args...)...); err == nil {
+			t.Errorf("%v was taken: %s", args, out)
+		}
+	}
+}
+
+func TestSubmitWaitsForAJobThatRunsOnce(t *testing.T) {
+	accepted := time.Now().Add(-time.Minute).UTC()
+	old := &control.JobRun{JobTerms: control.JobTerms{Slot: accepted.Add(-time.Hour), Completions: 1, Deadline: control.Duration(3 * time.Hour)},
+		StartedAt: accepted.Add(-time.Hour), Succeeded: []int{0}}
+	now := func(change func(*control.JobRun)) *control.JobRun {
+		run := &control.JobRun{JobTerms: control.JobTerms{Slot: accepted, Completions: 1, Deadline: control.Duration(time.Hour)}, StartedAt: accepted}
+		change(run)
+		return run
+	}
+	done := now(func(run *control.JobRun) { run.Succeeded = []int{0} })
+	for name, each := range map[string]struct {
+		runs []*control.JobRun
+		want string
+	}{
+		"it succeeds":          {[]*control.JobRun{nil, now(func(*control.JobRun) {}), done}, ""},
+		"it fails":             {[]*control.JobRun{nil, now(func(run *control.JobRun) { run.Failed, run.Problem = 1, "exit code 7" })}, "exit code 7"},
+		"an older version ran": {[]*control.JobRun{old, old, done}, ""},
+		"it never starts":      {[]*control.JobRun{old}, "not met after"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			asked := 0
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				state := server.GoalState{Goal: control.Goal{ID: "ask"}, Generation: 1, AcceptedAt: accepted, Job: each.runs[min(asked, len(each.runs)-1)]}
+				state.Goal.Workload.Schedule = &control.Schedule{Once: true}
+				state.Status = &control.GoalStatus{Generation: 1, Conditions: map[string]control.Condition{control.ConditionBlocked: {Reason: "Met"}}}
+				asked++
+				_ = json.NewEncoder(w).Encode(state)
+			}))
+			defer api.Close()
+			_, key, _ := ed25519.GenerateKey(nil)
+			var out bytes.Buffer
+			err := (&cli{stdout: &out, stderr: &out}).awaitGoal(context.Background(), newOperatorClient(api.URL, "a", "a", key), "ask", 200*time.Millisecond, time.Millisecond)
+			if each.want == "" && (err != nil || asked != len(each.runs) || !strings.Contains(out.String(), "ask has run")) {
+				t.Errorf("after %d answers: %v, %q", asked, err, &out)
+			}
+			if each.want != "" && (err == nil || !strings.Contains(err.Error(), each.want)) {
+				t.Errorf("err %v", err)
+			}
+		})
 	}
 }
 
