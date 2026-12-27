@@ -1,29 +1,32 @@
 # Project status
 
-Version `0.5.0-dev`, API `v1alpha1`. This page describes the `master` branch.
+Version `0.6.0-dev`, API `v1alpha1`. This page describes the `master` branch.
 
-a4s is **alpha** software with one maintainer. Supported features run production workloads and are tested on every
-change. Formats can change between minor versions. [Upgrades](upgrading.md) migrate existing data.
+a4s is **alpha** software with one maintainer. "Supported" means that a feature is complete and tested as described in
+the last column. Cloud models, budgets and rules for host names are new and have not run in production. Formats can
+change between minor versions. [Upgrades](upgrading.md) migrate existing data.
 
 ## Features
 
 | Feature | Status | Verified by |
 | --- | --- | --- |
-| **AI workloads** | | |
-| Network isolation of agents, including DNS | Supported | CI, on a new machine |
-| Local models on CPU | Supported | CI, with llama.cpp and a real model |
-| [GPUs](gpus.md), exclusive and shared | Untested on real GPUs | CI, with substitute devices |
-| Token budgets, tool grants, task queues | [Designed](agent-workloads.md), not enabled | Unit tests |
-| Sandbox with a separate kernel | Not supported | |
 | **Workloads** | | |
 | Services, jobs, init steps, probes, resource limits | Supported | CI, with containers |
-| HTTPS, routes, logins, certificates | Supported | CI, with Caddy. Public certificates manually |
-| Network policies | Supported | CI, with packets through the kernel |
-| Volumes, [backup jobs](apps.md#back-up-data) | Supported | CI, with containers |
+| HTTPS, routes, logins, certificates | Supported | CI, with Caddy. Logins and public certificates manually |
+| Network policies by workload, host name and address | Supported | CI, with packets through the kernel and on a new machine |
+| Volumes, [backup jobs](apps.md#back-up-data) | Supported | CI, volumes with containers. Backup jobs with unit tests, and manually |
 | Secrets with sops | Supported | CI, with containers |
 | Deployment from Git, automatic image updates | Supported | CI, with a repository and a registry |
+| [GPUs](gpus.md), exclusive and shared | Untested on real GPUs | CI, with substitute devices |
+| **Agents** | | |
+| [Cloud models](agents.md#choose-a-model) through the model gateway | Supported. Not yet tested with a valid key | CI, against Anthropic with a rejected key, and with simulated providers of both API formats. Manually up to authentication for all providers, and with the Python SDKs |
+| [Local models](local-ai.md) on CPU | Supported | CI, with llama.cpp and a real model |
+| [Budgets](agents.md#set-a-budget) for tokens and cost | Supported, per node. Not yet compared with an invoice | CI, with a real local model and simulated providers |
+| Tool grants, task queues | [Designed](agent-workloads.md), not enabled | Unit tests |
+| Sandbox with a separate kernel | Not supported | |
 | **Operation** | | |
-| [Installation](install.md), [upgrade, rollback](upgrading.md) | Supported | CI, on new machines and with interruptions at every step |
+| [Installation](install.md) | Supported | CI, on new machines |
+| [Upgrade, rollback](upgrading.md) | Supported | CI, on a simulated host with interruptions at every step. Manually on hosts |
 | [Recovery of the control plane](recovery.md) | Supported | CI, on a wiped machine |
 | Several nodes | Supported, limited production use | Integration tests, manually on hosts |
 | [Standby](operations.md#run-a-standby) | Supported, manual promotion | Integration tests |
@@ -34,7 +37,6 @@ change. Formats can change between minor versions. [Upgrades](upgrading.md) migr
 
 - High availability: there is one control plane and no automatic failover
 - Moving a volume to another node
-- Domain names in network policies
 - Read-only operator keys
 - IPv6 inside container networks
 - Rotating a secret without replacing replicas
