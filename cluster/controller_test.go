@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -133,8 +134,9 @@ func newController(t testing.TB, client kubernetes.Interface, plane ControlPlane
 		Every: 50 * time.Millisecond, Settle: 10 * time.Millisecond,
 		Options: kube.Cluster{Network: "172.30.42.0/24", Nodes: []string{"one"}, Image: facts,
 			Requests: control.Resources{CPUMillis: 50, MemoryMB: 128}, Limits: control.Resources{MemoryMB: 512}},
-		Seal: &Sealer{Command: sops, Recipients: []string{"age1test"}, Path: filepath.Join(t.TempDir(), "sealed.json")},
-		Log:  slog.New(slog.NewTextHandler(testLog{t}, nil)),
+		Seal:    &Sealer{Command: sops, Recipients: []string{"age1test"}, Path: filepath.Join(t.TempDir(), "sealed.json")},
+		Volumes: &Volumes{Path: filepath.Join(t.TempDir(), "volumes.json")},
+		Log:     slog.New(slog.NewTextHandler(testLog{t}, nil)),
 	}
 }
 
@@ -608,6 +610,11 @@ func TestLab(t *testing.T) {
 		t.Fatal(err)
 	}
 	controller := newController(t, client, newControlPlane(t))
+	controller.Options.API, controller.Options.Accounts = "172.30.42.1:6443", watcher.Accounts
+	controller.Server = submitting{ControlPlane: controller.Server, then: func(goal control.Goal) {
+		raw, _ := json.Marshal(goal)
+		t.Logf("goal %s, digest %s: %s", goal.ID, goal.Workload.Digest(), raw)
+	}}
 	ended := make(chan error, 1)
 	go func() { ended <- controller.Run(ctx, watcher) }()
 	run := exec.CommandContext(ctx, "bash", "-c", command)
