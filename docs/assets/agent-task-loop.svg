@@ -1,77 +1,78 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="408" viewBox="0 0 840 408"
-     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="358" viewBox="0 0 840 358"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
   <title id="title">How a triage worker would handle an issue</title>
   <desc id="description">Library design only. A worker claims one issue from intake, requests a read-only tool call, reports spend, then acknowledges or requeues the issue. The server and node do not enforce tool budgets today.</desc>
   <style>
-    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
-    .ink { fill: #0d2540; }
-    .sand { fill: #ffecdf; }
-    .s-warn { stroke: #9f3b1a; }
-    .warn { fill: #9f3b1a; }
-    .s-line { stroke: #b6cadd; }
-    .blue { fill: #1055b2; }
-    .rvs { fill: #ffffff; }
-    .muted { fill: #3b556e; }
-    .teal { fill: #006959; }
-    .s-safe { stroke: #028374; }
-    .safe { fill: #028374; }
-    .mist { fill: #edf2f8; }
-    .s-blue { stroke: #1055b2; }
+    .code { font-family: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f9f5ef; }
+    .ink { fill: #1b1d1e; }
+    .muted { fill: #666665; }
+    .teal { fill: #007c7c; }
+    .mark { fill: #f15025; }
+    .warn { fill: #f6e6dd; }
+    .s-line { stroke: #dad7d2; }
+    .s-rail { stroke: #b6b4b0; }
+    .s-ink { stroke: #1b1d1e; }
+    .s-teal { stroke: #007c7c; }
+    .s-stop { stroke: #f15025; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #0d1929; stroke: #32465c; }
-      .ink { fill: #eef6ff; }
-      .sand { fill: #42271f; }
-      .s-warn { stroke: #ffbb94; }
-      .warn { fill: #ffbb94; }
-      .s-line { stroke: #425f79; }
-      .blue { fill: #8ec6ff; }
-      .rvs { fill: #091523; }
-      .muted { fill: #b9cee1; }
-      .teal { fill: #60ecd0; }
-      .s-safe { stroke: #61e4cd; }
-      .safe { fill: #61e4cd; }
-      .mist { fill: #16273c; }
-      .s-blue { stroke: #8ec6ff; }
+      .paper { fill: #1b1d1e; }
+      .ink { fill: #dddddd; }
+      .muted { fill: #9b9c9c; }
+      .teal { fill: #01dae0; }
+      .mark { fill: #f58a07; }
+      .warn { fill: #2c261c; }
+      .s-line { stroke: #363839; }
+      .s-rail { stroke: #555757; }
+      .s-ink { stroke: #dddddd; }
+      .s-teal { stroke: #01dae0; }
+      .s-stop { stroke: #f58a07; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="406" rx="14"/>
-  <text class="ink" x="28" y="44" font-size="23" font-weight="700">How a triage worker would handle an issue</text>
-  <rect class="sand" x="26" y="66" width="788" height="45" rx="8"/>
-  <path class="s-warn" transform="translate(40 78) scale(0.8333)" d="M5 2h10l5 5v15H5z M14 2v6h6 M9 12h7 M9 16h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="warn" x="72" y="94" font-size="16" font-weight="700">Library design only. Live workloads have no task queues or tool budgets.</text>
+  <rect class="paper" x="0.5" y="0.5" width="839" height="357" rx="6"/>
+  <text class="ink" x="28" y="38" font-size="18" font-weight="600" letter-spacing="-0.2">How a triage worker would handle an issue</text>
+  <path class="s-line" d="M0 60.5H840" fill="none"/>
+  <path class="warn" d="M0 60H840V102H0Z"/>
+  <path class="s-line" d="M0 102.5H840" fill="none"/>
+  <path class="s-stop" transform="translate(28 72) scale(0.75)" d="M6.5 2.5H14l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V4a1.5 1.5 0 0 1 1.5-1.5z M14 2.5v5h5 M8.5 12.5h7 M8.5 16.5h5" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="60" y="86" font-size="14" font-weight="500">Library design only. Live workloads have no task queues or tool budgets.</text>
   <g aria-label="Simulated task">
-    <path class="s-line" d="M49 159V352" fill="none" stroke-width="2"/>
-    <circle class="blue" cx="49" cy="155" r="15"/>
-    <text class="rvs" x="49" y="160" font-size="15" font-weight="700" text-anchor="middle">1</text>
-    <text class="ink" x="79" y="158" font-size="17" font-weight="700">Identify the worker</text>
-    <text class="muted" x="79" y="181" font-size="15">Read the token and request its identity.</text>
-    <circle class="blue" cx="49" cy="220" r="15"/>
-    <text class="rvs" x="49" y="225" font-size="15" font-weight="700" text-anchor="middle">2</text>
-    <text class="ink" x="79" y="223" font-size="17" font-weight="700">Claim a task from intake</text>
-    <text class="muted" x="79" y="246" font-size="15">Take one issue from the queue.</text>
-    <circle class="blue" cx="49" cy="285" r="15"/>
-    <text class="rvs" x="49" y="290" font-size="15" font-weight="700" text-anchor="middle">3</text>
-    <text class="ink" x="79" y="288" font-size="17" font-weight="700">Ask to use a tool</text>
-    <text class="muted" x="79" y="311" font-size="15">Request a read and report spend.</text>
-    <circle class="teal" cx="49" cy="350" r="15"/>
-    <text class="rvs" x="49" y="355" font-size="15" font-weight="700" text-anchor="middle">4</text>
-    <text class="ink" x="79" y="353" font-size="17" font-weight="700">Finish or return the issue</text>
-    <text class="muted" x="79" y="376" font-size="15">Acknowledge it or requeue it.</text>
-    <path class="s-safe" d="M347 350H408Q420 350 420 338V230Q420 220 410 220" fill="none" stroke-width="2" stroke-dasharray="6 4"/>
-    <path class="s-safe" d="M410 220L356 220" fill="none" stroke-width="2" stroke-dasharray="6 4"/>
-    <path class="safe" d="M350 220l9 5l0 -10Z"/>
+    <path class="s-rail" d="M42 159V179" fill="none"/>
+    <path class="s-rail" d="M42 217V237" fill="none"/>
+    <path class="s-rail" d="M42 275V295" fill="none"/>
+    <circle class="s-rail" cx="42" cy="140" r="12.5" fill="none" stroke-width="1.25"/>
+    <text class="ink code" x="42" y="144.5" font-size="12.5" font-weight="500" text-anchor="middle">1</text>
+    <text class="ink" x="72" y="138" font-size="15" font-weight="600">Identify the worker</text>
+    <text class="muted" x="72" y="158" font-size="14">Read the token and request its identity.</text>
+    <circle class="s-rail" cx="42" cy="198" r="12.5" fill="none" stroke-width="1.25"/>
+    <text class="ink code" x="42" y="202.5" font-size="12.5" font-weight="500" text-anchor="middle">2</text>
+    <text class="ink" x="72" y="196" font-size="15" font-weight="600">Claim a task from intake</text>
+    <text class="muted" x="72" y="216" font-size="14">Take one issue from the queue.</text>
+    <circle class="s-rail" cx="42" cy="256" r="12.5" fill="none" stroke-width="1.25"/>
+    <text class="ink code" x="42" y="260.5" font-size="12.5" font-weight="500" text-anchor="middle">3</text>
+    <text class="ink" x="72" y="254" font-size="15" font-weight="600">Ask to use a tool</text>
+    <text class="muted" x="72" y="274" font-size="14">Request a read and report spend.</text>
+    <circle class="s-teal" cx="42" cy="314" r="12.5" fill="none" stroke-width="1.25"/>
+    <text class="teal code" x="42" y="318.5" font-size="12.5" font-weight="500" text-anchor="middle">4</text>
+    <text class="ink" x="72" y="312" font-size="15" font-weight="600">Finish or return the issue</text>
+    <text class="muted" x="72" y="332" font-size="14">Acknowledge it or requeue it.</text>
+    <path class="s-teal" d="M344 314L430 314Q440 314 440 304L440 208Q440 198 430 198L344 198" fill="none" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <path class="s-teal" d="M348.5 202.5L344 198L348.5 193.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle class="teal" cx="344" cy="314" r="2.5"/>
   </g>
   <g aria-label="Example configuration">
-    <rect class="mist" x="463" y="131" width="351" height="251" rx="12"/>
-    <path class="s-blue" transform="translate(481 151) scale(1)" d="M8 5H4v17h16V5h-4 M8 3h8v4H8z M8 14l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="518" y="169" font-size="17" font-weight="700">Example issue</text>
-    <text class="ink" x="485" y="206" font-size="18" font-weight="700">“Rollout stuck at 0/1”</text>
-    <path class="s-line" d="M485 225h306" fill="none" stroke-width="1"/>
-    <text class="muted" x="485" y="254" font-size="15">Read-only grants</text>
-    <text class="blue code" x="485" y="281" font-size="16" font-weight="700">issue.read   repo.read</text>
-    <path class="s-line" d="M485 300h306" fill="none" stroke-width="1"/>
-    <text class="muted" x="485" y="329" font-size="15">Simulated limit</text>
-    <text class="ink" x="485" y="357" font-size="17" font-weight="700">60 tool calls per worker</text>
+    <path class="s-line" d="M516.5 103V358" fill="none"/>
+    <path class="s-ink" transform="translate(544 124) scale(0.8333)" d="M8 4.5H6A1.5 1.5 0 0 0 4.5 6v14A1.5 1.5 0 0 0 6 21.5h12a1.5 1.5 0 0 0 1.5-1.5V6A1.5 1.5 0 0 0 18 4.5h-2 M8.5 2.5h7v4h-7z M8.3 13.8l2.6 2.6 4.8-5.2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="576" y="139.5" font-size="15" font-weight="600">Example issue</text>
+    <text class="ink" x="544" y="170" font-size="14.5">“Rollout stuck at 0/1”</text>
+    <path class="s-line" d="M516 192.5H840" fill="none"/>
+    <text class="muted" x="544" y="220" font-size="14">Read-only grants</text>
+    <text class="teal code" x="544" y="246" font-size="13" font-weight="500">issue.read</text>
+    <text class="teal code" x="640" y="246" font-size="13" font-weight="500">repo.read</text>
+    <path class="s-line" d="M516 272.5H840" fill="none"/>
+    <text class="muted" x="544" y="300" font-size="14">Simulated limit</text>
+    <text class="ink" x="544" y="326" font-size="14.5" font-weight="500">60 tool calls per worker</text>
   </g>
+  <rect class="s-line" x="0.5" y="0.5" width="839" height="357" rx="6" fill="none"/>
+  <path class="mark" d="M28 0h28v3h-28z"/>
 </svg>

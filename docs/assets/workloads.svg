@@ -1,86 +1,88 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="516" viewBox="0 0 840 516"
-     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="458" viewBox="0 0 840 458"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
   <title id="title">What runs on a4s</title>
   <desc id="description">Six types of workload run side by side: websites and APIs, AI agents, local models, databases, scheduled jobs and one-time tasks. With the network policy that a4s new writes, each can reach the internet and the models it was given, and nothing in your own network that you do not name.</desc>
   <style>
-    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
-    .ink { fill: #0d2540; }
-    .blue { fill: #1055b2; }
-    .s-line { stroke: #b6cadd; }
-    .sky { fill: #e4efff; }
-    .s-blue { stroke: #1055b2; }
-    .muted { fill: #3b556e; }
-    .sea { fill: #dcf6ef; }
-    .s-teal { stroke: #006959; }
-    .night { fill: #0b1c31; }
-    .s-mint { stroke: #63efd4; }
-    .white { fill: #ffffff; }
-    .soft { fill: #b8cfe6; }
-    .s-azure { stroke: #8bcaff; }
-    .s-apricot { stroke: #ffb588; }
-    .teal { fill: #006959; }
+    .code { font-family: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f9f5ef; }
+    .card { fill: #f0ece7; }
+    .ink { fill: #1b1d1e; }
+    .muted { fill: #666665; }
+    .mark { fill: #f15025; }
+    .slab { fill: #1b1d1e; }
+    .on { fill: #f9f5ef; }
+    .on-soft { fill: #aeaca8; }
+    .s-line { stroke: #dad7d2; }
+    .s-ink { stroke: #1b1d1e; }
+    .s-teal { stroke: #007c7c; }
+    .s-on { stroke: #f9f5ef; }
+    .s-on-teal { stroke: #01dae0; }
+    .s-on-stop { stroke: #f58a07; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #0d1929; stroke: #32465c; }
-      .ink { fill: #eef6ff; }
-      .blue { fill: #8ec6ff; }
-      .s-line { stroke: #425f79; }
-      .sky { fill: #163661; }
-      .s-blue { stroke: #8ec6ff; }
-      .muted { fill: #b9cee1; }
-      .sea { fill: #103837; }
-      .s-teal { stroke: #60ecd0; }
-      .teal { fill: #60ecd0; }
+      .paper { fill: #1b1d1e; }
+      .card { fill: #232526; }
+      .ink { fill: #dddddd; }
+      .muted { fill: #9b9c9c; }
+      .mark { fill: #f58a07; }
+      .slab { fill: #2e3031; }
+      .on { fill: #dddddd; }
+      .on-soft { fill: #b0b1b1; }
+      .s-line { stroke: #363839; }
+      .s-ink { stroke: #dddddd; }
+      .s-teal { stroke: #01dae0; }
+      .s-on { stroke: #dddddd; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="514" rx="14"/>
-  <text class="ink" x="28" y="45" font-size="23" font-weight="700">What runs on a4s</text>
-  <text class="blue" x="812" y="43" font-size="15" font-weight="700" text-anchor="end">one JSON file each</text>
-  <path class="s-line" d="M26 68h788" fill="none" stroke-width="1"/>
+  <rect class="paper" x="0.5" y="0.5" width="839" height="457" rx="6"/>
+  <text class="ink" x="28" y="38" font-size="18" font-weight="600" letter-spacing="-0.2">What runs on a4s</text>
+  <text class="muted code" x="812" y="37" font-size="12.5" text-anchor="end">one JSON file each</text>
+  <path class="s-line" d="M0 60.5H840" fill="none"/>
   <g aria-label="Types of workload">
-    <rect class="sky" x="28" y="88" width="250" height="106" rx="11"/>
-    <path class="s-blue" transform="translate(46 104) scale(1.0833)" d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M2 9h20 M5.5 6.5h.5 M8.5 6.5h.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="84" y="124" font-size="18" font-weight="700">Website or API</text>
-    <text class="muted" x="48" y="156" font-size="15">HTTPS, several replicas</text>
-    <text class="muted" x="48" y="178" font-size="15">Rolling and canary updates</text>
-    <rect class="sea" x="295" y="88" width="250" height="106" rx="11"/>
-    <path class="s-teal" transform="translate(313 104) scale(1.0833)" d="M5 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M12 2v4 M8 12v2 M16 12v2 M1 11v4 M23 11v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="351" y="124" font-size="18" font-weight="700">AI agent</text>
-    <text class="muted" x="315" y="156" font-size="15">Memory in a volume</text>
-    <text class="muted" x="315" y="178" font-size="15">Daily budget for models</text>
-    <rect class="sea" x="562" y="88" width="250" height="106" rx="11"/>
-    <path class="s-teal" transform="translate(580 104) scale(1.0833)" d="M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M8 19v3 M12 19v3 M16 19v3 M2 8h3 M2 12h3 M2 16h3 M19 8h3 M19 12h3 M19 16h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="618" y="124" font-size="18" font-weight="700">Local model</text>
-    <text class="muted" x="582" y="156" font-size="15">On a GPU or on the CPU</text>
-    <text class="muted" x="582" y="178" font-size="15">Only for callers you name</text>
-    <rect class="sky" x="28" y="210" width="250" height="106" rx="11"/>
-    <path class="s-blue" transform="translate(46 226) scale(1.0833)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="84" y="246" font-size="18" font-weight="700">Database</text>
-    <text class="muted" x="48" y="278" font-size="15">Data in a volume</text>
-    <text class="muted" x="48" y="300" font-size="15">Replaced only with approval</text>
-    <rect class="sky" x="295" y="210" width="250" height="106" rx="11"/>
-    <path class="s-blue" transform="translate(313 226) scale(1.0833)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="351" y="246" font-size="18" font-weight="700">Scheduled job</text>
-    <text class="muted" x="315" y="278" font-size="15">Backups, reports, clean-up</text>
-    <text class="muted" x="315" y="300" font-size="15">Retries and a deadline</text>
-    <rect class="sky" x="562" y="210" width="250" height="106" rx="11"/>
-    <path class="s-blue" transform="translate(580 226) scale(1.0833)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M10 8l6 4-6 4z" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="618" y="246" font-size="18" font-weight="700">One-time task</text>
-    <text class="muted" x="582" y="278" font-size="15">Migrations, batch work</text>
-    <text class="muted" x="582" y="300" font-size="15">Done when it exits with 0</text>
+    <path class="s-ink" transform="translate(28 84) scale(0.8333)" d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M2 9h20 M5.5 6.5h.3 M8.5 6.5h.3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="60" y="99.5" font-size="15" font-weight="600">Website or API</text>
+    <text class="muted" x="28" y="128" font-size="14">HTTPS, several replicas</text>
+    <text class="muted" x="28" y="149" font-size="14">Rolling and canary updates</text>
+    <path class="s-teal" transform="translate(308 84) scale(0.8333)" d="M6 7h12a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5v-8A2.5 2.5 0 0 1 6 7z M12 3v4 M9 12.5v2 M15 12.5v2 M1.5 12v3.5 M22.5 12v3.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="340" y="99.5" font-size="15" font-weight="600">AI agent</text>
+    <text class="muted" x="308" y="128" font-size="14">Memory in a volume</text>
+    <text class="muted" x="308" y="149" font-size="14">Daily budget for models</text>
+    <path class="s-teal" transform="translate(588 84) scale(0.8333)" d="M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M9.5 9.5h5v5h-5z M9 2v3 M15 2v3 M9 19v3 M15 19v3 M2 9h3 M2 15h3 M19 9h3 M19 15h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="620" y="99.5" font-size="15" font-weight="600">Local model</text>
+    <text class="muted" x="588" y="128" font-size="14">On a GPU or on the CPU</text>
+    <text class="muted" x="588" y="149" font-size="14">Only for callers you name</text>
+    <path class="s-ink" transform="translate(28 200) scale(0.8333)" d="M3.5 5.5a8.5 3 0 1 0 17 0 8.5 3 0 1 0-17 0 M3.5 5.5v13a8.5 3 0 0 0 17 0v-13 M3.5 12a8.5 3 0 0 0 17 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="60" y="215.5" font-size="15" font-weight="600">Database</text>
+    <text class="muted" x="28" y="244" font-size="14">Data in a volume</text>
+    <text class="muted" x="28" y="265" font-size="14">Replaced only with approval</text>
+    <path class="s-ink" transform="translate(308 200) scale(0.8333)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M12 6.5V12l3.8 2.3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="340" y="215.5" font-size="15" font-weight="600">Scheduled job</text>
+    <text class="muted" x="308" y="244" font-size="14">Backups, reports, clean-up</text>
+    <text class="muted" x="308" y="265" font-size="14">Retries and a deadline</text>
+    <path class="s-ink" transform="translate(588 200) scale(0.8333)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M10 8.3l5.8 3.7-5.8 3.7z" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="620" y="215.5" font-size="15" font-weight="600">One-time task</text>
+    <text class="muted" x="588" y="244" font-size="14">Migrations, batch work</text>
+    <text class="muted" x="588" y="265" font-size="14">Done when it exits with 0</text>
+    <path class="s-line" d="M0 176.5H840" fill="none"/>
+    <path class="s-line" d="M280.5 60V292" fill="none"/>
+    <path class="s-line" d="M560.5 60V292" fill="none"/>
   </g>
   <g aria-label="Default network access">
-    <rect class="night" x="28" y="336" width="784" height="96" rx="12"/>
-    <path class="s-mint" transform="translate(46 357) scale(1.0833)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M2 12h20 M12 2c-6 6-6 14 0 20 6-6 6-14 0-20" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="84" y="376" font-size="17" font-weight="700">Internet</text>
-    <text class="soft" x="48" y="410" font-size="15">Open, or only named hosts</text>
-    <path class="s-azure" transform="translate(313 357) scale(1.0833)" d="M13 14a6 6 0 1 0-3-3l-8 8v3h4v-3h3v-2h1z M16 7h1" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="351" y="376" font-size="17" font-weight="700">Model gateway</text>
-    <text class="soft" x="315" y="410" font-size="15">Models without an API key</text>
-    <path class="s-apricot" transform="translate(580 357) scale(1.0833)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M8.5 8.5l7 7 M8.5 15.5l7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="618" y="376" font-size="17" font-weight="700">Your own network</text>
-    <text class="soft" x="582" y="410" font-size="15">Closed, except what you name</text>
+    <path class="slab" d="M0 292H840V410H0Z"/>
+    <text class="on-soft" x="28" y="318" font-size="13">Default network access</text>
+    <path class="s-on-teal" transform="translate(28 336) scale(0.8333)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M2.5 12h19 M12 2.5c-5.4 5.7-5.4 13.3 0 19 5.4-5.7 5.4-13.3 0-19" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="on" x="60" y="351.5" font-size="15" font-weight="600">Internet</text>
+    <text class="on-soft" x="28" y="380" font-size="14">Open, or only named hosts</text>
+    <path class="s-on" transform="translate(308 336) scale(0.8333)" d="M21 8a5.5 5.5 0 1 1-11 0 5.5 5.5 0 1 1 11 0 M11.6 11.9L3 20.5 M3 20.5l0 0 M6.2 17.3l2.8 2.8" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="on" x="340" y="351.5" font-size="15" font-weight="600">Model gateway</text>
+    <text class="on-soft" x="308" y="380" font-size="14">Models without an API key</text>
+    <path class="s-on-stop" transform="translate(588 336) scale(0.8333)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M9 9l6 6 M9 15l6-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="on" x="620" y="351.5" font-size="15" font-weight="600">Your own network</text>
+    <text class="on-soft" x="588" y="380" font-size="14">Closed, except what you name</text>
   </g>
-  <path class="s-line" d="M26 450h788" fill="none" stroke-width="1"/>
-  <path class="s-teal" transform="translate(31 467) scale(0.9167)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="65" y="484" font-size="16" font-weight="700">Every workload passes the same checks and is in the same event log.</text>
+  <path class="card" d="M0 410H840V452a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6Z"/>
+  <path class="s-line" d="M0 410.5H840" fill="none"/>
+  <path class="s-teal" transform="translate(28 424.5) scale(0.7917)" d="M12 2l8.5 3v6q0 7-8.5 11-8.5-4-8.5-11V5z M8.3 11.6l2.7 2.7 4.7-5" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="60" y="439" font-size="14" font-weight="500">Every workload passes the same checks and is in the same event log.</text>
+  <rect class="s-line" x="0.5" y="0.5" width="839" height="457" rx="6" fill="none"/>
+  <path class="mark" d="M28 0h28v3h-28z"/>
 </svg>

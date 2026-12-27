@@ -1,74 +1,69 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="392" viewBox="0 0 840 392"
-     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="332" viewBox="0 0 840 332"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
   <title id="title">How a worker would finish before stopping</title>
   <desc id="description">Library design only. A drain request prevents new task claims. An agent holding a task returns it or completes it before the node reports allocation.drained. Only then can the worker retire normally.</desc>
   <style>
-    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
-    .ink { fill: #0d2540; }
-    .sand { fill: #ffecdf; }
-    .s-warn { stroke: #9f3b1a; }
-    .warn { fill: #9f3b1a; }
-    .sky { fill: #e4efff; }
-    .s-blue { stroke: #1055b2; }
-    .muted { fill: #3b556e; }
-    .blue { fill: #1055b2; }
-    .s-flow { stroke: #2567bd; }
-    .flow { fill: #2567bd; }
-    .s-safe { stroke: #028374; }
-    .safe { fill: #028374; }
-    .teal { fill: #006959; }
-    .sea { fill: #dcf6ef; }
-    .s-teal { stroke: #006959; }
-    .s-line { stroke: #b6cadd; }
+    .code { font-family: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f9f5ef; }
+    .card { fill: #f0ece7; }
+    .ink { fill: #1b1d1e; }
+    .muted { fill: #666665; }
+    .teal { fill: #007c7c; }
+    .mark { fill: #f15025; }
+    .warn { fill: #f6e6dd; }
+    .s-line { stroke: #dad7d2; }
+    .s-ink { stroke: #1b1d1e; }
+    .s-teal { stroke: #007c7c; }
+    .s-stop { stroke: #f15025; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #0d1929; stroke: #32465c; }
-      .ink { fill: #eef6ff; }
-      .sand { fill: #42271f; }
-      .s-warn { stroke: #ffbb94; }
-      .warn { fill: #ffbb94; }
-      .sky { fill: #163661; }
-      .s-blue { stroke: #8ec6ff; }
-      .muted { fill: #b9cee1; }
-      .blue { fill: #8ec6ff; }
-      .s-flow { stroke: #81bfff; }
-      .flow { fill: #81bfff; }
-      .s-safe { stroke: #61e4cd; }
-      .safe { fill: #61e4cd; }
-      .teal { fill: #60ecd0; }
-      .sea { fill: #103837; }
-      .s-teal { stroke: #60ecd0; }
-      .s-line { stroke: #425f79; }
+      .paper { fill: #1b1d1e; }
+      .card { fill: #232526; }
+      .ink { fill: #dddddd; }
+      .muted { fill: #9b9c9c; }
+      .teal { fill: #01dae0; }
+      .mark { fill: #f58a07; }
+      .warn { fill: #2c261c; }
+      .s-line { stroke: #363839; }
+      .s-ink { stroke: #dddddd; }
+      .s-teal { stroke: #01dae0; }
+      .s-stop { stroke: #f58a07; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="390" rx="14"/>
-  <text class="ink" x="28" y="44" font-size="23" font-weight="700">How a worker would finish before stopping</text>
-  <rect class="sand" x="26" y="66" width="788" height="45" rx="8"/>
-  <path class="s-warn" transform="translate(40 78) scale(0.8333)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 8v8 M15 8v8" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="warn" x="72" y="94" font-size="16" font-weight="700">Library design only. Live a4s workloads do not use this drain protocol.</text>
-  <rect class="sky" x="124" y="137" width="52" height="52" rx="14"/>
-  <path class="s-blue" transform="translate(137 150) scale(1.0833)" d="M8 5h14 M8 12h14 M8 19h14 M2 5h1 M2 12h1 M2 19h1" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="150" y="221" font-size="19" font-weight="700" text-anchor="middle">Working</text>
-  <text class="muted" x="150" y="247" font-size="16" text-anchor="middle">Issue in progress</text>
-  <text class="blue" x="150" y="281" font-size="15" font-weight="700" text-anchor="middle">Task held</text>
-  <path class="s-flow" d="M187 169L376 169" fill="none" stroke-width="2"/>
-  <path class="flow" d="M382 169l-9 -5l0 10Z"/>
-  <text class="blue code" x="285" y="155" font-size="15" font-weight="700" text-anchor="middle">drain_allocation</text>
-  <rect class="sand" x="394" y="137" width="52" height="52" rx="14"/>
-  <path class="s-warn" transform="translate(407 150) scale(1.0833)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 8v8 M15 8v8" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="420" y="221" font-size="19" font-weight="700" text-anchor="middle">Draining</text>
-  <text class="muted" x="420" y="247" font-size="16" text-anchor="middle">No new claims</text>
-  <text class="warn code" x="420" y="281" font-size="15" font-weight="700" text-anchor="middle">agent.draining</text>
-  <path class="s-safe" d="M457 169L646 169" fill="none" stroke-width="2"/>
-  <path class="safe" d="M652 169l-9 -5l0 10Z"/>
-  <text class="teal" x="555" y="155" font-size="15" font-weight="700" text-anchor="middle">Ack or requeue</text>
-  <rect class="sea" x="664" y="137" width="52" height="52" rx="14"/>
-  <path class="s-teal" transform="translate(677 150) scale(1.0833)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="690" y="221" font-size="19" font-weight="700" text-anchor="middle">Drained</text>
-  <text class="muted" x="690" y="247" font-size="16" text-anchor="middle">Task slot empty</text>
-  <text class="teal code" x="690" y="281" font-size="15" font-weight="700" text-anchor="middle">allocation.drained</text>
-  <path class="s-line" d="M26 310h788" fill="none" stroke-width="1"/>
-  <path class="s-teal" transform="translate(30 338) scale(1)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="66" y="345" font-size="17" font-weight="700">The rollout can now stop and delete the worker.</text>
-  <text class="muted" x="66" y="368" font-size="15">An exhausted worker is exempt because it cannot finish the task.</text>
+  <rect class="paper" x="0.5" y="0.5" width="839" height="331" rx="6"/>
+  <text class="ink" x="28" y="38" font-size="18" font-weight="600" letter-spacing="-0.2">How a worker would finish before stopping</text>
+  <path class="s-line" d="M0 60.5H840" fill="none"/>
+  <path class="warn" d="M0 60H840V102H0Z"/>
+  <path class="s-line" d="M0 102.5H840" fill="none"/>
+  <path class="s-stop" transform="translate(28 72) scale(0.75)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M9.7 8.5v7 M14.3 8.5v7" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="60" y="86" font-size="14" font-weight="500">Library design only. Live a4s workloads do not use this drain protocol.</text>
+  <rect class="card s-line" x="28.5" y="126.5" width="177" height="113" rx="5.5"/>
+  <path class="s-ink" transform="translate(46 144) scale(0.8333)" d="M8.5 5.5H21 M8.5 12H21 M8.5 18.5H21 M3.5 5.5h.3 M3.5 12h.3 M3.5 18.5h.3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="78" y="159.5" font-size="15" font-weight="600">Working</text>
+  <text class="muted" x="46" y="190" font-size="14">Issue in progress</text>
+  <text class="ink" x="46" y="218" font-size="14" font-weight="500">Task held</text>
+  <rect class="card s-line" x="331.5" y="126.5" width="177" height="113" rx="5.5"/>
+  <path class="s-stop" transform="translate(349 144) scale(0.8333)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M9.7 8.5v7 M14.3 8.5v7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="381" y="159.5" font-size="15" font-weight="600">Draining</text>
+  <text class="muted" x="349" y="190" font-size="14">No new claims</text>
+  <text class="ink code" x="349" y="218" font-size="13" font-weight="500">agent.draining</text>
+  <rect class="card s-line" x="634.5" y="126.5" width="177" height="113" rx="5.5"/>
+  <path class="s-teal" transform="translate(652 144) scale(0.8333)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M7.8 12.3l2.8 2.8 5.6-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="684" y="159.5" font-size="15" font-weight="600">Drained</text>
+  <text class="muted" x="652" y="190" font-size="14">Task slot empty</text>
+  <text class="ink code" x="652" y="218" font-size="13" font-weight="500">allocation.drained</text>
+  <path class="s-ink" d="M206 183L326 183" fill="none" stroke-width="1.5"/>
+  <path class="s-ink" d="M321.5 178.5L326 183L321.5 187.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="ink" cx="206" cy="183" r="2.5"/>
+  <path class="s-teal" d="M509 183L629 183" fill="none" stroke-width="1.5"/>
+  <path class="s-teal" d="M624.5 178.5L629 183L624.5 187.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="teal" cx="509" cy="183" r="2.5"/>
+  <text class="ink code" x="268" y="172" font-size="12" font-weight="500" text-anchor="middle">drain_allocation</text>
+  <text class="teal" x="569" y="172" font-size="13" font-weight="500" text-anchor="middle">Ack or requeue</text>
+  <path class="card" d="M0 264H840V326a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6Z"/>
+  <path class="s-line" d="M0 264.5H840" fill="none"/>
+  <path class="s-teal" transform="translate(28 288.5) scale(0.7917)" d="M12 2l8.5 3v6q0 7-8.5 11-8.5-4-8.5-11V5z M8.3 11.6l2.7 2.7 4.7-5" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="60" y="295" font-size="14" font-weight="600">The rollout can now stop and delete the worker.</text>
+  <text class="muted" x="60" y="315" font-size="13.5">An exhausted worker is exempt because it cannot finish the task.</text>
+  <rect class="s-line" x="0.5" y="0.5" width="839" height="331" rx="6" fill="none"/>
+  <path class="mark" d="M28 0h28v3h-28z"/>
 </svg>

@@ -1,102 +1,82 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="386" viewBox="0 0 840 386"
-     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="356" viewBox="0 0 840 356"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
   <title id="title">One allowed connection on your server</title>
   <desc id="description">After the model download, the agent can call llama.cpp through the model gateway of the node. Only the model server has optional GPU access in this setup. Both run with --offline, so external DNS and direct internet connections are blocked.</desc>
   <style>
-    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .night { fill: #0b1c31; }
-    .raised { fill: #152e4c; }
-    .s-soft { stroke: #b8cfe6; }
-    .white { fill: #ffffff; }
-    .soft { fill: #b8cfe6; }
-    .s-dusk { stroke: #33516e; }
-    .dusk { fill: #33516e; }
-    .surface { fill: #245db4; }
-    .edge { fill: #18407d; }
-    .azure { fill: #8bcaff; }
-    .cap { fill: #3284f4; }
-    .s-azure { stroke: #8bcaff; }
-    .front { fill: #13857f; }
-    .deep { fill: #0f615e; }
-    .mint { fill: #63efd4; }
-    .die { fill: #21bda9; }
-    .s-mint { stroke: #63efd4; }
-    .lit { fill: #e7f2ff; }
-    .s-apricot { stroke: #ffb588; }
-    .apricot { fill: #ffb588; }
+    .code { font-family: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f9f5ef; }
+    .card { fill: #f0ece7; }
+    .ink { fill: #1b1d1e; }
+    .muted { fill: #666665; }
+    .teal { fill: #007c7c; }
+    .stop { fill: #cf360d; }
+    .mark { fill: #f15025; }
+    .s-line { stroke: #dad7d2; }
+    .s-rail { stroke: #b6b4b0; }
+    .s-ink { stroke: #1b1d1e; }
+    .s-muted { stroke: #666665; }
+    .s-teal { stroke: #007c7c; }
+    .s-stop { stroke: #f15025; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #1b1d1e; }
+      .card { fill: #232526; }
+      .ink { fill: #dddddd; }
+      .muted { fill: #9b9c9c; }
+      .teal { fill: #01dae0; }
+      .stop { fill: #f58a07; }
+      .mark { fill: #f58a07; }
+      .s-line { stroke: #363839; }
+      .s-rail { stroke: #555757; }
+      .s-ink { stroke: #dddddd; }
+      .s-muted { stroke: #9b9c9c; }
+      .s-teal { stroke: #01dae0; }
+      .s-stop { stroke: #f58a07; }
+    }
   </style>
-  <rect class="night" x="1" y="1" width="838" height="384" rx="14"/>
+  <rect class="paper" x="0.5" y="0.5" width="839" height="355" rx="6"/>
+  <text class="ink" x="28" y="38" font-size="18" font-weight="600" letter-spacing="-0.2">One allowed connection on your server</text>
+  <path class="s-line" d="M0 60.5H840" fill="none"/>
   <g aria-label="One server after model download">
-    <rect class="raised" x="20" y="20" width="565" height="285" rx="14"/>
-    <path class="s-soft" transform="translate(38 38) scale(0.8333)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="69" y="54" font-size="17" font-weight="700">Your server</text>
-    <text class="soft" x="563" y="54" font-size="15" text-anchor="end">After the model download</text>
-    <path class="s-dusk" d="M40 70h523" fill="none" stroke-width="1"/>
-    <path class="dusk" d="M131 132l53 22-53 23-53-23Z"/>
-    <path class="surface" d="M131 177l-53-23v9l53 23Z"/>
-    <path class="edge" d="M131 177l53-23v9l-53 23Z"/>
-    <circle class="azure" cx="165" cy="167" r="1.35"/>
-    <circle class="azure" cx="170" cy="164.8" r="1.35"/>
-    <circle class="azure" cx="175" cy="162.6" r="1.35"/>
-    <path class="dusk" d="M131 121l53 22-53 23-53-23Z"/>
-    <path class="surface" d="M131 166l-53-23v9l53 23Z"/>
-    <path class="edge" d="M131 166l53-23v9l-53 23Z"/>
-    <circle class="azure" cx="165" cy="156" r="1.35"/>
-    <circle class="azure" cx="170" cy="153.8" r="1.35"/>
-    <circle class="azure" cx="175" cy="151.6" r="1.35"/>
-    <path class="cap" d="M131 110l53 22-53 23-53-23Z"/>
-    <path class="surface" d="M131 155l-53-23v9l53 23Z"/>
-    <path class="edge" d="M131 155l53-23v9l-53 23Z"/>
-    <path class="s-azure" d="M78 132l53 23 53-23" fill="none" stroke-width="1.4"/>
-    <circle class="azure" cx="165" cy="145" r="1.35"/>
-    <circle class="azure" cx="170" cy="142.8" r="1.35"/>
-    <circle class="azure" cx="175" cy="140.6" r="1.35"/>
-    <rect class="night" x="103" y="93" width="56" height="48" rx="11"/>
-    <path class="s-azure" transform="translate(115 101) scale(1.3333)" d="M5 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M12 2v4 M8 12v2 M16 12v2 M1 11v4 M23 11v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="131" y="215" font-size="20" font-weight="700" text-anchor="middle">Agent</text>
-    <text class="azure code" x="131" y="242" font-size="15" font-weight="700" text-anchor="middle">--model model/qwen3</text>
-    <text class="soft" x="131" y="274" font-size="16" text-anchor="middle">No GPU access</text>
-    <path class="dusk" d="M468 132l53 22-53 23-53-23Z"/>
-    <path class="front" d="M468 177l-53-23v9l53 23Z"/>
-    <path class="deep" d="M468 177l53-23v9l-53 23Z"/>
-    <circle class="mint" cx="502" cy="167" r="1.35"/>
-    <circle class="mint" cx="507" cy="164.8" r="1.35"/>
-    <circle class="mint" cx="512" cy="162.6" r="1.35"/>
-    <path class="dusk" d="M468 121l53 22-53 23-53-23Z"/>
-    <path class="front" d="M468 166l-53-23v9l53 23Z"/>
-    <path class="deep" d="M468 166l53-23v9l-53 23Z"/>
-    <circle class="mint" cx="502" cy="156" r="1.35"/>
-    <circle class="mint" cx="507" cy="153.8" r="1.35"/>
-    <circle class="mint" cx="512" cy="151.6" r="1.35"/>
-    <path class="die" d="M468 110l53 22-53 23-53-23Z"/>
-    <path class="front" d="M468 155l-53-23v9l53 23Z"/>
-    <path class="deep" d="M468 155l53-23v9l-53 23Z"/>
-    <path class="s-mint" d="M415 132l53 23 53-23" fill="none" stroke-width="1.4"/>
-    <circle class="mint" cx="502" cy="145" r="1.35"/>
-    <circle class="mint" cx="507" cy="142.8" r="1.35"/>
-    <circle class="mint" cx="512" cy="140.6" r="1.35"/>
-    <rect class="night" x="440" y="93" width="56" height="48" rx="11"/>
-    <path class="s-mint" transform="translate(452 101) scale(1.3333)" d="M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M8 19v3 M12 19v3 M16 19v3 M2 8h3 M2 12h3 M2 16h3 M19 8h3 M19 12h3 M19 16h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="468" y="215" font-size="20" font-weight="700" text-anchor="middle">Local model</text>
-    <text class="mint code" x="468" y="242" font-size="15" font-weight="700" text-anchor="middle">--from agent</text>
-    <text class="soft" x="468" y="274" font-size="16" text-anchor="middle">CPU or GPU</text>
-    <path class="s-mint" d="M199 141L392 141" fill="none" stroke-width="2"/>
-    <path class="mint" d="M398 141l-9 -5l0 10Z"/>
-    <text class="mint" x="298" y="126" font-size="17" font-weight="700" text-anchor="middle">Model gateway</text>
-    <text class="lit" x="298" y="171" font-size="15" text-anchor="middle">Checks model, budget</text>
+    <path class="card" d="M28 128v-38a6 6 0 0 1 6-6h564a6 6 0 0 1 6 6v38Z"/>
+    <rect class="s-line" x="28.5" y="84.5" width="575" height="199" rx="5.5" fill="none"/>
+    <path class="s-line" d="M28 128.5H604" fill="none"/>
+    <path class="s-ink" transform="translate(46 97) scale(0.7917)" d="M4.5 3h15A1.5 1.5 0 0 1 21 4.5v4A1.5 1.5 0 0 1 19.5 10h-15A1.5 1.5 0 0 1 3 8.5v-4A1.5 1.5 0 0 1 4.5 3z M4.5 14h15a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5v-4A1.5 1.5 0 0 1 4.5 14z M6.5 6.5h.5 M10 6.5h.5 M6.5 17.5h.5 M10 17.5h.5" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="76" y="111.5" font-size="15" font-weight="600">Your server</text>
+    <text class="muted" x="586" y="111" font-size="13.5" text-anchor="end">After the model download</text>
+    <rect class="card s-line" x="48.5" y="148.5" width="187" height="115" rx="5.5"/>
+    <path class="s-ink" transform="translate(66 166) scale(0.8333)" d="M6 7h12a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5v-8A2.5 2.5 0 0 1 6 7z M12 3v4 M9 12.5v2 M15 12.5v2 M1.5 12v3.5 M22.5 12v3.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="98" y="181.5" font-size="15" font-weight="600">Agent</text>
+    <text class="muted code" x="66" y="212" font-size="13">--model model/qwen3</text>
+    <text class="muted" x="66" y="233" font-size="14">No GPU access</text>
+    <rect class="card s-line" x="396.5" y="148.5" width="187" height="115" rx="5.5"/>
+    <path class="s-teal" transform="translate(414 166) scale(0.8333)" d="M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M9.5 9.5h5v5h-5z M9 2v3 M15 2v3 M9 19v3 M15 19v3 M2 9h3 M2 15h3 M19 9h3 M19 15h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="446" y="181.5" font-size="15" font-weight="600">Local model</text>
+    <text class="muted code" x="414" y="212" font-size="13">--from agent</text>
+    <text class="muted" x="414" y="233" font-size="14">CPU or GPU</text>
+    <path class="s-teal" d="M236 206L391 206" fill="none" stroke-width="1.5"/>
+    <path class="s-teal" d="M386.5 201.5L391 206L386.5 210.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle class="teal" cx="236" cy="206" r="2.5"/>
+    <text class="teal" x="316" y="194" font-size="14" font-weight="600" text-anchor="middle">Model gateway</text>
+    <text class="muted" x="316" y="226" font-size="13" text-anchor="middle">Checks model, budget</text>
   </g>
   <g aria-label="Internet access blocked">
-    <path class="s-apricot" d="M585 157H620" fill="none" stroke-width="2.4" stroke-dasharray="6 5"/>
-    <path class="s-apricot" transform="translate(623 144) scale(1.0833)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M8.5 8.5l7 7 M8.5 15.5l7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <path class="s-dusk" d="M636 91V132 M636 182V227" fill="none" stroke-width="1.6" stroke-dasharray="4 4"/>
-    <path class="s-soft" transform="translate(714.5 110.5) scale(2.375)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M2 12h20 M12 2c-6 6-6 14 0 20 6-6 6-14 0-20" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="743" y="203" font-size="20" font-weight="700" text-anchor="middle">Internet</text>
-    <text class="apricot code" x="743" y="229" font-size="16" font-weight="700" text-anchor="middle">--offline</text>
+    <path class="s-stop" d="M604 184L650 184" fill="none" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <circle class="mark" cx="604" cy="184" r="2.5"/>
+    <path class="s-stop" transform="translate(656 174) scale(0.8333)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M9 9l6 6 M9 15l6-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path class="s-rail" d="M682 184H722" fill="none" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <rect class="card s-line" x="728.5" y="162.5" width="43" height="43" rx="5.5"/>
+    <path class="s-muted" transform="translate(740 174) scale(0.8333)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M2.5 12h19 M12 2.5c-5.4 5.7-5.4 13.3 0 19 5.4-5.7 5.4-13.3 0-19" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="750" y="230" font-size="15" font-weight="600" text-anchor="middle">Internet</text>
+    <text class="stop code" x="750" y="251" font-size="13" font-weight="500" text-anchor="middle">--offline</text>
   </g>
-  <path class="s-mint" transform="translate(31 332) scale(1.0833)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="lit" x="67" y="351" font-size="16" font-weight="700">Local calls only</text>
-  <path class="s-apricot" transform="translate(268.5 334.5) scale(0.875)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M8.5 8.5l7 7 M8.5 15.5l7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="lit" x="299" y="351" font-size="16" font-weight="700">External DNS blocked</text>
-  <path class="s-apricot" transform="translate(532.5 334.5) scale(0.875)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M8.5 8.5l7 7 M8.5 15.5l7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="lit" x="563" y="351" font-size="16" font-weight="700">Public IPs blocked</text>
+  <path class="card" d="M0 308H840V350a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6Z"/>
+  <path class="s-line" d="M0 308.5H840" fill="none"/>
+  <path class="s-teal" transform="translate(28 322.5) scale(0.7917)" d="M12 2l8.5 3v6q0 7-8.5 11-8.5-4-8.5-11V5z M8.3 11.6l2.7 2.7 4.7-5" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="60" y="337" font-size="14" font-weight="500">Local calls only</text>
+  <path class="s-stop" transform="translate(308 322.5) scale(0.7917)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M9 9l6 6 M9 15l6-6" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="340" y="337" font-size="14" font-weight="500">External DNS blocked</text>
+  <path class="s-stop" transform="translate(588 322.5) scale(0.7917)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M9 9l6 6 M9 15l6-6" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="620" y="337" font-size="14" font-weight="500">Public IPs blocked</text>
+  <rect class="s-line" x="0.5" y="0.5" width="839" height="355" rx="6" fill="none"/>
+  <path class="mark" d="M28 0h28v3h-28z"/>
 </svg>

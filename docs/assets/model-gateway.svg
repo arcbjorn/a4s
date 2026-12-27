@@ -1,84 +1,89 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="384" viewBox="0 0 840 384"
-     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="366" viewBox="0 0 840 366"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
   <title id="title">One gateway for cloud and local models</title>
   <desc id="description">A workload without a key, such as an agent or a job, sends a request to the model gateway on its node. The gateway checks the model and the budget, adds the key and forwards the request to a cloud provider or a local model. For everything else the workload connects to the internet directly, unless you limit it to named hosts or none.</desc>
   <style>
-    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
-    .ink { fill: #0d2540; }
-    .blue { fill: #1055b2; }
-    .s-line { stroke: #b6cadd; }
-    .sky { fill: #e4efff; }
-    .s-blue { stroke: #1055b2; }
-    .muted { fill: #3b556e; }
-    .s-flow { stroke: #2567bd; }
-    .flow { fill: #2567bd; }
-    .night { fill: #0b1c31; }
-    .s-mint { stroke: #63efd4; }
-    .white { fill: #ffffff; }
-    .lit { fill: #e7f2ff; }
-    .s-safe { stroke: #028374; }
-    .safe { fill: #028374; }
-    .sea { fill: #dcf6ef; }
-    .s-teal { stroke: #006959; }
-    .teal { fill: #006959; }
+    .code { font-family: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f9f5ef; }
+    .card { fill: #f0ece7; }
+    .ink { fill: #1b1d1e; }
+    .muted { fill: #666665; }
+    .teal { fill: #007c7c; }
+    .mark { fill: #f15025; }
+    .slab { fill: #1b1d1e; }
+    .on { fill: #f9f5ef; }
+    .s-line { stroke: #dad7d2; }
+    .s-ink { stroke: #1b1d1e; }
+    .s-teal { stroke: #007c7c; }
+    .s-on-line { stroke: #434444; }
+    .s-on-teal { stroke: #01dae0; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #0d1929; stroke: #32465c; }
-      .ink { fill: #eef6ff; }
-      .blue { fill: #8ec6ff; }
-      .s-line { stroke: #425f79; }
-      .sky { fill: #163661; }
-      .s-blue { stroke: #8ec6ff; }
-      .muted { fill: #b9cee1; }
-      .s-flow { stroke: #81bfff; }
-      .flow { fill: #81bfff; }
-      .s-safe { stroke: #61e4cd; }
-      .safe { fill: #61e4cd; }
-      .sea { fill: #103837; }
-      .s-teal { stroke: #60ecd0; }
-      .teal { fill: #60ecd0; }
+      .paper { fill: #1b1d1e; }
+      .card { fill: #232526; }
+      .ink { fill: #dddddd; }
+      .muted { fill: #9b9c9c; }
+      .teal { fill: #01dae0; }
+      .mark { fill: #f58a07; }
+      .slab { fill: #2e3031; }
+      .on { fill: #dddddd; }
+      .s-line { stroke: #363839; }
+      .s-ink { stroke: #dddddd; }
+      .s-teal { stroke: #01dae0; }
+      .s-on-line { stroke: #4a4b4c; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="382" rx="14"/>
-  <text class="ink" x="28" y="45" font-size="23" font-weight="700">One gateway for cloud and local models</text>
-  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">a4s node</text>
-  <path class="s-line" d="M26 68h788" fill="none" stroke-width="1"/>
+  <rect class="paper" x="0.5" y="0.5" width="839" height="365" rx="6"/>
+  <text class="ink" x="28" y="38" font-size="18" font-weight="600" letter-spacing="-0.2">One gateway for cloud and local models</text>
+  <text class="muted code" x="812" y="37" font-size="12.5" text-anchor="end">a4s node</text>
+  <path class="s-line" d="M0 60.5H840" fill="none"/>
   <g aria-label="Path of a model request">
-    <rect class="sky" x="28" y="108" width="187" height="152" rx="11"/>
-    <path class="s-blue" transform="translate(62 124) scale(1.0833)" d="M5 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M12 2v4 M8 12v2 M16 12v2 M1 11v4 M23 11v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <path class="s-blue" transform="translate(108.5 124) scale(1.0833)" d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M2 9h20 M5.5 6.5h.5 M8.5 6.5h.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <path class="s-blue" transform="translate(155 124) scale(1.0833)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="121" y="186" font-size="18" font-weight="700" text-anchor="middle">Agent, app or job</text>
-    <text class="muted" x="121" y="214" font-size="15" text-anchor="middle">No API key</text>
-    <text class="muted" x="121" y="238" font-size="15" text-anchor="middle">No change to the code</text>
-    <path class="s-flow" d="M216 184L286 184" fill="none" stroke-width="2"/>
-    <path class="flow" d="M292 184l-9 -5l0 10Z"/>
-    <rect class="night" x="295" y="91" width="235" height="186" rx="11"/>
-    <path class="s-mint" transform="translate(399 105) scale(1.125)" d="M13 14a6 6 0 1 0-3-3l-8 8v3h4v-3h3v-2h1z M16 7h1" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="412" y="157" font-size="18" font-weight="700" text-anchor="middle">Model gateway</text>
-    <text class="lit" x="412" y="187" font-size="15" text-anchor="middle">Permits listed models</text>
-    <text class="lit" x="412" y="211" font-size="15" text-anchor="middle">Enforces the budget</text>
-    <text class="lit" x="412" y="235" font-size="15" text-anchor="middle">Adds the API key</text>
-    <text class="lit" x="412" y="259" font-size="15" text-anchor="middle">Counts tokens</text>
-    <path class="s-safe" d="M531 132L614 132" fill="none" stroke-width="2"/>
-    <path class="safe" d="M620 132l-9 -5l0 10Z"/>
-    <rect class="sea" x="623" y="91" width="189" height="84" rx="11"/>
-    <path class="s-teal" transform="translate(638 119) scale(1.0833)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M2 12h20 M12 2c-6 6-6 14 0 20 6-6 6-14 0-20" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="676" y="128" font-size="17" font-weight="700">Cloud model</text>
-    <text class="muted" x="676" y="152" font-size="14">Provider API</text>
-    <path class="s-safe" d="M531 234L614 234" fill="none" stroke-width="2"/>
-    <path class="safe" d="M620 234l-9 -5l0 10Z"/>
-    <rect class="sea" x="623" y="193" width="189" height="84" rx="11"/>
-    <path class="s-teal" transform="translate(638 221) scale(1.0833)" d="M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M8 19v3 M12 19v3 M16 19v3 M2 8h3 M2 12h3 M2 16h3 M19 8h3 M19 12h3 M19 16h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="676" y="230" font-size="17" font-weight="700">Local model</text>
-    <text class="muted" x="676" y="254" font-size="14">Workload</text>
-    <text class="teal" x="575" y="119" font-size="15" font-weight="700" text-anchor="middle">HTTPS</text>
+    <rect class="card s-line" x="28.5" y="106.5" width="199" height="131" rx="5.5"/>
+    <path class="s-ink" transform="translate(46 122) scale(0.8333)" d="M6 7h12a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5v-8A2.5 2.5 0 0 1 6 7z M12 3v4 M9 12.5v2 M15 12.5v2 M1.5 12v3.5 M22.5 12v3.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path class="s-ink" transform="translate(80 122) scale(0.8333)" d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M2 9h20 M5.5 6.5h.3 M8.5 6.5h.3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path class="s-ink" transform="translate(114 122) scale(0.8333)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M12 6.5V12l3.8 2.3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="46" y="170" font-size="15" font-weight="600">Agent, app or job</text>
+    <text class="muted" x="46" y="195" font-size="14">No API key</text>
+    <text class="muted" x="46" y="216" font-size="14">No change to the code</text>
+    <rect class="slab" x="304" y="84" width="232" height="176" rx="6"/>
+    <path class="s-on-teal" transform="translate(322 98) scale(0.8333)" d="M21 8a5.5 5.5 0 1 1-11 0 5.5 5.5 0 1 1 11 0 M11.6 11.9L3 20.5 M3 20.5l0 0 M6.2 17.3l2.8 2.8" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="on" x="354" y="113.5" font-size="15" font-weight="600">Model gateway</text>
+    <path class="s-on-line" d="M304 132.5H536" fill="none"/>
+    <path class="s-on-teal" transform="translate(323 145) scale(0.5417)" d="M4 12.5l5 5L20 6.5" fill="none" stroke-width="2.77" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="on" x="354" y="156" font-size="14">Permits listed models</text>
+    <path class="s-on-teal" transform="translate(323 172) scale(0.5417)" d="M4 12.5l5 5L20 6.5" fill="none" stroke-width="2.77" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="on" x="354" y="183" font-size="14">Enforces the budget</text>
+    <path class="s-on-teal" transform="translate(323 199) scale(0.5417)" d="M4 12.5l5 5L20 6.5" fill="none" stroke-width="2.77" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="on" x="354" y="210" font-size="14">Adds the API key</text>
+    <path class="s-on-teal" transform="translate(323 226) scale(0.5417)" d="M4 12.5l5 5L20 6.5" fill="none" stroke-width="2.77" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="on" x="354" y="237" font-size="14">Counts tokens</text>
+    <rect class="card s-line" x="612.5" y="84.5" width="199" height="75" rx="5.5"/>
+    <path class="s-teal" transform="translate(630 112) scale(0.8333)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M2.5 12h19 M12 2.5c-5.4 5.7-5.4 13.3 0 19 5.4-5.7 5.4-13.3 0-19" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="664" y="118" font-size="15" font-weight="600">Cloud model</text>
+    <text class="muted" x="664" y="138" font-size="14">Provider API</text>
+    <rect class="card s-line" x="612.5" y="184.5" width="199" height="75" rx="5.5"/>
+    <path class="s-teal" transform="translate(630 212) scale(0.8333)" d="M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M9.5 9.5h5v5h-5z M9 2v3 M15 2v3 M9 19v3 M15 19v3 M2 9h3 M2 15h3 M19 9h3 M19 15h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="664" y="218" font-size="15" font-weight="600">Local model</text>
+    <text class="muted" x="664" y="238" font-size="14">Workload</text>
+    <path class="s-ink" d="M228 172L299 172" fill="none" stroke-width="1.5"/>
+    <path class="s-ink" d="M294.5 167.5L299 172L294.5 176.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle class="ink" cx="228" cy="172" r="2.5"/>
+    <path class="s-teal" d="M536 122L607 122" fill="none" stroke-width="1.5"/>
+    <path class="s-teal" d="M602.5 117.5L607 122L602.5 126.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle class="teal" cx="536" cy="122" r="2.5"/>
+    <path class="s-teal" d="M536 222L607 222" fill="none" stroke-width="1.5"/>
+    <path class="s-teal" d="M602.5 217.5L607 222L602.5 226.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle class="teal" cx="536" cy="222" r="2.5"/>
+    <text class="teal code" x="572" y="112" font-size="12.5" font-weight="500" text-anchor="middle">HTTPS</text>
+    <path class="s-ink" d="M56 238L56 280Q56 290 66 290L299 290" fill="none" stroke-width="1.5"/>
+    <path class="s-ink" d="M294.5 285.5L299 290L294.5 294.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle class="ink" cx="56" cy="238" r="2.5"/>
+    <path class="s-ink" transform="translate(308 280) scale(0.8333)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M2.5 12h19 M12 2.5c-5.4 5.7-5.4 13.3 0 19 5.4-5.7 5.4-13.3 0-19" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="338" y="295" font-size="14">Everything else: the internet, or only the hosts you name</text>
   </g>
-  <path class="s-flow" d="M121 261V287Q121 297 131 297H277" fill="none" stroke-width="2"/>
-  <path class="flow" d="M286 297l-9 -5l0 10Z"/>
-  <path class="s-blue" transform="translate(293.5 286.5) scale(0.875)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M2 12h20 M12 2c-6 6-6 14 0 20 6-6 6-14 0-20" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="blue" x="323" y="303" font-size="16" font-weight="700">Everything else: the internet, or only the hosts you name</text>
-  <path class="s-line" d="M26 318h788" fill="none" stroke-width="1"/>
-  <path class="s-teal" transform="translate(31 335) scale(0.9167)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="65" y="352" font-size="16" font-weight="700">The SDKs of OpenAI and Anthropic find the gateway by themselves.</text>
+  <path class="card" d="M0 318H840V360a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6Z"/>
+  <path class="s-line" d="M0 318.5H840" fill="none"/>
+  <path class="s-teal" transform="translate(28 332.5) scale(0.7917)" d="M12 2l8.5 3v6q0 7-8.5 11-8.5-4-8.5-11V5z M8.3 11.6l2.7 2.7 4.7-5" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="60" y="347" font-size="14" font-weight="500">The SDKs of OpenAI and Anthropic find the gateway by themselves.</text>
+  <rect class="s-line" x="0.5" y="0.5" width="839" height="365" rx="6" fill="none"/>
+  <path class="mark" d="M28 0h28v3h-28z"/>
 </svg>

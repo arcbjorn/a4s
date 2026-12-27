@@ -1,66 +1,81 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="574" viewBox="0 0 840 574"
-     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="460" viewBox="0 0 840 460"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
   <title id="title">Starting the researcher on a node</title>
   <desc id="description">After startup and enrollment, the node verifies the signed start_allocation request for researcher-0. The dispatcher loads the saved allocation and calls Launch. The node records the result for retries and returns evidence of a running container.</desc>
   <style>
-    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
-    .ink { fill: #0d2540; }
-    .blue { fill: #1055b2; }
-    .s-line { stroke: #b6cadd; }
-    .night { fill: #0b1c31; }
-    .lit { fill: #e7f2ff; }
-    .s-mint { stroke: #63efd4; }
-    .mint { fill: #63efd4; }
-    .teal { fill: #006959; }
-    .s-teal { stroke: #006959; }
+    .code { font-family: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f9f5ef; }
+    .card { fill: #f0ece7; }
+    .ink { fill: #1b1d1e; }
+    .muted { fill: #666665; }
+    .teal { fill: #007c7c; }
+    .mark { fill: #f15025; }
+    .slab { fill: #1b1d1e; }
+    .on { fill: #f9f5ef; }
+    .s-line { stroke: #dad7d2; }
+    .s-rail { stroke: #b6b4b0; }
+    .s-teal { stroke: #007c7c; }
+    .s-on-teal { stroke: #01dae0; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #0d1929; stroke: #32465c; }
-      .ink { fill: #eef6ff; }
-      .blue { fill: #8ec6ff; }
-      .s-line { stroke: #425f79; }
-      .teal { fill: #60ecd0; }
-      .s-teal { stroke: #60ecd0; }
+      .paper { fill: #1b1d1e; }
+      .card { fill: #232526; }
+      .ink { fill: #dddddd; }
+      .muted { fill: #9b9c9c; }
+      .teal { fill: #01dae0; }
+      .mark { fill: #f58a07; }
+      .slab { fill: #2e3031; }
+      .on { fill: #dddddd; }
+      .s-line { stroke: #363839; }
+      .s-rail { stroke: #555757; }
+      .s-teal { stroke: #01dae0; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="572" rx="14"/>
-  <text class="ink" x="28" y="45" font-size="23" font-weight="700">Starting the researcher on a node</text>
-  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">a4s node</text>
-  <path class="s-line" d="M26 68h788" fill="none" stroke-width="1"/>
-  <rect class="night" x="26" y="88" width="788" height="58" rx="10"/>
-  <text class="lit code" x="112" y="123" font-size="16" font-weight="700" text-anchor="middle">Load keys</text>
-  <path class="s-mint" d="M182 117L212 117" fill="none" stroke-width="2"/>
-  <path class="mint" d="M218 117l-9 -5l0 10Z"/>
-  <text class="lit code" x="318" y="123" font-size="16" font-weight="700" text-anchor="middle">OpenContainerd</text>
-  <path class="s-mint" d="M407 117L429 117" fill="none" stroke-width="2"/>
-  <path class="mint" d="M435 117l-9 -5l0 10Z"/>
-  <text class="lit code" x="542" y="123" font-size="16" font-weight="700" text-anchor="middle">OpenFileLedger</text>
-  <path class="s-mint" d="M629 117L664 117" fill="none" stroke-width="2"/>
-  <path class="mint" d="M670 117l-9 -5l0 10Z"/>
-  <text class="lit code" x="744" y="123" font-size="16" font-weight="700" text-anchor="middle">Enroll</text>
-  <path class="s-line" d="M49 186V480" fill="none" stroke-width="2"/>
-  <circle class="blue" cx="49" cy="186" r="6"/>
-  <text class="blue code" x="71" y="192" font-size="16" font-weight="700">SignedAction</text>
-  <text class="ink" x="335" y="192" font-size="16">Receive start_allocation for researcher-0.</text>
-  <circle class="blue" cx="49" cy="235" r="6"/>
-  <text class="blue code" x="71" y="241" font-size="16" font-weight="700">Dispatcher.Dispatch</text>
-  <text class="ink" x="335" y="241" font-size="16">Verify signature, target, expiry and ledger.</text>
-  <circle class="blue" cx="49" cy="284" r="6"/>
-  <text class="blue code" x="71" y="290" font-size="16" font-weight="700">Dispatcher.execute</text>
-  <text class="ink" x="335" y="290" font-size="16">Load the stored allocation and its mounts.</text>
-  <circle class="blue" cx="49" cy="333" r="6"/>
-  <text class="blue code" x="71" y="339" font-size="16" font-weight="700">ContainerRuntime.Launch</text>
-  <text class="ink" x="335" y="339" font-size="16">Build the container and start its task.</text>
-  <circle class="blue" cx="49" cy="382" r="6"/>
-  <text class="blue code" x="71" y="388" font-size="16" font-weight="700">allocation.running</text>
-  <text class="ink" x="335" y="388" font-size="16">Record the node and time with the evidence.</text>
-  <circle class="teal" cx="49" cy="431" r="6"/>
-  <text class="teal code" x="71" y="437" font-size="16" font-weight="700">Ledger.Put</text>
-  <text class="ink" x="335" y="437" font-size="16">Save the successful result for future retries.</text>
-  <circle class="teal" cx="49" cy="480" r="6"/>
-  <text class="teal code" x="71" y="486" font-size="16" font-weight="700">DispatchResult</text>
-  <text class="ink" x="335" y="486" font-size="16">Return evidence to the controller.</text>
-  <path class="s-line" d="M26 514h788" fill="none" stroke-width="1"/>
-  <path class="s-teal" transform="translate(31 531) scale(0.9167)" d="M2 12h5l3-9 4 18 3-9h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="65" y="548" font-size="16" font-weight="700">The node reports a running task. A separate probe checks readiness.</text>
+  <rect class="paper" x="0.5" y="0.5" width="839" height="459" rx="6"/>
+  <text class="ink" x="28" y="38" font-size="18" font-weight="600" letter-spacing="-0.2">Starting the researcher on a node</text>
+  <text class="muted code" x="812" y="37" font-size="12.5" text-anchor="end">a4s node</text>
+  <path class="s-line" d="M0 60.5H840" fill="none"/>
+  <path class="slab" d="M0 60H840V108H0Z"/>
+  <text class="on code" x="28" y="88.5" font-size="13" font-weight="500">Load keys</text>
+  <path class="s-on-teal" d="M155.01 84L191.01 84" fill="none" stroke-width="1.5"/>
+  <path class="s-on-teal" d="M186.51 79.5L191.01 84L186.51 88.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="on code" x="247.59" y="88.5" font-size="13" font-weight="500">OpenContainerd</text>
+  <path class="s-on-teal" d="M413.74 84L449.74 84" fill="none" stroke-width="1.5"/>
+  <path class="s-on-teal" d="M445.24 79.5L449.74 84L445.24 88.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="on code" x="506.32" y="88.5" font-size="13" font-weight="500">OpenFileLedger</text>
+  <path class="s-on-teal" d="M672.46 84L708.46 84" fill="none" stroke-width="1.5"/>
+  <path class="s-on-teal" d="M703.96 79.5L708.46 84L703.96 88.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="on code" x="765.04" y="88.5" font-size="13" font-weight="500">Enroll</text>
+  <path class="s-rail" d="M36 148V172" fill="none"/>
+  <path class="s-rail" d="M36 188V212" fill="none"/>
+  <path class="s-rail" d="M36 228V252" fill="none"/>
+  <path class="s-rail" d="M36 268V292" fill="none"/>
+  <path class="s-rail" d="M36 308V332" fill="none"/>
+  <path class="s-rail" d="M36 348V372" fill="none"/>
+  <circle class="ink" cx="36" cy="140" r="3.5"/>
+  <text class="ink code" x="60" y="144.5" font-size="13.5" font-weight="500">SignedAction</text>
+  <text class="muted" x="308" y="145" font-size="14.5">Receive start_allocation for researcher-0.</text>
+  <circle class="ink" cx="36" cy="180" r="3.5"/>
+  <text class="ink code" x="60" y="184.5" font-size="13.5" font-weight="500">Dispatcher.Dispatch</text>
+  <text class="muted" x="308" y="185" font-size="14.5">Verify signature, target, expiry and ledger.</text>
+  <circle class="ink" cx="36" cy="220" r="3.5"/>
+  <text class="ink code" x="60" y="224.5" font-size="13.5" font-weight="500">Dispatcher.execute</text>
+  <text class="muted" x="308" y="225" font-size="14.5">Load the stored allocation and its mounts.</text>
+  <circle class="ink" cx="36" cy="260" r="3.5"/>
+  <text class="ink code" x="60" y="264.5" font-size="13.5" font-weight="500">ContainerRuntime.Launch</text>
+  <text class="muted" x="308" y="265" font-size="14.5">Build the container and start its task.</text>
+  <circle class="ink" cx="36" cy="300" r="3.5"/>
+  <text class="ink code" x="60" y="304.5" font-size="13.5" font-weight="500">allocation.running</text>
+  <text class="muted" x="308" y="305" font-size="14.5">Record the node and time with the evidence.</text>
+  <circle class="teal" cx="36" cy="340" r="3.5"/>
+  <text class="teal code" x="60" y="344.5" font-size="13.5" font-weight="500">Ledger.Put</text>
+  <text class="muted" x="308" y="345" font-size="14.5">Save the successful result for future retries.</text>
+  <circle class="teal" cx="36" cy="380" r="3.5"/>
+  <text class="teal code" x="60" y="384.5" font-size="13.5" font-weight="500">DispatchResult</text>
+  <text class="muted" x="308" y="385" font-size="14.5">Return evidence to the controller.</text>
+  <path class="card" d="M0 412H840V454a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6Z"/>
+  <path class="s-line" d="M0 412.5H840" fill="none"/>
+  <path class="s-teal" transform="translate(28 426.5) scale(0.7917)" d="M2 12h5l3-8.5 4 17 3-8.5h5" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="60" y="441" font-size="14" font-weight="500">The node reports a running task. A separate probe checks readiness.</text>
+  <rect class="s-line" x="0.5" y="0.5" width="839" height="459" rx="6" fill="none"/>
+  <path class="mark" d="M28 0h28v3h-28z"/>
 </svg>

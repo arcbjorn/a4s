@@ -1,41 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="128" viewBox="0 0 840 128"
-     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="140" viewBox="0 0 840 140"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
   <title id="title">Where model advice ends</title>
   <desc id="description">The optional reason package imports control. If a model cannot explain a failed start, control.LogDiagnoser uses the event log. The kernel has no dependency on reason.</desc>
   <style>
-    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
-    .sky { fill: #e4efff; }
-    .blue { fill: #1055b2; }
-    .mist { fill: #edf2f8; }
-    .ink { fill: #0d2540; }
-    .s-flow { stroke: #2567bd; }
-    .flow { fill: #2567bd; }
-    .s-teal { stroke: #006959; }
-    .teal { fill: #006959; }
+    .code { font-family: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f9f5ef; }
+    .card { fill: #f0ece7; }
+    .ink { fill: #1b1d1e; }
+    .mark { fill: #f15025; }
+    .s-line { stroke: #dad7d2; }
+    .s-ink { stroke: #1b1d1e; }
+    .s-teal { stroke: #007c7c; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #0d1929; stroke: #32465c; }
-      .sky { fill: #163661; }
-      .blue { fill: #8ec6ff; }
-      .mist { fill: #16273c; }
-      .ink { fill: #eef6ff; }
-      .s-flow { stroke: #81bfff; }
-      .flow { fill: #81bfff; }
-      .s-teal { stroke: #60ecd0; }
-      .teal { fill: #60ecd0; }
+      .paper { fill: #1b1d1e; }
+      .card { fill: #232526; }
+      .ink { fill: #dddddd; }
+      .mark { fill: #f58a07; }
+      .s-line { stroke: #363839; }
+      .s-ink { stroke: #dddddd; }
+      .s-teal { stroke: #01dae0; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="126" rx="14"/>
-  <rect class="sky" x="21" y="19" width="161" height="49" rx="10"/>
-  <text class="blue code" x="101.5" y="49" font-size="17" font-weight="700" text-anchor="middle">reason</text>
-  <rect class="mist" x="246" y="19" width="163" height="49" rx="10"/>
-  <text class="ink code" x="327.5" y="49" font-size="17" font-weight="700" text-anchor="middle">control</text>
-  <rect class="mist" x="472" y="19" width="344" height="49" rx="10"/>
-  <text class="ink" x="644" y="49" font-size="17" font-weight="700" text-anchor="middle">Go standard library</text>
-  <path class="s-flow" d="M184 43L236 43" fill="none" stroke-width="2"/>
-  <path class="flow" d="M242 43l-9 -5l0 10Z"/>
-  <path class="s-flow" d="M411 43L462 43" fill="none" stroke-width="2"/>
-  <path class="flow" d="M468 43l-9 -5l0 10Z"/>
-  <path class="s-teal" transform="translate(29.5 87.5) scale(0.875)" d="M5 2h10l5 5v15H5z M14 2v6h6 M9 12h7 M9 16h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="63" y="104" font-size="16" font-weight="700">If the model is offline, control.LogDiagnoser explains a failed start from the log.</text>
+  <rect class="paper" x="0.5" y="0.5" width="839" height="139" rx="6"/>
+  <rect class="card s-line" x="28.5" y="24.5" width="155" height="43" rx="5.5"/>
+  <path class="s-ink" transform="translate(44 36) scale(0.8333)" d="M9.5 3h5v5h-5z M12 8v4 M5 16v-4h14v4 M2.5 16h5v5h-5z M16.5 16h5v5h-5z" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink code" x="74" y="51" font-size="14" font-weight="600">reason</text>
+  <rect class="card s-line" x="252.5" y="24.5" width="155" height="43" rx="5.5"/>
+  <path class="s-ink" transform="translate(268 36) scale(0.8333)" d="M12 2l8.5 3v6q0 7-8.5 11-8.5-4-8.5-11V5z M8.3 11.6l2.7 2.7 4.7-5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink code" x="298" y="51" font-size="14" font-weight="600">control</text>
+  <rect class="card s-line" x="476.5" y="24.5" width="335" height="43" rx="5.5"/>
+  <path class="s-ink" d="M184 46L247 46" fill="none" stroke-width="1.5"/>
+  <path class="s-ink" d="M242.5 41.5L247 46L242.5 50.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="ink" cx="184" cy="46" r="2.5"/>
+  <path class="s-ink" d="M408 46L471 46" fill="none" stroke-width="1.5"/>
+  <path class="s-ink" d="M466.5 41.5L471 46L466.5 50.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="ink" cx="408" cy="46" r="2.5"/>
+  <text class="ink" x="494" y="51" font-size="14.5" font-weight="600">Go standard library</text>
+  <path class="card" d="M0 92H840V134a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6Z"/>
+  <path class="s-line" d="M0 92.5H840" fill="none"/>
+  <path class="s-teal" transform="translate(28 106.5) scale(0.7917)" d="M6.5 2.5H14l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V4a1.5 1.5 0 0 1 1.5-1.5z M14 2.5v5h5 M8.5 12.5h7 M8.5 16.5h5" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="60" y="121" font-size="14" font-weight="500">If the model is offline, control.LogDiagnoser explains a failed start from the log.</text>
+  <rect class="s-line" x="0.5" y="0.5" width="839" height="139" rx="6" fill="none"/>
+  <path class="mark" d="M28 0h28v3h-28z"/>
 </svg>

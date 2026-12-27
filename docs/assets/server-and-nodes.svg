@@ -1,105 +1,122 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="610" viewBox="0 0 840 610"
-     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="536" viewBox="0 0 840 536"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
   <title id="title">Two servers, one control plane</title>
   <desc id="description">The server sends signed actions to two enrolled nodes and receives evidence. Node A runs a website, an agent and a nightly job. Node B has a GPU and runs a local model and a database. Workloads call each other across the nodes over mutual TLS.</desc>
   <style>
-    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
-    .ink { fill: #0d2540; }
-    .blue { fill: #1055b2; }
-    .s-line { stroke: #b6cadd; }
-    .s-blue { stroke: #1055b2; }
-    .s-flow { stroke: #2567bd; }
-    .flow { fill: #2567bd; }
-    .night { fill: #0b1c31; }
-    .s-mint { stroke: #63efd4; }
-    .white { fill: #ffffff; }
-    .lit { fill: #e7f2ff; }
-    .s-dusk { stroke: #33516e; }
-    .s-safe { stroke: #028374; }
-    .safe { fill: #028374; }
-    .teal { fill: #006959; }
-    .mist { fill: #edf2f8; }
-    .s-teal { stroke: #006959; }
+    .code { font-family: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f9f5ef; }
+    .card { fill: #f0ece7; }
+    .ink { fill: #1b1d1e; }
+    .muted { fill: #666665; }
+    .teal { fill: #007c7c; }
+    .mark { fill: #f15025; }
+    .slab { fill: #1b1d1e; }
+    .on { fill: #f9f5ef; }
+    .on-soft { fill: #aeaca8; }
+    .s-line { stroke: #dad7d2; }
+    .s-ink { stroke: #1b1d1e; }
+    .s-teal { stroke: #007c7c; }
+    .s-on-line { stroke: #434444; }
+    .s-on-teal { stroke: #01dae0; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #0d1929; stroke: #32465c; }
-      .ink { fill: #eef6ff; }
-      .blue { fill: #8ec6ff; }
-      .s-line { stroke: #425f79; }
-      .s-blue { stroke: #8ec6ff; }
-      .s-flow { stroke: #81bfff; }
-      .flow { fill: #81bfff; }
-      .s-safe { stroke: #61e4cd; }
-      .safe { fill: #61e4cd; }
-      .teal { fill: #60ecd0; }
-      .mist { fill: #16273c; }
-      .s-teal { stroke: #60ecd0; }
+      .paper { fill: #1b1d1e; }
+      .card { fill: #232526; }
+      .ink { fill: #dddddd; }
+      .muted { fill: #9b9c9c; }
+      .teal { fill: #01dae0; }
+      .mark { fill: #f58a07; }
+      .slab { fill: #2e3031; }
+      .on { fill: #dddddd; }
+      .on-soft { fill: #b0b1b1; }
+      .s-line { stroke: #363839; }
+      .s-ink { stroke: #dddddd; }
+      .s-teal { stroke: #01dae0; }
+      .s-on-line { stroke: #4a4b4c; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="608" rx="14"/>
-  <text class="ink" x="28" y="45" font-size="23" font-weight="700">Two servers, one control plane</text>
-  <text class="blue" x="812" y="43" font-size="15" font-weight="700" text-anchor="end">Example</text>
-  <path class="s-line" d="M26 68h788" fill="none" stroke-width="1"/>
+  <rect class="paper" x="0.5" y="0.5" width="839" height="535" rx="6"/>
+  <text class="ink" x="28" y="38" font-size="18" font-weight="600" letter-spacing="-0.2">Two servers, one control plane</text>
+  <text class="muted code" x="812" y="37" font-size="12.5" text-anchor="end">Example</text>
+  <path class="s-line" d="M0 60.5H840" fill="none"/>
+  <path class="s-ink" transform="translate(28 73) scale(0.7917)" d="M6.5 2.5H14l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V4a1.5 1.5 0 0 1 1.5-1.5z M14 2.5v5h5 M8.5 12.5h7 M8.5 16.5h5" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="60" y="87" font-size="15" font-weight="600">Goals from Git or an operator</text>
+  <text class="muted" x="812" y="87" font-size="14" text-anchor="end">Services, jobs, databases, agents and models</text>
+  <path class="s-ink" d="M37.5 98L37.5 121" fill="none" stroke-width="1.5"/>
+  <path class="s-ink" d="M33 116.5L37.5 121L42 116.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
   <g aria-label="Control plane">
-    <path class="s-blue" transform="translate(36 91) scale(1)" d="M5 2h10l5 5v15H5z M14 2v6h6 M9 12h7 M9 16h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="73" y="109" font-size="17" font-weight="700">Goals from Git or an operator</text>
-    <path class="s-flow" d="M326 104L392 104" fill="none" stroke-width="2"/>
-    <path class="flow" d="M398 104l-9 -5l0 10Z"/>
-    <text class="ink" x="415" y="109" font-size="16" font-weight="700">Services, jobs, databases, agents and models</text>
-    <rect class="night" x="28" y="139" width="784" height="104" rx="12"/>
-    <path class="s-mint" transform="translate(47 156) scale(1.0)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="83" y="175" font-size="19" font-weight="700">a4s server</text>
-    <text class="lit" x="787" y="174" font-size="15" text-anchor="end">Works without a model</text>
-    <path class="s-dusk" d="M52 190h736" fill="none" stroke-width="1"/>
-    <text class="white" x="54" y="222" font-size="16">SQLite event log</text>
-    <text class="white" x="288" y="222" font-size="16">Control planners</text>
-    <text class="white" x="511" y="222" font-size="16">Deterministic policy kernel</text>
+    <rect class="slab" x="28" y="126" width="784" height="90" rx="6"/>
+    <path class="s-on-teal" transform="translate(46 140) scale(0.7917)" d="M4.5 3h15A1.5 1.5 0 0 1 21 4.5v4A1.5 1.5 0 0 1 19.5 10h-15A1.5 1.5 0 0 1 3 8.5v-4A1.5 1.5 0 0 1 4.5 3z M4.5 14h15a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5v-4A1.5 1.5 0 0 1 4.5 14z M6.5 6.5h.5 M10 6.5h.5 M6.5 17.5h.5 M10 17.5h.5" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="on" x="76" y="154.5" font-size="15" font-weight="600">a4s server</text>
+    <text class="on-soft" x="794" y="154" font-size="13.5" text-anchor="end">Works without a model</text>
+    <path class="s-on-line" d="M28 172.5H812" fill="none"/>
+    <text class="on" x="46" y="199" font-size="14">SQLite event log</text>
+    <text class="on" x="307" y="199" font-size="14">Control planners</text>
+    <text class="on" x="569" y="199" font-size="14">Deterministic policy kernel</text>
+    <path class="s-on-line" d="M289.5 172V216" fill="none"/>
+    <path class="s-on-line" d="M551.5 172V216" fill="none"/>
   </g>
-  <path class="s-flow" d="M74 244L74 301" fill="none" stroke-width="2"/>
-  <path class="flow" d="M74 307l5 -9l-10 0Z"/>
-  <path class="s-safe" d="M292 309L292 253" fill="none" stroke-width="2" stroke-dasharray="5 4"/>
-  <path class="safe" d="M292 247l-5 9l10 0Z"/>
-  <text class="blue" x="183" y="271" font-size="15" font-weight="700" text-anchor="middle">Signed actions</text>
-  <text class="teal" x="183" y="295" font-size="15" font-weight="700" text-anchor="middle">Observed results</text>
-  <rect class="mist" x="28" y="311" width="310" height="217" rx="11"/>
-  <path class="s-blue" transform="translate(47 328) scale(1.0)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="83" y="346" font-size="18" font-weight="700">Node A</text>
-  <text class="blue" x="317" y="346" font-size="15" font-weight="700" text-anchor="end">CPU only</text>
-  <path class="s-line" d="M48 362h270" fill="none" stroke-width="1"/>
-  <path class="s-blue" transform="translate(46 383) scale(1.0)" d="M5 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M12 2v4 M8 12v2 M16 12v2 M1 11v4 M23 11v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="83" y="401" font-size="17" font-weight="700">Agent</text>
-  <text class="blue code" x="317" y="400" font-size="15" font-weight="700" text-anchor="end">/memory</text>
-  <path class="s-blue" transform="translate(46 433) scale(1.0)" d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M2 9h20 M5.5 6.5h.5 M8.5 6.5h.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="83" y="451" font-size="17" font-weight="700">Website</text>
-  <text class="blue" x="317" y="450" font-size="15" font-weight="700" text-anchor="end">HTTPS</text>
-  <path class="s-blue" transform="translate(46 483) scale(1.0)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="83" y="501" font-size="17" font-weight="700">Backup job</text>
-  <text class="blue" x="317" y="500" font-size="15" font-weight="700" text-anchor="end">every night</text>
-  <path class="s-flow" d="M548 244L548 301" fill="none" stroke-width="2"/>
-  <path class="flow" d="M548 307l5 -9l-10 0Z"/>
-  <path class="s-safe" d="M766 309L766 253" fill="none" stroke-width="2" stroke-dasharray="5 4"/>
-  <path class="safe" d="M766 247l-5 9l10 0Z"/>
-  <text class="blue" x="657" y="271" font-size="15" font-weight="700" text-anchor="middle">Signed actions</text>
-  <text class="teal" x="657" y="295" font-size="15" font-weight="700" text-anchor="middle">Observed results</text>
-  <rect class="mist" x="502" y="311" width="310" height="217" rx="11"/>
-  <path class="s-blue" transform="translate(521 328) scale(1.0)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="557" y="346" font-size="18" font-weight="700">Node B</text>
-  <text class="teal" x="791" y="346" font-size="15" font-weight="700" text-anchor="end">GPU host</text>
-  <path class="s-line" d="M522 362h270" fill="none" stroke-width="1"/>
-  <path class="s-teal" transform="translate(520 383) scale(1.0)" d="M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M8 19v3 M12 19v3 M16 19v3 M2 8h3 M2 12h3 M2 16h3 M19 8h3 M19 12h3 M19 16h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="557" y="401" font-size="17" font-weight="700">Local model</text>
-  <text class="teal" x="791" y="400" font-size="15" font-weight="700" text-anchor="end">GPU</text>
-  <path class="s-teal" transform="translate(520 458) scale(1.0)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="ink" x="557" y="476" font-size="17" font-weight="700">Database</text>
-  <text class="teal code" x="791" y="475" font-size="15" font-weight="700" text-anchor="end">TCP 5432</text>
-  <path class="s-teal" transform="translate(409.5 330) scale(0.875)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="420" y="368" font-size="15" font-weight="700" text-anchor="middle">Mutual TLS</text>
-  <path class="s-safe" d="M338 395L492 395" fill="none" stroke-width="2"/>
-  <path class="safe" d="M498 395l-9 -5l0 10Z"/>
-  <path class="s-flow" d="M338 445H392Q402 445 402 455V460Q402 470 412 470H492" fill="none" stroke-width="2"/>
-  <path class="s-flow" d="M338 495H392Q402 495 402 485V480Q402 470 412 470" fill="none" stroke-width="2"/>
-  <path class="flow" d="M498 470l-9 -5l0 10Z"/>
-  <path class="s-line" d="M26 544h788" fill="none" stroke-width="1"/>
-  <path class="s-teal" transform="translate(31 561) scale(0.9167)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="65" y="578" font-size="16" font-weight="700">A connection needs the permission of both sides.</text>
+  <g aria-label="Node A">
+    <path class="card" d="M28 332v-38a6 6 0 0 1 6-6h304a6 6 0 0 1 6 6v38Z"/>
+    <rect class="s-line" x="28.5" y="288.5" width="315" height="175" rx="5.5" fill="none"/>
+    <path class="s-line" d="M28 332.5H344" fill="none"/>
+    <path class="s-ink" transform="translate(46 301) scale(0.7917)" d="M4.5 3h15A1.5 1.5 0 0 1 21 4.5v4A1.5 1.5 0 0 1 19.5 10h-15A1.5 1.5 0 0 1 3 8.5v-4A1.5 1.5 0 0 1 4.5 3z M4.5 14h15a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5v-4A1.5 1.5 0 0 1 4.5 14z M6.5 6.5h.5 M10 6.5h.5 M6.5 17.5h.5 M10 17.5h.5" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="76" y="315.5" font-size="15" font-weight="600">Node A</text>
+    <text class="muted" x="326" y="315" font-size="13.5" text-anchor="end">CPU only</text>
+    <path class="s-ink" d="M50 216L50 283" fill="none" stroke-width="1.5"/>
+    <path class="s-ink" d="M45.5 278.5L50 283L54.5 278.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="64" y="254" font-size="13.5">Signed actions</text>
+    <path class="s-teal" d="M196 288L196 221" fill="none" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <path class="s-teal" d="M200.5 225.5L196 221L191.5 225.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle class="teal" cx="196" cy="288" r="2.5"/>
+    <text class="teal" x="210" y="254" font-size="13.5">Observed results</text>
+    <path class="s-ink" transform="translate(46 344.5) scale(0.7917)" d="M6 7h12a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5v-8A2.5 2.5 0 0 1 6 7z M12 3v4 M9 12.5v2 M15 12.5v2 M1.5 12v3.5 M22.5 12v3.5" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="76" y="359" font-size="14.5" font-weight="500">Agent</text>
+    <text class="muted code" x="326" y="359" font-size="13" text-anchor="end">/memory</text>
+    <path class="s-ink" transform="translate(46 388.5) scale(0.7917)" d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M2 9h20 M5.5 6.5h.3 M8.5 6.5h.3" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="76" y="403" font-size="14.5" font-weight="500">Website</text>
+    <text class="muted" x="326" y="403" font-size="13" text-anchor="end">HTTPS</text>
+    <path class="s-ink" transform="translate(46 432.5) scale(0.7917)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M12 6.5V12l3.8 2.3" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="76" y="447" font-size="14.5" font-weight="500">Backup job</text>
+    <text class="muted" x="326" y="447" font-size="13" text-anchor="end">every night</text>
+    <path class="s-line" d="M46 376.5H326" fill="none"/>
+    <path class="s-line" d="M46 420.5H326" fill="none"/>
+  </g>
+  <g aria-label="Node B">
+    <path class="card" d="M496 332v-38a6 6 0 0 1 6-6h304a6 6 0 0 1 6 6v38Z"/>
+    <rect class="s-line" x="496.5" y="288.5" width="315" height="175" rx="5.5" fill="none"/>
+    <path class="s-line" d="M496 332.5H812" fill="none"/>
+    <path class="s-ink" transform="translate(514 301) scale(0.7917)" d="M4.5 3h15A1.5 1.5 0 0 1 21 4.5v4A1.5 1.5 0 0 1 19.5 10h-15A1.5 1.5 0 0 1 3 8.5v-4A1.5 1.5 0 0 1 4.5 3z M4.5 14h15a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5v-4A1.5 1.5 0 0 1 4.5 14z M6.5 6.5h.5 M10 6.5h.5 M6.5 17.5h.5 M10 17.5h.5" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="544" y="315.5" font-size="15" font-weight="600">Node B</text>
+    <text class="muted" x="794" y="315" font-size="13.5" text-anchor="end">GPU host</text>
+    <path class="s-ink" d="M518 216L518 283" fill="none" stroke-width="1.5"/>
+    <path class="s-ink" d="M513.5 278.5L518 283L522.5 278.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="532" y="254" font-size="13.5">Signed actions</text>
+    <path class="s-teal" d="M664 288L664 221" fill="none" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <path class="s-teal" d="M668.5 225.5L664 221L659.5 225.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle class="teal" cx="664" cy="288" r="2.5"/>
+    <text class="teal" x="678" y="254" font-size="13.5">Observed results</text>
+    <path class="s-ink" transform="translate(514 344.5) scale(0.7917)" d="M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M9.5 9.5h5v5h-5z M9 2v3 M15 2v3 M9 19v3 M15 19v3 M2 9h3 M2 15h3 M19 9h3 M19 15h3" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="544" y="359" font-size="14.5" font-weight="500">Local model</text>
+    <text class="muted code" x="794" y="359" font-size="13" text-anchor="end">GPU</text>
+    <path class="s-ink" transform="translate(514 410.5) scale(0.7917)" d="M3.5 5.5a8.5 3 0 1 0 17 0 8.5 3 0 1 0-17 0 M3.5 5.5v13a8.5 3 0 0 0 17 0v-13 M3.5 12a8.5 3 0 0 0 17 0" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="544" y="425" font-size="14.5" font-weight="500">Database</text>
+    <text class="muted code" x="794" y="425" font-size="13" text-anchor="end">TCP 5432</text>
+    <path class="s-line" d="M514 376.5H794" fill="none"/>
+  </g>
+  <path class="s-teal" d="M344 354L491 354" fill="none" stroke-width="1.5"/>
+  <path class="s-teal" d="M486.5 349.5L491 354L486.5 358.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="teal" cx="344" cy="354" r="2.5"/>
+  <path class="s-teal" d="M344 398L410 398Q420 398 420 408L420 410Q420 420 430 420L491 420" fill="none" stroke-width="1.5"/>
+  <path class="s-teal" d="M486.5 415.5L491 420L486.5 424.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="teal" cx="344" cy="398" r="2.5"/>
+  <path class="s-teal" d="M344 442L410 442Q420 442 420 432L420 430Q420 420 430 420L440 420" fill="none" stroke-width="1.5"/>
+  <circle class="teal" cx="344" cy="442" r="2.5"/>
+  <path class="s-teal" transform="translate(377 327) scale(0.625)" d="M6 10.5h12a1.5 1.5 0 0 1 1.5 1.5v7.5A1.5 1.5 0 0 1 18 21H6a1.5 1.5 0 0 1-1.5-1.5V12A1.5 1.5 0 0 1 6 10.5z M8 10.5V7a4 4 0 1 1 8 0v3.5 M12 15v2" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="teal" x="398" y="340" font-size="13.5" font-weight="500">Mutual TLS</text>
+  <path class="card" d="M0 488H840V530a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6Z"/>
+  <path class="s-line" d="M0 488.5H840" fill="none"/>
+  <path class="s-teal" transform="translate(28 502.5) scale(0.7917)" d="M12 2l8.5 3v6q0 7-8.5 11-8.5-4-8.5-11V5z M8.3 11.6l2.7 2.7 4.7-5" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="60" y="517" font-size="14" font-weight="500">A connection needs the permission of both sides.</text>
+  <rect class="s-line" x="0.5" y="0.5" width="839" height="535" rx="6" fill="none"/>
+  <path class="mark" d="M28 0h28v3h-28z"/>
 </svg>

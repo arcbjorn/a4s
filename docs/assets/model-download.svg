@@ -1,80 +1,87 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="351" viewBox="0 0 840 351"
-     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="316" viewBox="0 0 840 316"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
   <title id="title">Download once, then run offline</title>
   <desc id="description">At first, llama.cpp downloads the model from Hugging Face into the models volume. Resubmitting the model goal with --offline removes outbound access. The model stays up and reloads the file from /models after a restart.</desc>
   <style>
-    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
-    .ink { fill: #0d2540; }
-    .blue { fill: #1055b2; }
-    .s-line { stroke: #b6cadd; }
-    .rvs { fill: #ffffff; }
-    .muted { fill: #3b556e; }
-    .s-blue { stroke: #1055b2; }
-    .s-flow { stroke: #2567bd; }
-    .flow { fill: #2567bd; }
-    .teal { fill: #006959; }
-    .s-teal { stroke: #006959; }
-    .s-safe { stroke: #028374; }
-    .safe { fill: #028374; }
+    .code { font-family: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f9f5ef; }
+    .card { fill: #f0ece7; }
+    .ink { fill: #1b1d1e; }
+    .muted { fill: #666665; }
+    .teal { fill: #007c7c; }
+    .mark { fill: #f15025; }
+    .s-line { stroke: #dad7d2; }
+    .s-rail { stroke: #b6b4b0; }
+    .s-ink { stroke: #1b1d1e; }
+    .s-teal { stroke: #007c7c; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #0d1929; stroke: #32465c; }
-      .ink { fill: #eef6ff; }
-      .blue { fill: #8ec6ff; }
-      .s-line { stroke: #425f79; }
-      .rvs { fill: #091523; }
-      .muted { fill: #b9cee1; }
-      .s-blue { stroke: #8ec6ff; }
-      .s-flow { stroke: #81bfff; }
-      .flow { fill: #81bfff; }
-      .teal { fill: #60ecd0; }
-      .s-teal { stroke: #60ecd0; }
-      .s-safe { stroke: #61e4cd; }
-      .safe { fill: #61e4cd; }
+      .paper { fill: #1b1d1e; }
+      .card { fill: #232526; }
+      .ink { fill: #dddddd; }
+      .muted { fill: #9b9c9c; }
+      .teal { fill: #01dae0; }
+      .mark { fill: #f58a07; }
+      .s-line { stroke: #363839; }
+      .s-rail { stroke: #555757; }
+      .s-ink { stroke: #dddddd; }
+      .s-teal { stroke: #01dae0; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="349" rx="14"/>
-  <text class="ink" x="28" y="45" font-size="23" font-weight="700">Download once, then run offline</text>
-  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">llama.cpp</text>
-  <path class="s-line" d="M26 68h788" fill="none" stroke-width="1"/>
+  <rect class="paper" x="0.5" y="0.5" width="839" height="315" rx="6"/>
+  <text class="ink" x="28" y="38" font-size="18" font-weight="600" letter-spacing="-0.2">Download once, then run offline</text>
+  <text class="muted code" x="812" y="37" font-size="12.5" text-anchor="end">llama.cpp</text>
+  <path class="s-line" d="M0 60.5H840" fill="none"/>
   <g aria-label="First start">
-    <circle class="blue" cx="46" cy="129" r="15"/>
-    <text class="rvs" x="46" y="134" font-size="15" font-weight="700" text-anchor="middle">1</text>
-    <text class="ink" x="74" y="124" font-size="18" font-weight="700">Fetch the model</text>
-    <text class="muted" x="74" y="150" font-size="15">Internet is open</text>
-    <path class="s-blue" transform="translate(327 104) scale(1.0833)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M2 12h20 M12 2c-6 6-6 14 0 20 6-6 6-14 0-20" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="340" y="154" font-size="16" font-weight="700" text-anchor="middle">Hugging Face</text>
-    <path class="s-flow" d="M409 124L528 124" fill="none" stroke-width="2"/>
-    <path class="flow" d="M534 124l-9 -5l0 10Z"/>
-    <text class="blue" x="471" y="110" font-size="15" font-weight="700" text-anchor="middle">409 MB</text>
-    <path class="s-blue" transform="translate(565 103) scale(1.1667)" d="M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M8 19v3 M12 19v3 M16 19v3 M2 8h3 M2 12h3 M2 16h3 M19 8h3 M19 12h3 M19 16h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="579" y="154" font-size="16" font-weight="700" text-anchor="middle">Model</text>
-    <path class="s-flow" d="M626 124L719 124" fill="none" stroke-width="2"/>
-    <path class="flow" d="M725 124l-9 -5l0 10Z"/>
-    <text class="blue" x="676" y="110" font-size="15" font-weight="700" text-anchor="middle">Save</text>
-    <path class="s-blue" transform="translate(753 104) scale(1.0833)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink code" x="766" y="154" font-size="15" font-weight="700" text-anchor="middle">/models</text>
+    <circle class="s-rail" cx="42" cy="112" r="12.5" fill="none" stroke-width="1.25"/>
+    <text class="ink code" x="42" y="116.5" font-size="12.5" font-weight="500" text-anchor="middle">1</text>
+    <text class="ink" x="72" y="110" font-size="15" font-weight="600">Fetch the model</text>
+    <text class="muted" x="72" y="130" font-size="14">Internet is open</text>
+    <rect class="card s-line" x="366.5" y="76.5" width="43" height="43" rx="5.5"/>
+    <path class="s-ink" transform="translate(378 88) scale(0.8333)" d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M2.5 12h19 M12 2.5c-5.4 5.7-5.4 13.3 0 19 5.4-5.7 5.4-13.3 0-19" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="388" y="142" font-size="14" font-weight="500" text-anchor="middle">Hugging Face</text>
+    <rect class="card s-line" x="564.5" y="76.5" width="43" height="43" rx="5.5"/>
+    <path class="s-ink" transform="translate(576 88) scale(0.8333)" d="M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M9.5 9.5h5v5h-5z M9 2v3 M15 2v3 M9 19v3 M15 19v3 M2 9h3 M2 15h3 M19 9h3 M19 15h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="586" y="142" font-size="14" font-weight="500" text-anchor="middle">Model</text>
+    <rect class="card s-line" x="762.5" y="76.5" width="43" height="43" rx="5.5"/>
+    <path class="s-ink" transform="translate(774 88) scale(0.8333)" d="M3.5 5.5a8.5 3 0 1 0 17 0 8.5 3 0 1 0-17 0 M3.5 5.5v13a8.5 3 0 0 0 17 0v-13 M3.5 12a8.5 3 0 0 0 17 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="784" y="142" font-size="14" font-weight="500" text-anchor="middle">/models</text>
+    <path class="s-ink" d="M410 98L559 98" fill="none" stroke-width="1.5"/>
+    <path class="s-ink" d="M554.5 93.5L559 98L554.5 102.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle class="ink" cx="410" cy="98" r="2.5"/>
+    <path class="s-ink" d="M608 98L757 98" fill="none" stroke-width="1.5"/>
+    <path class="s-ink" d="M752.5 93.5L757 98L752.5 102.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle class="ink" cx="608" cy="98" r="2.5"/>
+    <text class="ink" x="487" y="88" font-size="13" font-weight="500" text-anchor="middle">409 MB</text>
+    <text class="ink" x="685" y="88" font-size="13" font-weight="500" text-anchor="middle">Save</text>
   </g>
   <g aria-label="After download">
-    <circle class="teal" cx="46" cy="234" r="15"/>
-    <text class="rvs" x="46" y="239" font-size="15" font-weight="700" text-anchor="middle">2</text>
-    <text class="ink" x="74" y="229" font-size="18" font-weight="700">Serve locally</text>
-    <text class="muted code" x="74" y="255" font-size="15">Add --offline</text>
-    <path class="s-teal" transform="translate(327 209) scale(1.0833)" d="M5 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M12 2v4 M8 12v2 M16 12v2 M1 11v4 M23 11v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="340" y="259" font-size="16" font-weight="700" text-anchor="middle">Agent</text>
-    <path class="s-safe" d="M409 229L528 229" fill="none" stroke-width="2"/>
-    <path class="safe" d="M534 229l-9 -5l0 10Z"/>
-    <text class="teal" x="471" y="215" font-size="15" font-weight="700" text-anchor="middle">Through a4s</text>
-    <path class="s-teal" transform="translate(565 208) scale(1.1667)" d="M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M8 19v3 M12 19v3 M16 19v3 M2 8h3 M2 12h3 M2 16h3 M19 8h3 M19 12h3 M19 16h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="579" y="259" font-size="16" font-weight="700" text-anchor="middle">Model</text>
-    <path class="s-safe" d="M725 229L632 229" fill="none" stroke-width="2"/>
-    <path class="safe" d="M626 229l9 5l0 -10Z"/>
-    <text class="teal" x="676" y="215" font-size="15" font-weight="700" text-anchor="middle">Read</text>
-    <path class="s-teal" transform="translate(753 209) scale(1.0833)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink code" x="766" y="259" font-size="15" font-weight="700" text-anchor="middle">/models</text>
+    <circle class="s-teal" cx="42" cy="216" r="12.5" fill="none" stroke-width="1.25"/>
+    <text class="teal code" x="42" y="220.5" font-size="12.5" font-weight="500" text-anchor="middle">2</text>
+    <text class="ink" x="72" y="214" font-size="15" font-weight="600">Serve locally</text>
+    <text class="muted" x="72" y="234" font-size="14">Add --offline</text>
+    <rect class="card s-line" x="366.5" y="180.5" width="43" height="43" rx="5.5"/>
+    <path class="s-teal" transform="translate(378 192) scale(0.8333)" d="M6 7h12a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5v-8A2.5 2.5 0 0 1 6 7z M12 3v4 M9 12.5v2 M15 12.5v2 M1.5 12v3.5 M22.5 12v3.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="388" y="246" font-size="14" font-weight="500" text-anchor="middle">Agent</text>
+    <rect class="card s-line" x="564.5" y="180.5" width="43" height="43" rx="5.5"/>
+    <path class="s-teal" transform="translate(576 192) scale(0.8333)" d="M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M9.5 9.5h5v5h-5z M9 2v3 M15 2v3 M9 19v3 M15 19v3 M2 9h3 M2 15h3 M19 9h3 M19 15h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="586" y="246" font-size="14" font-weight="500" text-anchor="middle">Model</text>
+    <rect class="card s-line" x="762.5" y="180.5" width="43" height="43" rx="5.5"/>
+    <path class="s-teal" transform="translate(774 192) scale(0.8333)" d="M3.5 5.5a8.5 3 0 1 0 17 0 8.5 3 0 1 0-17 0 M3.5 5.5v13a8.5 3 0 0 0 17 0v-13 M3.5 12a8.5 3 0 0 0 17 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="784" y="246" font-size="14" font-weight="500" text-anchor="middle">/models</text>
+    <path class="s-teal" d="M410 202L559 202" fill="none" stroke-width="1.5"/>
+    <path class="s-teal" d="M554.5 197.5L559 202L554.5 206.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle class="teal" cx="410" cy="202" r="2.5"/>
+    <path class="s-teal" d="M762 202L613 202" fill="none" stroke-width="1.5"/>
+    <path class="s-teal" d="M617.5 206.5L613 202L617.5 197.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle class="teal" cx="762" cy="202" r="2.5"/>
+    <text class="teal" x="487" y="192" font-size="13" font-weight="500" text-anchor="middle">Through a4s</text>
+    <text class="teal" x="685" y="192" font-size="13" font-weight="500" text-anchor="middle">Read</text>
   </g>
-  <path class="s-line" d="M28 182h784" fill="none" stroke-width="1"/>
-  <path class="s-line" d="M26 287h788" fill="none" stroke-width="1"/>
-  <path class="s-teal" transform="translate(31 304) scale(0.9167)" d="M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 15v2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="65" y="321" font-size="16" font-weight="700">Resubmit with --offline. On restart, the model reads the cached file.</text>
+  <path class="s-line" d="M0 164.5H840" fill="none"/>
+  <path class="card" d="M0 268H840V310a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6Z"/>
+  <path class="s-line" d="M0 268.5H840" fill="none"/>
+  <path class="s-teal" transform="translate(28 282.5) scale(0.7917)" d="M6 10.5h12a1.5 1.5 0 0 1 1.5 1.5v7.5A1.5 1.5 0 0 1 18 21H6a1.5 1.5 0 0 1-1.5-1.5V12A1.5 1.5 0 0 1 6 10.5z M8 10.5V7a4 4 0 1 1 8 0v3.5 M12 15v2" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="60" y="297" font-size="14" font-weight="500">Resubmit with --offline. On restart, the model reads the cached file.</text>
+  <rect class="s-line" x="0.5" y="0.5" width="839" height="315" rx="6" fill="none"/>
+  <path class="mark" d="M28 0h28v3h-28z"/>
 </svg>

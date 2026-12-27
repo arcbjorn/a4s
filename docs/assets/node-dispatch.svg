@@ -1,85 +1,83 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="458" viewBox="0 0 840 458"
-     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="424" viewBox="0 0 840 424"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
   <title id="title">What if the start request arrives twice?</title>
   <desc id="description">A node checks the signed start request for researcher-0. A new key allows dispatch after safety checks. A valid retry with the same key and work returns the stored result. Reusing the key for different work fails.</desc>
   <style>
-    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
-    .ink { fill: #0d2540; }
-    .blue { fill: #1055b2; }
-    .s-line { stroke: #b6cadd; }
-    .night { fill: #0b1c31; }
-    .s-mint { stroke: #63efd4; }
-    .lit { fill: #e7f2ff; }
-    .soft { fill: #b8cfe6; }
-    .s-flow { stroke: #2567bd; }
-    .flow { fill: #2567bd; }
-    .sky { fill: #e4efff; }
-    .muted { fill: #3b556e; }
-    .s-safe { stroke: #028374; }
-    .safe { fill: #028374; }
-    .sea { fill: #dcf6ef; }
-    .teal { fill: #006959; }
-    .s-deny { stroke: #bd532c; }
-    .deny { fill: #bd532c; }
-    .sand { fill: #ffecdf; }
-    .warn { fill: #9f3b1a; }
-    .s-teal { stroke: #006959; }
+    .code { font-family: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f9f5ef; }
+    .card { fill: #f0ece7; }
+    .ink { fill: #1b1d1e; }
+    .muted { fill: #666665; }
+    .teal { fill: #007c7c; }
+    .stop { fill: #cf360d; }
+    .mark { fill: #f15025; }
+    .slab { fill: #1b1d1e; }
+    .on { fill: #f9f5ef; }
+    .on-soft { fill: #aeaca8; }
+    .s-line { stroke: #dad7d2; }
+    .s-ink { stroke: #1b1d1e; }
+    .s-teal { stroke: #007c7c; }
+    .s-stop { stroke: #f15025; }
+    .s-on-teal { stroke: #01dae0; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #0d1929; stroke: #32465c; }
-      .ink { fill: #eef6ff; }
-      .blue { fill: #8ec6ff; }
-      .s-line { stroke: #425f79; }
-      .s-flow { stroke: #81bfff; }
-      .flow { fill: #81bfff; }
-      .sky { fill: #163661; }
-      .muted { fill: #b9cee1; }
-      .s-safe { stroke: #61e4cd; }
-      .safe { fill: #61e4cd; }
-      .sea { fill: #103837; }
-      .teal { fill: #60ecd0; }
-      .s-deny { stroke: #ffab7b; }
-      .deny { fill: #ffab7b; }
-      .sand { fill: #42271f; }
-      .warn { fill: #ffbb94; }
-      .s-teal { stroke: #60ecd0; }
+      .paper { fill: #1b1d1e; }
+      .card { fill: #232526; }
+      .ink { fill: #dddddd; }
+      .muted { fill: #9b9c9c; }
+      .teal { fill: #01dae0; }
+      .stop { fill: #f58a07; }
+      .mark { fill: #f58a07; }
+      .slab { fill: #2e3031; }
+      .on { fill: #dddddd; }
+      .on-soft { fill: #b0b1b1; }
+      .s-line { stroke: #363839; }
+      .s-ink { stroke: #dddddd; }
+      .s-teal { stroke: #01dae0; }
+      .s-stop { stroke: #f58a07; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="456" rx="14"/>
-  <text class="ink" x="28" y="45" font-size="23" font-weight="700">What if the start request arrives twice?</text>
-  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">start_allocation</text>
-  <path class="s-line" d="M26 68h788" fill="none" stroke-width="1"/>
-  <rect class="night" x="26" y="87" width="788" height="65" rx="10"/>
-  <path class="s-mint" transform="translate(44.5 105.5) scale(1.125)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="lit" x="89" y="115" font-size="18" font-weight="700">Verify the signed request for researcher-0</text>
-  <text class="soft" x="89" y="137" font-size="15">Check the node, signature and expiration time.</text>
-  <path class="s-flow" d="M420 153L420 173" fill="none" stroke-width="2"/>
-  <path class="flow" d="M420 179l5 -9l-10 0Z"/>
-  <rect class="sky" x="234" y="182" width="372" height="45" rx="10"/>
-  <text class="blue" x="420" y="210" font-size="17" font-weight="700" text-anchor="middle">Look up the idempotency key</text>
-  <path class="s-line" d="M420 228V248M150 248H690" fill="none" stroke-width="2"/>
-  <path class="s-flow" d="M150 248L150 262" fill="none" stroke-width="2"/>
-  <path class="flow" d="M150 268l5 -9l-10 0Z"/>
-  <rect class="sky" x="26" y="271" width="248" height="112" rx="10"/>
-  <text class="blue" x="150" y="298" font-size="16" font-weight="700" text-anchor="middle">New key</text>
-  <text class="ink" x="150" y="324" font-size="16" font-weight="700" text-anchor="middle">Check the lease.</text>
-  <text class="muted" x="150" y="346" font-size="15" text-anchor="middle">Run the action.</text>
-  <text class="muted" x="150" y="366" font-size="15" text-anchor="middle">Save the result.</text>
-  <path class="s-safe" d="M420 248L420 262" fill="none" stroke-width="2"/>
-  <path class="safe" d="M420 268l5 -9l-10 0Z"/>
-  <rect class="sea" x="296" y="271" width="248" height="112" rx="10"/>
-  <text class="teal" x="420" y="298" font-size="16" font-weight="700" text-anchor="middle">Same key and work</text>
-  <text class="ink" x="420" y="324" font-size="16" font-weight="700" text-anchor="middle">Return the saved result.</text>
-  <text class="muted" x="420" y="346" font-size="15" text-anchor="middle">No second start</text>
-  <text class="muted" x="420" y="366" font-size="15" text-anchor="middle">is sent to the runtime.</text>
-  <path class="s-deny" d="M690 248L690 262" fill="none" stroke-width="2"/>
-  <path class="deny" d="M690 268l5 -9l-10 0Z"/>
-  <rect class="sand" x="566" y="271" width="248" height="112" rx="10"/>
-  <text class="warn" x="690" y="298" font-size="16" font-weight="700" text-anchor="middle">Same key, new work</text>
-  <text class="ink" x="690" y="324" font-size="16" font-weight="700" text-anchor="middle">Reject the request.</text>
-  <text class="muted" x="690" y="346" font-size="15" text-anchor="middle">The saved result</text>
-  <text class="muted" x="690" y="366" font-size="15" text-anchor="middle">stays intact.</text>
-  <path class="s-line" d="M26 398h788" fill="none" stroke-width="1"/>
-  <path class="s-teal" transform="translate(31 415) scale(0.9167)" d="M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0 M3 5v14a9 3 0 0 0 18 0V5 M3 12a9 3 0 0 0 18 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="65" y="432" font-size="16" font-weight="700">The ledger stores successful results. A failed start can be retried.</text>
+  <rect class="paper" x="0.5" y="0.5" width="839" height="423" rx="6"/>
+  <text class="ink" x="28" y="38" font-size="18" font-weight="600" letter-spacing="-0.2">What if the start request arrives twice?</text>
+  <text class="muted code" x="812" y="37" font-size="12.5" text-anchor="end">start_allocation</text>
+  <path class="s-line" d="M0 60.5H840" fill="none"/>
+  <path class="slab" d="M0 60H840V132H0Z"/>
+  <path class="s-on-teal" transform="translate(28 85) scale(0.9167)" d="M12 2l8.5 3v6q0 7-8.5 11-8.5-4-8.5-11V5z M8.3 11.6l2.7 2.7 4.7-5" fill="none" stroke-width="1.64" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="on" x="72" y="92" font-size="15" font-weight="600">Verify the signed request for researcher-0</text>
+  <text class="on-soft" x="72" y="112" font-size="14">Check the node, signature and expiration time.</text>
+  <path class="s-ink" d="M420 132L420 153" fill="none" stroke-width="1.5"/>
+  <path class="s-ink" d="M415.5 148.5L420 153L424.5 148.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect class="card s-line" x="300.5" y="158.5" width="239" height="43" rx="5.5"/>
+  <text class="ink" x="420" y="185" font-size="14.5" font-weight="600" text-anchor="middle">Look up the idempotency key</text>
+  <path class="s-ink" d="M420 202L420 224" fill="none" stroke-width="1.5"/>
+  <path class="s-teal" d="M420 224L420 247" fill="none" stroke-width="1.5"/>
+  <path class="s-teal" d="M415.5 242.5L420 247L424.5 242.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="s-ink" d="M420 224L150 224Q140 224 140 234L140 247" fill="none" stroke-width="1.5"/>
+  <path class="s-ink" d="M135.5 242.5L140 247L144.5 242.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="s-stop" d="M420 224L690 224Q700 224 700 234L700 247" fill="none" stroke-width="1.5"/>
+  <path class="s-stop" d="M695.5 242.5L700 247L704.5 242.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="ink" cx="420" cy="224" r="2.5"/>
+  <path class="s-line" d="M0 252.5H840" fill="none"/>
+  <path class="ink" d="M0 252h280v2h-280z"/>
+  <text class="ink" x="28" y="286" font-size="15" font-weight="600">New key</text>
+  <text class="ink" x="28" y="311" font-size="14" font-weight="500">Check the lease.</text>
+  <text class="muted" x="28" y="333" font-size="14">Run the action.</text>
+  <text class="muted" x="28" y="353" font-size="14">Save the result.</text>
+  <path class="teal" d="M280 252h280v2h-280z"/>
+  <text class="teal" x="308" y="286" font-size="15" font-weight="600">Same key and work</text>
+  <text class="ink" x="308" y="311" font-size="14" font-weight="500">Return the saved result.</text>
+  <text class="muted" x="308" y="333" font-size="14">No second start</text>
+  <text class="muted" x="308" y="353" font-size="14">is sent to the runtime.</text>
+  <path class="s-line" d="M280.5 254V376" fill="none"/>
+  <path class="mark" d="M560 252h280v2h-280z"/>
+  <text class="stop" x="588" y="286" font-size="15" font-weight="600">Same key, new work</text>
+  <text class="ink" x="588" y="311" font-size="14" font-weight="500">Reject the request.</text>
+  <text class="muted" x="588" y="333" font-size="14">The saved result</text>
+  <text class="muted" x="588" y="353" font-size="14">stays intact.</text>
+  <path class="s-line" d="M560.5 254V376" fill="none"/>
+  <path class="card" d="M0 376H840V418a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6Z"/>
+  <path class="s-line" d="M0 376.5H840" fill="none"/>
+  <path class="s-teal" transform="translate(28 390.5) scale(0.7917)" d="M3.5 5.5a8.5 3 0 1 0 17 0 8.5 3 0 1 0-17 0 M3.5 5.5v13a8.5 3 0 0 0 17 0v-13 M3.5 12a8.5 3 0 0 0 17 0" fill="none" stroke-width="1.89" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="60" y="405" font-size="14" font-weight="500">The ledger stores successful results. A failed start can be retried.</text>
+  <rect class="s-line" x="0.5" y="0.5" width="839" height="423" rx="6" fill="none"/>
+  <path class="mark" d="M28 0h28v3h-28z"/>
 </svg>

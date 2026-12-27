@@ -1,52 +1,50 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="236" viewBox="0 0 840 236"
-     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="220" viewBox="0 0 840 220"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
   <title id="title">How the server handles a model goal</title>
   <desc id="description">The server uses control to check a model goal, eventlog to record decisions, obs to export metrics and internal/secretfile to find encrypted files.</desc>
   <style>
-    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
-    .sky { fill: #e4efff; }
-    .s-blue { stroke: #1055b2; }
-    .blue { fill: #1055b2; }
-    .s-flow { stroke: #2567bd; }
-    .flow { fill: #2567bd; }
-    .ink { fill: #0d2540; }
-    .muted { fill: #3b556e; }
-    .s-line { stroke: #b6cadd; }
+    .code { font-family: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f9f5ef; }
+    .card { fill: #f0ece7; }
+    .ink { fill: #1b1d1e; }
+    .muted { fill: #666665; }
+    .mark { fill: #f15025; }
+    .s-line { stroke: #dad7d2; }
+    .s-ink { stroke: #1b1d1e; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #0d1929; stroke: #32465c; }
-      .sky { fill: #163661; }
-      .s-blue { stroke: #8ec6ff; }
-      .blue { fill: #8ec6ff; }
-      .s-flow { stroke: #81bfff; }
-      .flow { fill: #81bfff; }
-      .ink { fill: #eef6ff; }
-      .muted { fill: #b9cee1; }
-      .s-line { stroke: #425f79; }
+      .paper { fill: #1b1d1e; }
+      .card { fill: #232526; }
+      .ink { fill: #dddddd; }
+      .muted { fill: #9b9c9c; }
+      .mark { fill: #f58a07; }
+      .s-line { stroke: #363839; }
+      .s-ink { stroke: #dddddd; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="234" rx="14"/>
-  <rect class="sky" x="18" y="95" width="154" height="46" rx="10"/>
-  <path class="s-blue" transform="translate(32 107) scale(0.9167)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="blue code" x="64" y="124" font-size="16" font-weight="700">server</text>
-  <path class="s-flow" d="M172 118H191 M191 43V193" fill="none" stroke-width="2"/>
-  <path class="s-flow" d="M191 43L209 43" fill="none" stroke-width="2"/>
-  <path class="flow" d="M215 43l-9 -5l0 10Z"/>
-  <text class="ink code" x="228" y="49" font-size="15" font-weight="700">control</text>
-  <text class="muted" x="453" y="49" font-size="16">Check the model’s network policy.</text>
-  <path class="s-flow" d="M191 93L209 93" fill="none" stroke-width="2"/>
-  <path class="flow" d="M215 93l-9 -5l0 10Z"/>
-  <path class="s-line" d="M225 68h586" fill="none" stroke-width="1"/>
-  <text class="ink code" x="228" y="99" font-size="15" font-weight="700">eventlog</text>
-  <text class="muted" x="453" y="99" font-size="16">Record proposals and decisions.</text>
-  <path class="s-flow" d="M191 143L209 143" fill="none" stroke-width="2"/>
-  <path class="flow" d="M215 143l-9 -5l0 10Z"/>
-  <path class="s-line" d="M225 118h586" fill="none" stroke-width="1"/>
-  <text class="ink code" x="228" y="149" font-size="15" font-weight="700">obs</text>
-  <text class="muted" x="453" y="149" font-size="16">Report the status of the model goal.</text>
-  <path class="s-flow" d="M191 193L209 193" fill="none" stroke-width="2"/>
-  <path class="flow" d="M215 193l-9 -5l0 10Z"/>
-  <path class="s-line" d="M225 168h586" fill="none" stroke-width="1"/>
-  <text class="ink code" x="228" y="199" font-size="15" font-weight="700">internal/secretfile</text>
-  <text class="muted" x="453" y="199" font-size="16">Find any encrypted files for the goal.</text>
+  <rect class="paper" x="0.5" y="0.5" width="839" height="219" rx="6"/>
+  <rect class="card s-line" x="28.5" y="88.5" width="155" height="43" rx="5.5"/>
+  <path class="s-ink" transform="translate(44 100) scale(0.8333)" d="M4.5 3h15A1.5 1.5 0 0 1 21 4.5v4A1.5 1.5 0 0 1 19.5 10h-15A1.5 1.5 0 0 1 3 8.5v-4A1.5 1.5 0 0 1 4.5 3z M4.5 14h15a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5v-4A1.5 1.5 0 0 1 4.5 14z M6.5 6.5h.5 M10 6.5h.5 M6.5 17.5h.5 M10 17.5h.5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink code" x="74" y="115" font-size="14" font-weight="600">server</text>
+  <circle class="ink" cx="184" cy="110" r="2.5"/>
+  <path class="s-ink" d="M184 110L200 110Q208 110 208 102L208 49Q208 41 216 41L236 41" fill="none" stroke-width="1.5"/>
+  <path class="s-ink" d="M231.5 36.5L236 41L231.5 45.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink code" x="252" y="45.5" font-size="13.5" font-weight="500">control</text>
+  <text class="muted" x="464" y="46" font-size="14.5">Check the model’s network policy.</text>
+  <path class="s-ink" d="M184 110L200 110Q208 110 208 102L208 95Q208 87 216 87L236 87" fill="none" stroke-width="1.5"/>
+  <path class="s-ink" d="M231.5 82.5L236 87L231.5 91.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink code" x="252" y="91.5" font-size="13.5" font-weight="500">eventlog</text>
+  <text class="muted" x="464" y="92" font-size="14.5">Record proposals and decisions.</text>
+  <path class="s-line" d="M252 64.5H812" fill="none"/>
+  <path class="s-ink" d="M184 110L200 110Q208 110 208 118L208 125Q208 133 216 133L236 133" fill="none" stroke-width="1.5"/>
+  <path class="s-ink" d="M231.5 128.5L236 133L231.5 137.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink code" x="252" y="137.5" font-size="13.5" font-weight="500">obs</text>
+  <text class="muted" x="464" y="138" font-size="14.5">Report the status of the model goal.</text>
+  <path class="s-line" d="M252 110.5H812" fill="none"/>
+  <path class="s-ink" d="M184 110L200 110Q208 110 208 118L208 171Q208 179 216 179L236 179" fill="none" stroke-width="1.5"/>
+  <path class="s-ink" d="M231.5 174.5L236 179L231.5 183.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink code" x="252" y="183.5" font-size="13.5" font-weight="500">internal/secretfile</text>
+  <text class="muted" x="464" y="184" font-size="14.5">Find any encrypted files for the goal.</text>
+  <path class="s-line" d="M252 156.5H812" fill="none"/>
+  <rect class="s-line" x="0.5" y="0.5" width="839" height="219" rx="6" fill="none"/>
+  <path class="mark" d="M28 0h28v3h-28z"/>
 </svg>
