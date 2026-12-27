@@ -59,14 +59,18 @@ func (n pretended) Execute(action control.Action) (control.Evidence, error) {
 	return evidence, err
 }
 
-func newControlPlane(t testing.TB) *inMemory {
+func newControlPlane(t testing.TB, change ...func(*server.Config)) *inMemory {
 	t.Helper()
 	world := control.World{Nodes: map[string]*control.Node{"one": {ID: "one", Healthy: true, Capacity: control.Resources{CPUMillis: 4000, MemoryMB: 8192}}}}
-	made, err := server.Open(server.Config{
+	config := server.Config{
 		EventLog: filepath.Join(t.TempDir(), "events.log"), SecretFiles: filepath.Join(t.TempDir(), "secret-files"), Base: world, Environment: control.Production,
 		Workloads: &control.WorkloadPolicy{Grants: []control.WorkloadGrant{{Goal: "shop-*", Workload: "shop-*", Root: true,
 			Capabilities: []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_BIND_SERVICE", "SETGID", "SETUID"}}}},
-	}, control.RolloutAgent{}, control.PlacementAgent{}, control.NetworkAgent{})
+	}
+	for _, each := range change {
+		each(&config)
+	}
+	made, err := server.Open(config, control.RolloutAgent{}, control.PlacementAgent{}, control.NetworkAgent{})
 	if err != nil {
 		t.Fatal(err)
 	}
