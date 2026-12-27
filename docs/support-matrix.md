@@ -14,7 +14,7 @@ table says what else should work. Which versions of a4s go together is in
 
 | Component | Version | Notes |
 | --- | --- | --- |
-| Go | 1.26.12 or later | CI and release builds use the patch level in `.go-version`. |
+| Go | 1.27 or later | CI and release builds use the patch level in `.go-version`. |
 | containerd | 2.3.x, 2.4.x | The node uses the official v2 Go client. A service, its restart and a reboot were run by hand on 2.4.4. v1 is not supported: the client API differs. |
 | runc | 1.1 or later | Whatever containerd is configured to use. a4s does not invoke runc directly. |
 | CNI plugins | 1.4 or later | The node invokes the plugin binaries in `--cni-bin` through `libcni`, with its own `bridge` and `host-local` configuration unless `--cni-conf` has one. The bridge plugin needs `iptables` or `nft` for outbound NAT. Run by hand with 1.10.0. |
