@@ -68,6 +68,7 @@ WorkloadSpec describes what to run, in one of two forms. The short form is a sin
 | `host_paths` | list of [HostPath](#hostpath) | Directories and files of the node that containers can mount. Each needs a grant in the workload policy of the server and in the container ceiling of the node. Requires `containers`. |
 | `dns` | [DNSConfig](#dnsconfig) | Additional settings for name resolution. Requires `containers`. |
 | `services` | list of [ServiceAlias](#servicealias) | Additional names of the workload below `cluster.local`, at most 16, for applications that were written for Kubernetes. Requires `containers`. |
+| `models` | [ModelAccess](#modelaccess) | Language models that the containers can call through the model gateway of the node, which holds the API keys and enforces a budget. Requires `containers`. |
 | `revision` | string | Arbitrary text of at most 256 bytes. Changing it replaces the replicas even if nothing else has changed. Requires `containers`. |
 | `termination_seconds` | integer | Time that the containers have to exit after the stop signal, in seconds, 1 to 110. Default: 30. Requires `containers`. |
 | `replace` | string | Update order for a workload with one replica. `start_first` (default) starts the new version before it stops the old one, if a node has room. `stop_first` never runs both at once. Workloads with volumes always stop first and reject `start_first`. |
@@ -206,13 +207,14 @@ IngressRule allows connections from one source. Exactly one of `from_workload` a
 
 ## EgressRule
 
-EgressRule allows connections to one destination. Exactly one of `to_workload` and `to_cidr` is required.
+EgressRule allows connections to one destination. Exactly one of `to_workload`, `to_host` and `to_cidr` is required.
 
 | Field | Type | Description |
 | --- | --- | --- |
 | `to_workload` | string | Workload to connect to. If it has a network policy, its `ingress` must allow the connection too. |
+| `to_host` | string | Host name on the internet to connect to, such as `api.github.com`, or `*.example.com` for all names below a domain. Requires `port`. The node opens the addresses that its DNS server returns for the name. Other names on the same address, as on a CDN, are then reachable too. |
 | `to_cidr` | string | IPv4 range to connect to. `0.0.0.0/0` is the internet: a wide range excludes the private, tailnet (`100.64.0.0/10`) and link-local addresses in it. Allow those with a range of their own. |
-| `port` | integer | TCP port to connect to. Default: any port. A range outside `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` requires `port` or `any_port`. |
+| `port` | integer | TCP port to connect to. Default: any port. A host name requires `port`. A range outside `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` requires `port` or `any_port`. |
 | `any_port` | bool | Allows all ports and protocols of `to_cidr`. Cannot be combined with `port`. Default: `false`. |
 
 ## Schedule
@@ -461,6 +463,57 @@ ServicePort maps a port that clients use to a port that a container listens on. 
 | --- | --- | --- |
 | `port` | integer | Required. TCP port that clients connect to, 1 to 65535. |
 | `to` | integer | Required. TCP port that a container listens on, 1 to 65535. |
+
+## ModelAccess
+
+ModelAccess gives a workload access to language models through the model gateway of its node. The containers get no key and need no internet access.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `providers` | list of [ModelProvider](#modelprovider) | Required. `providers` that the workload can use, 1 to 16. |
+| `budget` | [ModelBudget](#modelbudget) | Daily limits. Default: none. Usage is measured either way. |
+
+## ModelProvider
+
+ModelProvider is a service that runs language models: a known one, any other one with an OpenAI- or Anthropic-compatible API, or a workload.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | string | Required. A known provider: `anthropic`, `deepseek`, `gemini`, `groq`, `minimax`, `mistral`, `moonshot`, `openai`, `openrouter`, `qwen`, `xai` or `zai`. For any other name, set `base_url` or `workload`. The name is the first part of the path at the gateway. |
+| `models` | list of [ModelGrant](#modelgrant) | Required. `models` that the workload can call, 1 to 64. All others are rejected. |
+| `key` | [SecretKey](#secretkey) | API key, as an entry in `secrets` of the workload. The node adds it to each request. Required for a known provider. |
+| `base_url` | string | Address of the API. For a known provider, scheme and host of another region, as in `https://api.moonshot.cn`. Otherwise the base URL in the documentation of the provider, as in `https://llm.example.com/v1`. Requires HTTPS, except for a private IPv4 address. |
+| `format` | string | API format at `base_url`: `openai` (default) or `anthropic`. Rejected for a known provider. |
+| `workload` | string | `workload` that serves the models, instead of `base_url`. If it has a network policy, its `ingress` must allow the connection. |
+
+## ModelGrant
+
+ModelGrant is a model that a workload can call.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | string | Required. Identifier of the model at the provider, or `*` for all models. |
+| `price` | [ModelPrice](#modelprice) | `price` of the model. Required for a budget with `cost_millis_per_day`. |
+
+## ModelPrice
+
+ModelPrice is what a million tokens cost, in thousandths of a currency unit: 4000 is 4.00. a4s has no price list, because prices change.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `input` | integer | `input` tokens. |
+| `cached_input` | integer | `input` tokens that the provider read from its cache. Default: the price of `input`. |
+| `cache_write` | integer | `input` tokens that the provider wrote to its cache. Default: the price of `input`. |
+| `output` | integer | `output` tokens, including reasoning. |
+
+## ModelBudget
+
+ModelBudget limits what a workload uses per day, in UTC. The gateway rejects requests with status 429 once a limit is reached. Each node counts for the replicas that it runs.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `tokens_per_day` | integer | Maximum number of tokens per day: input, cached input and output. |
+| `cost_millis_per_day` | integer | Maximum cost per day, in thousandths of a currency unit. Requires a `price` for each model. |
 
 ## Health
 
