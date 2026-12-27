@@ -304,6 +304,7 @@ func (b *cniBackend) network() (*libcni.NetworkConfigList, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read network %q: %w", b.config.NetworkName, err)
 		}
+		//lint:ignore SA1019 a host may still have a network in the old form
 		return libcni.ConfListFromConf(single)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("read network %q: %w", b.config.NetworkName, err)
