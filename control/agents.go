@@ -74,16 +74,27 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 	}
 	// The one copy of a service is replaced only once a stand-in serves. If none
 	// fits, the rollout stops the copy first, and its slot is then just free.
-	slots := desiredReplicas
+	numbers := make([]int, max(0, desiredReplicas))
+	for i := range numbers {
+		numbers[i] = i
+	}
+	beyond := desiredReplicas
+	nodeOf := make(map[int]string)
+	if goal.everyNode() {
+		numbers = replicaNumbers(goal, world)
+		for id, replica := range placesByNode(goal, world) {
+			nodeOf[replica] = id
+		}
+	}
 	if beside := standIn(goal, world); beside != nil {
-		slots++
+		numbers = append(numbers, beyond)
 	} else if needsStandIn(goal, world) && theCopy(goal, world).ReadyAt(world.Now()) {
 		if _, err := standInNode(goal, world); err == nil {
-			slots++
+			numbers = append(numbers, beyond)
 			proposal.Reasoning = "start the new version beside the copy that serves, which is stopped once requests go to the new one"
 		}
 	}
-	for replica := 0; replica < slots; replica++ {
+	for _, replica := range numbers {
 		allocationID := AllocationID(goal.Workload.Name, replica)
 		held := world.Allocations[allocationID]
 		// A failed copy waits before it is repeated, and does not hold up the
@@ -105,7 +116,7 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 			if checkFiltered(goal, world, held.Node) != nil {
 				return proposal, held.Node, nil
 			}
-			if err := prepareAndStart(&proposal, goal, world, allocationID, held.Node, held, nil); err != nil {
+			if err := prepareAndStart(&proposal, goal, world, replica, held.Node, held, nil); err != nil {
 				// It waits for one of its steps, which holds up no other copy.
 				proposal.Actions = proposal.Actions[:first]
 				waiting = cmp.Or(waiting, err)
@@ -116,7 +127,22 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 			}
 			continue
 		}
-		node, err := selectNear(goal, world, reserved, reservedBudget, occupancy)
+		if err := checkTurn(goal, world, replica); err != nil {
+			waiting = cmp.Or(waiting, err)
+			break
+		}
+		node, err := (*Node)(nil), error(nil)
+		if own, assigned := nodeOf[replica]; assigned {
+			only := world
+			only.Nodes = map[string]*Node{own: world.Nodes[own]}
+			if node, err = selectNode(goal, only, reserved, reservedBudget, nil); err != nil {
+				// The other nodes get theirs all the same.
+				waiting = cmp.Or(waiting, fmt.Errorf("node %q has no replica: %w", own, err))
+				continue
+			}
+		} else {
+			node, err = selectNear(goal, world, reserved, reservedBudget, occupancy)
+		}
 		if err != nil {
 			if placed > 0 {
 				// The rest can go ahead. What does not fit is reported once it
@@ -127,7 +153,7 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 		}
 		// Durable data does not move. A workload whose volume already exists is
 		// pinned to that node, whatever placement would otherwise prefer.
-		if moving := volumeInFlight(goal, world); moving != "" {
+		if moving := volumeInFlight(goal, world, replica); moving != "" {
 			// A workload must not be placed while its data is in flight. The
 			// move will settle on one node, and starting before it does could
 			// attach a copy that is about to be superseded.
@@ -135,7 +161,7 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 				"volume %q for workload %q is being moved; wait for the handoff to finish",
 				moving, goal.Workload.Name)
 		}
-		home, err := volumeHome(goal, world)
+		home, err := volumeHome(goal, world, replica)
 		if err != nil {
 			return proposal, "", err
 		}
@@ -148,7 +174,7 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 				// something placement may do on its own.
 				return proposal, "", fmt.Errorf(
 					"volume for workload %q lives on node %q, which is not available",
-					goal.Workload.Name, home)
+					goal.Workload.replicaTitle(replica), home)
 			}
 			node = pinned
 		}
@@ -186,7 +212,7 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 			create.Budget = runtime.Budget
 		}
 		proposal.Actions = append(proposal.Actions, create)
-		if err := prepareAndStart(&proposal, goal, world, allocationID, node.ID, nil, []string{createID}); err != nil {
+		if err := prepareAndStart(&proposal, goal, world, replica, node.ID, nil, []string{createID}); err != nil {
 			// An earlier copy may still be at a step that this one would repeat.
 			proposal.Actions = proposal.Actions[:first]
 			waiting = cmp.Or(waiting, err)
@@ -251,9 +277,10 @@ func unfinished(goal Goal, world World, allocation *Allocation) bool {
 // A workload with init steps gets the next one of those in place of its start, and is
 // started once they are over. An error says what the copy waits for, and then nothing is
 // to be done for it now.
-func prepareAndStart(proposal *Proposal, goal Goal, world World, allocationID, node string,
+func prepareAndStart(proposal *Proposal, goal Goal, world World, replica int, node string,
 	held *Allocation, created []string) error {
 
+	allocationID := AllocationID(goal.Workload.Name, replica)
 	if held == nil {
 		held = &Allocation{}
 	}
@@ -273,7 +300,7 @@ func prepareAndStart(proposal *Proposal, goal Goal, world World, allocationID, n
 	}
 	// Storage must be in place before the process starts, or the workload
 	// comes up and writes to an empty directory that is not its volume.
-	for _, ref := range goal.Workload.Volumes {
+	for _, ref := range goal.Workload.volumesOf(replica) {
 		existing := world.Volumes[ref.Name]
 		if held.hasVolume(ref) && existing != nil && (ref.Shared || existing.Owner == allocationID &&
 			existing.Generation == held.Volumes[ref.Name]) {
@@ -358,7 +385,10 @@ func selectNode(goal Goal, world World, reserved map[string]Resources,
 	runtime := goal.Workload.Runtime
 	ceiling := goal.MaxPerDomain()
 	var selected *Node
-	bestFreeMemory := -1
+	// Copies that keep data go apart while there is room for that. They are there so that one
+	// of them is left when a node is not.
+	apart := goal.Workload.ownVolumes()
+	bestFreeMemory, beside := -1, 0
 	unreachable := 0
 	crowded := 0
 	var unserved error
@@ -405,10 +435,13 @@ func selectNode(goal Goal, world World, reserved map[string]Resources,
 				continue
 			}
 		}
-		freeMemory := node.Capacity.MemoryMB - used.MemoryMB
-		if selected == nil || freeMemory > bestFreeMemory {
+		freeMemory, others := node.Capacity.MemoryMB-used.MemoryMB, 0
+		if apart {
+			others = occupancy[node.FailureDomain()]
+		}
+		if selected == nil || others < beside || others == beside && freeMemory > bestFreeMemory {
 			selected = node
-			bestFreeMemory = freeMemory
+			bestFreeMemory, beside = freeMemory, others
 		}
 	}
 	if selected == nil {
@@ -687,9 +720,9 @@ func workloadQueue(goal Goal, world World) *Queue {
 //
 // A volume that is only read has to be there already: made here, it would be an empty one
 // under the name of somebody else's data.
-func volumeHome(goal Goal, world World) (string, error) {
+func volumeHome(goal Goal, world World, replica int) (string, error) {
 	home, first := "", ""
-	for _, ref := range goal.Workload.Volumes {
+	for _, ref := range goal.Workload.volumesOf(replica) {
 		volume, ok := world.Volumes[ref.Name]
 		switch {
 		case !ok && ref.Shared:
@@ -706,8 +739,8 @@ func volumeHome(goal Goal, world World) (string, error) {
 }
 
 // volumeInFlight reports a volume the workload needs that is mid-move.
-func volumeInFlight(goal Goal, world World) string {
-	for _, ref := range goal.Workload.Volumes {
+func volumeInFlight(goal Goal, world World, replica int) string {
+	for _, ref := range goal.Workload.volumesOf(replica) {
 		if volume, ok := world.Volumes[ref.Name]; ok && volume.Handoff != nil {
 			return ref.Name
 		}
