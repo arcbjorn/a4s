@@ -50,21 +50,7 @@ type stepped struct {
 func newStepped(t *testing.T, objects ...runtime.Object) *stepped {
 	t.Helper()
 	client := fake.NewClientset(append(objects, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop"}})...)
-	// As with the API, a status brings nothing but the status.
-	client.PrependReactor("update", "pods", func(action clienttest.Action) (bool, runtime.Object, error) {
-		if action.GetSubresource() != "status" {
-			return false, nil, nil
-		}
-		given := action.(clienttest.UpdateAction).GetObject().(*corev1.Pod)
-		pods := corev1.SchemeGroupVersion.WithResource("pods")
-		held, err := client.Tracker().Get(pods, given.Namespace, given.Name)
-		if err != nil {
-			return true, nil, err
-		}
-		stored := held.(*corev1.Pod).DeepCopy()
-		stored.Status = given.Status
-		return true, stored, client.Tracker().Update(pods, stored, given.Namespace)
-	})
+	statusOnly(client)
 	plane := newControlPlane(t, func(config *server.Config) {
 		all := &config.Workloads.Grants[0]
 		all.Goal, all.Workload, all.ReplaceStateful, all.EndStateful = "*", "*", true, true
@@ -81,6 +67,25 @@ func newStepped(t *testing.T, objects ...runtime.Object) *stepped {
 	}
 	s.Now, s.told, s.missing = time.Now, map[string]string{}, map[string]time.Time{}
 	return s
+}
+
+// statusOnly lets a status bring nothing but the status, as the API does. The fake one would also take back
+// what somebody else has changed in the meantime.
+func statusOnly(client *fake.Clientset) {
+	client.PrependReactor("update", "pods", func(action clienttest.Action) (bool, runtime.Object, error) {
+		if action.GetSubresource() != "status" {
+			return false, nil, nil
+		}
+		given := action.(clienttest.UpdateAction).GetObject().(*corev1.Pod)
+		pods := corev1.SchemeGroupVersion.WithResource("pods")
+		held, err := client.Tracker().Get(pods, given.Namespace, given.Name)
+		if err != nil {
+			return true, nil, err
+		}
+		stored := held.(*corev1.Pod).DeepCopy()
+		stored.Status = given.Status
+		return true, stored, client.Tracker().Update(pods, stored, given.Namespace)
+	})
 }
 
 // look converts what there is, and step brings everything together once.
