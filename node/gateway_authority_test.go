@@ -167,6 +167,10 @@ func TestCaddyVouchesForItsOwnCertificates(t *testing.T) {
 	if problem != "" {
 		t.Fatalf("%s; Caddy said:\n%s", problem, caddy.said())
 	}
+	// The host does not come to trust that authority. Caddy says so, and says as well when it installs one.
+	if said := caddy.said(); strings.Contains(said, "installing root certificate") || !strings.Contains(said, "trust store installation disabled") {
+		t.Errorf("Caddy changes whom this host trusts:\n%s", said)
+	}
 	// Somebody else's authority is not enough.
 	gateway.own.roots, gateway.own.said = x509.NewCertPool(), "another"
 	if problem := gateway.Check(t.Context(), route); problem != "" {
