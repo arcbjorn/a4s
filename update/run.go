@@ -28,8 +28,14 @@ type Status struct {
 	Newest   string    `json:"newest,omitempty"`
 	Security bool      `json:"security,omitempty"`
 	LookedAt time.Time `json:"looked_at,omitzero"`
+	// Attempt is the one of the wish that was read last.
+	Attempt int `json:"attempt,omitempty"`
 	// Failed is a version that went back, and is not tried again by itself.
 	Failed *Failure `json:"failed,omitempty"`
+	// Interrupted is an update that did not get to its end, and is tried again.
+	Interrupted *Interruption `json:"interrupted,omitempty"`
+	// Proving is the version that the host which goes first is well with, and since when.
+	Proving *Proof `json:"proving,omitempty"`
 	// CheckedAt is the last time that all of this could be told, and Updated the last update.
 	CheckedAt time.Time `json:"checked_at,omitzero"`
 	UpdatedAt time.Time `json:"updated_at,omitzero"`
@@ -41,6 +47,28 @@ type Failure struct {
 	Attempt int       `json:"attempt,omitempty"`
 	Error   string    `json:"error"`
 	At      time.Time `json:"at"`
+	// Chosen says that a person went back from it, which is nothing to warn about.
+	Chosen bool `json:"chosen,omitempty"`
+}
+
+// Interruption counts how often the update to a version was cut off, by a host that lost
+// power for example.
+type Interruption struct {
+	Version string `json:"version"`
+	Attempt int    `json:"attempt,omitempty"`
+	Times   int    `json:"times"`
+}
+
+// Proof is what was seen of a version on another host.
+type Proof struct {
+	Version string    `json:"version"`
+	Since   time.Time `json:"since"`
+}
+
+// came notes that a version runs, and lets go of everything about the way to it.
+func (s *Status) came(version string, at time.Time) {
+	s.Running, s.Pending, s.UpdatedAt = version, "", at.UTC()
+	s.Failed, s.Interrupted, s.Proving = nil, nil, nil
 }
 
 // StatusFile is where the status of an updater is, below its state directory.
@@ -70,6 +98,16 @@ func (u Updater) note(status Status) error {
 	return fsutil.WriteFileAtomic(filepath.Join(u.State, StatusFile), append(raw, '\n'), 0o644)
 }
 
+// remember changes what is noted, at once.
+func (u Updater) remember(change func(*Status)) error {
+	status, err := ReadStatus(filepath.Join(u.State, StatusFile))
+	if err != nil {
+		u.Logger.Warn("starting with a new status", "error", err)
+	}
+	change(&status)
+	return u.note(status)
+}
+
 // lookEvery is how often the newest release is looked up for a host that stays on one
 // version, only to say that there is a later one.
 const lookEvery = 24 * time.Hour
@@ -84,8 +122,14 @@ func (u Updater) Run(ctx context.Context, wantedFile string) error {
 		return err
 	}
 	defer unlock()
-	if err := u.finish(ctx); err != nil {
+	if back, err := u.finish(ctx); err != nil {
 		return err
+	} else if back != nil {
+		// That is enough for one run. Whether it is tried again is for the next.
+		return u.remember(func(status *Status) {
+			status.Running, status.CheckedAt = back.From, u.System.Now().UTC()
+			status.Pending = fmt.Sprintf("the update to %s was interrupted, and %s runs again", back.To, back.From)
+		})
 	}
 	status, err := ReadStatus(filepath.Join(u.State, StatusFile))
 	if err != nil {
@@ -119,6 +163,7 @@ func (u Updater) run(ctx context.Context, wantedFile string, status *Status) err
 		return err
 	}
 
+	status.Attempt = wanted.Attempt
 	if wanted.Channel != "" {
 		status.LookedAt = time.Time{}
 	}
@@ -135,7 +180,7 @@ func (u Updater) run(ctx context.Context, wantedFile string, status *Status) err
 		return err
 	}
 	if to.Compare(running) == 0 {
-		status.Failed = nil
+		status.Failed, status.Interrupted, status.Proving = nil, nil, nil
 		return nil
 	}
 	if to.Compare(running) < 0 {
@@ -144,6 +189,9 @@ func (u Updater) run(ctx context.Context, wantedFile string, status *Status) err
 	}
 	if failed := status.Failed; failed != nil && failed.Version == status.Wanted && failed.Attempt >= wanted.Attempt {
 		status.Pending = "it went back before, and is tried again when the attempt is raised: " + failed.Error
+		return nil
+	}
+	if status.Pending = u.proven(ctx, wanted.After, status); status.Pending != "" {
 		return nil
 	}
 	if !wanted.Window.Open(u.System.Now()) {
@@ -155,14 +203,62 @@ func (u Updater) run(ctx context.Context, wantedFile string, status *Status) err
 	if err != nil {
 		return err
 	}
-	if _, err := u.apply(ctx, manifest); err != nil {
-		if errors.Is(err, ErrWentBack) {
+	if _, err := u.apply(ctx, manifest, wanted.Attempt); err != nil {
+		if errors.Is(err, ErrWentBack) || errors.Is(err, ErrNotBack) {
 			status.Failed = &Failure{Version: status.Wanted, Attempt: wanted.Attempt, Error: err.Error(), At: u.System.Now().UTC()}
 		}
 		return err
 	}
-	status.Running, status.Failed, status.UpdatedAt = status.Wanted, nil, u.System.Now().UTC()
+	status.came(status.Wanted, u.System.Now())
 	return nil
+}
+
+// proven says what is missing until the host that goes first has shown that a version
+// works, and nothing if it has. It is asked on every run, also outside of the window.
+//
+// Only what was seen from here counts. A host that cannot be asked proves nothing and loses
+// nothing; one that is not well, or runs another version, begins again.
+func (u Updater) proven(ctx context.Context, after *Promotion, status *Status) string {
+	if after == nil {
+		status.Proving = nil
+		return ""
+	}
+	raw, err := u.System.Get(ctx, after.Metrics)
+	if err != nil {
+		return "the host that goes first cannot be asked: " + err.Error()
+	}
+	other, err := readHealth(raw)
+	if err != nil {
+		return "the host that goes first does not say how it is: " + err.Error()
+	}
+	missing := ""
+	version, err := release.ParseVersion(other.version)
+	switch unmet := those(other.goals, false); {
+	case err != nil || version.String() != status.Wanted:
+		missing = fmt.Sprintf("the host that goes first runs %s", other.version)
+	case other.plain["a4s_update_failed"] != 0:
+		missing = "the host that goes first went back from a version"
+	case len(other.goals) == 0:
+		missing = "the host that goes first reports no goals"
+	case len(unmet) > 0:
+		missing = fmt.Sprintf("the host that goes first does not meet %d of its goals", len(unmet))
+	}
+	if missing != "" {
+		status.Proving = nil
+		return missing
+	}
+	now := u.System.Now().UTC()
+	if status.Proving == nil || status.Proving.Version != status.Wanted || status.Proving.Since.After(now) {
+		status.Proving = &Proof{Version: status.Wanted, Since: now}
+	}
+	while, err := time.ParseDuration(after.For)
+	if err != nil {
+		return err.Error()
+	}
+	if seen := now.Sub(status.Proving.Since); seen < while {
+		return fmt.Sprintf("the host that goes first has been well with %s for %s of %s", status.Wanted, seen.Round(time.Minute), while)
+	}
+	return ""
 }
 
 func (u Updater) look(ctx context.Context, status *Status) error {
