@@ -1,7 +1,8 @@
 [Unit]
 Description=a4s node agent
 Documentation=https://github.com/arcbjorn/a4s
-After=network-online.target containerd.service
+# Files about GPUs that are written at every boot come first. Without a GPU there is no such unit.
+After=network-online.target containerd.service nvidia-cdi-refresh.service
 Wants=network-online.target
 Requires=containerd.service
 
