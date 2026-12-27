@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="446" viewBox="0 0 840 446"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">Who can use the rest of the card?</title>
+  <desc id="description">On a 24,000 MB GPU an exclusive model keeps the entire device. With sharing enabled for both models, two requests of 9,000 MB leave 6,000 MB. An 8,000 MB request must wait. a4s accounts for reservations without enforcing memory limits on the card.</desc>
+  <style>
+    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
+    .ink { fill: #0d2540; }
+    .blue { fill: #1055b2; }
+    .s-line { stroke: #b6cadd; }
+    .s-blue { stroke: #1055b2; }
+    .muted { fill: #3b556e; }
+    .night { fill: #0b1c31; }
+    .white { fill: #ffffff; }
+    .soft { fill: #b8cfe6; }
+    .s-teal { stroke: #006959; }
+    .sky { fill: #e4efff; }
+    .sea { fill: #dcf6ef; }
+    .teal { fill: #006959; }
+    .mist { fill: #edf2f8; }
+    .s-deny { stroke: #bd532c; }
+    .sand { fill: #ffecdf; }
+    .s-warn { stroke: #9f3b1a; }
+    .warn { fill: #9f3b1a; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #0d1929; stroke: #32465c; }
+      .ink { fill: #eef6ff; }
+      .blue { fill: #8ec6ff; }
+      .s-line { stroke: #425f79; }
+      .s-blue { stroke: #8ec6ff; }
+      .muted { fill: #b9cee1; }
+      .s-teal { stroke: #60ecd0; }
+      .sky { fill: #163661; }
+      .sea { fill: #103837; }
+      .teal { fill: #60ecd0; }
+      .mist { fill: #16273c; }
+      .s-deny { stroke: #ffab7b; }
+      .sand { fill: #42271f; }
+      .s-warn { stroke: #ffbb94; }
+      .warn { fill: #ffbb94; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="838" height="444" rx="14"/>
+  <text class="ink" x="28" y="45" font-size="23" font-weight="700">Who can use the rest of the card?</text>
+  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">24,000 MB GPU</text>
+  <path class="s-line" d="M26 68h788" fill="none" stroke-width="1"/>
+  <g aria-label="Exclusive access">
+    <path class="s-blue" transform="translate(29 99) scale(1)" d="M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 15v2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="65" y="117" font-size="18" font-weight="700">Exclusive</text>
+    <text class="muted" x="28" y="145" font-size="15">Default</text>
+    <rect class="night" x="204" y="91" width="610" height="76" rx="10"/>
+    <text class="white" x="228" y="121" font-size="18" font-weight="700">Model A holds the entire GPU</text>
+    <text class="soft" x="228" y="147" font-size="16">Even a 9,000 MB request reserves the whole card.</text>
+  </g>
+  <g aria-label="All models opt into sharing">
+    <path class="s-teal" transform="translate(28.5 201.5) scale(1.0417)" d="M2 5h20v13H2z M5 18v2h9v-2 M6 11.5a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M15 10h4 M15 13h4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="65" y="220" font-size="18" font-weight="700">Shared</text>
+    <text class="muted" x="28" y="249" font-size="15">All models opt in</text>
+    <rect class="sky" x="204" y="194" width="226" height="76" rx="9"/>
+    <text class="blue" x="317" y="224" font-size="17" font-weight="700" text-anchor="middle">Model A</text>
+    <text class="ink code" x="317" y="250" font-size="16" font-weight="700" text-anchor="middle">9,000 MB</text>
+    <rect class="sea" x="434" y="194" width="226" height="76" rx="9"/>
+    <text class="teal" x="547" y="224" font-size="17" font-weight="700" text-anchor="middle">Model B</text>
+    <text class="ink code" x="547" y="250" font-size="16" font-weight="700" text-anchor="middle">9,000 MB</text>
+    <rect class="mist" x="664" y="194" width="150" height="76" rx="9"/>
+    <text class="ink" x="739" y="224" font-size="17" font-weight="700" text-anchor="middle">Available</text>
+    <text class="ink code" x="739" y="250" font-size="16" font-weight="700" text-anchor="middle">6,000 MB</text>
+  </g>
+  <g aria-label="A third shared model waits">
+    <path class="s-deny" d="M739 270V292" fill="none" stroke-width="2" stroke-dasharray="4 3"/>
+    <rect class="sand" x="204" y="292" width="610" height="57" rx="9"/>
+    <path class="s-warn" transform="translate(219.5 308.5) scale(0.9583)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 8v8 M15 8v8" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="warn" x="255" y="326" font-size="16" font-weight="700">Model C waits. It needs 8,000 MB and only 6,000 remain.</text>
+    <text class="ink" x="28" y="327" font-size="17" font-weight="700">Next request</text>
+  </g>
+  <path class="s-line" d="M26 372h788" fill="none" stroke-width="1"/>
+  <path class="s-teal" transform="translate(30.5 397.5) scale(0.9583)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="67" y="401" font-size="17" font-weight="700">Reservations guide placement. A model can still exceed its share.</text>
+  <text class="muted" x="67" y="425" font-size="15">Share only between trusted workloads and set limits in the model server.</text>
+</svg>
