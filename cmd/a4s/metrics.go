@@ -370,3 +370,18 @@ func residentMemory(path string) (int64, error) {
 	pages, err := strconv.ParseInt(fields[1], 10, 64)
 	return pages * int64(os.Getpagesize()), err
 }
+
+// recordGPUs notes how many copies have each GPU that a node may hand out: none, one that has it
+// alone, or several that share it.
+func recordGPUs(metrics *obs.Metrics, world control.World) {
+	var series []obs.Series
+	for _, id := range slices.Sorted(maps.Keys(world.Nodes)) {
+		holders := control.GPUHolders(world, id)
+		for _, gpu := range world.Nodes[id].GPUs {
+			series = append(series, obs.Series{
+				Labels: []obs.Label{{Name: "gpu", Value: gpu.Device}, {Name: "node", Value: id}}, Value: int64(len(holders[gpu.Device])),
+			})
+		}
+	}
+	metrics.SetSeries("a4s_gpu_copies", series)
+}
