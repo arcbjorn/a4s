@@ -187,7 +187,7 @@ func TestANewGoalCanBeSubmitted(t *testing.T) {
 		asked = image
 		return facts, nil
 	}
-	out := mustRun(t, "new", "shop", "--image", "caddy:2", "--port", "8080", "--host", "shop.example.com", "--public",
+	out := mustRun(t, "new", "shop", "--image", "caddy:2", "--port", "8080", "--host", "shop.example.com:8443", "--public",
 		"--volume", "shop-data:/data", "--internet", "--node", "one", "--memory", "256")
 	goal, err := source.DecodeGoal([]byte(out))
 	if err != nil {
@@ -196,7 +196,7 @@ func TestANewGoalCanBeSubmitted(t *testing.T) {
 	if asked != "docker.io/library/caddy:2" || goal.Workload.Image != asked+"@"+facts.Digest {
 		t.Errorf("asked for %s, and the goal has %s", asked, goal.Workload.Image)
 	}
-	if goal.Workload.User != "100:101" || goal.Route.Exposure != "public" || len(goal.Workload.Policy.Egress) != 2 ||
+	if goal.Workload.User != "100:101" || goal.Route.Exposure != "public" || goal.Route.Host != "shop.example.com" || goal.Route.Port != 8443 || len(goal.Workload.Policy.Egress) != 2 ||
 		goal.Constraints.AllowedNodes[0] != "one" || goal.Workload.Volumes[0].MountPath != "/data" {
 		t.Errorf("goal %+v", goal)
 	}
@@ -209,7 +209,7 @@ func TestANewGoalCanBeSubmitted(t *testing.T) {
 		t.Errorf("%v, %q, %q", err, stderr, stdout)
 	}
 	for _, args := range [][]string{{"shop"}, {"shop", "--image", "x y", "--port", "1"}, {"shop", "--image", "x"}, {"Shop", "--image", "x", "--port", "1"},
-		{"shop", "--image", "x", "--port", "1", "--volume", "data"}} {
+		{"shop", "--image", "x", "--port", "1", "--volume", "data"}, {"shop", "--image", "x", "--port", "1", "--host", "a.example.com:https"}} {
 		if _, _, err := runCLI(t, append([]string{"new"}, args...)...); err == nil {
 			t.Errorf("%v was taken", args)
 		}
