@@ -140,6 +140,11 @@ type WorkloadSpec struct {
 	// version before it stops the old one, if a node has room. `stop_first` never runs both
 	// at once. Workloads with volumes always stop first and reject `start_first`.
 	Replace string `json:"replace,omitempty"`
+	// Order in which replicas start for the first time. `by_replica` starts a replica when all
+	// replicas with a lower number are ready, as some databases need it to form a cluster. A
+	// replica that already has a volume does not wait. Requires volumes with `each`. Default:
+	// no order.
+	StartOrder string `json:"start_order,omitempty"`
 	// Time limits after which a4s repairs a replica that runs but does not serve. Default: 3
 	// minutes after a start and 1 minute later on, or 10 minutes for both with volumes.
 	Health *Health `json:"health,omitempty"`
@@ -297,6 +302,14 @@ type VolumeRef struct {
 	// Mounts a volume of another goal, which can keep writing to it. Requires ReadOnly, and a
 	// workload with `schedule` or `containers`. The volume must exist.
 	Shared bool `json:"shared,omitempty"`
+	// Gives each replica a volume of its own. Replica 0 has the volume `NAME`, replica 1 the
+	// volume `NAME-1`, and so on. Required for every volume of a workload with several
+	// replicas or with `every_node`. Each replica can then be reached by its own name, such as
+	// `db-1.db.a4s.internal`. Default: `false`.
+	Each bool `json:"each,omitempty"`
+	// Set by the control plane for a volume that Each made: the name in the goal. Rejected in
+	// a submitted goal.
+	As string `json:"as,omitempty"`
 	// Set by the control plane when it restores a snapshot. Has no effect in a goal.
 	Checksum string `json:"checksum,omitempty"`
 	// User and group that own the volume. Applied only when the volume is created. Default:
@@ -844,7 +857,7 @@ func (a *Allocation) holds(w WorkloadSpec) bool {
 			return false
 		}
 	}
-	for _, ref := range w.Volumes {
+	for _, ref := range w.volumesOf(a.Replica) {
 		volumes[ref.Name] = !ref.Shared
 		if a.Phase != AllocationCreated && !a.hasVolume(ref) {
 			return false
