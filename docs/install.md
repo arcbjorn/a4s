@@ -5,9 +5,10 @@ first application, see [Getting started](getting-started.md).
 
 ## Requirements
 
-- Linux on amd64 or arm64 with systemd and cgroup v2, and 1 GB of memory
+- Linux on amd64 or arm64 with systemd and cgroup v2, and 2 GB of memory. The installer reserves 768 MB for the system
+  and a4s, and offers the rest to workloads
 - Root access, and the commands `curl`, `nft`, `iptables`, `ip` and `ss`
-- Free TCP ports: 80 and 443 for the gateway, and 2019, 7443 and 7480 to 7482 on loopback
+- Free TCP ports: 80 and 443 for the gateway, 2019, 7443 and 7480 to 7482 on loopback, and 7470 on the container bridge
 - Two unused networks: `172.30.42.0/24` for containers and `172.30.43.0/24` for services
 
 The [support matrix](support-matrix.md) lists tested platforms and versions.
