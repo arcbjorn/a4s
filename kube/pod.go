@@ -654,8 +654,8 @@ func (a *app) checkProbe(path string, probe *corev1.Probe) {
 		get := take(&probe.HTTPGet)
 		take(&get.Path)
 		take(&get.Port)
-		if scheme := take(&get.Scheme); scheme != "" && scheme != corev1.URISchemeHTTP {
-			a.on.refuse(path+".httpGet.scheme", "a4s asks by http; a tcp probe works for HTTPS")
+		if scheme := take(&get.Scheme); scheme != "" && scheme != corev1.URISchemeHTTP && scheme != corev1.URISchemeHTTPS {
+			a.on.refuse(path+".httpGet.scheme", "%q is neither HTTP nor HTTPS", scheme)
 		}
 		if take(&get.Host) != "" {
 			a.on.refuse(path+".httpGet.host", "a4s asks the copy itself")
@@ -692,6 +692,9 @@ func (a *app) question(probe *corev1.Probe, made *control.WorkloadContainer) *co
 	switch {
 	case probe.HTTPGet != nil:
 		asked.Kind, asked.Path, port = control.ProbeHTTP, probe.HTTPGet.Path, probe.HTTPGet.Port
+		if probe.HTTPGet.Scheme == corev1.URISchemeHTTPS {
+			asked.Kind = control.ProbeHTTPS
+		}
 		if asked.Path == "" {
 			asked.Path = "/"
 		}
