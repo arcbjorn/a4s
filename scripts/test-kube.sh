@@ -22,10 +22,10 @@ check() { # what, command...
 
 grants='"root": true, "capabilities": ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_BIND_SERVICE", "SETGID", "SETUID"]'
 export NODE_ID=one ENVIRONMENT=production CPU_MILLIS=${CPU_MILLIS:-3500} MEMORY_MB=${MEMORY_MB:-12000}
-bash scripts/install-beside.sh "$parts" || exit 1
+bash scripts/install.sh "$parts" || exit 1
 echo "{\"grants\": [{\"goal\": \"*\", \"workload\": \"*\", $grants, \"replace_stateful\": true, \"end_stateful\": true}]}" >/etc/a4s-server/workload-policy.json
 echo "{$grants}" >/etc/a4s/container-ceiling.json
-bash scripts/install-beside.sh "$parts" && bash scripts/install-kube.sh "$parts" || { journalctl -u 'a4s*' --no-pager | tail -40; exit 1; }
+bash scripts/install.sh "$parts" && bash scripts/install-kube.sh "$parts" || { journalctl -u 'a4s*' --no-pager | tail -40; exit 1; }
 check "the node is ready" kubectl wait --for=condition=ready node/one --timeout=60s
 
 kubectl create namespace shop
