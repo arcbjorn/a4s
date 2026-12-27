@@ -1,16 +1,26 @@
 # Run a local model and an agent
 
 Run a language model on your own server, remove its internet access, and run an agent that can call the model and
-nothing else. This takes about 10 minutes, mostly for downloads. You need no GPU and no account.
+nothing else. This takes about 10 minutes, mostly for downloads. You need no GPU and no account. To use a model over an
+API instead, see [Run an agent on a cloud model](cloud-ai.md).
 
-CI runs every command on this page on a new machine.
+CI runs these steps on a new machine, with a build of this source.
 
 ## Prerequisites
 
-- a4s 0.5 or later, on a server that meets the [requirements](getting-started.md#prerequisites)
-- 3 GB of memory and 5 GB of free disk space
+- A server that meets the [requirements](getting-started.md#prerequisites)
+- a4s 0.6, which is not released yet. The latest release does not have the model gateway. Until then, build a4s from
+  source as shown below
+- 2 CPUs, 3 GB of memory and 5 GB of free disk space
 
-If a4s is not installed:
+If a4s is not installed, build and install it. This requires Git and [Go](https://go.dev/dl/) 1.27:
+
+```bash
+git clone https://github.com/arcbjorn/a4s && cd a4s
+./scripts/get-parts.sh parts && sudo ./scripts/install.sh parts
+```
+
+After the release of v0.6, use the installer instead:
 
 ```bash
 curl -fsSL https://github.com/arcbjorn/a4s/releases/latest/download/install.sh | sudo bash
@@ -62,28 +72,53 @@ Only the network policy changed, so the model keeps running. After a restart it 
 This agent is a single `curl` request that runs once. A real agent uses the same goal with its own image.
 
 ```bash
-a4s new agent --once --image docker.io/curlimages/curl:8.24.0 --to model:8080 \
-  -- --silent http://model.a4s.internal:8080/v1/chat/completions \
-  --data '{"messages": [{"role": "user", "content": "In one sentence: why should an agent not have the keys to a server?"}]}' > agent.json
+a4s new agent --once --image docker.io/curlimages/curl:8.24.0 --model model/qwen3 --tokens-per-day 100000 \
+  -- --silent http://models.node.a4s.internal:7470/model/v1/chat/completions \
+  --data '{"model": "qwen3", "messages": [{"role": "user", "content": "In one sentence: why should an agent not have the keys to a server?"}]}' > agent.json
 sudo a4s submit agent.json --wait
 sudo a4s logs agent
+sudo a4s usage
 ```
 
 ```text
 submitted goal agent
 agent completed. Output: a4s logs agent
 {"choices":[{"finish_reason":"stop","index":0,"message":{"role":"assistant","content":"An agent should not have access to a server to ensure security and prevent unauthorized access."}}], ...
+DAY          WORKLOAD   MODEL         REQUESTS   INPUT   CACHED   OUTPUT   COST
+YYYY-MM-DD   agent      model/qwen3   1          N       N        N        -
 ```
 
-A connection requires permission on both sides: `--to model:8080` in the agent's goal and `--from agent` in the model's
-goal.
+The request goes to the **model gateway** of the server, which checks the model and the budget, forwards the request and
+counts the tokens. `--model model/qwen3` names the workload that serves the model, then the model. The connection
+requires permission on both sides: `--model` in the agent's goal and `--from agent` in the model's goal.
 
-## 4. Verify the isolation
+The same goal works with a cloud model: replace `model/qwen3` with a provider and add a key, as in [Run an agent on a
+cloud model](cloud-ai.md).
+
+## 4. Enforce the budget
+
+Run the agent again with a limit that it has already exceeded today:
+
+```bash
+a4s new agent --once --image docker.io/curlimages/curl:8.24.0 --model model/qwen3 --tokens-per-day 10 \
+  -- --silent http://models.node.a4s.internal:7470/model/v1/chat/completions \
+  --data '{"model": "qwen3", "messages": [{"role": "user", "content": "One more question."}]}' > agent.json
+sudo a4s submit agent.json --wait
+sudo a4s logs agent
+```
+
+```text
+{"error":{"code":"insufficient_quota","message":"a4s: the model budget of this workload is used up: 10 tokens per day; it begins again at YYYY-MM-DDT00:00:00Z", ...
+```
+
+The log also contains the answer of the first run.
+
+## 5. Verify the isolation
 
 Let the agent connect to the internet, by name and by address:
 
 ```bash
-a4s new agent --once --image docker.io/curlimages/curl:8.24.0 --to model:8080 \
+a4s new agent --once --image docker.io/curlimages/curl:8.24.0 --model model/qwen3 \
   -- --silent --show-error --max-time 5 https://example.com https://1.1.1.1 > agent.json
 sudo a4s submit agent.json --wait || sudo a4s logs agent --lines 2
 ```
@@ -103,7 +138,7 @@ sudo a4s status
 sudo a4s events --goal agent --limit 8
 ```
 
-## 5. Clean up
+## 6. Clean up
 
 ```bash
 sudo a4s remove agent --reason "tutorial finished"
@@ -129,8 +164,10 @@ The tutorial uses a 0.6B model to keep the download small. Its answers are often
 | Startup time | A replica has 3 minutes to become ready. For larger downloads set `"health": {"startup": "30m"}` in the goal |
 | GPU | See [GPUs](gpus.md) |
 
-Any model server that runs in a container and listens on a port works. To use a model outside of a4s, allow its address
-in the `egress` policy of the agent: `{"to_cidr": "192.0.2.10/32", "port": 11434}`.
+Any model server works that runs in a container and serves an OpenAI-compatible API over HTTP below `/v1`. For a model
+server on another host, set [`base_url`](agents.md#choose-a-model) to its IPv4 address, such as
+`http://192.168.1.10:11434/v1`. The gateway rejects names that resolve to private addresses, and all addresses of its
+own server: run a model server of the same server as a workload.
 
 ## Next steps
 
@@ -145,4 +182,4 @@ in the `egress` policy of the agent: `{"to_cidr": "192.0.2.10/32", "port": 11434
 | --- | --- |
 | The model is not met | Run `sudo a4s logs model` to see the download progress or the error |
 | The model is killed while it loads | Increase `--memory` |
-| The agent cannot reach the model | Check `--to` and `--from`, and that `sudo a4s status` shows the model as met |
+| The agent cannot reach the model | Check `--model` and `--from`, and that `sudo a4s status` shows the model as met |
