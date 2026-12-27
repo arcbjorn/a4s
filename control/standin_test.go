@@ -551,7 +551,7 @@ func (e executing) Execute(action Action) (Evidence, error) { return e(action) }
 
 // Changes that come at any moment, some of them broken, one on top of the other.
 func TestUpdatesAtAnyMomentMissNoRequest(t *testing.T) {
-	for seed := range uint64(150) {
+	eachSeed(t, 150, func(t *testing.T, seed uint64) {
 		random := rand.New(rand.NewPCG(seed, 1))
 		v := newVisited(t, routeGoal(1), oneNode(2+random.IntN(2)))
 		v.slow = random.IntN(2) == 0
@@ -576,5 +576,5 @@ func TestUpdatesAtAnyMomentMissNoRequest(t *testing.T) {
 		}
 		v.unbroken(t, fmt.Sprintf("seed %d", seed))
 		v.want(t, fmt.Sprintf("seed %d", seed), "a/web-0")
-	}
+	})
 }
