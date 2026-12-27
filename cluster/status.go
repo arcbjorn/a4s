@@ -119,6 +119,8 @@ func (c *Controller) readAgain(ctx context.Context, a *app) (bool, error) {
 		fresh, err = readOne(known, c.Kube.AppsV1().Deployments(known.Namespace).Get, ctx, name, options)
 	case *appsv1.StatefulSet:
 		fresh, err = readOne(known, c.Kube.AppsV1().StatefulSets(known.Namespace).Get, ctx, name, options)
+	case *appsv1.DaemonSet:
+		fresh, err = readOne(known, c.Kube.AppsV1().DaemonSets(known.Namespace).Get, ctx, name, options)
 	case *batchv1.Job:
 		fresh, err = readOne(known, c.Kube.BatchV1().Jobs(known.Namespace).Get, ctx, name, options)
 	case *batchv1.CronJob:
@@ -170,6 +172,16 @@ func (c *Controller) writeStatus(ctx context.Context, a *app, now standing, worl
 		if !reflect.DeepEqual(before.Status, object.Status) {
 			var fresh *appsv1.StatefulSet
 			if fresh, err = c.Kube.AppsV1().StatefulSets(object.Namespace).UpdateStatus(ctx, object, options); err == nil {
+				a.typed = withKind(fresh, object)
+			}
+		}
+	case *appsv1.DaemonSet:
+		before := object
+		object = object.DeepCopy()
+		c.daemonStatus(object, a, now, world)
+		if !reflect.DeepEqual(before.Status, object.Status) {
+			var fresh *appsv1.DaemonSet
+			if fresh, err = c.Kube.AppsV1().DaemonSets(object.Namespace).UpdateStatus(ctx, object, options); err == nil {
 				a.typed = withKind(fresh, object)
 			}
 		}
@@ -290,6 +302,31 @@ func (c *Controller) setStatus(s *appsv1.StatefulSet, now standing) {
 	}
 	condition := appsv1.StatefulSetCondition{Type: "a4s.io/Met", Status: truth(now.met), Reason: now.reason, Message: now.message}
 	at := slices.IndexFunc(status.Conditions, func(each appsv1.StatefulSetCondition) bool { return each.Type == condition.Type })
+	switch {
+	case at < 0:
+		condition.LastTransitionTime = metav1.Time{Time: c.Now()}
+		status.Conditions = append(status.Conditions, condition)
+	default:
+		condition.LastTransitionTime = status.Conditions[at].LastTransitionTime
+		if status.Conditions[at].Status != condition.Status {
+			condition.LastTransitionTime = metav1.Time{Time: c.Now()}
+		}
+		status.Conditions[at] = condition
+	}
+}
+
+func (c *Controller) daemonStatus(d *appsv1.DaemonSet, a *app, now standing, world control.World) {
+	have := int32(len(now.copies))
+	_, wanted, _ := control.Copies(a.Goal, world)
+	wish := int32(wanted)
+	status := &d.Status
+	status.ObservedGeneration = d.Generation
+	status.DesiredNumberScheduled, status.CurrentNumberScheduled = wish, have
+	status.NumberReady, status.NumberAvailable = now.ready, now.ready
+	status.NumberUnavailable = max(0, wish-now.ready)
+	status.UpdatedNumberScheduled = updated(now, have)
+	condition := appsv1.DaemonSetCondition{Type: "a4s.io/Met", Status: truth(now.met), Reason: now.reason, Message: now.message}
+	at := slices.IndexFunc(status.Conditions, func(each appsv1.DaemonSetCondition) bool { return each.Type == condition.Type })
 	switch {
 	case at < 0:
 		condition.LastTransitionTime = metav1.Time{Time: c.Now()}
