@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="838" height="767" viewBox="0 0 838 767"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">Main node call path</title>
+  <desc id="description">cmd node loads trusted keys and opens containerd and the ledger. It receives a signed action, checks the signature and ledger, calls the backend, syncs a successful result and returns a DispatchResult per message.</desc>
+  <style>
+    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
+    .night { fill: #142e52; stroke: #142e52; }
+    .s-glow { stroke: #6aefd4; }
+    .white { fill: #ffffff; }
+    .s-line { stroke: #526b90; }
+    .line { fill: #526b90; }
+    .ink { fill: #102747; }
+    .muted { fill: #405875; }
+    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
+    .flow { fill: #1b62c7; }
+    .blue { fill: #1554ac; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #0e1828; stroke: #33475e; }
+      .night { fill: #213f68; stroke: #577cab; }
+      .s-line { stroke: #8ca7c8; }
+      .line { fill: #8ca7c8; }
+      .ink { fill: #f2f6ff; }
+      .muted { fill: #c2d0e3; }
+      .blueBox { fill: #152c4d; stroke: #38649b; }
+      .flow { fill: #78adff; }
+      .blue { fill: #8dbfff; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="836" height="765" rx="13"/>
+  <g aria-label="Entry point">
+    <rect class="night" x="19" y="17" width="800" height="58" rx="10"/>
+    <path class="s-glow" transform="translate(39 33) scale(1.0833)" d="M2 4h20v16H2z M6 9l3 3-3 3 M12 15h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="white code" x="83" y="52" font-size="18" font-weight="700">cmd node</text>
+  </g>
+  <g aria-label="Controller trust">
+    <path class="s-line" d="M52 73V96" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M52 108V132" fill="none" stroke-width="2"/>
+    <circle class="line" cx="52" cy="102" r="6"/>
+    <circle class="paper" cx="52" cy="102" r="2.4"/>
+    <text class="ink code" x="83" y="107" font-size="16" font-weight="700">Controller trust</text>
+    <text class="muted" x="395" y="107" font-size="15">Load the trusted controller keyset or public key.</text>
+  </g>
+  <g aria-label="OpenContainerd">
+    <path class="s-line" d="M52 131V154" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M52 166V190" fill="none" stroke-width="2"/>
+    <circle class="line" cx="52" cy="160" r="6"/>
+    <circle class="paper" cx="52" cy="160" r="2.4"/>
+    <text class="ink code" x="83" y="165" font-size="16" font-weight="700">OpenContainerd</text>
+    <text class="muted" x="395" y="165" font-size="15">Open the runtime and check its health.</text>
+  </g>
+  <g aria-label="OpenFileLedger">
+    <path class="s-line" d="M52 189V212" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M52 224V248" fill="none" stroke-width="2"/>
+    <circle class="line" cx="52" cy="218" r="6"/>
+    <circle class="paper" cx="52" cy="218" r="2.4"/>
+    <text class="ink code" x="83" y="223" font-size="16" font-weight="700">OpenFileLedger</text>
+    <text class="muted" x="395" y="223" font-size="15">Replay the durable ledger.</text>
+  </g>
+  <g aria-label="Action stream">
+    <path class="s-line" d="M52 247V280" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M52 292V326" fill="none" stroke-width="2"/>
+    <circle class="line" cx="52" cy="286" r="6"/>
+    <circle class="paper" cx="52" cy="286" r="2.4"/>
+    <text class="ink code" x="83" y="291" font-size="16" font-weight="700">Action stream</text>
+    <text class="muted" x="395" y="281" font-size="15">Enroll and agree session keys with the server,</text>
+    <text class="muted" x="395" y="303" font-size="15">or use standard input.</text>
+  </g>
+  <g aria-label="SignedAction">
+    <path class="s-line" d="M52 325V348" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M52 360V384" fill="none" stroke-width="2"/>
+    <circle class="line" cx="52" cy="354" r="6"/>
+    <circle class="paper" cx="52" cy="354" r="2.4"/>
+    <text class="ink code" x="83" y="359" font-size="16" font-weight="700">SignedAction</text>
+    <text class="muted" x="395" y="359" font-size="15">Read the signed action from the encrypted channel.</text>
+  </g>
+  <g aria-label="Dispatcher.Dispatch">
+    <path class="s-line" d="M52 383V406" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M52 418V442" fill="none" stroke-width="2"/>
+    <circle class="line" cx="52" cy="412" r="6"/>
+    <circle class="paper" cx="52" cy="412" r="2.4"/>
+    <text class="ink code" x="83" y="417" font-size="16" font-weight="700">Dispatcher.Dispatch</text>
+    <text class="muted" x="395" y="417" font-size="15">Dispatch one message.</text>
+  </g>
+  <g aria-label="Verify">
+    <path class="s-line" d="M52 441V460q0 10 10 10H89" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M94 476V500" fill="none" stroke-width="2"/>
+    <rect class="blueBox" x="111" y="444" width="694" height="52" rx="8"/>
+    <circle class="flow" cx="94" cy="470" r="6"/>
+    <circle class="paper" cx="94" cy="470" r="2.4"/>
+    <text class="blue code" x="125" y="475" font-size="16" font-weight="700">Verify</text>
+    <text class="muted" x="395" y="475" font-size="15">Check the signature, node and time window.</text>
+  </g>
+  <g aria-label="Idempotency">
+    <path class="s-line" d="M94 499V522" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M94 534V558" fill="none" stroke-width="2"/>
+    <circle class="line" cx="94" cy="528" r="6"/>
+    <circle class="paper" cx="94" cy="528" r="2.4"/>
+    <text class="ink code" x="125" y="533" font-size="16" font-weight="700">Idempotency</text>
+    <text class="muted" x="395" y="533" font-size="15">Check the ledger for an earlier result.</text>
+  </g>
+  <g aria-label="ContainerRuntime.Execute">
+    <path class="s-line" d="M94 557V590" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M94 602V636" fill="none" stroke-width="2"/>
+    <circle class="line" cx="94" cy="596" r="6"/>
+    <circle class="paper" cx="94" cy="596" r="2.4"/>
+    <text class="ink code" x="125" y="601" font-size="16" font-weight="700">ContainerRuntime.Execute</text>
+    <text class="muted" x="395" y="591" font-size="15">Call the ContainerBackend methods</text>
+    <text class="muted" x="395" y="613" font-size="15">Pull, Create and Start.</text>
+  </g>
+  <g aria-label="Record result">
+    <path class="s-line" d="M94 635V658" fill="none" stroke-width="2"/>
+    <path class="s-line" d="M94 670v4q0 10-10 10H62q-10 0-10 10v0" fill="none" stroke-width="2"/>
+    <circle class="line" cx="94" cy="664" r="6"/>
+    <circle class="paper" cx="94" cy="664" r="2.4"/>
+    <text class="ink code" x="125" y="669" font-size="16" font-weight="700">Record result</text>
+    <text class="muted" x="395" y="669" font-size="15">Append and sync the successful result.</text>
+  </g>
+  <g aria-label="DispatchResult">
+    <path class="s-line" d="M52 693V716" fill="none" stroke-width="2"/>
+    <circle class="line" cx="52" cy="722" r="6"/>
+    <circle class="paper" cx="52" cy="722" r="2.4"/>
+    <text class="ink code" x="83" y="727" font-size="16" font-weight="700">DispatchResult</text>
+    <text class="muted" x="395" y="727" font-size="15">Return one result per message.</text>
+  </g>
+</svg>
