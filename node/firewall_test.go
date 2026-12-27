@@ -102,8 +102,10 @@ func TestTheInternetIsNotThisHost(t *testing.T) {
 		opening control.Opening
 		want    []string
 	}{
-		{control.Opening{CIDR: "0.0.0.0/0"}, []string{"ip daddr { 198.51.100.7, 203.0.113.7 } tcp dport { 80, 443 } accept",
-			"ip daddr 0.0.0.0/0 ip daddr != { 198.51.100.7, 203.0.113.7 } accept"}},
+		{control.Opening{CIDR: "0.0.0.0/0", Except: []string{"10.0.0.0/8"}}, []string{"ip daddr { 198.51.100.7, 203.0.113.7 } tcp dport { 80, 443 } accept",
+			"ip daddr 0.0.0.0/0 ip daddr != { 10.0.0.0/8, 198.51.100.7, 203.0.113.7 } accept"}},
+		{control.Opening{CIDR: "10.42.0.0/24"}, []string{"ip daddr 10.42.0.0/24 ip daddr != { 10.42.0.1 } accept"}},
+		{control.Opening{CIDR: "10.42.0.1/32", Port: 6443}, []string{"ip daddr 10.42.0.1/32 tcp dport 6443 accept"}},
 		{control.Opening{CIDR: "203.0.113.0/24"}, []string{"ip daddr 203.0.113.0/24 ip daddr != { 203.0.113.7 } accept"}},
 		{control.Opening{CIDR: "192.0.2.0/24"}, []string{"ip daddr 192.0.2.0/24 accept"}},
 		{control.Opening{CIDR: "203.0.113.7/32"}, []string{"ip daddr 203.0.113.7/32 accept"}},
