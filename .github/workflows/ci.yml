@@ -104,6 +104,19 @@ jobs:
             /tmp/a4s simulate --file "$scenario"
           done
 
+  # A server that cannot read what it wrote as the release before does not start.
+  replay:
+    name: history of the last release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: .go-version
+      - run: ./scripts/check-replay.sh
+
   firewall:
     name: isolated nftables check
     runs-on: ubuntu-latest
