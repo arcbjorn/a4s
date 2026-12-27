@@ -134,6 +134,11 @@ func AdmitActionEvidence(action Action, evidence Evidence) error {
 				return fmt.Errorf("%s evidence reports %s %q, not %q", action.Kind, key, evidence.Observed[key], want[key])
 			}
 		}
+		// One that knows nothing about GPUs would start the copy without.
+		if got := splitLines(evidence.Observed["devices"]); !slices.Equal(got, action.Devices) {
+			return fmt.Errorf("%s evidence reports GPUs %q, not %q; node %q may run another version of a4s",
+				action.Kind, got, action.Devices, action.Node)
+		}
 	case ActionAttachVolume:
 		if shared := action.Volume != nil && action.Volume.Shared; (evidence.Observed["shared"] == "true") != shared {
 			return fmt.Errorf("%s evidence does not say whether the volume is only read, as was asked", action.Kind)
