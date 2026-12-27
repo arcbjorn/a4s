@@ -22,6 +22,18 @@ type claim struct {
 	writers         []*app
 	readers         []*app
 	looked          bool
+	// first is the claim of pod 0 for one of another pod of the same StatefulSet, and ordinal
+	// says of which. Its volume is called after the first one.
+	first   *claim
+	ordinal int
+	others  []*claim
+}
+
+// ofPod makes the claim of another pod known, whose volume belongs to the same app.
+func (i *importer) ofPod(first *claim, ordinal int, namespace, name string) {
+	held := i.claim(namespace, name)
+	held.first, held.ordinal = first, ordinal
+	first.others = append(first.others, held)
 }
 
 func (i *importer) claim(namespace, name string) *claim {
@@ -35,6 +47,9 @@ func (i *importer) claim(namespace, name string) *claim {
 // volumeName is what the claim is called in a4s. One that was made from a volume of a4s has
 // its name already.
 func (c *claim) volumeName() string {
+	if c.first != nil {
+		return control.VolumeRef{Name: c.first.volumeName(), Each: true}.Volume(c.ordinal)
+	}
 	if c.object != nil && c.object.typed.(*corev1.PersistentVolumeClaim).Labels[managedByLabel] == managedBy {
 		return c.name
 	}
@@ -43,6 +58,9 @@ func (c *claim) volumeName() string {
 
 // owner is whose volume it is: whoever writes to it, or else the first who reads it.
 func (c *claim) owner() *app {
+	if c.first != nil {
+		return c.first.owner()
+	}
 	if len(c.writers) > 0 {
 		return c.writers[0]
 	}
@@ -116,6 +134,13 @@ func (i *importer) findClaims() {
 			held.spec(i.report.on(held.object.String()), "", held.object.typed.(*corev1.PersistentVolumeClaim), i)
 		}
 		if len(held.writers)+len(held.readers) == 0 {
+			continue
+		}
+		if held.first != nil {
+			for _, second := range held.writers {
+				second.on.refuse("", "it writes to claim %s, and so does %s; a volume of a4s has one writer. Mount it with readOnly: true where it is only read",
+					held.name, held.owner().object)
+			}
 			continue
 		}
 		for _, second := range held.writers[min(1, len(held.writers)):] {
@@ -345,8 +370,12 @@ func (v *podVolumes) durable(a *app, where string, volume *podVolume, target str
 		ref.Shared, ref.ReadOnly = true, true
 	} else {
 		ref.ReadOnly = len(held.writers) == 0
-		for _, reader := range slices.Concat(held.writers, held.readers) {
-			if reader != a {
+		readers := slices.Concat(held.writers, held.readers)
+		for _, other := range held.others {
+			readers = append(readers, other.readers...)
+		}
+		for _, reader := range readers {
+			if reader != a && !slices.Contains(ref.Readers, reader.goal.Workload.Name) {
 				ref.Readers = append(ref.Readers, reader.goal.Workload.Name)
 			}
 		}
