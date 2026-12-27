@@ -1,0 +1,36 @@
+# Checks that apply to every change, also if it affects only documents.
+name: documents
+
+on:
+  push:
+    branches: [master, "ci/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: documents-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  documents:
+    name: documents and examples
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/go
+        with: {cache: install}
+      - name: links and generated pages
+        run: make docs
+      - name: whitespace
+        run: git diff --check "$(git hash-object -t tree /dev/null)" HEAD
+      - name: validate and simulate all examples
+        run: |
+          go build -trimpath -o /tmp/a4s ./cmd/a4s
+          for scenario in examples/*.json; do
+            # A file of the server, not a goal.
+            [ "$scenario" = examples/workload-policy.json ] && continue
+            /tmp/a4s validate --file "$scenario"
+            /tmp/a4s simulate --file "$scenario"
+          done
