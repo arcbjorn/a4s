@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -48,6 +49,8 @@ type Controller struct {
 	Server  ControlPlane
 	Options kube.Cluster
 	Seal    *Sealer
+	// Volumes remembers which namespace the data of a volume belongs to.
+	Volumes *Volumes
 	// Authority is the certificate that the API is recognized by, in PEM.
 	Authority string
 	// Node is the machine that the pods are shown on, and KubeletPort where their logs are.
@@ -84,6 +87,9 @@ type app struct {
 	state server.GoalState
 	// hidden says that a copy has no pod yet, because the one before is on its way out.
 	hidden bool
+	// held says that a4s has its goal, and foreign that it has one of this name which is not its own.
+	// Nothing about that one may be shown here.
+	held, foreign bool
 }
 
 func (a *app) key() string { return a.Object.Kind + " " + a.Object.Namespace + "/" + a.Object.Name }
@@ -154,6 +160,18 @@ func (c *Controller) convert(objects []metav1.Object) {
 		}
 	}
 	options := c.Options
+	goals, err := c.goals()
+	if err != nil {
+		// Names are given away in the order of the objects then, and round looks once more.
+		c.Log.Warn("cannot ask which goals there are", slog.Any("error", err))
+	}
+	options.Holder = func(id string) (namespace, object string) {
+		if made := goals[id].Kubernetes; made != nil && made.Live {
+			return made.Namespace, made.Object
+		}
+		return "", ""
+	}
+	c.Volumes.Adopt(goals)
 	c.apps = nil
 	for _, made := range kube.ClusterGoals(given, kube.Options{Cluster: &options, RouteNode: c.Node}) {
 		a := &app{AppGoal: made}
@@ -232,30 +250,30 @@ func (c *Controller) sealed(a *app, secrets map[string]*corev1.Secret) error {
 
 // round brings the goals in line with the objects, and the objects with what became of them.
 func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
-	present, err := c.Server.Goals()
+	goals, err := c.goals()
 	if err != nil {
 		return err
-	}
-	goals := make(map[string]control.Goal, len(present))
-	for _, goal := range present {
-		goals[goal.ID] = goal
 	}
 	var failures []error
 	wanted := make(map[string]bool)
 	for _, a := range c.apps {
-		if a.Stopped {
+		a.held, a.foreign = false, false
+		if !a.current(watcher) {
 			continue
 		}
 		id := a.Goal.ID
 		held, there := goals[id]
-		ours := there && held.Kubernetes != nil && held.Kubernetes.Live
-		if there && !ours {
-			a.problem = fmt.Sprintf("a4s has a goal %q already that does not come from here", id)
+		if there && !a.follows(held) {
+			a.foreign, a.waits = true, false
+			a.problem = fmt.Sprintf("a4s has a goal %q already that %s", id, origin(held))
+			continue
+		}
+		if a.Stopped {
 			continue
 		}
 		// One that cannot be converted any more keeps the goal that it had.
-		wanted[id] = true
-		if a.problem != "" {
+		wanted[id], a.held = true, there
+		if a.problem != "" || a.over() {
 			continue
 		}
 		if pod := a.pod(); pod != nil && pod.Spec.NodeName == "" {
@@ -266,13 +284,26 @@ func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
 			}
 			continue
 		}
-		if wish := a.Goal.Clone(); !there || !held.Equal(wish) {
-			if err := c.Server.Submit(wish); err != nil {
-				a.problem = err.Error()
+		wish := a.Goal.Clone()
+		if there && !held.Equal(wish) {
+			if wish, err = c.begun(wish, held); err != nil {
+				failures = append(failures, err)
 				continue
 			}
-			c.Log.Info("submitted a goal", slog.String("goal", id), slog.String("object", a.key()))
 		}
+		if there && held.Equal(wish) {
+			continue
+		}
+		if err := c.Volumes.Claim(wish.Kubernetes.Namespace, wish.Workload.Volumes); err != nil {
+			a.problem = err.Error()
+			continue
+		}
+		if err := c.Server.Submit(wish); err != nil {
+			a.problem = err.Error()
+			continue
+		}
+		a.held = true
+		c.Log.Info("submitted a goal", slog.String("goal", id), slog.String("object", a.key()))
 	}
 	for _, id := range slices.Sorted(maps.Keys(goals)) {
 		if goal := goals[id]; !c.Keep && !wanted[id] && goal.Kubernetes != nil && goal.Kubernetes.Live {
@@ -291,23 +322,22 @@ func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
 	// and the copies are shown before it is said that all is well.
 	unknown := make(map[*app]bool)
 	for _, a := range c.apps {
-		if !a.Stopped && a.problem == "" {
+		switch {
+		case a.held:
 			if a.state, err = c.Server.State(a.Goal.ID); err != nil {
-				failures, unknown[a] = append(failures, err), true
+				failures, unknown[a], a.held = append(failures, err), true, false
 			}
+		case !a.Stopped && a.problem == "":
+			unknown[a] = true // it is not submitted yet, or is not there any more
 		}
 	}
-	world, err := c.Server.World()
+	world, err := c.world()
 	if err != nil {
 		return errors.Join(append(failures, err)...)
 	}
-	if world.ObservedAt.IsZero() {
-		world.ObservedAt = c.Now()
-	}
-	failures = append(failures, c.showNode(ctx, world), c.showPods(ctx, world, watcher), c.showClaims(ctx, watcher),
-		c.finishPods(ctx, goals, world, watcher))
+	failures = append(failures, c.showNode(ctx, world), c.showPods(ctx, world, watcher), c.showClaims(ctx, watcher), c.finishPods(ctx, watcher))
 	for _, a := range c.apps {
-		if unknown[a] {
+		if unknown[a] || a.over() {
 			continue
 		}
 		if err := c.report(ctx, a, world); err != nil {
@@ -315,4 +345,81 @@ func (c *Controller) round(ctx context.Context, watcher *Watcher) error {
 		}
 	}
 	return errors.Join(failures...)
+}
+
+func (c *Controller) goals() (map[string]control.Goal, error) {
+	present, err := c.Server.Goals()
+	goals := make(map[string]control.Goal, len(present))
+	for _, goal := range present {
+		goals[goal.ID] = goal
+	}
+	return goals, err
+}
+
+func (c *Controller) world() (control.World, error) {
+	world, err := c.Server.World()
+	if world.ObservedAt.IsZero() {
+		world.ObservedAt = c.Now()
+	}
+	return world, err
+}
+
+// follows reports whether a goal is from this app, and not from Git or from another object that comes
+// to the same name.
+func (a *app) follows(goal control.Goal) bool {
+	made, own := goal.Kubernetes, a.Goal.Kubernetes
+	return made != nil && made.Live && kube.Follows(made.Namespace, made.Object, own.Namespace, own.Object)
+}
+
+func origin(goal control.Goal) string {
+	if made := goal.Kubernetes; made != nil && made.Live {
+		return fmt.Sprintf("follows %s in namespace %s", cmp.Or(made.Object, "an object"), made.Namespace)
+	}
+	return "does not come from here"
+}
+
+// over reports whether something that runs once has ended. It never runs again then, whatever else has
+// changed since: a token, a Service that selects it, or this program.
+func (a *app) over() bool {
+	switch object := a.typed.(type) {
+	case *batchv1.Job:
+		return finished(object)
+	case *corev1.Pod:
+		return ended(object.Status.Phase)
+	}
+	return false
+}
+
+// begun leaves something that runs once as it was when it began. In Kubernetes too, a pod is made of what
+// there was at that moment. A new token, for example, would otherwise make it run again.
+func (c *Controller) begun(wish, held control.Goal) (control.Goal, error) {
+	now, before := &wish.Workload, held.Workload
+	if now.Schedule == nil || !now.Schedule.Once || before.Schedule == nil || !before.Schedule.Once || now.Revision == "" || now.Revision != before.Revision {
+		return wish, nil
+	}
+	state, err := c.Server.State(held.ID)
+	if err != nil {
+		return wish, err
+	}
+	world, err := c.world()
+	if err != nil {
+		return wish, err
+	}
+	if run := world.Jobs[before.Name]; run == nil || run.StartedAt.Before(state.AcceptedAt) {
+		return wish, nil
+	}
+	kept := held.Clone().Workload
+	kept.Schedule, kept.Policy, kept.Names = now.Schedule, now.Policy, now.Names
+	wish.Workload = kept
+	return wish, nil
+}
+
+// run is how the one run of an app stands. a4s remembers runs for longer than goals, so there can be one of
+// an app that had the same name before.
+func (a *app) run(world control.World) *control.JobRun {
+	run := world.Jobs[a.Goal.Workload.Name]
+	if run == nil || !a.held || a.state.Goal.Workload.Revision != a.Goal.Workload.Revision || run.StartedAt.Before(a.state.AcceptedAt) {
+		return nil
+	}
+	return run
 }
