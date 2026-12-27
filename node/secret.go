@@ -108,6 +108,8 @@ type Secrets struct {
 
 	mu     sync.Mutex
 	mounts map[string]map[string]SecretMount
+	// reading is held while a secret is opened for a use of the node itself, see Read.
+	reading sync.Mutex
 }
 
 func NewSecrets(broker SecretBroker, root string) (*Secrets, error) {
