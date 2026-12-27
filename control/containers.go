@@ -169,6 +169,9 @@ type ContainerEnv struct {
 	// Reads the value from the replica: `copy` is its name, `address` its IP address, `node`
 	// the identifier of its node, `nothing` an empty string.
 	From string `json:"from,omitempty"`
+	// A change of Value does not replace replicas that run. New replicas get the new value.
+	// Default: `false`.
+	Live bool `json:"live,omitempty"`
 }
 
 // SecretKey selects a value from one of the `secrets` of the workload.
@@ -573,9 +576,11 @@ func (w WorkloadSpec) Digest() string {
 	group := w.clone()
 	for i := range group.Containers {
 		group.Containers[i].Attestation, group.Containers[i].RollbackAttestation = nil, nil
+		group.Containers[i].Env = settled(group.Containers[i].Env)
 	}
 	for i := range group.Init {
 		group.Init[i].Attestation, group.Init[i].RollbackAttestation = nil, nil
+		group.Init[i].Env = settled(group.Init[i].Env)
 	}
 	group.Services = slices.Clone(group.Services)
 	for i := range group.Services {
@@ -607,6 +612,20 @@ func (w WorkloadSpec) Digest() string {
 	return "v1:" + digestOf(string(raw))
 }
 
+// settled leaves out the values that may change while a copy runs.
+func settled(env []ContainerEnv) []ContainerEnv {
+	if !slices.ContainsFunc(env, func(variable ContainerEnv) bool { return variable.Live }) {
+		return env
+	}
+	env = slices.Clone(env)
+	for i := range env {
+		if env[i].Live {
+			env[i].Value, env[i].From = "", ""
+		}
+	}
+	return env
+}
+
 // initDigest identifies the steps of a workload in their order. A step that has to run
 // once for every change is done once for each of these.
 //
@@ -617,6 +636,7 @@ func (g ContainerGroup) initDigest() string {
 	steps := slices.Clone(g.Init)
 	for i := range steps {
 		steps[i].Attestation, steps[i].RollbackAttestation = nil, nil
+		steps[i].Env = settled(steps[i].Env)
 	}
 	raw, _ := json.Marshal(steps)
 	return "v1:" + digestOf(string(raw))
