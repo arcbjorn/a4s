@@ -2,6 +2,7 @@
 # Does on a new machine what the documents say, and looks whether it is true:
 #
 #   sudo scripts/test-install.sh PARTS install    docs/getting-started.md, command by command
+#   sudo scripts/test-install.sh PARTS agent      docs/local-ai.md, with a real model
 #   sudo scripts/test-install.sh PARTS recover    docs/recovery.md: the machine is lost and rebuilt
 #
 # It installs a4s and takes it away again, so it is for a machine that can be lost. CI has
@@ -10,7 +11,7 @@ set -uo pipefail
 [ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 1; }
 [ ! -e /etc/a4s ] || { echo "there is an a4s here already, and this would take it away" >&2; exit 1; }
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
-source=$PWD parts=$(cd "${1:?name the directory with the parts}" && pwd) which=${2:?say install or recover}
+source=$PWD parts=$(cd "${1:?name the directory with the parts}" && pwd) which=${2:?say install, agent or recover}
 work=$(mktemp -d)
 
 # On GitHub these lines are shown at the top of the run, where everybody can read them.
@@ -79,6 +80,42 @@ hello "*) sleep 1 ;; *) break ;; esac; done
 	check "no interface is left" bash -c '! ip link show a4s0 2>/dev/null'
 	check "no rule is left" bash -c '! { iptables -S; iptables -t nat -S; nft list ruleset; } 2>/dev/null | grep -i a4s'
 	;;
+agent)
+	# The process of the model, which has to be the same one after its network was closed.
+	process() { /opt/a4s/bin/ctr --address /run/a4s-containerd/containerd.sock -n a4s tasks ls | awk '$1 == "model-0" {print $2}'; }
+	before=""
+	after() {
+		case $(head -1 "$work/block") in
+		'a4s new model'*--internet*)
+			check "the model answers under its name" grep -q '^model is met: model.a4s.internal:8080' "$work/out"
+			before=$(process)
+			check "it is there" test -n "$before"
+			;;
+		'a4s new model'*)
+			check "the model goes on running" test "$(process)" = "$before"
+			check "and has no way out" bash -c '! grep -q to_cidr "$1"' _ "$work/model.json"
+			;;
+		'a4s new agent'*)
+			if grep -q chat/completions "$work/block"; then
+				check "the agent has an answer of the model" grep -qE '"role": ?"assistant"' "$work/out"
+			else
+				check "it cannot look up a name" grep -q 'Could not resolve host: example.com' "$work/out"
+				check "it cannot connect" grep -qE '^curl: \((7|28)\).* 1\.1\.1\.1' "$work/out"
+				# Who is locked in is told from who is not by the policy alone.
+				a4s new free --once --image docker.io/curlimages/curl:8.24.0 --internet \
+					-- --silent --show-error --max-time 20 --output /dev/null https://example.com >"$work/free.json"
+				check "one with --internet can do both" a4s submit "$work/free.json" --wait
+				check "a stranger cannot call the model" bash -c '
+					a4s new stranger --once --image docker.io/curlimages/curl:8.24.0 --to model:8080 \
+						-- --silent --max-time 5 http://model.a4s.internal:8080/health >"$1/stranger.json"
+					! a4s submit "$1/stranger.json" --wait' _ "$work"
+			fi
+			;;
+		esac
+	}
+	page docs/local-ai.md
+	check "nothing is left" test ! -e /etc/a4s -a ! -e /opt/a4s -a ! -e /var/lib/a4s
+	;;
 recover)
 	command -v age-keygen >/dev/null || fail "age" "age is not installed"
 	age-keygen -o "$work/offline.key" 2>/dev/null
@@ -111,5 +148,5 @@ recover)
 	check "the approval is still there" has approval a4s events --goal hello --kind approval.granted
 	bash scripts/uninstall.sh --yes
 	;;
-*) echo "say install or recover" >&2; exit 1 ;;
+*) echo "say install, agent or recover" >&2; exit 1 ;;
 esac
