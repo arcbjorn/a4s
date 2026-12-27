@@ -41,6 +41,7 @@ func TestEveryWorkloadChangeIsNoticed(t *testing.T) {
 		"LaunchSpec": func(w *WorkloadSpec) { w.Env = []EnvVar{{Name: "MODE", Value: "b"}} },
 		"Secrets":    func(w *WorkloadSpec) { w.Secrets = []SecretRef{{Name: "token", Version: "2", MountPath: "/run/token"}} },
 		"Volumes":    func(w *WorkloadSpec) { w.Volumes = nil },
+		"GPU":        func(w *WorkloadSpec) { w.GPU = &GPURequest{Count: 1} },
 		"Runtime": func(w *WorkloadSpec) {
 			w.Runtime = &AgentRuntime{Budget: Budget{Tokens: 10}, Tools: w.Runtime.Tools}
 		},
