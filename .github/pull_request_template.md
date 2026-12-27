@@ -4,6 +4,7 @@
 
 ## Checklist
 
-- [ ] Tests for what works and for what is refused
-- [ ] Documents and changelog
+- [ ] `make check` passes, and `make race` for code changes
+- [ ] Tests cover what works and what is rejected
+- [ ] Documentation and changelog are updated
 - [ ] No real hostnames, addresses, names or secrets
