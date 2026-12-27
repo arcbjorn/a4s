@@ -19,10 +19,10 @@ import (
 // keeps, so it also works while the server is away, and says nothing about other hosts.
 func (c *cli) logs(args []string) error {
 	flags := c.flagSet("logs")
-	goal := flags.String("goal", "", "goal, or workload if that has another `name`")
-	lines := flags.Int("lines", 100, "how many of the last lines of each container")
-	follow := flags.Bool("follow", false, "go on with what comes, until you stop it")
-	directory := flags.String("dir", "/var/log/a4s/allocations", "where the node keeps them")
+	goal := flags.String("goal", "", "`name` of the goal or workload")
+	lines := flags.Int("lines", 100, "number of lines to show per container")
+	follow := flags.Bool("follow", false, "keep showing new output")
+	directory := flags.String("dir", "/var/log/a4s/allocations", "log directory of the node agent")
 	if err := parse(flags, args, "goal"); err != nil {
 		return err
 	}
