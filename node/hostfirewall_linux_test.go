@@ -76,6 +76,9 @@ func TestHostFirewallLetsContainersThrough(t *testing.T) {
 			if _, err := exec.LookPath(command); err != nil {
 				t.Skip(err)
 			}
+			if out, err := exec.Command(command, "-w", "5", "-S").CombinedOutput(); err != nil {
+				t.Skipf("this kernel has no tables for %s: %s", command, out)
+			}
 			iptables := func(args ...string) string {
 				t.Helper()
 				out, err := exec.Command(command, append([]string{"-w", "5"}, args...)...).CombinedOutput()
