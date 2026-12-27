@@ -487,3 +487,330 @@ func TestReplicasThroughRandomTrouble(t *testing.T) {
 		h.check(t, fmt.Sprintf("seed %d, in the end", seed))
 	}
 }
+
+// ---- what a review found
+
+// cluster of three with data, which may be replaced.
+func threeWithData(t *testing.T, change func(*Goal)) *lossHarness {
+	t.Helper()
+	h := clusterGoal(t, func(goal Goal) *lossHarness {
+		if change != nil {
+			change(&goal)
+		}
+		return newLossHarness(t, goal, lossWorld())
+	})
+	if err := h.pass(t, 3*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func (h *lossHarness) end(t *testing.T, id string) {
+	t.Helper()
+	h.observe(t, Evidence{Kind: EvidenceAllocationFailed, Target: id, Observed: map[string]string{"node": h.world().Allocations[id].Node}})
+}
+
+// One copy waits for its node. The others are repaired all the same.
+func TestACopyWithoutItsNodeDoesNotHoldUpTheOthers(t *testing.T) {
+	h := threeWithData(t, nil)
+	h.executor.world.Nodes["b"].cordon("maintenance", false)
+	h.end(t, "web-1")
+	_ = h.pass(t, 5*time.Minute)
+	h.end(t, "web-2")
+	h.end(t, "web-0")
+	if err := h.pass(t, 10*time.Minute); err == nil || !strings.Contains(h.why(), `the data of "web-1" is on node "b"`) {
+		t.Fatalf("it says %q", h.why())
+	}
+	h.want(t, "without the second", "a/web-0", "c/web-2")
+	h.executor.world.Nodes["b"].uncordon(false)
+	if err := h.pass(t, 10*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	h.want(t, "with it again", "a/web-0", "b/web-1", "c/web-2")
+	h.check(t, "in the end")
+}
+
+// A node that cannot pull the image does not keep it from the others.
+func TestANodeThatRefusesDoesNotHoldUpTheOthers(t *testing.T) {
+	h := newLossHarness(t, everyNodeGoal(), lossWorld())
+	for _, node := range h.executor.world.Nodes {
+		node.Images = nil
+	}
+	refuses := &noImagesOn{fleet: h.fleet, node: "a"}
+	h.engine.Executor = refuses
+	if err := h.pass(t, 30*time.Minute); err == nil {
+		t.Fatal("a node without a copy counts as met")
+	}
+	h.want(t, "with one that refuses", "b/web-1", "c/web-2")
+	refuses.node = ""
+	if err := h.pass(t, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	h.want(t, "once it does not", "a/web-0", "b/web-1", "c/web-2")
+}
+
+type noImagesOn struct {
+	*fleet
+	node string
+}
+
+func (r *noImagesOn) Execute(action Action) (Evidence, error) {
+	if action.Kind == ActionPullImage && action.Node == r.node {
+		return Evidence{}, fmt.Errorf("the registry does not answer")
+	}
+	return r.fleet.Execute(action)
+}
+
+// A copy on a node that is out of service is not one of those that are asked for: it neither makes up
+// for one that is missing, nor lets one more go during an update.
+func TestACopyOutOfServiceDoesNotCount(t *testing.T) {
+	h := newLossHarness(t, everyNodeGoal(), lossWorld())
+	if err := h.pass(t, 2*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	h.executor.world.Nodes["b"].cordon("maintenance", false)
+	added := *h.world().Nodes["a"]
+	added.ID, added.Used = "d", Resources{}
+	h.executor.world.Nodes["d"] = &added
+	if err := h.pass(t, 2*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	h.want(t, "with a new node", "a/web-0", "b/web-1", "c/web-2", "d/web-3")
+	h.end(t, "web-0")
+	_ = h.pass(t, 20*time.Minute)
+	h.want(t, "after one has ended", "a/web-0", "b/web-1", "c/web-2", "d/web-3")
+
+	// A version that never serves. One copy is lost to it, as without the maintenance.
+	old := h.goal.Workload.Image
+	h.goal.Workload.Image = strings.Replace(old, "33", "44", 1)
+	h.fleet.after[ActionStartAllocation] = func() {
+		for _, held := range h.world().Allocations {
+			if held.Image != old {
+				h.fleet.broken[held.Node] = true
+			}
+		}
+	}
+	_ = h.pass(t, 30*time.Minute)
+	if len(h.fleet.broken) != 1 {
+		t.Fatalf("copies were replaced by a version that does not serve on %v", h.fleet.broken)
+	}
+}
+
+// A copy with data cannot leave its node, so a cordon takes neither its requests nor its name away.
+func TestACordonDoesNotIsolateACopyWithData(t *testing.T) {
+	h := threeWithData(t, nil)
+	h.executor.world.Nodes["b"].cordon("maintenance", false)
+	_ = h.pass(t, 30*time.Minute)
+	h.want(t, "while cordoned", "a/web-0", "b/web-1", "c/web-2")
+	world := h.world().WithGoals([]Goal{h.goal})
+	zone := world.ServiceZone("b")
+	if len(zone.Records["web-1.web.a4s.internal"]) != 1 || !slices.ContainsFunc(zone.Records["web.a4s.internal"], func(e ResolvedEndpoint) bool { return e.Allocation == "web-1" }) {
+		t.Fatalf("the copy has no name any more: %+v", zone.Records)
+	}
+}
+
+// A copy with data on a node that the goal has left is only removed with an approval, also if the node
+// was away for a while.
+func TestDataIsNotEndedByAnAbsence(t *testing.T) {
+	goal := everyNodeGoal()
+	goal.Workload.Volumes, goal.Workload.Stateful = []VolumeRef{{Name: "data", MountPath: "/data", Each: true}}, true
+	h := newLossHarness(t, goal, lossWorld())
+	if err := h.pass(t, 3*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	h.lose(t, "b")
+	h.goal.Constraints.AllowedNodes = []string{"a", "c"}
+	_ = h.pass(t, 3*NodeFailureGrace)
+	h.restore(t, "b")
+	_ = h.pass(t, 30*time.Minute)
+	h.want(t, "without an approval", "a/web-0", "b/web-1", "c/web-2")
+	h.approve(t, "destroy-stateful")
+	if err := h.pass(t, 30*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	h.want(t, "with one", "a/web-0", "c/web-2")
+
+	// A node that was taken out of the inventory by mistake comes back, and its copy goes on.
+	h = newLossHarness(t, goal, lossWorld())
+	if err := h.pass(t, 3*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	starts := h.fleet.starts
+	h.lose(t, "b")
+	h.executor.world.Nodes["b"].Absent = true
+	if err := h.pass(t, 3*NodeFailureGrace); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.world().Abandoned) != 1 {
+		t.Fatal("it was not given up on")
+	}
+	h.executor.world.Nodes["b"].Absent = false
+	h.restore(t, "b")
+	if err := h.pass(t, 5*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	h.want(t, "back again", "a/web-0", "b/web-1", "c/web-2")
+	if h.fleet.starts != starts || len(h.world().Abandoned) != 0 {
+		t.Fatalf("%d starts, abandoned %v", h.fleet.starts-starts, h.world().Abandoned)
+	}
+}
+
+// Three interchangeable copies, two of them on one node, become one on every node.
+func TestSeveralCopiesBecomeOneOnEveryNode(t *testing.T) {
+	goal := recoveryGoal(3, 0)
+	world := lossWorld()
+	world.Nodes["b"].Cordoned, world.Nodes["c"].Cordoned = true, true
+	h := newLossHarness(t, goal, world)
+	if err := h.pass(t, 2*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	h.want(t, "all on one", "a/web-0", "a/web-1", "a/web-2")
+	h.executor.world.Nodes["b"].uncordon(false)
+	h.executor.world.Nodes["c"].uncordon(false)
+	h.goal.Workload.Replicas, h.goal.Workload.Placement = 1, &Placement{EveryNode: true}
+	if err := h.pass(t, 20*time.Minute); err != nil {
+		t.Fatalf("%v: %s", err, h.why())
+	}
+	h.check(t, "on every node")
+	if len(h.fleet.copies()) != 3 {
+		t.Fatalf("copies %v", h.fleet.copies())
+	}
+}
+
+// A number behind a name leads to a volume that somebody else has left behind.
+func TestAReplicaDoesNotTakeTheDataOfAnotherWorkload(t *testing.T) {
+	goal := recoveryGoal(2, 0)
+	goal.Workload.Volumes, goal.Workload.Stateful = []VolumeRef{{Name: "data", MountPath: "/data", Each: true}}, true
+	world := lossWorld()
+	world.Volumes = map[string]*Volume{"data-1": {Name: "data-1", Node: "c", Generation: 4, Held: []string{"other"}}}
+	h := newLossHarness(t, goal, world)
+	if err := h.pass(t, 5*time.Minute); err == nil || !strings.Contains(h.why(), `has the data of workload "other"`) {
+		t.Fatalf("it says %q", h.why())
+	}
+	h.want(t, "with foreign data", "a/web-0")
+
+	// The same workload under another name brings all of its volumes along.
+	h = threeWithData(t, nil)
+	h.goal = h.goal.Leaving()
+	if err := h.pass(t, 10*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	renamed := recoveryGoal(3, 0)
+	renamed.Workload.Name, renamed.ID = "site", "site"
+	renamed.Workload.Volumes, renamed.Workload.Stateful = goal.Workload.Volumes, true
+	h.goal = renamed
+	if err := h.pass(t, 10*time.Minute); err != nil {
+		t.Fatalf("%v: %s", err, h.why())
+	}
+	h.want(t, "under another name", "a/site-0", "b/site-1", "c/site-2")
+	if got := h.world().Volumes["data-2"].Held; !slices.Equal(got, []string{"web", "site"}) {
+		t.Fatalf("held by %v", got)
+	}
+}
+
+// Going down to two is possible although the third is on a machine that is gone for good.
+func TestFewerReplicasWithoutTheNodeOfTheLast(t *testing.T) {
+	h := threeWithData(t, nil)
+	h.lose(t, "c")
+	h.executor.world.Nodes["c"].Absent = true
+	h.goal.Workload.Replicas = 2
+	if err := h.pass(t, 3*NodeFailureGrace); err != nil {
+		t.Fatalf("%v: %s", err, h.why())
+	}
+	if copies := sortedNames(h.world().Allocations); !slices.Equal(copies, []string{"web-0", "web-1"}) {
+		t.Fatalf("copies %v", copies)
+	}
+
+	// Without an approval the same happens, except that the third is not ended if it comes back.
+	goal := recoveryGoal(3, 0)
+	goal.Workload.Volumes, goal.Workload.Stateful = []VolumeRef{{Name: "data", MountPath: "/data", Each: true}}, true
+	h = newLossHarness(t, goal, lossWorld())
+	if err := h.pass(t, 3*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	h.lose(t, "c")
+	h.executor.world.Nodes["c"].Absent = true
+	h.goal.Workload.Replicas = 2
+	if err := h.pass(t, 3*NodeFailureGrace); err != nil {
+		t.Fatal(err)
+	}
+	h.executor.world.Nodes["c"].Absent = false
+	h.restore(t, "c")
+	_ = h.pass(t, 30*time.Minute)
+	h.want(t, "the third is back", "a/web-0", "b/web-1", "c/web-2")
+	h.approve(t, "destroy-stateful")
+	_ = h.pass(t, 30*time.Minute)
+	h.want(t, "and may go", "a/web-0", "b/web-1")
+}
+
+func TestTheKernelHoldsReplicasToTheirRules(t *testing.T) {
+	goal := recoveryGoal(3, 0)
+	goal.Workload.StartOrder = StartOrderByReplica
+	goal.Workload.Volumes, goal.Workload.Stateful = []VolumeRef{{Name: "data", MountPath: "/data", Each: true}}, true
+	world := lossWorld()
+	world.normalize()
+	atOnce := goal
+	atOnce.Workload.StartOrder = ""
+	plan, err := PlacementAgent{}.Propose(atOnce, world)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := 0
+	for _, action := range plan.Actions {
+		if action.Kind != ActionCreateAllocation {
+			continue
+		}
+		for replica := range 3 {
+			action.Replica, action.Target = replica, AllocationID("web", replica)
+			if err := validateCreateAllocation(atOnce, world, action); err != nil {
+				t.Errorf("replica %d: %v", replica, err)
+			}
+			if err := validateCreateAllocation(goal, world, action); (err == nil) != (replica == 0) {
+				t.Errorf("replica %d in order: %v", replica, err)
+			}
+			created++
+		}
+	}
+	if created != 3 {
+		t.Fatalf("%d copies were looked at", created)
+	}
+	volume := func(name, node string) error {
+		return validateCreateVolume(goal, world, Action{Kind: ActionCreateVolume, Target: name, Node: node, Volume: &VolumeRef{Name: name}})
+	}
+	world.Allocations["web-1"] = &Allocation{ID: "web-1", Workload: "web", Replica: 1, Node: "b", Phase: AllocationCreated}
+	if err := volume("data-1", "b"); err != nil {
+		t.Errorf("its own volume: %v", err)
+	}
+	for name, node := range map[string]string{"data-7": "a", "data-1": "a", "data": "a"} {
+		if err := volume(name, node); err == nil {
+			t.Errorf("volume %s may be made on node %s", name, node)
+		}
+	}
+
+	every := everyNodeGoal().Sized(world)
+	world.Abandoned = map[string]*Allocation{"b/web-5": {ID: "web-5", Workload: "web", Replica: 5, Node: "b"}}
+	if mayReturn(every, world, world.Abandoned["b/web-5"]) {
+		t.Error("a node gets a second copy back")
+	}
+}
+
+func TestNamesThatWouldMeanTwoThings(t *testing.T) {
+	scenario := Scenario{Goal: recoveryGoal(2, 0), World: lossWorld()}
+	scenario.Goal.Workload.Volumes = []VolumeRef{{Name: "data", MountPath: "/a", Each: true}, {Name: "data-1", MountPath: "/b", Each: true}}
+	if err := scenario.NormalizeAndValidate(); err == nil || !strings.Contains(err.Error(), "a name in common") {
+		t.Errorf("volumes: %v", err)
+	}
+	service := ServiceAlias{Name: "db.shop.svc.cluster.local", Replicas: "db"}
+	for name, own := range map[string]bool{"db-1.db.shop.svc.cluster.local": true, "shop-db-0.db.shop.svc.cluster.local": true,
+		"db.shop.svc.cluster.local": false, "db-x.db.shop.svc.cluster.local": false, "other-1.db.shop.svc.cluster.local": false} {
+		if service.names("shop-db", name) != own {
+			t.Errorf("%s: %t", name, !own)
+		}
+	}
+	a, b := recoveryGoal(2, 0), recoveryGoal(1, 0)
+	a.Workload.Services = []ServiceAlias{service}
+	b.ID, b.Workload.Name, b.Workload.Services = "b", "b", []ServiceAlias{{Name: "db-1.db.shop.svc.cluster.local"}}
+	if CheckOwnership(a, []Goal{b}) == nil || CheckOwnership(b, []Goal{a}) == nil {
+		t.Error("two goals have one name")
+	}
+}
