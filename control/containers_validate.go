@@ -374,6 +374,9 @@ func validateContainerEnv(env []ContainerEnv, has sources) error {
 		switch variable.From {
 		case "":
 		case EnvFromCopy, EnvFromAddress, EnvFromNode, EnvFromNothing:
+			if variable.Live && variable.From != EnvFromNothing {
+				return fmt.Errorf("variable %q is live, which is for a value", variable.Name)
+			}
 			continue
 		default:
 			return fmt.Errorf("env %q: from must be %q, %q, %q or %q, not %q",
