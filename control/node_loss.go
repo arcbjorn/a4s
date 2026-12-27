@@ -123,8 +123,8 @@ func checkReplaceable(goal Goal, world World, allocation *Allocation) error {
 		return fmt.Errorf("allocation %q was measured as serving and that has not expired", allocation.ID)
 	case keepsItsPlace(goal, world, allocation):
 		return fmt.Errorf("it belongs to that node")
-	case goal.everyNode():
-		// The node was taken out of the inventory. Nothing replaces the copy, so there is no
+	case node.Absent && !goal.leaving() && !hasPlace(goal, world, allocation.Replica):
+		// The node was taken out of the inventory and nothing replaces the copy, so there is no
 		// second writer.
 	case allocation.Stateful || len(allocation.Volumes) > 0 || goal.Workload.HasDurableData():
 		return fmt.Errorf("its data is on that node, and a second writer could corrupt it")
@@ -227,7 +227,7 @@ func reclaimableCopy(goal Goal, world World) *Allocation {
 	for _, left := range answeringCopies(goal, world) {
 		// A copy of a job was counted as failed when it was given up on.
 		if _, replaced := world.Allocations[left.ID]; !replaced && left.Slot.IsZero() &&
-			hasPlace(goal, world, left.Replica) && (!goal.everyNode() || placesByNode(goal, world)[left.Node] == left.Replica) {
+			mayReturn(goal, world, left) {
 			return left
 		}
 	}
@@ -335,8 +335,8 @@ func validateReclaimAllocation(goal Goal, world World, action Action) error {
 	if replacement, ok := world.Allocations[action.Target]; ok {
 		return fmt.Errorf("allocation %q was already replaced on node %q", action.Target, replacement.Node)
 	}
-	if !hasPlace(goal, world, left.Replica) {
-		return fmt.Errorf("replica index is outside goal")
+	if !mayReturn(goal, world, left) {
+		return fmt.Errorf("replica index %d is outside goal, or node %q has another copy", left.Replica, left.Node)
 	}
 	if !left.Slot.IsZero() {
 		return fmt.Errorf("the copy of job %q was counted as failed and cannot be taken back", left.Workload)
@@ -354,7 +354,18 @@ func validateRemoveAbandoned(goal Goal, world World, action Action) error {
 		return err
 	}
 	// A job was given up on as a failed attempt, and serves nobody.
-	if goal.everyNode() || !hasPlace(goal, world, left.Replica) || !left.Slot.IsZero() {
+	if !left.Slot.IsZero() {
+		return nil
+	}
+	if goal.everyNode() && world.Allocations[action.Target] == nil && mayReturn(goal, world, left) {
+		return fmt.Errorf("%q can be taken back, because nothing replaced it", action.Target)
+	}
+	// One with data was given up on because nothing would take its place, and nobody has
+	// agreed to its end yet.
+	if err := checkMayDelete(goal, world, left); err != nil {
+		return err
+	}
+	if goal.everyNode() || !hasPlace(goal, world, left.Replica) {
 		return nil
 	}
 	if replacement := world.Allocations[action.Target]; replacement == nil || !replacement.ReadyAt(world.Now()) {
