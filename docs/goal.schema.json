@@ -936,14 +936,14 @@
           "type": "integer"
         },
         "headers": {
-          "description": "Request headers, for http, at most 8.",
+          "description": "Request headers, for http and https, at most 8.",
           "items": {
             "$ref": "#/$defs/ProbeHeader"
           },
           "type": "array"
         },
         "kind": {
-          "description": "Required. Condition for success. http: a GET request returns status 200 to 399. tcp: a connection opens. exec: a command exits with code 0. process: the process runs.",
+          "description": "Required. Condition for success. http: a GET request returns status 200 to 399. https: the same over TLS, with any certificate. tcp: a connection opens. exec: a command exits with code 0. process: the process runs.",
           "enum": [
             "tcp",
             "http",
@@ -953,7 +953,7 @@
           "type": "string"
         },
         "path": {
-          "description": "Absolute path of the request, for http. Default: /.",
+          "description": "Absolute path of the request, for http and https. Default: /.",
           "type": "string"
         },
         "period_seconds": {
@@ -961,7 +961,7 @@
           "type": "integer"
         },
         "port": {
-          "description": "The name of the container port, for http and tcp. Default: the first port.",
+          "description": "The name of the container port, for http, https and tcp. Default: the first port.",
           "type": "string"
         },
         "successes": {
