@@ -1,78 +1,77 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="444" viewBox="0 0 840 444"
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="408" viewBox="0 0 840 408"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">A triage worker processes one issue</title>
-  <desc id="description">A triage worker claims a stalled rollout from intake, requests permission for each read, reports spend and acknowledges or requeues the task. Its budget permits up to 60 tool calls.</desc>
+  <title id="title">How a triage worker would handle an issue</title>
+  <desc id="description">Library design only. A worker claims one issue from intake, requests a read-only tool call, reports spend, then acknowledges or requeues the issue. The server and node do not enforce tool budgets today.</desc>
   <style>
     .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #ffffff; stroke: #ccd7e4; }
-    .ink { fill: #12283f; }
-    .blue { fill: #124fb5; }
-    .s-coast { stroke: #acbfd6; }
-    .reverse { fill: #ffffff; }
-    .muted { fill: #405875; }
-    .teal { fill: #006957; }
-    .s-back { stroke: #007664; }
-    .back { fill: #007664; }
-    .mist { fill: #f2f6fa; }
-    .s-blue { stroke: #124fb5; }
-    .s-teal { stroke: #006957; }
+    .paper { fill: #f9fbfe; stroke: #c9d6e5; }
+    .ink { fill: #0d2540; }
+    .sand { fill: #ffecdf; }
+    .s-warn { stroke: #9f3b1a; }
+    .warn { fill: #9f3b1a; }
+    .s-line { stroke: #b6cadd; }
+    .blue { fill: #1055b2; }
+    .rvs { fill: #ffffff; }
+    .muted { fill: #3b556e; }
+    .teal { fill: #006959; }
+    .s-safe { stroke: #028374; }
+    .safe { fill: #028374; }
+    .mist { fill: #edf2f8; }
+    .s-blue { stroke: #1055b2; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #101925; stroke: #384856; }
-      .ink { fill: #f2f6ff; }
-      .blue { fill: #8dbfff; }
-      .s-coast { stroke: #46617f; }
-      .reverse { fill: #101925; }
-      .muted { fill: #c7d7e9; }
-      .teal { fill: #5ce0c7; }
-      .s-back { stroke: #4ed4bc; }
-      .back { fill: #4ed4bc; }
-      .mist { fill: #182739; }
-      .s-blue { stroke: #8dbfff; }
-      .s-teal { stroke: #5ce0c7; }
+      .paper { fill: #0d1929; stroke: #32465c; }
+      .ink { fill: #eef6ff; }
+      .sand { fill: #42271f; }
+      .s-warn { stroke: #ffbb94; }
+      .warn { fill: #ffbb94; }
+      .s-line { stroke: #425f79; }
+      .blue { fill: #8ec6ff; }
+      .rvs { fill: #091523; }
+      .muted { fill: #b9cee1; }
+      .teal { fill: #60ecd0; }
+      .s-safe { stroke: #61e4cd; }
+      .safe { fill: #61e4cd; }
+      .mist { fill: #16273c; }
+      .s-blue { stroke: #8ec6ff; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="442" rx="13"/>
-  <text class="ink" x="28" y="44" font-size="23" font-weight="700">Triage an issue from the intake queue</text>
-  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">agent-workload.json</text>
-  <path class="s-coast" d="M26 65h788" fill="none" stroke-width="1"/>
-  <g aria-label="Worker">
-    <path class="s-coast" d="M49 105V339" fill="none" stroke-width="2"/>
-    <circle class="blue" cx="49" cy="108" r="15"/>
-    <text class="reverse" x="49" y="113" font-size="15" font-weight="700" text-anchor="middle">1</text>
-    <text class="ink" x="79" y="110" font-size="18" font-weight="700">Identify the worker</text>
-    <text class="muted" x="79" y="135" font-size="16">Read the token and fetch its identity.</text>
-    <circle class="blue" cx="49" cy="183" r="15"/>
-    <text class="reverse" x="49" y="188" font-size="15" font-weight="700" text-anchor="middle">2</text>
-    <text class="ink" x="79" y="185" font-size="18" font-weight="700">Claim one task</text>
-    <text class="muted" x="79" y="210" font-size="16">Take a bug report from the intake queue.</text>
-    <circle class="blue" cx="49" cy="258" r="15"/>
-    <text class="reverse" x="49" y="263" font-size="15" font-weight="700" text-anchor="middle">3</text>
-    <text class="ink" x="79" y="260" font-size="18" font-weight="700">Investigate</text>
-    <text class="muted" x="79" y="285" font-size="16">Request tool access and report spend.</text>
-    <circle class="teal" cx="49" cy="333" r="15"/>
-    <text class="reverse" x="49" y="338" font-size="15" font-weight="700" text-anchor="middle">4</text>
-    <text class="ink" x="79" y="335" font-size="18" font-weight="700">Finish or return the task</text>
-    <text class="muted" x="79" y="360" font-size="16">Acknowledge the task or requeue it.</text>
-    <path class="s-back" d="M435 334H457Q471 334 471 320V190Q471 180 461 180" fill="none" stroke-width="2" stroke-dasharray="5 4"/>
-    <path class="s-back" d="M461 180L428 180" fill="none" stroke-width="2" stroke-dasharray="5 4"/>
-    <path class="back" d="M422 180l8 5l0 -10Z"/>
+  <rect class="paper" x="1" y="1" width="838" height="406" rx="14"/>
+  <text class="ink" x="28" y="44" font-size="23" font-weight="700">How a triage worker would handle an issue</text>
+  <rect class="sand" x="26" y="66" width="788" height="45" rx="8"/>
+  <path class="s-warn" transform="translate(40 78) scale(0.8333)" d="M5 2h10l5 5v15H5z M14 2v6h6 M9 12h7 M9 16h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="warn" x="72" y="94" font-size="16" font-weight="700">Library design only. Live workloads have no task queues or tool budgets.</text>
+  <g aria-label="Simulated task">
+    <path class="s-line" d="M49 159V352" fill="none" stroke-width="2"/>
+    <circle class="blue" cx="49" cy="155" r="15"/>
+    <text class="rvs" x="49" y="160" font-size="15" font-weight="700" text-anchor="middle">1</text>
+    <text class="ink" x="79" y="158" font-size="17" font-weight="700">Identify the worker</text>
+    <text class="muted" x="79" y="181" font-size="15">Read the token and request its identity.</text>
+    <circle class="blue" cx="49" cy="220" r="15"/>
+    <text class="rvs" x="49" y="225" font-size="15" font-weight="700" text-anchor="middle">2</text>
+    <text class="ink" x="79" y="223" font-size="17" font-weight="700">Claim a task from intake</text>
+    <text class="muted" x="79" y="246" font-size="15">Take one issue from the queue.</text>
+    <circle class="blue" cx="49" cy="285" r="15"/>
+    <text class="rvs" x="49" y="290" font-size="15" font-weight="700" text-anchor="middle">3</text>
+    <text class="ink" x="79" y="288" font-size="17" font-weight="700">Ask to use a tool</text>
+    <text class="muted" x="79" y="311" font-size="15">Request a read and report spend.</text>
+    <circle class="teal" cx="49" cy="350" r="15"/>
+    <text class="rvs" x="49" y="355" font-size="15" font-weight="700" text-anchor="middle">4</text>
+    <text class="ink" x="79" y="353" font-size="17" font-weight="700">Finish or return the issue</text>
+    <text class="muted" x="79" y="376" font-size="15">Acknowledge it or requeue it.</text>
+    <path class="s-safe" d="M347 350H408Q420 350 420 338V230Q420 220 410 220" fill="none" stroke-width="2" stroke-dasharray="6 4"/>
+    <path class="s-safe" d="M410 220L356 220" fill="none" stroke-width="2" stroke-dasharray="6 4"/>
+    <path class="safe" d="M350 220l9 5l0 -10Z"/>
   </g>
-  <g aria-label="Task permissions">
-    <rect class="mist" x="500" y="90" width="314" height="281" rx="12"/>
-    <path class="s-blue" transform="translate(520.5 112.5) scale(1.0417)" d="M8 5H4v17h16V5h-4 M8 3h8v4H8z M8 14l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="562" y="131" font-size="18" font-weight="700">Example task</text>
-    <text class="ink" x="522" y="165" font-size="18" font-weight="700">“Rollout stuck at 0/1”</text>
-    <path class="s-coast" d="M522 186h270" fill="none" stroke-width="1"/>
-    <text class="muted" x="522" y="215" font-size="16" font-weight="700">Read-only grants</text>
-    <path class="s-teal" transform="translate(523.5 234.5) scale(0.7917)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="teal code" x="554" y="250" font-size="16" font-weight="700">issue.read</text>
-    <path class="s-teal" transform="translate(523.5 264.5) scale(0.7917)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="teal code" x="554" y="280" font-size="16" font-weight="700">repo.read</text>
-    <path class="s-coast" d="M522 298h270" fill="none" stroke-width="1"/>
-    <text class="ink" x="522" y="327" font-size="17" font-weight="700">60 tool calls per worker</text>
-    <text class="muted" x="522" y="350" font-size="15">The node refuses call 61.</text>
+  <g aria-label="Example configuration">
+    <rect class="mist" x="463" y="131" width="351" height="251" rx="12"/>
+    <path class="s-blue" transform="translate(481 151) scale(1)" d="M8 5H4v17h16V5h-4 M8 3h8v4H8z M8 14l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="518" y="169" font-size="17" font-weight="700">Example issue</text>
+    <text class="ink" x="485" y="206" font-size="18" font-weight="700">“Rollout stuck at 0/1”</text>
+    <path class="s-line" d="M485 225h306" fill="none" stroke-width="1"/>
+    <text class="muted" x="485" y="254" font-size="15">Read-only grants</text>
+    <text class="blue code" x="485" y="281" font-size="16" font-weight="700">issue.read   repo.read</text>
+    <path class="s-line" d="M485 300h306" fill="none" stroke-width="1"/>
+    <text class="muted" x="485" y="329" font-size="15">Simulated limit</text>
+    <text class="ink" x="485" y="357" font-size="17" font-weight="700">60 tool calls per worker</text>
   </g>
-  <path class="s-coast" d="M26 383h788" fill="none" stroke-width="1"/>
-  <path class="s-teal" transform="translate(31 400) scale(0.9167)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 8v8 M15 8v8" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="66" y="417" font-size="16" font-weight="700">Stop claiming tasks when the worker is draining or its budget is exhausted.</text>
 </svg>
