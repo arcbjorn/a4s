@@ -85,7 +85,7 @@ func TestUnansweredMeasurementStopsNoCopy(t *testing.T) {
 
 // Changes of version and count that come at any moment, some of them broken.
 func TestSeveralCopiesChangedAtAnyMomentMissNoRequest(t *testing.T) {
-	for seed := range uint64(150) {
+	eachSeed(t, 150, func(t *testing.T, seed uint64) {
 		random := rand.New(rand.NewPCG(seed, 2))
 		v := newVisited(t, routeGoal(2+random.IntN(3)), oneNode(4+random.IntN(2)))
 		v.slow = random.IntN(2) == 0
@@ -114,7 +114,7 @@ func TestSeveralCopiesChangedAtAnyMomentMissNoRequest(t *testing.T) {
 		if held := v.world().Allocations; len(held) != v.goal.Workload.Replicas {
 			t.Fatalf("seed %d: %d copies instead of %d", seed, len(held), v.goal.Workload.Replicas)
 		}
-	}
+	})
 }
 
 // Emptying a node for maintenance replaces copies too.
