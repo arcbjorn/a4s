@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="351" viewBox="0 0 840 351"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
   <title id="title">Download once, then run offline</title>
-  <desc id="description">At first, llama.cpp downloads the model from Hugging Face into the models volume. Resubmitting the model goal without --internet removes outbound access. The model stays up and reloads the file from /models after a restart.</desc>
+  <desc id="description">At first, llama.cpp downloads the model from Hugging Face into the models volume. Resubmitting the model goal with --offline removes outbound access. The model stays up and reloads the file from /models after a restart.</desc>
   <style>
     .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
     .paper { fill: #f9fbfe; stroke: #c9d6e5; }
@@ -41,7 +41,7 @@
     <circle class="blue" cx="46" cy="129" r="15"/>
     <text class="rvs" x="46" y="134" font-size="15" font-weight="700" text-anchor="middle">1</text>
     <text class="ink" x="74" y="124" font-size="18" font-weight="700">Fetch the model</text>
-    <text class="muted code" x="74" y="150" font-size="15">Add --internet</text>
+    <text class="muted" x="74" y="150" font-size="15">Internet is open</text>
     <path class="s-blue" transform="translate(327 104) scale(1.0833)" d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M2 12h20 M12 2c-6 6-6 14 0 20 6-6 6-14 0-20" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     <text class="ink" x="340" y="154" font-size="16" font-weight="700" text-anchor="middle">Hugging Face</text>
     <path class="s-flow" d="M409 124L528 124" fill="none" stroke-width="2"/>
@@ -59,7 +59,7 @@
     <circle class="teal" cx="46" cy="234" r="15"/>
     <text class="rvs" x="46" y="239" font-size="15" font-weight="700" text-anchor="middle">2</text>
     <text class="ink" x="74" y="229" font-size="18" font-weight="700">Serve locally</text>
-    <text class="muted code" x="74" y="255" font-size="15">Remove --internet</text>
+    <text class="muted code" x="74" y="255" font-size="15">Add --offline</text>
     <path class="s-teal" transform="translate(327 209) scale(1.0833)" d="M5 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M12 2v4 M8 12v2 M16 12v2 M1 11v4 M23 11v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     <text class="ink" x="340" y="259" font-size="16" font-weight="700" text-anchor="middle">Agent</text>
     <path class="s-safe" d="M409 229L528 229" fill="none" stroke-width="2"/>
@@ -76,5 +76,5 @@
   <path class="s-line" d="M28 182h784" fill="none" stroke-width="1"/>
   <path class="s-line" d="M26 287h788" fill="none" stroke-width="1"/>
   <path class="s-teal" transform="translate(31 304) scale(0.9167)" d="M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 15v2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="teal" x="65" y="321" font-size="16" font-weight="700">Resubmit without --internet. On restart, the model reads the cached file.</text>
+  <text class="teal" x="65" y="321" font-size="16" font-weight="700">Resubmit with --offline. On restart, the model reads the cached file.</text>
 </svg>
