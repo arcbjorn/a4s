@@ -94,12 +94,15 @@ func ParseServiceName(name string) (string, bool) {
 // name into a connection timeout, which is strictly worse than an honest empty
 // answer.
 func Resolve(world World, ports map[string]int, workload, fromNode string) []ResolvedEndpoint {
-	directory := BuildDirectory(world, ports)
-	service, known := directory[workload]
+	service, known := BuildDirectory(world, ports)[workload]
 	if !known {
 		return nil
 	}
+	return resolveFrom(world, service, fromNode)
+}
 
+// resolveFrom is Resolve for a service that was looked up already.
+func resolveFrom(world World, service Service, fromNode string) []ResolvedEndpoint {
 	resolved := make([]ResolvedEndpoint, 0, len(service.Endpoints))
 	for _, endpoint := range service.Endpoints {
 		if endpoint.Node == fromNode {
@@ -254,13 +257,17 @@ func (z ServiceZone) Fingerprint() string {
 
 // BuildServiceZone renders every service name resolvable from one node.
 func BuildServiceZone(world World, ports map[string]int, fromNode string) ServiceZone {
-	directory := BuildDirectory(world, ports)
+	return serviceZone(world, BuildDirectory(world, ports), servicePeers(world), fromNode)
+}
+
+// serviceZone is BuildServiceZone with what is the same for every node.
+func serviceZone(world World, directory map[string]Service, peers map[string]ServicePeer, fromNode string) ServiceZone {
 	zone := ServiceZone{
 		Node: fromNode, Records: make(map[string][]ResolvedEndpoint, len(directory)),
-		Peers: servicePeers(world),
+		Peers: peers,
 	}
-	for workload := range directory {
-		endpoints := Resolve(world, ports, workload, fromNode)
+	for workload, service := range directory {
+		endpoints := resolveFrom(world, service, fromNode)
 		if len(endpoints) == 0 {
 			// A name with no reachable endpoint is omitted rather than
 			// published empty, so a caller gets NXDOMAIN instead of a
@@ -294,11 +301,14 @@ func serviceAliases(goals []Goal) map[string]string {
 // and a request that is on its way must not end because a measurement was missed.
 func gatewaysTo(world World, goals []Goal, id string) map[string][]string {
 	gateways := map[string][]string{}
+	runs := make(map[string]bool)
+	for _, held := range world.Allocations {
+		if held.Node == id && held.Phase == AllocationRunning {
+			runs[held.Workload] = true
+		}
+	}
 	letIn := func(workload string, nodes ...string) {
-		if !slices.ContainsFunc(sortedNames(world.Allocations), func(name string) bool {
-			held := world.Allocations[name]
-			return held.Workload == workload && held.Node == id && held.Phase == AllocationRunning
-		}) {
+		if !runs[workload] {
 			return
 		}
 		for _, node := range nodes {
