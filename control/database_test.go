@@ -183,7 +183,7 @@ func TestDatabaseWorkloadIsSingleReplica(t *testing.T) {
 	scenario.Goal.Workload.Volumes = []VolumeRef{{Name: "db-data", MountPath: "/data"}}
 	scenario.Goal.Workload.Replicas = 2
 	if err := scenario.NormalizeAndValidate(); err == nil ||
-		!strings.Contains(err.Error(), "exactly one replica") {
+		!strings.Contains(err.Error(), "several replicas cannot have") {
 		t.Fatalf("a multi-replica database was accepted: %v", err)
 	}
 }
