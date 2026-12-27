@@ -156,6 +156,9 @@ func validateSpread(goal Goal, world World) error {
 	if err := validateReplicas(goal.Workload); err != nil {
 		return err
 	}
+	if err := validateNames(goal.Workload); err != nil {
+		return err
+	}
 	ceiling := goal.MaxPerDomain()
 	if ceiling <= 0 {
 		return nil
