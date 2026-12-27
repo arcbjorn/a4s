@@ -1,10 +1,15 @@
 package main
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
+	"text/tabwriter"
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
@@ -24,6 +29,140 @@ func (c *operatorClient) goalState(goalID string) (server.GoalState, error) {
 	return state, nil
 }
 
+// goalTable says for every goal how it is, and below that why one is not as it should be.
+func (c *cli) goalTable(client *operatorClient) error {
+	answer, err := client.do(http.MethodGet, "/v1/states", nil)
+	if err != nil {
+		return err
+	}
+	var states []server.GoalState
+	if err := json.Unmarshal(answer, &states); err != nil {
+		return fmt.Errorf("decode the states of the goals: %w", err)
+	}
+	if len(states) == 0 {
+		fmt.Fprintln(c.stdout, "There are no goals yet. a4s new writes one, and a4s submit hands it over.")
+		return nil
+	}
+	now := time.Now()
+	table := tabwriter.NewWriter(c.stdout, 0, 0, 3, ' ', 0)
+	fmt.Fprintln(table, "GOAL\tSTATE\tCOPIES\tNODE\tSERVES")
+	var why []string
+	for _, state := range states {
+		word, reason := stateWord(state)
+		if reason != "" {
+			why = append(why, fmt.Sprintf("%s: %s", state.Goal.ID, reason))
+		}
+		copies := "-"
+		if state.Goal.Workload.Schedule == nil {
+			copies = fmt.Sprintf("%d/%d", state.Serving, state.Wanted)
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", state.Goal.ID, word, copies,
+			cmp.Or(strings.Join(state.Nodes, ","), "-"), servesWhat(state, now))
+	}
+	if err := table.Flush(); err != nil {
+		return err
+	}
+	fmt.Fprintln(c.stdout)
+	for _, line := range why {
+		fmt.Fprintln(c.stdout, line)
+	}
+	if len(why) > 0 {
+		fmt.Fprintln(c.stdout)
+	}
+	return nil
+}
+
+// awaitGoal returns when a goal is met. What it says on the way is what changes.
+func (c *cli) awaitGoal(ctx context.Context, client *operatorClient, goalID string, timeout, every time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	said := ""
+	for {
+		state, err := client.goalState(goalID)
+		if err != nil {
+			return err
+		}
+		word, why := stateWord(state)
+		if word == "met" {
+			fmt.Fprintf(c.stdout, "%s is met: %s\n", goalID, servesWhat(state, time.Now()))
+			return nil
+		}
+		if word == "suspended" {
+			return fmt.Errorf("%s is suspended: %s", goalID, why)
+		}
+		if why != "" && why != said {
+			fmt.Fprintf(c.stdout, "  %s\n", why)
+			said = why
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%s is not met after %s; a4s diagnose %s says more", goalID, timeout, goalID)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(every):
+		}
+	}
+}
+
+// stateWord puts the conditions of a goal into one word, and says why if it is not met.
+func stateWord(state server.GoalState) (word, reason string) {
+	switch {
+	case state.Suspended != "":
+		return "suspended", state.Suspended
+	case state.Leaving:
+		return "leaving", ""
+	case state.Status == nil || state.Status.Generation != state.Generation:
+		return "new", ""
+	}
+	switch blocked := state.Status.Conditions[control.ConditionBlocked]; {
+	case blocked.Reason == "Met":
+		return "met", ""
+	case blocked.Status:
+		return "not met", blocked.Message
+	default:
+		return "working", blocked.Message
+	}
+}
+
+// servesWhat is where an app can be reached, or when a job runs and last did.
+func servesWhat(state server.GoalState, now time.Time) string {
+	if schedule := state.Goal.Workload.Schedule; schedule != nil {
+		when := schedule.Cron
+		switch {
+		case schedule.After != "":
+			when = "after " + schedule.After
+		case schedule.Once:
+			when = "once"
+		}
+		if state.Job == nil || state.Job.Completed.IsZero() {
+			return when + ", no good run yet"
+		}
+		return fmt.Sprintf("%s, last good run %s ago", when, ago(now.Sub(state.Job.Completed)))
+	}
+	route := state.Goal.Route
+	if route == nil {
+		return "-"
+	}
+	address := "https://" + route.Host
+	if route.Port != 443 {
+		address += ":" + strconv.Itoa(route.Port)
+	}
+	return address + route.Path
+}
+
+// ago is short, and exact enough for somebody who looks.
+func ago(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", max(0, int(d.Seconds())))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+	return fmt.Sprintf("%dd", int(d.Hours()/24))
+}
+
 func (c *cli) goalStatus(client *operatorClient, goalID string, asJSON bool) error {
 	state, err := client.goalState(goalID)
 	if err != nil {
@@ -32,7 +171,10 @@ func (c *cli) goalStatus(client *operatorClient, goalID string, asJSON bool) err
 	if asJSON {
 		return json.NewEncoder(c.stdout).Encode(state)
 	}
-	fmt.Fprintf(c.stdout, "goal %s, generation %d\n", goalID, state.Generation)
+	fmt.Fprintf(c.stdout, "goal %s, generation %d: %s\n", goalID, state.Generation, servesWhat(state, time.Now()))
+	if state.Goal.Workload.Schedule == nil {
+		fmt.Fprintf(c.stdout, "%d of %d copies serve, on %s\n", state.Serving, state.Wanted, cmp.Or(strings.Join(state.Nodes, ", "), "no node"))
+	}
 	switch {
 	case state.Suspended != "":
 		fmt.Fprintf(c.stdout, "suspended: %s\n", state.Suspended)
