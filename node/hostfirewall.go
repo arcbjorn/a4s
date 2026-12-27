@@ -44,6 +44,8 @@ type HostFirewallConfig struct {
 	Nameservers []string
 	// Services is where it stands in for services on other nodes, if it does.
 	Services netip.Prefix
+	// Models is where the node has its model gateway, if it has one.
+	Models netip.AddrPort
 }
 
 // HostFirewall lets the traffic of containers through a host firewall that denies by
@@ -168,6 +170,10 @@ func (h *HostFirewall) input() []string {
 	if services := h.config.Services; services.IsValid() && services.Addr().Is4() {
 		rules = append(rules, fmt.Sprintf("-s %s -d %s -i %s -p tcp -j ACCEPT",
 			h.config.Subnet, services.Masked(), h.config.Bridge))
+	}
+	if models := h.config.Models; models.IsValid() && models.Addr().Is4() {
+		rules = append(rules, fmt.Sprintf("-s %s -d %s/32 -i %s -p tcp -m tcp --dport %d -j ACCEPT",
+			h.config.Subnet, models.Addr(), h.config.Bridge, models.Port()))
 	}
 	return inChain(hostInputChain, rules)
 }
