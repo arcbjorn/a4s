@@ -94,6 +94,9 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 			proposal.Reasoning = "start the new version beside the copy that serves, which is stopped once requests go to the new one"
 		}
 	}
+	// Copies that differ from each other do not wait for each other: what holds one of them up is
+	// about its node or its data.
+	apart := goal.everyNode() || goal.Workload.ownVolumes()
 	for _, replica := range numbers {
 		allocationID := AllocationID(goal.Workload.Name, replica)
 		held := world.Allocations[allocationID]
@@ -112,6 +115,10 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 		// One that was created and never started is finished where it is. Its
 		// node may have dropped the connection, or a later step have failed.
 		first := len(proposal.Actions)
+		if state := world.Backoff[allocationID]; apart && state.Active(world.Now()) {
+			waiting = cmp.Or(waiting, fmt.Errorf("%q failed %d times and is tried again at %s", allocationID, state.Failures, state.Until.UTC().Format(time.RFC3339)))
+			continue
+		}
 		if held != nil {
 			if checkFiltered(goal, world, held.Node) != nil {
 				return proposal, held.Node, nil
@@ -131,16 +138,16 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 			waiting = cmp.Or(waiting, err)
 			break
 		}
-		node, err := (*Node)(nil), error(nil)
-		if own, assigned := nodeOf[replica]; assigned {
-			only := world
-			only.Nodes = map[string]*Node{own: world.Nodes[own]}
-			if node, err = selectNode(goal, only, reserved, reservedBudget, nil); err != nil {
-				// The other nodes get theirs all the same.
-				waiting = cmp.Or(waiting, fmt.Errorf("node %q has no replica: %w", own, err))
+		if apart {
+			node, err := nodeFor(goal, world, replica, nodeOf[replica], reserved, reservedBudget, occupancy)
+			if err != nil {
+				waiting = cmp.Or(waiting, err)
 				continue
 			}
-		} else {
+			nodeOf[replica] = node
+		}
+		node, err := world.Nodes[nodeOf[replica]], error(nil)
+		if !apart {
 			node, err = selectNear(goal, world, reserved, reservedBudget, occupancy)
 		}
 		if err != nil {
@@ -218,6 +225,11 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 			waiting = cmp.Or(waiting, err)
 			break
 		}
+		if err := world.retries.held(goal.ID, world.Now(), proposal.Actions[first:]...); apart && err != nil {
+			proposal.Actions = proposal.Actions[:first]
+			waiting = cmp.Or(waiting, err)
+			continue
+		}
 		if trimToLimit(&proposal, first) {
 			break
 		}
@@ -241,6 +253,43 @@ func planPlacement(goal Goal, world World) (Proposal, string, error) {
 		return proposal, "", waiting
 	}
 	return proposal, "", nil
+}
+
+// nodeFor finds the node for one copy that differs from the others: the one that it belongs to, the
+// one with its data, or else the best of all.
+func nodeFor(goal Goal, world World, replica int, assigned string, reserved map[string]Resources,
+	reservedBudget map[string]Budget, occupancy map[string]int) (string, error) {
+
+	id := AllocationID(goal.Workload.Name, replica)
+	if moving := volumeInFlight(goal, world, replica); moving != "" {
+		return "", fmt.Errorf("volume %q of %q is being moved; wait for the handoff to finish", moving, id)
+	}
+	if err := checkFamily(goal, world, replica); err != nil {
+		return "", err
+	}
+	home, err := volumeHome(goal, world, replica)
+	if err != nil {
+		return "", err
+	}
+	if home != "" {
+		if node := world.Nodes[home]; !node.Schedulable() {
+			return "", fmt.Errorf("the data of %q is on node %q, which is not available", id, home)
+		}
+	}
+	if own := cmp.Or(assigned, home); own != "" {
+		only := world
+		only.Nodes = map[string]*Node{own: world.Nodes[own]}
+		// It has only this place, so how many are there already does not matter.
+		if _, err := selectNode(goal, only, reserved, reservedBudget, nil); err != nil {
+			return "", fmt.Errorf("node %q has no replica: %w", own, err)
+		}
+		return own, nil
+	}
+	node, err := selectNode(goal, world, reserved, reservedBudget, occupancy)
+	if err != nil {
+		return "", fmt.Errorf("%q has no node: %w", id, err)
+	}
+	return node.ID, nil
 }
 
 // trimToLimit cuts a proposal down to what the kernel accepts, and reports
