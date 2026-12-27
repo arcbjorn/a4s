@@ -192,7 +192,7 @@ type Config struct {
 // step of it sees the same files, and they stay until the copy is replaced.
 type ScratchVolume struct {
 	Name   string `json:"name"`
-	SizeMB int    `json:"size_mb,omitempty"`
+	SizeMB int    `json:"size_mb"`
 	OnDisk bool   `json:"on_disk,omitempty"`
 }
 
