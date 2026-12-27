@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="816" height="380" viewBox="0 0 816 380"
+     role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
+  <title id="title">Dispatching a signed action</title>
+  <desc id="description">The dispatcher validates the signed envelope, checks the durable idempotency ledger and invokes a narrow capability. The container, network and route backends expose different operations.</desc>
+  <style>
+    .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
+    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
+    .blueBox { fill: #ecf3ff; stroke: #99bbed; }
+    .s-blue { stroke: #1554ac; }
+    .ink { fill: #102747; }
+    .muted { fill: #405875; }
+    .s-flow { stroke: #1b62c7; }
+    .flow { fill: #1b62c7; }
+    .card { fill: #ffffff; stroke: #b9cbdf; }
+    .night { fill: #142e52; stroke: #142e52; }
+    .s-glow { stroke: #6aefd4; }
+    .white { fill: #ffffff; }
+    .light { fill: #deebff; }
+    .blue { fill: #1554ac; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #0e1828; stroke: #33475e; }
+      .blueBox { fill: #152c4d; stroke: #38649b; }
+      .s-blue { stroke: #8dbfff; }
+      .ink { fill: #f2f6ff; }
+      .muted { fill: #c2d0e3; }
+      .s-flow { stroke: #78adff; }
+      .flow { fill: #78adff; }
+      .card { fill: #18263a; stroke: #445971; }
+      .night { fill: #213f68; stroke: #577cab; }
+      .blue { fill: #8dbfff; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="814" height="378" rx="13"/>
+  <rect class="blueBox" x="36" y="18" width="744" height="58" rx="8"/>
+  <path class="s-blue" transform="translate(54 35)" d="M3 9V3h6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6 M7 12l3 3 7-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="96" y="53" font-size="18" font-weight="700">Signed envelope stream</text>
+  <text class="muted" x="433" y="52" font-size="16">Check signature, target node and expiry</text>
+  <path class="s-flow" d="M66 77L66 89" fill="none" stroke-width="2"/>
+  <path class="flow" d="M66 95l5 -8l-10 0Z"/>
+  <rect class="card" x="36" y="98" width="744" height="58" rx="8"/>
+  <path class="s-blue" transform="translate(54 115)" d="M4 4h16v17H4z M4 9h16 M9 9v12 M12 13h5 M12 17h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="ink" x="96" y="133" font-size="18" font-weight="700">Durable idempotency ledger</text>
+  <text class="muted" x="433" y="132" font-size="16">Check for an earlier result</text>
+  <path class="s-flow" d="M66 157L66 169" fill="none" stroke-width="2"/>
+  <path class="flow" d="M66 175l5 -8l-10 0Z"/>
+  <rect class="night" x="36" y="178" width="744" height="58" rx="8"/>
+  <path class="s-glow" transform="translate(54 195)" d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5z M8 11l3 3 5-6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="white" x="96" y="213" font-size="18" font-weight="700">Narrow capability contract</text>
+  <text class="light" x="433" y="212" font-size="16">Dispatch to the authorized backend</text>
+  <path class="s-flow" d="M146 265v-5q0-6 6-6h512q6 0 6 6v5 M408 236v29" fill="none" stroke-width="2"/>
+  <path class="s-flow" d="M146 265L146 273" fill="none" stroke-width="2"/>
+  <path class="flow" d="M146 279l5 -8l-10 0Z"/>
+  <rect class="card" x="23" y="282" width="246" height="80" rx="8"/>
+  <text class="blue code" x="146" y="307" font-size="16" font-weight="700" text-anchor="middle">ContainerBackend</text>
+  <text class="ink" x="146" y="330" font-size="15" text-anchor="middle">containerd builds an</text>
+  <text class="ink" x="146" y="349" font-size="15" text-anchor="middle">OCI spec for runc.</text>
+  <path class="s-flow" d="M408 265L408 273" fill="none" stroke-width="2"/>
+  <path class="flow" d="M408 279l5 -8l-10 0Z"/>
+  <rect class="card" x="285" y="282" width="246" height="80" rx="8"/>
+  <text class="blue code" x="408" y="307" font-size="16" font-weight="700" text-anchor="middle">NetworkBackend</text>
+  <text class="ink" x="408" y="330" font-size="15" text-anchor="middle">CNI plugins provide a</text>
+  <text class="ink" x="408" y="349" font-size="15" text-anchor="middle">namespace and address.</text>
+  <path class="s-flow" d="M670 265L670 273" fill="none" stroke-width="2"/>
+  <path class="flow" d="M670 279l5 -8l-10 0Z"/>
+  <rect class="card" x="547" y="282" width="246" height="80" rx="8"/>
+  <text class="blue code" x="670" y="307" font-size="16" font-weight="700" text-anchor="middle">RouteBackend</text>
+  <text class="ink" x="670" y="330" font-size="15" text-anchor="middle">Publish the gateway</text>
+  <text class="ink" x="670" y="349" font-size="15" text-anchor="middle">route snapshot.</text>
+</svg>
