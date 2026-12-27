@@ -8,15 +8,18 @@ executed by a trusted adapter. Examples are `pull_image` and
 
 ## Agent
 
-A decision-making component that observes a bounded context and returns a
-proposal. It may be deterministic, model-backed, or human-operated. It has no
-direct mutation credentials.
+One word for two things that never share any rights:
+
+- **The agent that you run:** a program that lets a model decide what it does next. It is a
+  workload in a container, and trusted with nothing. [Running agents](agents.md) is about those.
+- **A control agent:** a part of a4s that plans, for placement, rollout, networking and so on. It
+  observes a bounded context and returns a proposal, and has no credentials to change anything. The
+  ones that come with a4s are ordinary code.
 
 ## Agentic control plane
 
-A control plane where agents are first-class planners across infrastructure
-domains, while deterministic policy and typed executors retain authority. It
-does not mean the platform only schedules AI-agent workloads.
+The control agents together: planners for each domain, while deterministic policy and typed
+executors keep the authority.
 
 ## Allocation
 
