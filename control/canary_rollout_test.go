@@ -301,7 +301,7 @@ func TestKernelHoldsACanary(t *testing.T) {
 // Versions and counts that change at any moment of a canary, some of them broken,
 // with measurements that fail in between.
 func TestCanaryChangedAtAnyMomentMissesNoRequest(t *testing.T) {
-	for seed := range uint64(100) {
+	eachSeed(t, 100, func(t *testing.T, seed uint64) {
 		random := rand.New(rand.NewPCG(seed, 3))
 		goal := routeGoal(2 + random.IntN(3))
 		goal.Canary = &Canary{Steps: [][]int{{100}, {10, 100}, {50, 100}, {10, 50, 100}, {5, 10, 90, 100}}[random.IntN(5)],
@@ -335,5 +335,5 @@ func TestCanaryChangedAtAnyMomentMissesNoRequest(t *testing.T) {
 		if held := v.world().Allocations; len(held) != v.goal.Workload.Replicas {
 			t.Fatalf("seed %d: %d copies instead of %d", seed, len(held), v.goal.Workload.Replicas)
 		}
-	}
+	})
 }
