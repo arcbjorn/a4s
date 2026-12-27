@@ -388,7 +388,7 @@ func validateContainerEnv(env []ContainerEnv, has sources) error {
 			}
 			continue
 		}
-		if namesCredential(variable.Name) {
+		if namesCredential(variable.Name) && !variable.Live {
 			return fmt.Errorf("env %q looks like a credential, and goals are kept in plain text; take it from a secret", variable.Name)
 		}
 		if len(variable.Value) > maxArgumentBytes {
