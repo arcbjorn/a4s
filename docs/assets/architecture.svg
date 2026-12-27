@@ -63,13 +63,13 @@
     <rect class="night" x="500" y="90" width="353" height="362" rx="13"/>
     <path class="s-azure" transform="translate(522 112) scale(1.25)" d="M5 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M12 2v4 M8 12v2 M16 12v2 M1 11v4 M23 11v4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     <text class="white" x="567" y="125" font-size="20" font-weight="700">researcher</text>
-    <text class="soft" x="567" y="148" font-size="15">Untrusted workload</text>
+    <text class="soft" x="567" y="148" font-size="15">AI agent</text>
     <path class="s-dusk" d="M523 170h307" fill="none" stroke-width="1"/>
     <text class="lit" x="524" y="202" font-size="16" font-weight="700">Allowed connections</text>
     <path class="s-mint" d="M526 235L559 235" fill="none" stroke-width="2"/>
     <path class="mint" d="M565 235l-9 -5l0 10Z"/>
     <path class="s-mint" transform="translate(577 224) scale(0.9167)" d="M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M8 19v3 M12 19v3 M16 19v3 M2 8h3 M2 12h3 M2 16h3 M19 8h3 M19 12h3 M19 16h3" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="lit code" x="612" y="241" font-size="16" font-weight="700">model:8080</text>
+    <text class="lit code" x="612" y="241" font-size="16" font-weight="700">model gateway</text>
     <path class="s-mint" d="M526 276L559 276" fill="none" stroke-width="2"/>
     <path class="mint" d="M565 276l-9 -5l0 10Z"/>
     <path class="s-mint" transform="translate(577 265) scale(0.9167)" d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M16 16l6 6" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
