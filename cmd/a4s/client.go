@@ -107,9 +107,24 @@ func (c *cli) submit(args []string) error {
 		return err
 	}
 
-	goal, err := loadGoal(*file)
+	written, err := readGoal(*file)
 	if err != nil {
 		return err
+	}
+	read := beside(*file)
+	goal, err := written.Inlined(read)
+	if err != nil {
+		return err
+	}
+	// The encrypted files first: a goal whose secret is not there is not accepted.
+	for _, name := range encryptedBeside(written) {
+		content, err := read(name)
+		if err != nil {
+			return err
+		}
+		if _, err := uploadSecret(client, name, content); err != nil {
+			return err
+		}
 	}
 	if _, err := client.do(http.MethodPost, "/v1/goals", goal); err != nil {
 		return err
@@ -174,9 +189,18 @@ func (c *cli) end(how string, args []string) (string, []byte, error) {
 	return *goal, answer, err
 }
 
-// loadGoal reads a goal from either a full scenario document or a bare goal, so
-// the same example files used for simulation can be submitted to a server.
+// loadGoal reads a goal together with the files that it names.
 func loadGoal(path string) (control.Goal, error) {
+	goal, err := readGoal(path)
+	if err != nil {
+		return control.Goal{}, err
+	}
+	return goal.Inlined(beside(path))
+}
+
+// readGoal reads a goal as it is written, from either a full scenario document or a bare goal,
+// so the same example files used for simulation can be submitted to a server.
+func readGoal(path string) (control.Goal, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return control.Goal{}, fmt.Errorf("read goal: %w", err)
@@ -192,7 +216,7 @@ func loadGoal(path string) (control.Goal, error) {
 	if err != nil {
 		return control.Goal{}, fmt.Errorf("%s: %w", path, err)
 	}
-	return goal.Inlined(beside(path))
+	return goal, nil
 }
 
 // beside reads the files that a goal document names, see control.Goal.Inlined.
