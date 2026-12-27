@@ -67,7 +67,7 @@ func templateOf(object metav1.Object) *corev1.PodTemplateSpec {
 func (c *Controller) showPods(ctx context.Context, world control.World, watcher *Watcher) error {
 	shown := make(map[string]*corev1.Pod)
 	for _, held := range watcher.pods.GetStore().List() {
-		if pod := held.(*corev1.Pod); pod.Annotations[copyAnnotation] != "" {
+		if pod := held.(*corev1.Pod); shows(pod) {
 			shown[pod.Namespace+"/"+pod.Name] = pod
 		}
 	}
@@ -85,7 +85,7 @@ func (c *Controller) showPods(ctx context.Context, world control.World, watcher 
 		}
 	}
 	for _, a := range c.apps {
-		if a.typed == nil || a.foreign {
+		if a.typed == nil || a.foreign || a.pod() == nil && !a.held {
 			continue
 		}
 		a.hidden = false
