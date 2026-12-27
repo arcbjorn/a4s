@@ -401,7 +401,7 @@ func suggestFor(message string, world World) string {
 	case strings.Contains(message, "failure domain"):
 		return "add a node in another failure domain, or raise the workload's max_per_domain"
 	case strings.Contains(message, "disruption budget exhausted"):
-		return "wait for the window to pass; raise MaxDisruptionsPerWindow only if this rate is intended"
+		return "wait until the disruption window has passed; a4s then continues by itself"
 	case strings.Contains(message, "is in backoff"):
 		return "fix why the target keeps failing; the delay clears when it is observed ready"
 	case strings.Contains(message, "is cordoned"):
