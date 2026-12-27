@@ -13,7 +13,7 @@ set -uo pipefail
 [ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 1; }
 [ ! -e /etc/a4s ] || { echo "there is an a4s here already, and this would take it away" >&2; exit 1; }
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
-source=$PWD parts=$(cd "${1:?name the directory with the parts}" && pwd) which=${2:?say install, agent, cloud, gpu or recover}
+source=$PWD parts=$(cd "${1:?name the directory with the parts}" && pwd) which=${2:?say install, agent, cloud, gpu, replicas or recover}
 work=$(mktemp -d)
 
 # On GitHub these lines are shown at the top of the run, where everybody can read them.
@@ -233,6 +233,46 @@ U
 	check "and still has its GPU" opens late "gpu0 opens "
 	bash scripts/uninstall.sh --yes
 	rm -f /etc/cdi/a4s-test.json /dev/a4s-gpu0 /dev/a4s-gpu1
+	;;
+replicas)
+	bash scripts/install.sh "$parts" >"$work/out" 2>&1 || fail "install" "$(cat "$work/out")"
+	# A stand-in for a database: it serves what is in its volume, which says who it is and how often it
+	# was started there.
+	db() { # flags...
+		a4s new db --image docker.io/library/busybox:1.37 --port 8080 --user 10001:10001 --from ask --volume db-data:/data "$@" -- sh -c \
+			'n=$(($(cat /data/starts 2>/dev/null || echo 0) + 1)); echo $n >/data/starts; echo "$(hostname) start $n" >/data/index.html
+			trap "exit 0" TERM; httpd -f -p 8080 -h /data & wait' >"$work/db.json" 2>"$work/said" || fail "goal db" "a4s new says: $(cat "$work/said")"
+	}
+	ask() { # name
+		a4s new ask --once --image docker.io/library/busybox:1.37 --user 10001:10001 --offline --to db:8080 --env "AT=$SECONDS$RANDOM" \
+			-- wget -T 5 -qO- "http://$1.a4s.internal:8080/" >"$work/ask.json" && a4s submit "$work/ask.json" --wait && a4s logs ask --lines 1
+	}
+	db
+	check "one replica runs" a4s submit "$work/db.json" --wait
+	check "under its name" has "db-0 start 1" ask db
+	db --replicas 3
+	check "it gets two more" a4s submit "$work/db.json" --wait
+	check "all three serve" has "3/3" a4s status
+	check "the first one was not touched and has its data" has "db-0 start 1" ask db-0.db
+	check "the second one is reached by its own name" has "db-1 start 1" ask db-1.db
+	check "and the third one" has "db-2 start 1" ask db-2.db
+	check "there is no fourth" fails "failed" ask db-3.db
+	check "each has a volume" bash -c '[ "$(find /var/lib/a4s -type d -name "db-data*" | sed "s,.*/,," | sort -u | tr "\n" " ")" = "db-data db-data-1 db-data-2 " ]'
+	db --replicas 3 --env VERSION=2
+	check "a new version needs an approval" fails "destroy-stateful" a4s submit "$work/db.json" --wait --timeout 20s
+	check "and gets it" a4s approve --goal db --scope destroy-stateful --lifetime 10m
+	check "then it arrives everywhere" a4s submit "$work/db.json" --wait
+	for number in 0 1 2; do check "replica $number has its data from before" has "db-$number start 2" ask "db-$number.db"; done
+
+	a4s new everywhere --image docker.io/library/busybox:1.37 --user 10001:10001 --every-node -- sh -c 'trap "exit 0" TERM; while sleep 1; do :; done' >"$work/everywhere.json"
+	check "one on every node" a4s submit "$work/everywhere.json" --wait
+	check "which is one here" bash -c 'a4s status | grep -qE "^everywhere +met +1/1"'
+	node=$(jq -r '.world.nodes | keys[0]' /etc/a4s-server/inventory.json)
+	check "it stays on a node that is emptied" has "run on every node: everywhere-0" a4s cordon --node "$node" --reason test
+	sleep 8
+	check "and goes on running there" soon 10 bash -c '/opt/a4s/bin/ctr --address /run/a4s-containerd/containerd.sock -n a4s tasks ls | grep -q "^everywhere-0.*RUNNING"'
+	check "the node goes back into service" a4s cordon --node "$node" --undo
+	bash scripts/uninstall.sh --yes
 	;;
 recover)
 	command -v age-keygen >/dev/null || fail "age" "age is not installed"
