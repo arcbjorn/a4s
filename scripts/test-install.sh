@@ -98,14 +98,14 @@ agent)
 	before=""
 	after() {
 		case $(cat "$work/block") in
-		'a4s new model'*--internet*)
+		'a4s new model'*--offline*)
+			check "the model goes on running" test "$(process)" = "$before"
+			check "and has no way out" bash -c '! grep -q to_cidr "$1"' _ "$work/model.json"
+			;;
+		'a4s new model'*)
 			check "the model answers under its name" grep -q '^model is met: model.a4s.internal:8080' "$work/out"
 			before=$(process)
 			check "it is there" test -n "$before"
-			;;
-		'a4s new model'*)
-			check "the model goes on running" test "$(process)" = "$before"
-			check "and has no way out" bash -c '! grep -q to_cidr "$1"' _ "$work/model.json"
 			;;
 		'a4s new agent'*)
 			if grep -q 'tokens-per-day 10 ' "$work/block"; then
@@ -120,9 +120,9 @@ agent)
 				check "it cannot look up a name" grep -q 'Could not resolve host: example.com' "$work/out"
 				check "it cannot connect" grep -qE '^curl: \((7|28)\).* 1\.1\.1\.1' "$work/out"
 				# Who is locked in is told from who is not by the policy alone.
-				a4s new free --once --image docker.io/curlimages/curl:8.24.0 --internet \
+				a4s new free --once --image docker.io/curlimages/curl:8.24.0 \
 					-- --silent --show-error --max-time 20 --output /dev/null https://example.com >"$work/free.json"
-				check "one with --internet can do both" a4s submit "$work/free.json" --wait
+				check "one that is not offline can do both" a4s submit "$work/free.json" --wait
 				# Nor past the DNS server of the node, at the one that the host asks.
 				upstream=$(awk '/^nameserver/ && $2 !~ /^127\./ {print $2; exit}' /run/systemd/resolve/resolv.conf /etc/resolv.conf)
 				# A job does not run again when only its policy changes, so each lookup is one of its own.
@@ -131,8 +131,8 @@ agent)
 					a4s new "$name" --once --image docker.io/library/busybox:1.37 --user 10001:10001 "$@" \
 						-- nslookup -type=a example.com "$upstream" >"$work/$name.json"
 				}
-				lookup open --internet && lookup closed --to model:8080 || fail "lookups" "a4s new"
-				check "with --internet it reaches the DNS server of the host" a4s submit "$work/open.json" --wait
+				lookup open && lookup closed --offline || fail "lookups" "a4s new"
+				check "with the internet it reaches the DNS server of the host" a4s submit "$work/open.json" --wait
 				check "and without it does not" fails 'closed failed: allocation "closed-0" exited' a4s submit "$work/closed.json" --wait
 				a4s new stranger --once --image docker.io/curlimages/curl:8.24.0 --to model:8080 \
 					-- --silent --max-time 3 http://model.a4s.internal:8080/health >"$work/stranger.json"
