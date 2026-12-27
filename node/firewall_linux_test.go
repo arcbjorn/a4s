@@ -288,6 +288,14 @@ func TestFirewallFiltersContainerTraffic(t *testing.T) {
 	l.expect(open, false, "api", "tcp", labHost+":2222")
 	l.expect(open, false, "api", "tcp", "10.77.0.7:80")
 
+	// The other containers do not include the host, which has an address among them.
+	apply(control.NetworkPolicy{Workload: "api", Egress: []control.EgressRule{{ToCIDR: "10.77.0.0/24"}}})
+	l.expect("open to its neighbours", true, "api", "tcp", "10.77.0.7:80")
+	l.expect("open to its neighbours", false, "api", "tcp", labHost+":2222")
+	apply(control.NetworkPolicy{Workload: "api", Egress: []control.EgressRule{{ToCIDR: "10.77.0.0/24"}, {ToCIDR: labHost + "/32", Port: 2222}}})
+	l.expect("and to one port of the host", true, "api", "tcp", labHost+":2222")
+	l.expect("and to one port of the host", false, "api", "tcp", labHost+":443")
+
 	apply()
 	l.expect("after the policy was dropped", true, "other", "tcp", "10.77.0.5:8000")
 
