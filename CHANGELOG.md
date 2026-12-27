@@ -7,6 +7,10 @@ of files and options, and its section says what to do. See [releasing](docs/rele
 
 - The Kubernetes libraries are those of 1.38, like the API server of the add-on. Building a4s needs Go 1.27.
 - The client of containerd is 2.3.9.
+- With the Kubernetes API, the pods of a new version are shown before `kubectl rollout status` returns. For a moment
+  the ones before could still be seen.
+- A release is only made of code that went through all of CI. A last commit that only changed documents could hide that
+  charts had not been tried.
 
 ## v0.4.0 (2026-12-27)
 
