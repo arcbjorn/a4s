@@ -247,4 +247,12 @@ spec:
 	if schedule := apps["migrate"].Goal.Workload.Schedule; schedule == nil || !schedule.Once || schedule.Retries != 2 {
 		t.Errorf("schedule %+v", schedule)
 	}
+	// Deleted and made again it is another job, which runs as well.
+	made := func(uid string) string {
+		return clusterGoals(t, `{"apiVersion": "batch/v1", "kind": "Job", "metadata": {"name": "a", "namespace": "shop", "uid": "`+uid+`"},
+			"spec": {"template": {"spec": {"restartPolicy": "Never", "containers": [{"name": "a", "image": "example.com/web:1"}]}}}}`)["a"].Goal.Workload.Revision
+	}
+	if one, two := made("one"), made("two"); one == two || one != made("one") {
+		t.Errorf("revisions %q and %q", one, two)
+	}
 }
