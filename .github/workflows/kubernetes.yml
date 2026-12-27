@@ -4,7 +4,7 @@ name: kubernetes
 
 on:
   push:
-    branches: [master]
+    branches: [master, "ci/**"]
     paths-ignore: ["**.md"]
   schedule:
     # Charts and images change without anybody changing anything here.
