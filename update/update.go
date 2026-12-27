@@ -22,7 +22,7 @@ import (
 	"github.com/arcbjorn/a4s/release"
 )
 
-// Units are the services of a host that install-beside.sh sets up.
+// Units are the services of a host that install.sh sets up.
 type Units struct{ Server, Node, Containerd, Gateway string }
 
 // DefaultUnits are their names there.
