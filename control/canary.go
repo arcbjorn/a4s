@@ -7,26 +7,18 @@ import (
 	"time"
 )
 
-// Canary declares gradual traffic shifting for a rollout.
+// Canary shifts traffic to a new version in steps.
 //
-// Without it, a rollout replaces allocations one at a time and every ready
-// replica takes an equal share of traffic the moment it becomes ready. That is
-// safe for a change that works and abrupt for one that does not: the first new
-// replica immediately serves 1/N of production. A canary makes the share
-// explicit and advances it only on measured evidence.
-//
-// The weights are computed by the kernel from observed readiness, never proposed
-// by an agent. An agent that could name its own traffic share could send all
-// traffic to a version nothing has verified.
+// Without it, the first new replica serves its full share of production traffic at once. The
+// kernel computes the weights from observed readiness. No planner proposes them, because it
+// could send all traffic to a version that nothing has verified.
 type Canary struct {
-	// Steps are the percentages of traffic the new version takes, in order. The
-	// last step must be 100, because a rollout that never reaches full traffic
-	// never finishes.
+	// Required. Percentages of traffic for the new version, from 1 to 100 and strictly
+	// increasing. The last one must be 100.
 	Steps []int `json:"steps"`
-	// HoldFor is how long a step must be observed healthy before the next one.
-	// Until then the rollout replaces no further copy either.
-	// Zero means advance as soon as the step's replicas are ready, which is
-	// appropriate only when readiness is a strong signal on its own.
+	// Time that a step must stay healthy before the next one starts. No other replica is
+	// replaced until then. Default: 0, and the next step starts as soon as the replicas are
+	// ready.
 	HoldFor Duration `json:"hold_for,omitempty"`
 }
 
