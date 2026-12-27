@@ -1,107 +1,116 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="552" viewBox="0 0 840 552"
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="555" viewBox="0 0 840 555"
      role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Lato, Arial, sans-serif">
-  <title id="title">One server and two enrolled nodes</title>
-  <desc id="description">An operator, Git or the API sends goals to the a4s server. The server sends signed, typed actions to main and edge over Tailscale. Each node executes actions locally and returns evidence.</desc>
+  <title id="title">How a4s places three homepage replicas</title>
+  <desc id="description">The server places one homepage replica in each of three racks. Nodes return evidence. The spare node in rack 1 gets no copy, so a single rack failure leaves two replicas.</desc>
   <style>
     .code { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
-    .paper { fill: #f5f8fc; stroke: #c4d2e3; }
-    .s-blue { stroke: #1554ac; }
-    .ink { fill: #102747; }
+    .paper { fill: #ffffff; stroke: #ccd7e4; }
+    .ink { fill: #12283f; }
+    .blue { fill: #124fb5; }
+    .s-coast { stroke: #acbfd6; }
+    .s-blue { stroke: #124fb5; }
     .s-flow { stroke: #1b62c7; }
     .flow { fill: #1b62c7; }
-    .card { fill: #ffffff; stroke: #b9cbdf; }
-    .night { fill: #142e52; stroke: #142e52; }
+    .night { fill: #102b48; stroke: #102b48; }
     .s-glow { stroke: #6aefd4; }
     .white { fill: #ffffff; }
-    .s-coast { stroke: #acbfd6; }
-    .blue { fill: #1554ac; }
+    .light { fill: #deebff; }
+    .s-sky { stroke: #9ccfff; }
+    .s-back { stroke: #007664; }
+    .back { fill: #007664; }
+    .mist { fill: #f2f6fa; }
+    .s-teal { stroke: #006957; }
+    .teal { fill: #006957; }
+    .s-muted { stroke: #405875; }
     .muted { fill: #405875; }
-    .s-back { stroke: #087f71; }
-    .back { fill: #087f71; }
-    .teal { fill: #006c62; }
     @media (prefers-color-scheme: dark) {
-      .paper { fill: #0e1828; stroke: #33475e; }
-      .s-blue { stroke: #8dbfff; }
+      .paper { fill: #101925; stroke: #384856; }
       .ink { fill: #f2f6ff; }
+      .blue { fill: #8dbfff; }
+      .s-coast { stroke: #46617f; }
+      .s-blue { stroke: #8dbfff; }
       .s-flow { stroke: #78adff; }
       .flow { fill: #78adff; }
-      .card { fill: #18263a; stroke: #445971; }
-      .night { fill: #213f68; stroke: #577cab; }
-      .s-coast { stroke: #46617f; }
-      .blue { fill: #8dbfff; }
-      .muted { fill: #c2d0e3; }
+      .night { fill: #142f4d; stroke: #456788; }
       .s-back { stroke: #4ed4bc; }
       .back { fill: #4ed4bc; }
+      .mist { fill: #182739; }
+      .s-teal { stroke: #5ce0c7; }
       .teal { fill: #5ce0c7; }
+      .s-muted { stroke: #c7d7e9; }
+      .muted { fill: #c7d7e9; }
     }
   </style>
-  <rect class="paper" x="1" y="1" width="838" height="550" rx="13"/>
-  <g aria-label="Goal submission">
-    <path class="s-blue" transform="translate(310 20)" d="M2 4h20v16H2z M6 9l3 3-3 3 M12 15h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="348" y="38" font-size="19" font-weight="700">Operator, Git or API</text>
-    <path class="s-flow" d="M420 54L420 72" fill="none" stroke-width="2"/>
-    <path class="flow" d="M420 78l5 -8l-10 0Z"/>
+  <rect class="paper" x="1" y="1" width="838" height="553" rx="13"/>
+  <text class="ink" x="28" y="44" font-size="23" font-weight="700">Three copies across three racks</text>
+  <text class="blue code" x="812" y="43" font-size="14" font-weight="700" text-anchor="end">examples/spread-service.json</text>
+  <path class="s-coast" d="M26 65h788" fill="none" stroke-width="1"/>
+  <g aria-label="Goal">
+    <path class="s-blue" transform="translate(32 88) scale(1.1667)" d="M20 12a8 8 0 1 1-8-8 M16 12a4 4 0 1 1-4-4 M12 12l8-8 M16 8V5l4-4v3h3l-4 4z" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink" x="75" y="108" font-size="17" font-weight="700">Operator, Git or API</text>
+    <path class="s-flow" d="M282 102L313 102" fill="none" stroke-width="2"/>
+    <path class="flow" d="M319 102l-8 -5l0 10Z"/>
+    <text class="ink" x="337" y="108" font-size="17" font-weight="700">Place one homepage copy in each rack.</text>
+    <path class="s-flow" d="M420 122L420 141" fill="none" stroke-width="2"/>
+    <path class="flow" d="M420 147l5 -8l-10 0Z"/>
   </g>
-  <g aria-label="Controller">
-    <rect class="card" x="108" y="82" width="624" height="154" rx="10"/>
-    <rect class="night" x="109" y="83" width="622" height="50" rx="9"/>
-    <path class="s-glow" transform="translate(129 96)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="white" x="165" y="114" font-size="20" font-weight="700">a4s server</text>
-    <path class="s-coast" d="M412 148v72" fill="none" stroke-width="1"/>
-    <circle class="blue" cx="135" cy="159" r="3"/>
-    <text class="ink" x="148" y="164" font-size="16">Goals and event log in SQLite</text>
-    <circle class="blue" cx="135" cy="184" r="3"/>
-    <text class="ink" x="148" y="189" font-size="16">Materialized world view</text>
-    <circle class="blue" cx="135" cy="209" r="3"/>
-    <text class="ink" x="148" y="214" font-size="16">Agent coordinator</text>
-    <circle class="blue" cx="439" cy="159" r="3"/>
-    <text class="ink" x="452" y="164" font-size="16">Deterministic policy kernel</text>
-    <circle class="blue" cx="439" cy="184" r="3"/>
-    <text class="ink" x="452" y="189" font-size="16">Whole-plan simulation</text>
-    <circle class="blue" cx="439" cy="209" r="3"/>
-    <text class="ink" x="452" y="214" font-size="16">Leases</text>
+  <g aria-label="a4s server">
+    <rect class="night" x="28" y="150" width="784" height="116" rx="12"/>
+    <path class="s-glow" transform="translate(49 172) scale(1.0833)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="white" x="89" y="191" font-size="20" font-weight="700">a4s server</text>
+    <text class="light" x="788" y="190" font-size="15" text-anchor="end">One controller</text>
+    <path class="s-sky" d="M52 206h736" fill="none" stroke-width="1"/>
+    <text class="white" x="54" y="241" font-size="16">SQLite log and world view</text>
+    <text class="white" x="316" y="241" font-size="16">Agent coordinator</text>
+    <text class="white" x="507" y="241" font-size="16">Policy, simulation and leases</text>
   </g>
-  <g aria-label="Actions and evidence">
-    <path class="s-flow" d="M420 236V256 M216 277V266Q216 256 226 256H614Q624 256 624 266V277" fill="none" stroke-width="2"/>
-    <path class="s-flow" d="M216 277L216 312" fill="none" stroke-width="2"/>
-    <path class="flow" d="M216 318l5 -8l-10 0Z"/>
-    <path class="s-flow" d="M624 277L624 312" fill="none" stroke-width="2"/>
-    <path class="flow" d="M624 318l5 -8l-10 0Z"/>
-    <text class="blue" x="420" y="284" font-size="17" font-weight="700" text-anchor="middle">Signed, typed actions</text>
-    <text class="muted" x="420" y="306" font-size="15" text-anchor="middle">Tailscale and node identity</text>
-    <path class="s-back" d="M64 322V172Q64 162 74 162" fill="none" stroke-width="2" stroke-dasharray="5 4"/>
-    <path class="s-back" d="M74 162L98 162" fill="none" stroke-width="2" stroke-dasharray="5 4"/>
-    <path class="back" d="M104 162l-8 -5l0 10Z"/>
-    <path class="s-back" d="M776 322V172Q776 162 766 162" fill="none" stroke-width="2" stroke-dasharray="5 4"/>
-    <path class="s-back" d="M766 162L742 162" fill="none" stroke-width="2" stroke-dasharray="5 4"/>
-    <path class="back" d="M736 162l8 5l0 -10Z"/>
+  <g aria-label="Node connections">
+    <path class="s-flow" d="M146 326V291Q146 284 153 284H675Q682 284 682 291V326 M402 266V326" fill="none" stroke-width="2"/>
+    <path class="s-back" d="M175 342V309Q175 302 182 302H704Q711 302 711 309V342 M438 342V289" fill="none" stroke-width="2" stroke-dasharray="6 4"/>
+    <path class="s-back" d="M438 289L438 275" fill="none" stroke-width="2" stroke-dasharray="6 4"/>
+    <path class="back" d="M438 269l-5 8l10 0Z"/>
+    <path class="s-flow" d="M146 325L146 332" fill="none" stroke-width="2"/>
+    <path class="flow" d="M146 338l5 -8l-10 0Z"/>
+    <path class="s-flow" d="M402 325L402 332" fill="none" stroke-width="2"/>
+    <path class="flow" d="M402 338l5 -8l-10 0Z"/>
+    <path class="s-flow" d="M682 325L682 332" fill="none" stroke-width="2"/>
+    <path class="flow" d="M682 338l5 -8l-10 0Z"/>
   </g>
-  <g aria-label="Node main">
-    <rect class="card" x="24" y="322" width="384" height="174" rx="10"/>
-    <path class="s-blue" transform="translate(43 340) scale(1.0833)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="82" y="359" font-size="19" font-weight="700">a4s node</text>
-    <text class="blue code" x="386" y="359" font-size="16" font-weight="700" text-anchor="end">main</text>
-    <path class="s-coast" d="M44 381h344" fill="none" stroke-width="1"/>
-    <text class="ink" x="46" y="410" font-size="16">Action executor</text>
-    <text class="ink" x="46" y="439" font-size="16">containerd and runc</text>
-    <text class="ink" x="46" y="468" font-size="16">CNI and nftables</text>
-    <text class="ink" x="232" y="410" font-size="16">Volume manager</text>
-    <text class="ink" x="232" y="439" font-size="16">Probes and logs</text>
-    <text class="ink" x="232" y="468" font-size="16">Local gateway</text>
+  <g aria-label="Rack 1">
+    <rect class="mist" x="28" y="342" width="256" height="118" rx="10"/>
+    <text class="ink" x="45" y="370" font-size="17" font-weight="700">Rack 1</text>
+    <path class="s-blue" transform="translate(43.5 388.5) scale(0.875)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink code" x="74" y="404" font-size="15" font-weight="700">rack1-a</text>
+    <path class="s-teal" transform="translate(161 389) scale(0.8333)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="teal" x="188" y="404" font-size="15" font-weight="700">1 replica</text>
+    <path class="s-muted" transform="translate(43.5 423.5) scale(0.875)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="muted code" x="74" y="439" font-size="15">rack1-b</text>
+    <text class="muted" x="188" y="439" font-size="15">No copy</text>
   </g>
-  <g aria-label="Node edge">
-    <rect class="card" x="432" y="322" width="384" height="174" rx="10"/>
-    <path class="s-blue" transform="translate(451 340) scale(1.0833)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <text class="ink" x="490" y="359" font-size="19" font-weight="700">a4s node</text>
-    <text class="blue code" x="794" y="359" font-size="16" font-weight="700" text-anchor="end">edge</text>
-    <path class="s-coast" d="M452 381h344" fill="none" stroke-width="1"/>
-    <text class="ink" x="454" y="410" font-size="16">Action executor</text>
-    <text class="ink" x="454" y="439" font-size="16">containerd and runc</text>
-    <text class="ink" x="454" y="468" font-size="16">CNI and nftables</text>
-    <text class="ink" x="640" y="410" font-size="16">Volume manager</text>
-    <text class="ink" x="640" y="439" font-size="16">Probes and logs</text>
-    <text class="ink" x="640" y="468" font-size="16">Local gateway</text>
+  <g aria-label="Rack 2">
+    <rect class="mist" x="292" y="342" width="256" height="118" rx="10"/>
+    <text class="ink" x="309" y="370" font-size="17" font-weight="700">Rack 2</text>
+    <path class="s-blue" transform="translate(307.5 388.5) scale(0.875)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink code" x="338" y="404" font-size="15" font-weight="700">rack2-a</text>
+    <path class="s-teal" transform="translate(425 389) scale(0.8333)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="teal" x="452" y="404" font-size="15" font-weight="700">1 replica</text>
+    <text class="muted" x="310" y="439" font-size="15">One node in this rack</text>
   </g>
-  <path class="s-back" d="M253 523h40" fill="none" stroke-width="2" stroke-dasharray="5 4"/>
-  <text class="teal" x="307" y="529" font-size="16" font-weight="700">Evidence returns to the server</text>
+  <g aria-label="Rack 3">
+    <rect class="mist" x="556" y="342" width="256" height="118" rx="10"/>
+    <text class="ink" x="573" y="370" font-size="17" font-weight="700">Rack 3</text>
+    <path class="s-blue" transform="translate(571.5 388.5) scale(0.875)" d="M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2 M16 6.5h2 M16 17.5h2" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="ink code" x="602" y="404" font-size="15" font-weight="700">rack3-a</text>
+    <path class="s-teal" transform="translate(689 389) scale(0.8333)" d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text class="teal" x="716" y="404" font-size="15" font-weight="700">1 replica</text>
+    <text class="muted" x="574" y="439" font-size="15">One node in this rack</text>
+  </g>
+  <path class="s-flow" d="M34 494L68 494" fill="none" stroke-width="2"/>
+  <path class="flow" d="M74 494l-8 -5l0 10Z"/>
+  <text class="blue" x="86" y="499" font-size="15" font-weight="700">Signed actions</text>
+  <path class="s-back" d="M267 494L233 494" fill="none" stroke-width="2" stroke-dasharray="6 4"/>
+  <path class="back" d="M227 494l8 5l0 -10Z"/>
+  <text class="teal" x="281" y="499" font-size="15" font-weight="700">Node evidence</text>
+  <text class="muted" x="810" y="499" font-size="15" text-anchor="end">Enrolled nodes over Tailscale</text>
+  <text class="ink" x="420" y="532" font-size="17" font-weight="700" text-anchor="middle">Losing one rack leaves two replicas on the other racks.</text>
 </svg>
