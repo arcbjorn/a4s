@@ -28,16 +28,17 @@ type group struct {
 func groups() []group {
 	return []group{
 		{"Workloads", []command{
-			{"new", "Create a goal for a container image", "a4s new NAME --image IMAGE[:TAG] [--port N] [--to WORKLOAD:PORT] [--internet] [-- ARGUMENT...] > NAME.json", (*cli).newGoal},
+			{"new", "Create a goal for a container image", "a4s new NAME --image IMAGE[:TAG] [--port N] [--model PROVIDER/MODEL] [--to DESTINATION] [-- ARGUMENT...] > NAME.json", (*cli).newGoal},
 			{"submit", "Submit a goal to the control plane", "a4s submit FILE [--wait]", (*cli).submit},
 			{"status", "Show the state of all goals, or of one", "a4s status [GOAL]", (*cli).status},
 			{"logs", "Show the container output of a workload on this host", "a4s logs GOAL [--lines N] [--follow]", (*cli).logs},
+			{"usage", "Show the use of language models on this host", "a4s usage [--days N] [--json]", (*cli).usage},
 			{"diagnose", "Explain why a goal is not met", "a4s diagnose GOAL\n  a4s diagnose --event-log PATH --goal ID", (*cli).diagnose},
 			{"events", "Show the event log", "a4s events [--goal ID] [--since 1h] [--limit N]", (*cli).remoteEvents},
 			{"approve", "Approve a change that requires authorization", "a4s approve --goal ID --scope SCOPE [--reason TEXT]\n  a4s approve --scopes", (*cli).approve},
 			{"remove", "Remove a workload and keep its volumes", "a4s remove GOAL [--reason TEXT]", (*cli).remove},
 			{"withdraw", "Stop managing a workload and leave it running", "a4s withdraw GOAL [--reason TEXT]", (*cli).withdraw},
-			{"secret", "Upload a secret file encrypted with sops", "a4s secret FILE", (*cli).secret},
+			{"secret", "Set a value in an encrypted file, or upload the file", "a4s secret FILE --set NAME [--recipients KEYS]\n  a4s secret FILE", (*cli).secret},
 		}},
 		{"Validation", []command{
 			{"check", "Validate a directory of goals against an inventory", "a4s check --goals DIR --inventory FILE [--against DIR]", (*cli).check},
@@ -118,7 +119,8 @@ func (c *cli) run(args []string) error {
 }
 
 func overview(out io.Writer) {
-	fmt.Fprint(out, `a4s runs AI agents and local models on your own Linux servers, isolated by default.
+	fmt.Fprint(out, `a4s runs containers on a few servers: a simplified alternative to Kubernetes, with
+built-in support for AI agents.
 
 Usage: a4s COMMAND [flags]
 `)
