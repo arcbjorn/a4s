@@ -311,6 +311,28 @@
       },
       "type": "object"
     },
+    "GPURequest": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "description": "count is how many.",
+          "type": "integer"
+        },
+        "kind": {
+          "description": "kind is whose they are, such as \"nvidia.com/gpu\" or \"amd.com/gpu\". An image is made for one of them as a rule. Without it any will do, and all of them are of the same kind.",
+          "type": "string"
+        },
+        "memory_mb": {
+          "description": "memory_mb is how much memory each of them has to have, in megabytes. With shared it is how much the copy takes of each.",
+          "type": "integer"
+        },
+        "shared": {
+          "description": "shared lets other copies that say so too use the same ones at the same time, as long as what they all take fits. That is counted and not enforced: a GPU does not keep a program from using more. Without it the copy has them alone.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "Goal": {
       "additionalProperties": false,
       "properties": {
@@ -560,6 +582,14 @@
             "$ref": "#/$defs/ContainerEnv"
           },
           "type": "array"
+        },
+        "gpu": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/GPURequest"
+            }
+          ],
+          "description": "gpu asks for graphics processors. One container of a copy can have some."
         },
         "image": {
           "description": "image is what runs, by its digest.",
@@ -1341,6 +1371,14 @@
           },
           "type": "array"
         },
+        "gpu": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/GPURequest"
+            }
+          ],
+          "description": "gpu asks for graphics processors. One container of a copy can have some."
+        },
         "image": {
           "description": "image is what runs, by its digest.",
           "type": "string"
@@ -1506,6 +1544,14 @@
             "$ref": "#/$defs/ConfigFile"
           },
           "type": "array"
+        },
+        "gpu": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/GPURequest"
+            }
+          ],
+          "description": "gpu asks for graphics processors. With containers it belongs in the one that uses them."
         },
         "health": {
           "allOf": [
