@@ -64,6 +64,7 @@ const boundAnnotation = "pv.kubernetes.io/bound-by-controller"
 var newObject = map[string]func() metav1.Object{
 	"apps/v1 Deployment":                 func() metav1.Object { return &appsv1.Deployment{} },
 	"apps/v1 StatefulSet":                func() metav1.Object { return &appsv1.StatefulSet{} },
+	"apps/v1 DaemonSet":                  func() metav1.Object { return &appsv1.DaemonSet{} },
 	"batch/v1 CronJob":                   func() metav1.Object { return &batchv1.CronJob{} },
 	"batch/v1 Job":                       func() metav1.Object { return &batchv1.Job{} },
 	"v1 ConfigMap":                       func() metav1.Object { return &corev1.ConfigMap{} },
@@ -78,7 +79,6 @@ var newObject = map[string]func() metav1.Object{
 
 // instead says for kinds that are not converted what there is in their place.
 var instead = map[string]string{
-	"DaemonSet":               "a4s has no app that runs on every node; write a goal for each",
 	"ReplicaSet":              "convert the Deployment it belongs to",
 	"HorizontalPodAutoscaler": "a goal says how many copies there are",
 	"PodDisruptionBudget":     "a4s keeps enough copies serving by itself",
