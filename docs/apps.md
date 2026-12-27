@@ -112,7 +112,9 @@ a4s new db --image IMAGE --port 5432 --replicas 3 --volume db-data:/data --from 
 - Replicas go to different nodes while there is room. To require it, set `"placement": {"max_per_domain": 1}`.
 - A workload with one replica keeps its volume when you add replicas. With fewer replicas, the volumes of the others
   remain and are used again later. Removing a replica requires [approval](#update-a-stateful-workload), like an update.
-- A replica stays with the node that has its volume. If the node fails, the other replicas continue.
+- A leftover volume with such a name that belonged to another workload is not used. The goal then waits and names it.
+- A replica stays with the node that has its volume, also during a cordon. If the node fails, the other replicas
+  continue.
 - `"start_order": "by_replica"` starts a replica for the first time only when all replicas with a lower number are
   ready.
 - From other nodes, only the first port of the first container can be reached.
@@ -129,7 +131,8 @@ For agents that collect logs or metrics, use `--every-node`, or in the goal:
 - Nodes that you add later get a replica automatically. `allowed_nodes` and `required_labels` limit the nodes.
 - The goal is met when every node that answers runs its replica. A node that fails does not block updates on the others.
 - A cordon does not stop the replica. An update on a cordoned node waits until the node is back in service.
-- A node that has no room is named in `a4s status`. The other nodes get their replicas.
+- A node that cannot run the replica, for example because it has no room, is named in `a4s status`. The others get
+  theirs. Updates wait until that node has a replica, or until you exclude it.
 
 ## Update a workload
 
