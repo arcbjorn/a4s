@@ -34,13 +34,18 @@ type LaunchSpec struct {
 
 // EnvVar is one non-secret environment variable.
 type EnvVar struct {
-	Name  string `json:"name"`
+	// Name is that of the variable.
+	Name string `json:"name"`
+	// Value is its value. It is readable for everybody who can read the goal: secrets go
+	// elsewhere.
 	Value string `json:"value"`
 }
 
 // ConfigFile is one non-secret text file the workload reads.
 type ConfigFile struct {
-	Path    string `json:"path"`
+	// Path is where the file is in the container.
+	Path string `json:"path"`
+	// Content is what is in it.
 	Content string `json:"content"`
 	// From names a file beside the goal instead, see Goal.Inlined.
 	From string `json:"from,omitempty"`
