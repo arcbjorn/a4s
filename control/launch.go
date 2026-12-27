@@ -17,37 +17,40 @@ import (
 // never belongs in it. A SecretRef names it instead, and validateLaunch refuses
 // the usual ways a value slips in here.
 type LaunchSpec struct {
-	// Command replaces the image's entrypoint. Naming one also drops the
-	// image's default arguments, which were written for the entrypoint it
-	// replaces.
+	// Replaces the entrypoint of the image and drops its default arguments. At most 128
+	// entries. Command, Args, Env and Files are limited to 64 KiB together.
 	Command []string `json:"command,omitempty"`
-	// Args replaces the image's default arguments.
+	// Replaces the default arguments of the image. At most 128 entries.
 	Args []string `json:"args,omitempty"`
-	// Env adds to the image's environment, or overrides a variable it sets.
+	// Environment variables, at most 128. They extend and override those of the image.
 	Env []EnvVar `json:"env,omitempty"`
-	// Files are configuration files bound read-only into the container.
+	// Text files to mount read-only in the container, at most 128.
 	Files []ConfigFile `json:"files,omitempty"`
-	// User is who the process runs as, in place of the image's own: a user id, and a
-	// group id after a colon. A node that sets one for everything has the last word.
+	// Numeric user ID that the process runs as, optionally with a group ID, as in
+	// `1000:1000`. Default: the user of the image. Required in production, where root needs a
+	// grant. A node that runs with `--run-as` overrides it.
 	User string `json:"user,omitempty"`
 }
 
-// EnvVar is one non-secret environment variable.
+// EnvVar is an environment variable with a value that is not secret.
 type EnvVar struct {
-	// Name is that of the variable.
+	// Required. Letters, digits and underscores, not starting with a digit, at most 128
+	// characters. A name that indicates a credential, such as `DB_PASSWORD`, is rejected: use
+	// `secrets`.
 	Name string `json:"name"`
-	// Value is its value. It is readable for everybody who can read the goal: secrets go
-	// elsewhere.
+	// Literal value. Stored in plain text in the goal and the event log.
 	Value string `json:"value"`
 }
 
-// ConfigFile is one non-secret text file the workload reads.
+// ConfigFile is a text file in the container with content that is not secret.
 type ConfigFile struct {
-	// Path is where the file is in the container.
+	// Required. Absolute path in the container. Rejected: `/`, `/etc/hosts`,
+	// `/etc/resolv.conf`, and paths in `/proc`, `/sys`, `/dev` and `/.a4s`.
 	Path string `json:"path"`
-	// Content is what is in it.
+	// Text of the file. Stored in plain text in the goal and the event log.
 	Content string `json:"content"`
-	// From names a file beside the goal instead, see Goal.Inlined.
+	// File beside the goal document that holds the text, as a path relative to the document.
+	// Replaces Content, see Goal.Inlined.
 	From string `json:"from,omitempty"`
 }
 
