@@ -8,7 +8,7 @@ CI runs these steps on a new machine, with a build of this source.
 
 ## Prerequisites
 
-- a4s 0.6 or later, on a server that meets the [requirements](getting-started.md#prerequisites)
+- a4s 0.7 or later, on a server that meets the [requirements](getting-started.md#prerequisites)
 - 2 CPUs, 3 GB of memory and 5 GB of free disk space
 
 If a4s is not installed:
