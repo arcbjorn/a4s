@@ -20,11 +20,12 @@ containers: Gitea, Grafana, Metabase, Nextcloud, podinfo, Uptime Kuma, Vaultward
 
 ```bash
 a4s update fetch --add-on kube --into kube-parts      # gets the parts of the release, checked
-sudo ./install-kube.sh kube-parts
+curl -fsSLO https://github.com/arcbjorn/a4s/releases/latest/download/install-kube.sh
+sudo bash install-kube.sh kube-parts
 sudo KUBECONFIG=/etc/a4s-kube/admin.kubeconfig kubectl get nodes
 ```
 
-`a4s update` keeps it up to date with everything else. `sudo ./remove-kube.sh --yes` takes it away again, with
+`a4s update` keeps it up to date with everything else. `remove-kube.sh --yes`, from the same place, takes it away again, with
 the apps that came from it. Their volumes stay.
 
 The API listens on `127.0.0.1:6443`. `ADDRESS=100.64.0.7 ./install-kube.sh kube-parts` makes it another address of
