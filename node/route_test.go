@@ -64,11 +64,11 @@ func TestGatewayCheckAsksLikeAClient(t *testing.T) {
 			change: func(_ *control.RouteSnapshot, g *CaddyGateway) { g.roots = x509.NewCertPool() }},
 		"its own certificate on the tailnet": {status: 200,
 			change: func(route *control.RouteSnapshot, g *CaddyGateway) {
-				g.roots, route.Exposure = x509.NewCertPool(), "tailnet"
+				g.own.roots, g.roots, route.Exposure = g.roots, x509.NewCertPool(), "tailnet"
 			}},
 		"the certificate of another host": {status: 200, want: "certificate",
-			change: func(route *control.RouteSnapshot, _ *CaddyGateway) {
-				route.Exposure, route.Host = "tailnet", "www.example.org"
+			change: func(route *control.RouteSnapshot, g *CaddyGateway) {
+				g.own.roots, route.Exposure, route.Host = g.roots, "tailnet", "www.example.org"
 			}},
 		"nobody listens": {status: 200, want: "refused",
 			change: func(route *control.RouteSnapshot, _ *CaddyGateway) { route.Port = 1 }},
@@ -76,7 +76,7 @@ func TestGatewayCheckAsksLikeAClient(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			route, roots := site(t, true, test.status)
-			gateway, err := NewCaddyGateway(CaddyConfig{})
+			gateway, err := NewCaddyGateway(CaddyConfig{AdminAddress: "127.0.0.1:1"})
 			if err != nil {
 				t.Fatal(err)
 			}
