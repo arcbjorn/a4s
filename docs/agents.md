@@ -12,10 +12,11 @@ An agent is any container image in which a model decides the next action. a4s re
 sudo a4s secret keys.enc.yaml --set ANTHROPIC_API_KEY
 a4s new researcher --image ghcr.io/example/researcher:1.4 --user 10001:10001 --memory 512 \
   --model anthropic/claude-opus-5-6 --keys keys.enc.yaml --tokens-per-day 2000000 \
-  --to search:8888 --to api.github.com --volume researcher-memory:/memory > researcher.json
+  --to search:8888 --volume researcher-memory:/memory > researcher.json
 sudo a4s submit researcher.json --wait
 ```
 
+- The agent can connect to the internet and to the workload `search`. See [network access](#limit-network-access).
 - Without `--port` the agent accepts no connections and is ready while its process runs.
 - Its root file system is read-only. Write to a volume, or to [`scratch`](goal-reference.md) for temporary files.
 - `--env` values are readable by anyone who can read the goal. Use [secrets](apps.md#use-secrets) for credentials.
@@ -78,7 +79,7 @@ resolve to private addresses are rejected, and so are addresses of the node itse
 
 a4s runs a **model gateway** on each node. The agent sends its requests there instead of to the provider:
 
-![An agent without a key sends a request to the model gateway on its node. The gateway checks the model and the budget, adds the key and forwards the request to a cloud provider or a local model.](assets/model-gateway.svg)
+![An agent, app or job without a key sends a request to the model gateway on its node. The gateway checks the model and the budget, adds the key and forwards the request to a cloud provider or a local model. For everything else the workload uses the internet, or only the hosts that you name.](assets/model-gateway.svg)
 
 a4s sets these variables in every container of a workload with `models`, unless the goal sets them itself:
 
@@ -157,30 +158,36 @@ second barrier.
 
 ## Limit network access
 
-`a4s new` writes a network policy that denies everything you do not list. **A goal without a policy is not filtered.**
-The `production` [environment](install.md#test-and-production) rejects such goals. The default, `test`, accepts them.
+By default, an agent from `a4s new` can connect to the whole internet and to nothing in your own network. Closed are
+other workloads, private and tailnet addresses, the metadata service of a cloud provider, and the server itself, except
+for its websites on ports 80 and 443.
 
 | Access | Flag | Policy entry |
 | --- | --- | --- |
-| A host on the internet | `--to api.github.com` or `--to HOST:PORT` | `{"to_host": "api.github.com", "port": 443}` |
-| All names below a domain | `--to '*.example.com'` | `{"to_host": "*.example.com", "port": 443}` |
+| The whole internet | None, this is the default | `{"to_cidr": "0.0.0.0/0", "any_port": true}` |
+| Only one host on the internet | `--to api.github.com` or `--to HOST:PORT` | `{"to_host": "api.github.com", "port": 443}` |
+| Only names below a domain | `--to '*.example.com'` | `{"to_host": "*.example.com", "port": 443}` |
 | Another workload | `--to NAME:PORT`, and `--from` on the other goal | `{"to_workload": "search", "port": 8888}` |
-| An address range | | `{"to_cidr": "192.0.2.10/32", "port": 443}` |
-| The whole internet, ports 80 and 443 | `--internet` | `{"to_cidr": "0.0.0.0/0", "port": 443}` |
+| No internet | `--offline` | No `to_cidr` and no `to_host` entry |
+| An address or range, also in a private network | | `{"to_cidr": "192.168.1.10/32", "port": 443}` |
 
-Models need no entry. For a host name, the node resolves the name and opens the returned IPv4 addresses for at least one
+Models need no entry. `--to` with a host replaces the access to the whole internet, and `--to` with a workload adds to
+it. In a goal that you write by hand, list everything: an empty policy denies all connections. **A goal without a policy
+is not filtered**, and the `production` [environment](install.md#test-and-production) rejects it.
+
+For a host name, the node resolves the name and opens the returned IPv4 addresses for at least one
 hour. Other sites on the same address, as on a shared CDN, are then reachable too. A `*` entry permits any name below
 the domain, so only use it for domains that you trust.
 
-Prefer host names to address ranges. A policy with any `to_cidr` rule, even for a single address, permits DNS lookups of
-all names, and a lookup can carry data.
+A policy with any `to_cidr` rule, even for a single address, permits DNS lookups of all names, and a lookup can carry
+data.
 
-An agent that has private data, reads untrusted content and can reach the internet can be made to leak that data through
-prompt injection. Do not combine all three in one agent:
+> An agent that has private data, reads untrusted content and can reach the whole internet can be made to leak that data
+> through prompt injection. Limit such an agent:
 
+- Name the hosts that it needs with `--to`, or use `--offline` if it only needs models and other workloads.
 - Provide web search through a separate workload, such as SearXNG.
 - Run browsing in an agent without credentials or private data.
-- Allow single hosts instead of `--internet`.
 
 ## What a4s enforces
 
