@@ -20,19 +20,18 @@ import (
 // Interface (CDI), such as nvidia.com/gpu=0. What such a device consists of, which files of the
 // driver and which nodes in /dev, is in those files on the node, and nobody here needs to know.
 
-// GPURequest says which graphics processors one copy gets.
+// GPURequest selects the GPUs of a replica. All of them are of one kind and on one node.
 type GPURequest struct {
-	// Count is how many.
+	// Required. Number of GPUs, 1 to 64.
 	Count int `json:"count"`
-	// Kind is whose they are, such as "nvidia.com/gpu" or "amd.com/gpu". An image is made for one
-	// of them as a rule. Without it any will do, and all of them are of the same kind.
+	// Vendor and class, such as `nvidia.com/gpu` or `amd.com/gpu`. Default: any.
 	Kind string `json:"kind,omitempty"`
-	// MemoryMB is how much memory each of them has to have, in megabytes. With `shared` it is how
-	// much the copy takes of each.
+	// Minimum memory of each GPU, in MiB. With Shared, the amount that the replica uses on
+	// each GPU. Default: 0, no minimum. Required with Shared.
 	MemoryMB int `json:"memory_mb,omitempty"`
-	// Shared lets other copies that say so too use the same ones at the same time, as long as what
-	// they all take fits. That is counted and not enforced: a GPU does not keep a program from
-	// using more. Without it the copy has them alone.
+	// Allows other shared workloads on the same GPUs as long as the sum of their MemoryMB
+	// fits. The sum is accounted and not enforced: a process can use more. Default: `false`,
+	// exclusive use.
 	Shared bool `json:"shared,omitempty"`
 }
 
