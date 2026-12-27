@@ -170,6 +170,38 @@ func TestAJobThatRunsOnce(t *testing.T) {
 	}
 }
 
+// A short job is over within less than a second, and the next version of it can come within the same one.
+func TestTwoJobsInOneSecond(t *testing.T) {
+	begin := time.Date(2026, 1, 2, 3, 4, 5, 98_000_000, time.UTC)
+	version := func(image string) *Goal {
+		return &Goal{ID: "ask", Workload: WorkloadSpec{Name: "ask", Image: image, Replicas: 1, Schedule: &Schedule{Once: true}}}
+	}
+	first := Event{At: begin, Goal: version("a")}.Accepted(nil, nil)
+	world := World{ObservedAt: begin.Add(700 * time.Millisecond)}
+	slot, _ := dueSlot(first, world)
+	world.Jobs = map[string]*JobRun{"ask": {JobTerms: first.Workload.Schedule.terms(slot), StartedAt: begin, Succeeded: []int{0}}}
+
+	last := first
+	for name, standing := range map[string]*Goal{"standing": &first, "withdrawn": nil} {
+		second := Event{At: begin.Add(800 * time.Millisecond), Goal: version("b")}.Accepted(standing, &last)
+		slot, due := dueSlot(second, world)
+		if !due {
+			t.Fatalf("%s: the second job looks as if it had run", name)
+		}
+		// The third one comes in the same second as well.
+		later := World{ObservedAt: begin.Add(850 * time.Millisecond), Jobs: map[string]*JobRun{"ask": {JobTerms: second.Workload.Schedule.terms(slot), StartedAt: begin, Succeeded: []int{0}}}}
+		third := Event{At: begin.Add(900 * time.Millisecond), Goal: version("c")}.Accepted(&second, &second)
+		if _, due := dueSlot(third, later); !due {
+			t.Errorf("%s: the third job looks as if it had run", name)
+		}
+		// The same one again is still the same.
+		again := Event{At: begin.Add(950 * time.Millisecond), Goal: version("c")}.Accepted(&third, &third)
+		if !again.AcceptedAt.Equal(third.AcceptedAt) {
+			t.Errorf("%s: the same job begins anew", name)
+		}
+	}
+}
+
 func TestGrantsForManyGoals(t *testing.T) {
 	policy := &WorkloadPolicy{Grants: []WorkloadGrant{
 		{Goal: "shop-*", Workload: "shop-*", Root: true}, {Goal: "shop-db", Workload: "shop-db"},
