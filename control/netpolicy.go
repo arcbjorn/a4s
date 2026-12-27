@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"regexp"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // NetworkPolicy lists the connections of a workload. All others are denied, except
@@ -40,18 +42,23 @@ type IngressRule struct {
 	Port int `json:"port,omitempty"`
 }
 
-// EgressRule allows connections to one destination. Exactly one of `to_workload` and
+// EgressRule allows connections to one destination. Exactly one of `to_workload`, `to_host` and
 // `to_cidr` is required.
 type EgressRule struct {
 	// Workload to connect to. If it has a network policy, its `ingress` must allow the
 	// connection too.
 	ToWorkload string `json:"to_workload,omitempty"`
+	// Host name on the internet to connect to, such as `api.github.com`, or `*.example.com` for
+	// all names below a domain. Requires Port. The node opens the addresses that its DNS server
+	// returns for the name. Other names on the same address, as on a CDN, are then reachable
+	// too.
+	ToHost string `json:"to_host,omitempty"`
 	// IPv4 range to connect to. `0.0.0.0/0` is the internet: a wide range excludes the
 	// private, tailnet (`100.64.0.0/10`) and link-local addresses in it. Allow those with a
 	// range of their own.
 	ToCIDR string `json:"to_cidr,omitempty"`
-	// TCP port to connect to. Default: any port. A range outside `10.0.0.0/8`,
-	// `172.16.0.0/12` and `192.168.0.0/16` requires Port or AnyPort.
+	// TCP port to connect to. Default: any port. A host name requires Port. A range outside
+	// `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` requires Port or AnyPort.
 	Port int `json:"port,omitempty"`
 	// Allows all ports and protocols of ToCIDR. Cannot be combined with Port. Default:
 	// `false`.
@@ -82,11 +89,25 @@ func (p NetworkPolicy) Validate() error {
 		}
 	}
 	for index, rule := range p.Egress {
-		if rule.ToWorkload == "" && rule.ToCIDR == "" {
+		destinations := 0
+		for _, destination := range []string{rule.ToWorkload, rule.ToHost, rule.ToCIDR} {
+			if destination != "" {
+				destinations++
+			}
+		}
+		if destinations == 0 {
 			return fmt.Errorf("egress rule %d names no destination", index)
 		}
-		if rule.ToWorkload != "" && rule.ToCIDR != "" {
-			return fmt.Errorf("egress rule %d names both a workload and a CIDR", index)
+		if destinations > 1 {
+			return fmt.Errorf("egress rule %d names more than one of a workload, a host and a CIDR", index)
+		}
+		if rule.ToHost != "" {
+			if err := validateHostRule(rule.ToHost); err != nil {
+				return fmt.Errorf("egress rule %d: %w", index, err)
+			}
+			if rule.Port == 0 {
+				return fmt.Errorf("egress rule %d requires a port for host %q", index, rule.ToHost)
+			}
 		}
 		if rule.ToCIDR != "" {
 			prefix, err := parseIPv4Prefix(rule.ToCIDR)
@@ -105,6 +126,42 @@ func (p NetworkPolicy) Validate() error {
 		}
 	}
 	return nil
+}
+
+var hostPattern = regexp.MustCompile(`^(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])$`)
+
+// validateHostName checks a name on the internet, in lower case.
+func validateHostName(name string) error {
+	if len(name) > 253 || !hostPattern.MatchString(name) {
+		return fmt.Errorf("%q is not a host name like api.example.com", name)
+	}
+	for _, own := range []string{ServiceDomain, ClusterDomain} {
+		if strings.HasSuffix("."+name, "."+own) {
+			return fmt.Errorf("%q is a name inside a4s; use to_workload", name)
+		}
+	}
+	return nil
+}
+
+func validateHostRule(host string) error {
+	name, wildcard := strings.CutPrefix(host, "*.")
+	if err := validateHostName(name); err != nil {
+		return err
+	}
+	if wildcard && !strings.Contains(name, ".") {
+		return fmt.Errorf("%q covers a whole top-level domain", host)
+	}
+	return nil
+}
+
+// HostMatches reports whether a name is what a rule for a host is about. A rule for *.example.com
+// is about every name below example.com and not about example.com itself.
+func HostMatches(rule, name string) bool {
+	name = strings.TrimSuffix(strings.ToLower(name), ".")
+	if domain, wildcard := strings.CutPrefix(rule, "*"); wildcard {
+		return len(name) > len(domain) && strings.HasSuffix(name, domain)
+	}
+	return name == rule
 }
 
 // A private address within a broader prefix does not make the entire
@@ -216,6 +273,8 @@ type WorkloadRules struct {
 type Opening struct {
 	Workload string `json:"workload,omitempty"`
 	CIDR     string `json:"cidr,omitempty"`
+	// Host is a name on the internet, or *. and a domain. Only for egress.
+	Host string `json:"host,omitempty"`
 	// Except lists parts of the range that stay closed.
 	Except []string `json:"except,omitempty"`
 	// Port is the TCP port. Zero means everything, and is only for egress.
@@ -251,7 +310,7 @@ func CompilePolicies(world World, ports map[string]int,
 			rules.Ingress = append(rules.Ingress, opening)
 		}
 		for _, rule := range policy.Egress {
-			opening := Opening{Workload: rule.ToWorkload, Port: rule.Port}
+			opening := Opening{Workload: rule.ToWorkload, Host: rule.ToHost, Port: rule.Port}
 			if rule.ToCIDR != "" {
 				prefix, err := parseIPv4Prefix(rule.ToCIDR)
 				if err != nil {
@@ -285,8 +344,8 @@ func (c CompiledPolicy) Validate() error {
 			if err := opening.validate(); err != nil {
 				return fmt.Errorf("ingress of %q: %w", rules.Workload, err)
 			}
-			if opening.Port == 0 {
-				return fmt.Errorf("ingress of %q names no port", rules.Workload)
+			if opening.Port == 0 || opening.Host != "" {
+				return fmt.Errorf("ingress of %q names no port, or a host", rules.Workload)
 			}
 		}
 		for _, opening := range rules.Egress {
@@ -299,6 +358,12 @@ func (c CompiledPolicy) Validate() error {
 }
 
 func (o Opening) validate() error {
+	if o.Host != "" {
+		if o.Workload != "" || o.CIDR != "" || len(o.Except) > 0 || o.Port < 1 || o.Port > 65535 {
+			return fmt.Errorf("an opening for a host has a port and nothing else")
+		}
+		return validateHostRule(o.Host)
+	}
 	if (o.Workload == "") == (o.CIDR == "") {
 		return fmt.Errorf("an opening names either a workload or a range")
 	}
