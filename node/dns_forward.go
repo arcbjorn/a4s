@@ -36,12 +36,34 @@ const (
 	dnsReportInterval = time.Minute
 )
 
+// beyond decides what becomes of a name that is not in the service zone, and reports whether
+// the question is to be passed on.
+//
+// A container that may not ask for such names is told that there is none. Every libc takes
+// that for an answer. After a refusal, that of Alpine waits for another server until it gives
+// up, and a program that is locked in would seem to hang.
+func (r *Resolver) beyond(response []byte, client netip.Addr) bool {
+	if !refused(response) {
+		return false
+	}
+	if r.passes(client) {
+		return true
+	}
+	if len(r.Upstreams) > 0 && r.Clients.IsValid() && r.Clients.Contains(client.Unmap()) {
+		response[3] = response[3]&0xf0 | 3 // NXDOMAIN
+	}
+	return false
+}
+
 // passes reports whether a client may ask for names outside the service zone. Only the
 // containers of this node may, and the node itself: a server that looks names up for
 // everybody is used to flood others.
 func (r *Resolver) passes(client netip.Addr) bool {
 	client = client.Unmap()
-	return len(r.Upstreams) > 0 && (r.Clients.IsValid() && r.Clients.Contains(client) || client.IsLoopback())
+	if len(r.Upstreams) == 0 {
+		return false
+	}
+	return client.IsLoopback() || r.Clients.IsValid() && r.Clients.Contains(client) && (r.Outside == nil || r.Outside(client))
 }
 
 // passOn has a name server of the host answer a query. The query goes out as it came, so
@@ -271,7 +293,7 @@ func (r *Resolver) converse(conn net.Conn, client netip.Addr) {
 		if err != nil {
 			return
 		}
-		if refused(response) && r.passes(client) {
+		if r.beyond(response, client) {
 			response = r.passOn("tcp", query)
 		}
 		if writeDNSFrame(conn, response) != nil {
