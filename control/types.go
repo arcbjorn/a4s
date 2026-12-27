@@ -64,6 +64,8 @@ type WorkloadSpec struct {
 	Port int `json:"port"`
 	// Resources are what one copy gets. The memory is a limit, the processor a share.
 	Resources Resources `json:"resources"`
+	// GPU asks for graphics processors. With containers it belongs in the one that uses them.
+	GPU *GPURequest `json:"gpu,omitempty"`
 	// Privileged has to be false. Nothing in a4s runs a container with the rights of its host.
 	Privileged bool `json:"privileged,omitempty"`
 	// Stateful says that the workload keeps data. It has a volume then, and exactly one copy.
@@ -483,6 +485,8 @@ type World struct {
 	limits *Policy
 	// promised is what other goals are about to place, see LeaseManager.reserve.
 	promised ClusterCommitment
+	// gpuClaims are the GPUs that are about to be taken, see claimingGPUs.
+	gpuClaims []gpuClaim
 	// ObservedAt is the time this snapshot represents. Freshness checks compare
 	// perishable observations against it, so evaluation is deterministic and
 	// does not depend on a hidden call to the system clock.
@@ -668,6 +672,9 @@ type Node struct {
 	// cluster's spend before any other node schedules one.
 	BudgetCapacity Budget `json:"budget_capacity,omitempty"`
 	BudgetUsed     Budget `json:"budget_used,omitempty"`
+	// GPUs are the ones this node may hand out. They are not in Capacity because a copy
+	// gets one of them by name, and who has which is in the copies.
+	GPUs []GPU `json:"gpus,omitempty"`
 }
 
 // ProviderReach is one measured answer to whether a node can reach a provider.
@@ -712,6 +719,9 @@ type Allocation struct {
 	Node      string    `json:"node"`
 	Image     string    `json:"image"`
 	Resources Resources `json:"resources"`
+	// Devices are the GPUs this copy was given, and GPU what it had asked for.
+	Devices []string    `json:"devices,omitempty"`
+	GPU     *GPURequest `json:"gpu,omitempty"`
 	// Port is the port the node was told this allocation serves. Zero means it
 	// serves none, or was recorded before nodes reported it.
 	Port int `json:"port,omitempty"`
@@ -809,7 +819,7 @@ func (a *Allocation) runs(w WorkloadSpec) bool {
 	w = w.effective()
 	return a.Slot.IsZero() == (w.Schedule == nil) && a.Image == w.Image && a.Resources == w.Resources &&
 		a.Launch == w.LaunchSpec.Fingerprint() && (a.Port == 0 || a.Port == w.Port) &&
-		a.holds(w) && a.bounded(w.Runtime) && a.Digest == w.Digest()
+		a.holds(w) && a.bounded(w.Runtime) && sameGPUs(a.GPU, w.GPU) && a.Digest == w.Digest()
 }
 
 // holds reports whether the allocation has the secrets and volumes the workload
@@ -1247,8 +1257,12 @@ type Action struct {
 	Image     string     `json:"image,omitempty"`
 	Replica   int        `json:"replica,omitempty"`
 	Resources Resources  `json:"resources,omitempty"`
-	Port      int        `json:"port,omitempty"`
-	Exposure  string     `json:"exposure,omitempty"`
+	// GPU is what a create_allocation action asks for in GPUs, and Devices the ones that
+	// the copy gets.
+	GPU      *GPURequest `json:"gpu,omitempty"`
+	Devices  []string    `json:"devices,omitempty"`
+	Port     int         `json:"port,omitempty"`
+	Exposure string      `json:"exposure,omitempty"`
 	// Launch is how a create_allocation action starts the workload's process.
 	// It travels with the reservation so the node holds everything it needs to
 	// start the container again without the server.
