@@ -59,7 +59,7 @@ compromised node or controller.
 
 ## Trust boundaries
 
-![Operators supply approvals separately from the goal. An agent proposes a public route. The kernel checks the current world, grants and approval before issuing a signed action. The node verifies it, applies the change and returns evidence. Independent probes check reachability.](assets/trust-boundaries.svg)
+![An operator defines the researcher’s network policy. A control planner proposes the steps. The kernel checks grants and the current world, then the node verifies the signed actions and installs the rules before the workload starts. The workload cannot expand its own permissions.](assets/trust-boundaries.svg)
 
 ### Agents
 
