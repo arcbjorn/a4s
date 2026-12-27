@@ -66,24 +66,7 @@ first supervision pass runs when the node starts and does not need the server.
 One lock covers every step that changes an allocation, so the supervisor cannot
 bring back a workload that the server is deleting at that moment.
 
-```text
-signed envelope stream
-        |
-        v
- signature / target / expiry
-        |
-        v
- durable idempotency ledger
-        |
-        v
- narrow capability contract
-        |
-        +--> ContainerBackend -> containerd -> OCI spec -> runc
-        |
-        +--> NetworkBackend   -> CNI plugins -> namespace + address
-        |
-        +--> RouteBackend     -> gateway route snapshot
-```
+![The dispatcher validates the signed envelope, checks the durable idempotency ledger and invokes a narrow capability. The container, network and route backends expose different operations.](assets/node-dispatch.svg)
 
 ## Several containers
 
@@ -255,9 +238,7 @@ to an address that the caller's node has set aside for the service. The node its
 answers there, on the service's port, and carries each connection to a node with a
 ready copy:
 
-```text
-container -> its node (10.43.0.x:port) -> TLS -> other node -> container
-```
+![The calling container uses 10.43.0.x:port on its own node. The two nodes authenticate with TLS and the receiving node forwards the connection to the ready container.](assets/service-connection.svg)
 
 - Any TCP protocol works, and the caller connects to the port the service declares.
   UDP is not carried.
@@ -294,9 +275,7 @@ port. See [start the node](operations.md#start-the-node).
 The gateway of a node forwards to copies on other nodes the same way. For each of them
 the node opens a socket, which Caddy connects to as if the copy were there:
 
-```text
-visitor -> Caddy -> /run/a4s-gateway/copy-....sock -> TLS -> other node -> container
-```
+![A visitor reaches Caddy. Caddy opens the local socket for the copy. The gateway node uses TLS to reach the node serving the container.](assets/gateway-connection.svg)
 
 - The node with the copy lets the gateway of another node in only if the server told it
   that this gateway serves a route to the workload, and only to the copy that is named
