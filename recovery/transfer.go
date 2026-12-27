@@ -156,6 +156,15 @@ func (r Receiver) put(asked request, in io.Reader) (reply, error) {
 		return reply{}, fmt.Errorf("%d bytes are in use of %d", used, r.MaxTotal)
 	}
 	if isProgram(asked.Name) && programs+asked.Size > r.MaxTotal/2 {
+		// Without room for the program of today, those of old archives have to go.
+		if err := r.prunePrograms(r.Now().AddDate(0, 0, -r.KeepDays)); err != nil {
+			return reply{}, err
+		}
+		if _, programs, err = r.used(); err != nil {
+			return reply{}, err
+		}
+	}
+	if isProgram(asked.Name) && programs+asked.Size > r.MaxTotal/2 {
 		return reply{}, fmt.Errorf("programs take %d bytes, and may take half of %d", programs, r.MaxTotal)
 	}
 	path := filepath.Join(r.Directory, asked.Name)
@@ -280,9 +289,11 @@ func (r Receiver) used() (total, programs int64, err error) {
 // keptPrograms is how many of the latest programs stay however old they are.
 const keptPrograms = 3
 
-// prunePrograms removes the ones that no sender has asked for as long as archives are
-// kept. Which archive needs which one cannot be read here.
-func (r Receiver) prunePrograms() error {
+// prunePrograms removes the ones that no sender has asked for since a time. Which archive
+// needs which one cannot be read here, but a sender asks for a program whenever it sends an
+// archive that needs it. So one that was last asked for before the oldest archive came is
+// needed by none.
+func (r Receiver) prunePrograms(oldest time.Time) error {
 	entries, err := os.ReadDir(r.Directory)
 	if err != nil {
 		return fmt.Errorf("list received files: %w", err)
@@ -294,7 +305,6 @@ func (r Receiver) prunePrograms() error {
 		}
 	}
 	slices.SortFunc(programs, func(a, b fs.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
-	oldest := r.Now().AddDate(0, 0, -r.KeepDays)
 	for _, info := range programs[min(len(programs), keptPrograms):] {
 		if info.ModTime().After(oldest) {
 			continue
@@ -308,9 +318,6 @@ func (r Receiver) prunePrograms() error {
 
 // prune applies this machine's own rule.
 func (r Receiver) prune() error {
-	if err := r.prunePrograms(); err != nil {
-		return err
-	}
 	names, err := Archives(r.Directory)
 	if err != nil {
 		return err
@@ -329,19 +336,23 @@ func (r Receiver) prune() error {
 	}
 	slices.SortStableFunc(archives, func(a, b kept) int { return a.came.Compare(b.came) })
 	first := make(map[string]bool)
-	oldest := r.Now().UTC().AddDate(0, 0, -r.KeepDays)
+	oldest, needs := r.Now().UTC().AddDate(0, 0, -r.KeepDays), r.Now()
 	for i, archive := range archives {
 		day := archive.came.Format(time.DateOnly)
 		daily := !first[day] && archive.came.After(oldest)
 		first[day] = true
 		if daily || i >= len(archives)-r.Keep {
+			if archive.came.Before(needs) {
+				needs = archive.came
+			}
 			continue
 		}
 		if err := os.Remove(filepath.Join(r.Directory, archive.name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("remove old archive: %w", err)
 		}
 	}
-	return nil
+	// A program is sent right before its archive. A day is more than any upload takes.
+	return r.prunePrograms(needs.Add(-24 * time.Hour))
 }
 
 // Connection is one to a receiver.
