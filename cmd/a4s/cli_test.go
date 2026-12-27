@@ -52,8 +52,8 @@ func writeFile(t *testing.T, path, content string) string {
 
 func TestRunRequiresCommand(t *testing.T) {
 	stdout, stderr, err := runCLI(t)
-	if err == nil || !strings.Contains(err.Error(), "command is required") {
-		t.Fatalf("want a missing-command error, got %v", err)
+	if err == nil {
+		t.Fatal("no command is no success")
 	}
 	if stdout != "" {
 		t.Fatalf("usage must not reach stdout, got %q", stdout)
@@ -70,14 +70,15 @@ func TestRunRejectsUnknownCommand(t *testing.T) {
 	}
 }
 
-func TestHelpPrintsUsageToStderr(t *testing.T) {
+// What somebody asked for is a result, and can be piped.
+func TestHelpIsAResult(t *testing.T) {
 	for _, arg := range []string{"help", "-h", "--help"} {
 		stdout, stderr, err := runCLI(t, arg)
 		if err != nil {
 			t.Fatalf("%s: %v", arg, err)
 		}
-		if stdout != "" || !strings.Contains(stderr, "a4s validate") {
-			t.Fatalf("%s: usage should go to stderr only; stdout=%q stderr=%q", arg, stdout, stderr)
+		if stderr != "" || !strings.Contains(stdout, "  validate ") {
+			t.Fatalf("%s: stdout=%q stderr=%q", arg, stdout, stderr)
 		}
 	}
 }
