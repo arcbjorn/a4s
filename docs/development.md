@@ -196,7 +196,7 @@ Security-sensitive changes should call out:
 
 ## Branch and release posture
 
-The current version is `0.3.0-dev` and the API is v1alpha1.
+The current version is `0.4.0-dev` and the API is v1alpha1.
 
 Release mechanics are in place:
 
