@@ -1,0 +1,31 @@
+{
+  "goal": {
+    "api_version": "a4s.io/v1alpha1",
+    "id": "model",
+    "objective": "Serve a language model to the researcher, on this machine and without a way out.",
+    "workload": {
+      "name": "model",
+      "image": "ghcr.io/ggml-org/llama.cpp:server-v1.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "replicas": 1,
+      "port": 8080,
+      "resources": { "cpu_millis": 2000, "memory_mb": 6000 },
+      "args": ["-hf", "ggml-org/Qwen3-0.6B-GGUF:Q4_0", "--ctx-size", "4096", "--parallel", "1"],
+      "env": [{ "name": "LLAMA_CACHE", "value": "/models" }],
+      "user": "10001:10001",
+      "stateful": true,
+      "volumes": [{ "name": "models", "mount_path": "/models" }],
+      "health": { "startup": "30m" },
+      "policy": { "ingress": [{ "from_workload": "researcher" }], "egress": [] }
+    }
+  },
+  "world": {
+    "revision": 1,
+    "nodes": {
+      "one": {
+        "id": "one",
+        "capacity": { "cpu_millis": 4000, "memory_mb": 16000 },
+        "healthy": true
+      }
+    }
+  }
+}
