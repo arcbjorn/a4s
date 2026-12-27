@@ -119,7 +119,7 @@ func TestConnectionsArePassedOn(t *testing.T) {
 	if err := <-ended; err != nil {
 		t.Fatal(err)
 	}
-	if err := Forward(t.Context(), "192.0.2.1:1", "x", slog.New(slog.DiscardHandler)); err == nil {
-		t.Fatal("an address of somebody else")
+	if err := Forward(t.Context(), "nowhere", "x", slog.New(slog.DiscardHandler)); err == nil {
+		t.Fatal("it listens nowhere")
 	}
 }
