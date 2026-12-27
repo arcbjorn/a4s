@@ -296,7 +296,7 @@ could drain another workload's backlog.
 
 ### The loop an image runs
 
-![A triage worker claims a stalled rollout from intake, requests permission for each read, reports spend and acknowledges or requeues the task. Its budget permits up to 60 tool calls.](assets/agent-task-loop.svg)
+![Library design only. A worker claims one issue from intake, requests a read-only tool call, reports spend, then acknowledges or requeues the issue. The server and node do not enforce tool budgets today.](assets/agent-task-loop.svg)
 
 Draining and exhaustion come back as an empty claim with a reason rather than an
 error, because they are ordinary lifecycle states: the agent should stop asking,
@@ -315,7 +315,7 @@ merely shifting load to a sibling.
 Retirement therefore borrows the volume-handoff shape: an evidenced step before
 the destructive one.
 
-![A rollout requests drain_allocation. While the issue is held the node reports agent.draining. After acknowledgment or requeue the slot is empty and the node reports allocation.drained. The worker can now stop and be deleted.](assets/agent-drain.svg)
+![Library design only. A drain request prevents new task claims. An agent holding a task returns it or completes it before the node reports allocation.drained. Only then can the worker retire normally.](assets/agent-drain.svg)
 
 The kernel refuses to stop an agent that holds a task unless it has been drained
 and observed holding nothing. The node reports `agent.draining` while a task is
