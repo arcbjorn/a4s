@@ -5,14 +5,14 @@ import (
 	"time"
 )
 
-// HSTS tells browsers to use a host over HTTPS only, for as long as MaxAge after each
-// answer (RFC 6797). A browser that was told so cannot be told otherwise by leaving the
-// field out: that takes an answer with a MaxAge of zero.
+// HSTS tells browsers to use only HTTPS for a host (RFC 6797). Browsers keep the rule after
+// the field is removed. To revoke it, set `max_age` to `0s`.
 type HSTS struct {
-	// MaxAge is for how long a browser asks for this host over HTTPS only. Zero takes back
-	// what was said before.
+	// Required. Time that browsers keep the rule after each response, from `0s`, which
+	// revokes it, to `17520h` (two years).
 	MaxAge *Duration `json:"max_age"`
-	// IncludeSubdomains extends it to every name below the host, whoever serves it.
+	// Extends the rule to all names below the host, including those that a4s does not serve.
+	// Default: `false`.
 	IncludeSubdomains bool `json:"include_subdomains,omitempty"`
 }
 
