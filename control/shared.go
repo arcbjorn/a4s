@@ -164,6 +164,8 @@ type zones struct {
 	directory  map[string]Service
 	peers      map[string]ServicePeer
 	aliases    map[string]string
+	// shared are the names that several workloads have together.
+	shared map[string]Service
 }
 
 // newZones leaves out the copies that run without the policy their goal
@@ -190,6 +192,7 @@ func newZones(world World, goals []Goal) *zones {
 	}
 	made.named.Allocations = named
 	made.directory = BuildDirectory(made.named, WorkloadPorts(goals))
+	made.shared = sharedServices(made.directory, goals)
 	maps.Copy(made.directory, replicaServices(made.named, goals, WorkloadPorts(goals)))
 	made.peers, made.aliases = servicePeers(made.named), serviceAliases(goals)
 	return made
@@ -198,6 +201,12 @@ func newZones(world World, goals []Goal) *zones {
 func (z *zones) of(node string) ServiceZone {
 	zone := serviceZone(z.named, z.directory, z.peers, node)
 	zone.Gateways, zone.Aliases = gatewaysTo(z.all, z.goals, node), z.aliases
+	for name, service := range z.shared {
+		// Only here: another node could not be told which workload is meant.
+		if here := slices.DeleteFunc(resolveFrom(z.named, service, node), func(e ResolvedEndpoint) bool { return !e.Local }); len(here) > 0 {
+			zone.Records[name] = here
+		}
+	}
 	return zone
 }
 
