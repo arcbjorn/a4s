@@ -9,6 +9,8 @@ import (
 // answer (RFC 6797). A browser that was told so cannot be told otherwise by leaving the
 // field out: that takes an answer with a MaxAge of zero.
 type HSTS struct {
+	// MaxAge is for how long a browser asks for this host over HTTPS only. Zero takes back
+	// what was said before.
 	MaxAge *Duration `json:"max_age"`
 	// IncludeSubdomains extends it to every name below the host, whoever serves it.
 	IncludeSubdomains bool `json:"include_subdomains,omitempty"`
