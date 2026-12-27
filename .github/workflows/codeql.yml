@@ -1,13 +1,12 @@
 # Looks for mistakes that open a hole. What it finds is on the Security tab, for maintainers.
+# It takes long and seldom finds something, so nobody waits for it on every push.
 name: codeql
 
 on:
-  push:
-    branches: [master]
-    paths-ignore: ["**.md"]
   pull_request:
   schedule:
-    - cron: "10 3 * * 2"
+    - cron: "10 3 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,9 +25,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - if: matrix.language == 'go'
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: .go-version
+        uses: ./.github/actions/go
+        with: {cache: test}
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
