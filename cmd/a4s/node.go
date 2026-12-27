@@ -83,6 +83,7 @@ func (c *cli) runNode(args []string) error {
 	dnsState := flags.String("dns-state", "/var/lib/a4s/service-zone.json", "service names kept across a restart")
 	nftCommand := flags.String("nft", "nft", "nft binary for network policy (empty disables enforcement)")
 	nftDryRun := flags.Bool("nft-dry-run", false, "accept network policy without enforcing it")
+	hostPorts := flags.String("host-ports", "/etc/a4s/host-ports", "file with TCP ports of this host, one in each line, that --open-host-firewall lets containers reach at the address of the bridge, if their network policy allows it")
 	openHostFirewall := flags.Bool("open-host-firewall", false, "let containers through a host firewall that denies by default: to each other, to their name servers, to services on other nodes, and to the internet")
 	models := flags.String("models", modelsBesideNames, "address of the model gateway, which containers call language models through ("+modelsBesideNames+": the address of --dns with port 7470; empty disables it)")
 	modelUsage := flags.String("model-usage", "/var/lib/a4s/model-usage.json", "what workloads used of language models, kept across a restart")
@@ -427,7 +428,7 @@ func (c *cli) runNode(args []string) error {
 	}
 
 	hostFirewall := a4snode.HostFirewallConfig{
-		Open: *openHostFirewall, Bridge: *cniNetwork, Nameservers: names.reachable(), Models: modelsAt,
+		Open: *openHostFirewall, Bridge: *cniNetwork, Nameservers: names.reachable(), Models: modelsAt, PortsPath: *hostPorts,
 	}
 	if hostFirewall.Subnet, err = netip.ParsePrefix(*allocationSubnet); err != nil {
 		return fmt.Errorf("subnet: %w", err)
