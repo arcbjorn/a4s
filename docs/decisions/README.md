@@ -16,7 +16,9 @@ explain why a decision exists, its cost, and when it should be revisited.
 | [0009](0009-agents-and-local-models-first.md) | Superseded by 0011 | Prioritize AI agents and local models |
 | [0010](0010-models-through-the-node.md) | Accepted | Reach models through a gateway on the node that enforces budgets and holds keys |
 | [0011](0011-general-orchestrator-with-agents.md) | Accepted | A general orchestrator for a few servers, with built-in support for agents |
-| [0012](0012-pods-as-the-unit-of-the-add-on.md) | Proposed | Let the original Kubernetes controllers create pods, and run each pod as a goal |
+| [0012](0012-pods-as-the-unit-of-the-add-on.md) | Rejected, see 0013 | Let the original Kubernetes controllers create pods, and run each pod as a goal |
+| [0013](0013-building-blocks-of-kubernetes-in-goals.md) | Accepted | The building blocks of Kubernetes as fields of a goal, which the add-on translates to |
+| [0014](0014-internet-open-own-network-closed.md) | Accepted | New goals can reach the internet, and nothing in the own network that they do not name |
 
 ## Status values
 
