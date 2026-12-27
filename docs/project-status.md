@@ -1,6 +1,6 @@
 # Project status
 
-Version: `0.3.0-dev`, API `v1alpha1`. This page describes the current `master`.
+Version: `0.4.0-dev`, API `v1alpha1`. This page describes the current `master`.
 
 a4s is **alpha software**. The control loop, the node runtime, routes, network policy,
 jobs, secrets and volumes work together on Linux. Formats can still change from one
