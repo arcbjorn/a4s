@@ -8,10 +8,12 @@ of files and options, and its section says what to do. See [releasing](docs/rele
 ### Upgrade notes
 
 - **`a4s new` allows the internet by default.** Until now it allowed only what you listed. Add `--offline`, or name the
-  hosts with `--to`, to keep the previous behavior. Goals that exist do not change.
+  hosts with `--to`, to keep the previous behavior. This changes only goals that you create from now on.
 - **A rule with `any_port` no longer includes the server itself.** A workload with `0.0.0.0/0` and `any_port` could
   connect to every port of the public addresses of its node. Now only TCP ports 80 and 443 are open. To allow others,
-  add a rule for the address.
+  add a rule for the address. This includes workloads of the Kubernetes add-on without an egress policy.
+- **Upgrade all nodes before you submit goals from the new `a4s new`.** The node agent enforces this exclusion, and an
+  older one ignores it.
 
 ### Changed
 
