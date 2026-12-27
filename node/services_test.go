@@ -3,9 +3,12 @@ package node
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -304,6 +307,17 @@ func TestOnlyNodesSpeakForWorkloads(t *testing.T) {
 		var timeout net.Error
 		if err == nil || errors.As(err, &timeout) && timeout.Timeout() {
 			t.Errorf("%s: was let in (%v)", name, err)
+		}
+	}
+
+	// A key of another kind is none, and a node that nobody has said the key of is not known by that.
+	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []tls.ConnectionState{{}, {PeerCertificates: []*x509.Certificate{{PublicKey: other.Public()}}}} {
+		if err := selfSignedPeer("beta", control.ServicePeer{}, intruder.certificate).VerifyConnection(state); err == nil {
+			t.Error("somebody without a key is let in for a node without one")
 		}
 	}
 
