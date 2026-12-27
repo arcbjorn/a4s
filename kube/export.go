@@ -107,6 +107,10 @@ func (e *exporter) objects(document control.Goal, kind string) *made {
 	w := goal.Workload
 	result := &made{goal: goal}
 
+	if w.Models != nil {
+		on.change("workload.models", "Kubernetes has no model gateway, so the containers need the API keys themselves, and no budget ends their use")
+	}
+
 	pod := &podMaker{exporter: e, on: on, goal: goal, names: make(map[string]bool), volumes: make(map[string]string)}
 	template := corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labelsOf(goal)}, Spec: pod.spec()}
 	result.config, result.claims = pod.config, pod.claims
@@ -371,6 +375,10 @@ func (e *exporter) policy(on subject, goal control.Goal) *networkingv1.NetworkPo
 		Ports: []networkingv1.NetworkPolicyPort{{Protocol: &udp, Port: &dns}, {Protocol: &tcp, Port: &dns}},
 	})
 	for _, rule := range policy.Egress {
+		if rule.ToHost != "" {
+			on.change("workload.policy", "Kubernetes knows no rules for host names, so connections to %s are not allowed there; add a rule of your network plugin", rule.ToHost)
+			continue
+		}
 		var except []string
 		if prefix, err := netip.ParsePrefix(rule.ToCIDR); err == nil {
 			except = control.InnerWithin(prefix.Masked())
