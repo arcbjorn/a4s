@@ -105,7 +105,9 @@ a4s new db --image IMAGE --port 5432 --replicas 3 --volume db-data:/data --from 
 | 1 | `db-data-1` | `db-1.db.a4s.internal` | `db-1` |
 | 2 | `db-data-2` | `db-2.db.a4s.internal` | `db-2` |
 
-- a4s runs the replicas. **Replication between them is up to the database**, which has to be configured for it.
+- a4s runs the replicas. **Replication between them is up to the database**, which has to be configured for it. A tested
+  example with PostgreSQL is in [`scripts/test-install.sh`](../scripts/test-install.sh), under `replicas`. It has no
+  passwords and no automatic failover.
 - `db.a4s.internal` leads to all ready replicas. The name of a replica leads to it as long as it runs, ready or not.
 - Replicas go to different nodes while there is room. To require it, set `"placement": {"max_per_domain": 1}`.
 - A workload with one replica keeps its volume when you add replicas. With fewer replicas, the volumes of the others
