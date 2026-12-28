@@ -115,7 +115,8 @@ func (c *Client) read(ctx context.Context, path string, into any) error {
 
 // ParseKey reads a private key as `a4s keygen` writes it: base64 on one line.
 func ParseKey(text []byte) (ed25519.PrivateKey, error) {
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(text)))
+	// With or without the padding, as every other part of a4s takes a key.
+	raw, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(strings.TrimSpace(string(text)), "="))
 	if err != nil || len(raw) != ed25519.PrivateKeySize {
 		return nil, fmt.Errorf("this is not a private key of a4s keygen")
 	}
