@@ -1,6 +1,7 @@
 package server
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,26 +13,8 @@ import (
 
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/obs"
+	"github.com/arcbjorn/a4s/operatorapi"
 )
-
-// MaxRequestBody bounds how much an operator request may carry.
-//
-// A decoder without a limit lets one caller consume memory until the control
-// plane dies, which would make an availability failure reachable from an
-// unauthenticated socket. The limit is applied before authentication for
-// exactly that reason: verifying a signature over an unbounded body would
-// already have done the damage.
-const MaxRequestBody = 1 << 20 // 1 MiB
-
-// MaxSignatureHeader bounds the signed envelope carried in the request header.
-const MaxSignatureHeader = 8 << 10 // 8 KiB
-
-// SignatureHeader carries the base64 signed request envelope.
-//
-// The envelope travels in a header rather than the body so that the body stays
-// exactly the operator's payload, and so a body digest is a meaningful binding
-// rather than a self-reference.
-const SignatureHeader = "A4s-Signature"
 
 // APIConfig configures the operator HTTP API.
 type APIConfig struct {
@@ -47,6 +30,13 @@ type APIConfig struct {
 	Signer *Signer
 	// Connected lists the nodes that are connected now. Optional.
 	Connected func() []string
+	// Readers are the public keys that may see the view and nothing else, by key id.
+	Readers map[string]ed25519.PublicKey
+	// Version is the release this control plane runs, Environment what it is for, and Source
+	// says what it last read from its repository. They are for the view. Optional.
+	Version     string
+	Environment control.Environment
+	Source      func() *operatorapi.Source
 }
 
 // API serves the operator surface over HTTP.
@@ -96,6 +86,8 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/records", a.authenticated(a.records))
 	mux.HandleFunc("GET /v1/secrets/{version}", a.authenticated(a.secretFile))
 
+	a.addView(mux)
+
 	// Writes.
 	mux.HandleFunc("POST /v1/goals", a.authenticated(a.submitGoal))
 	mux.HandleFunc("POST /v1/goals/{goal}/withdraw", a.authenticated(a.withdrawGoal))
@@ -119,7 +111,13 @@ func (a *API) Handler() http.Handler {
 	return mux
 }
 
-func (a *API) metrics(writer http.ResponseWriter, _ *http.Request, _ RequestEnvelope) {
+// addView adds what a reader may ask for as well. It is all that one may.
+func (a *API) addView(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/view", a.signedBy(a.viewers, slog.LevelDebug, "viewed", a.overview))
+	mux.HandleFunc("GET /v1/view/{goal}", a.signedBy(a.viewers, slog.LevelDebug, "viewed", a.detail))
+}
+
+func (a *API) metrics(writer http.ResponseWriter, _ *http.Request, _ operatorapi.RequestEnvelope) {
 	if a.config.Metrics == nil {
 		http.Error(writer, "metrics are not enabled", http.StatusNotFound)
 		return
@@ -127,16 +125,23 @@ func (a *API) metrics(writer http.ResponseWriter, _ *http.Request, _ RequestEnve
 	a.writeMetrics(writer)
 }
 
-// MetricsHandler answers GET /metrics, and nothing else, without a signature.
+// MetricsHandler answers GET /metrics without a signature, and the view with one. It has
+// nothing that decides anything.
 //
 // A scraper cannot sign requests, and a key given to one would be an operator's. This is
 // the same text as the operator API has. It names goals and nodes and says how they are,
 // so it belongs on an address that only the monitoring can reach, and never next to the
 // operator API, where a missing signature has to stay an error.
+//
+// The view says more than the metrics do, so it takes a signature here too. It is there only
+// when there is a reader: without one nobody asked for it.
 func (a *API) MetricsHandler() http.Handler {
 	mux := http.NewServeMux()
 	if a.config.Metrics != nil {
 		mux.HandleFunc("GET /metrics", func(writer http.ResponseWriter, _ *http.Request) { a.writeMetrics(writer) })
+	}
+	if len(a.config.Readers) > 0 {
+		a.addView(mux)
 	}
 	return mux
 }
@@ -165,13 +170,21 @@ func (a *API) writeMetrics(writer http.ResponseWriter) {
 	_, _ = io.WriteString(writer, a.config.Metrics.Text())
 }
 
-// authenticated wraps a handler with body limiting, signature verification, and
-// replay rejection. Every operator endpoint goes through here.
-func (a *API) authenticated(handler func(http.ResponseWriter, *http.Request, RequestEnvelope)) http.HandlerFunc {
+// authenticated is for everything that only an operator may ask for.
+func (a *API) authenticated(handler func(http.ResponseWriter, *http.Request, operatorapi.RequestEnvelope)) http.HandlerFunc {
+	return a.signedBy(a.server.OperatorKeys, slog.LevelInfo, "accepted", handler)
+}
+
+// signedBy wraps a handler with body limiting, signature verification, and replay rejection.
+// Every endpoint but health goes through here, with the keys that are good enough for it. An
+// accepted request is logged at level and counted as outcome.
+func (a *API) signedBy(keys func() map[string]ed25519.PublicKey, level slog.Level, outcome string,
+	handler func(http.ResponseWriter, *http.Request, operatorapi.RequestEnvelope)) http.HandlerFunc {
+
 	return func(writer http.ResponseWriter, request *http.Request) {
 		// Limit before reading. An unbounded read is a denial-of-service vector
 		// that does not require a valid signature to exploit.
-		request.Body = http.MaxBytesReader(writer, request.Body, MaxRequestBody)
+		request.Body = http.MaxBytesReader(writer, request.Body, operatorapi.MaxRequestBody)
 		body, err := io.ReadAll(request.Body)
 		if err != nil {
 			var tooLarge *http.MaxBytesError
@@ -183,23 +196,23 @@ func (a *API) authenticated(handler func(http.ResponseWriter, *http.Request, Req
 			return
 		}
 
-		header := request.Header.Get(SignatureHeader)
+		header := request.Header.Get(operatorapi.SignatureHeader)
 		if header == "" {
 			a.deny(writer, request, http.StatusUnauthorized, "request is not signed")
 			return
 		}
-		if len(header) > MaxSignatureHeader {
+		if len(header) > operatorapi.MaxSignatureHeader {
 			a.deny(writer, request, http.StatusRequestEntityTooLarge, "signature header exceeds limit")
 			return
 		}
-		var signed SignedRequest
+		var signed operatorapi.SignedRequest
 		if err := json.Unmarshal([]byte(header), &signed); err != nil {
 			a.deny(writer, request, http.StatusUnauthorized, "signature header is malformed")
 			return
 		}
 
 		now := a.config.Now()
-		envelope, err := VerifyRequest(signed, a.server.OperatorKeys(),
+		envelope, err := operatorapi.VerifyRequest(signed, keys(),
 			request.Method, request.URL.Path, body, now)
 		if err != nil {
 			// The specific reason goes to the log, not the caller: an attacker
@@ -229,6 +242,10 @@ func (a *API) authenticated(handler func(http.ResponseWriter, *http.Request, Req
 			http.Error(writer, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		if _, reader := a.config.Readers[envelope.KeyID]; reader && a.nonces.full(envelope.KeyID, now) {
+			a.deny(writer, request, http.StatusTooManyRequests, "too many requests")
+			return
+		}
 		if !a.nonces.observe(envelope.KeyID, envelope.Nonce, envelope.ExpiresAt, now) {
 			a.config.Logger.Warn("operator request replayed",
 				slog.String("path", request.URL.Path),
@@ -242,12 +259,12 @@ func (a *API) authenticated(handler func(http.ResponseWriter, *http.Request, Req
 		// Handlers that decode a body read it from here rather than the request,
 		// because the body was already consumed to verify its digest.
 		request = request.WithContext(withBody(request.Context(), body))
-		a.config.Logger.Info("operator request",
+		a.config.Logger.Log(request.Context(), level, "operator request",
 			slog.String("method", request.Method),
 			slog.String("path", request.URL.Path),
 			slog.String("operator", envelope.IssuedBy),
 			slog.String("key_id", envelope.KeyID))
-		a.record("accepted")
+		a.record(outcome)
 		handler(writer, request, envelope)
 	}
 }
@@ -271,7 +288,7 @@ func (a *API) health(writer http.ResponseWriter, _ *http.Request) {
 	writeJSON(writer, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-func (a *API) status(writer http.ResponseWriter, _ *http.Request, _ RequestEnvelope) {
+func (a *API) status(writer http.ResponseWriter, _ *http.Request, _ operatorapi.RequestEnvelope) {
 	status := a.server.Status()
 	if a.config.Connected != nil {
 		status.Connected = len(a.config.Connected())
@@ -279,35 +296,35 @@ func (a *API) status(writer http.ResponseWriter, _ *http.Request, _ RequestEnvel
 	writeJSON(writer, http.StatusOK, status)
 }
 
-func (a *API) world(writer http.ResponseWriter, _ *http.Request, _ RequestEnvelope) {
+func (a *API) world(writer http.ResponseWriter, _ *http.Request, _ operatorapi.RequestEnvelope) {
 	writeJSON(writer, http.StatusOK, a.server.World())
 }
 
-func (a *API) listGoals(writer http.ResponseWriter, _ *http.Request, _ RequestEnvelope) {
+func (a *API) listGoals(writer http.ResponseWriter, _ *http.Request, _ operatorapi.RequestEnvelope) {
 	writeJSON(writer, http.StatusOK, a.server.Goals())
 }
 
-func (a *API) directory(writer http.ResponseWriter, _ *http.Request, _ RequestEnvelope) {
+func (a *API) directory(writer http.ResponseWriter, _ *http.Request, _ operatorapi.RequestEnvelope) {
 	writeJSON(writer, http.StatusOK, a.server.Directory())
 }
 
-func (a *API) routes(writer http.ResponseWriter, _ *http.Request, _ RequestEnvelope) {
+func (a *API) routes(writer http.ResponseWriter, _ *http.Request, _ operatorapi.RequestEnvelope) {
 	writeJSON(writer, http.StatusOK, a.server.RouteSnapshots())
 }
 
-func (a *API) approvals(writer http.ResponseWriter, _ *http.Request, _ RequestEnvelope) {
+func (a *API) approvals(writer http.ResponseWriter, _ *http.Request, _ operatorapi.RequestEnvelope) {
 	writeJSON(writer, http.StatusOK, a.server.Approvals())
 }
 
 // zone reports the names a given node's resolver should answer. Resolution is
 // vantage-dependent, so the node is part of the request rather than implied.
-func (a *API) zone(writer http.ResponseWriter, request *http.Request, _ RequestEnvelope) {
+func (a *API) zone(writer http.ResponseWriter, request *http.Request, _ operatorapi.RequestEnvelope) {
 	writeJSON(writer, http.StatusOK, a.server.ServiceZone(request.PathValue("node")))
 }
 
 // events answers a history query. The filters mirror the `a4s history` command,
 // so the CLI and API cannot drift into answering differently.
-func (a *API) events(writer http.ResponseWriter, request *http.Request, _ RequestEnvelope) {
+func (a *API) events(writer http.ResponseWriter, request *http.Request, _ operatorapi.RequestEnvelope) {
 	query := HistoryQuery{
 		GoalID: request.URL.Query().Get("goal"),
 		Target: request.URL.Query().Get("target"),
@@ -347,7 +364,7 @@ func (a *API) events(writer http.ResponseWriter, request *http.Request, _ Reques
 	writeJSON(writer, http.StatusOK, events)
 }
 
-func (a *API) explain(writer http.ResponseWriter, request *http.Request, _ RequestEnvelope) {
+func (a *API) explain(writer http.ResponseWriter, request *http.Request, _ operatorapi.RequestEnvelope) {
 	target := request.PathValue("target")
 	events, err := a.server.query(HistoryQuery{})
 	if err != nil {
@@ -362,7 +379,7 @@ func (a *API) explain(writer http.ResponseWriter, request *http.Request, _ Reque
 	writeJSON(writer, http.StatusOK, explanation)
 }
 
-func (a *API) plan(writer http.ResponseWriter, request *http.Request, _ RequestEnvelope) {
+func (a *API) plan(writer http.ResponseWriter, request *http.Request, _ operatorapi.RequestEnvelope) {
 	result, err := a.server.Plan(request.PathValue("goal"))
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusNotFound)
@@ -371,7 +388,7 @@ func (a *API) plan(writer http.ResponseWriter, request *http.Request, _ RequestE
 	writeJSON(writer, http.StatusOK, result)
 }
 
-func (a *API) diagnose(writer http.ResponseWriter, request *http.Request, _ RequestEnvelope) {
+func (a *API) diagnose(writer http.ResponseWriter, request *http.Request, _ operatorapi.RequestEnvelope) {
 	// The API uses the deterministic diagnoser. A model-backed explanation is
 	// available through the CLI, where the operator chooses to consult a model
 	// and can see the provenance of the answer.
@@ -386,7 +403,7 @@ func (a *API) diagnose(writer http.ResponseWriter, request *http.Request, _ Requ
 
 // submitGoal accepts an operator goal. Validation happens inside Submit, so an
 // unsatisfiable goal is refused at this boundary rather than failing later.
-func (a *API) submitGoal(writer http.ResponseWriter, request *http.Request, envelope RequestEnvelope) {
+func (a *API) submitGoal(writer http.ResponseWriter, request *http.Request, envelope operatorapi.RequestEnvelope) {
 	var goal control.Goal
 	if err := decodeBody(request, &goal); err != nil {
 		http.Error(writer, err.Error(), http.StatusBadRequest)
@@ -408,7 +425,7 @@ type SecretFileBody struct {
 }
 
 // addSecretFile takes an encrypted file that a goal is going to name.
-func (a *API) addSecretFile(writer http.ResponseWriter, request *http.Request, envelope RequestEnvelope) {
+func (a *API) addSecretFile(writer http.ResponseWriter, request *http.Request, envelope operatorapi.RequestEnvelope) {
 	var body SecretFileBody
 	if err := decodeBody(request, &body); err != nil {
 		http.Error(writer, err.Error(), http.StatusBadRequest)
@@ -425,7 +442,7 @@ func (a *API) addSecretFile(writer http.ResponseWriter, request *http.Request, e
 }
 
 // secretFile returns an encrypted file, for a standby to keep as well.
-func (a *API) secretFile(writer http.ResponseWriter, request *http.Request, _ RequestEnvelope) {
+func (a *API) secretFile(writer http.ResponseWriter, request *http.Request, _ operatorapi.RequestEnvelope) {
 	version := request.PathValue("version")
 	file, err := a.server.SecretFile(version)
 	if err != nil {
@@ -436,7 +453,7 @@ func (a *API) secretFile(writer http.ResponseWriter, request *http.Request, _ Re
 }
 
 // withdrawGoal stops the server driving a goal, leaving its workloads running.
-func (a *API) withdrawGoal(writer http.ResponseWriter, request *http.Request, envelope RequestEnvelope) {
+func (a *API) withdrawGoal(writer http.ResponseWriter, request *http.Request, envelope operatorapi.RequestEnvelope) {
 	goal := request.PathValue("goal")
 	reason, err := decodeReason(request)
 	if err != nil {
@@ -453,7 +470,7 @@ func (a *API) withdrawGoal(writer http.ResponseWriter, request *http.Request, en
 }
 
 // removeGoal has the server take away what a goal has running, and then forget it.
-func (a *API) removeGoal(writer http.ResponseWriter, request *http.Request, envelope RequestEnvelope) {
+func (a *API) removeGoal(writer http.ResponseWriter, request *http.Request, envelope operatorapi.RequestEnvelope) {
 	goal := request.PathValue("goal")
 	reason, err := decodeReason(request)
 	if err != nil {
@@ -471,7 +488,7 @@ func (a *API) removeGoal(writer http.ResponseWriter, request *http.Request, enve
 }
 
 // acceptCommit lets the repository move to a commit that does not follow the last one.
-func (a *API) acceptCommit(writer http.ResponseWriter, request *http.Request, envelope RequestEnvelope) {
+func (a *API) acceptCommit(writer http.ResponseWriter, request *http.Request, envelope operatorapi.RequestEnvelope) {
 	commit := request.PathValue("commit")
 	reason, err := decodeReason(request)
 	if err != nil {
@@ -514,7 +531,7 @@ func decodeReason(request *http.Request) (string, error) {
 // signature. That is deliberate: the request signature proves who is calling,
 // while the grant signature is the durable authenticated record of the decision
 // itself, which outlives the connection and is what the kernel later checks.
-func (a *API) approve(writer http.ResponseWriter, request *http.Request, _ RequestEnvelope) {
+func (a *API) approve(writer http.ResponseWriter, request *http.Request, _ operatorapi.RequestEnvelope) {
 	var signed control.SignedApproval
 	if err := decodeBody(request, &signed); err != nil {
 		http.Error(writer, err.Error(), http.StatusBadRequest)
@@ -536,7 +553,7 @@ func (a *API) approve(writer http.ResponseWriter, request *http.Request, _ Reque
 // cordon takes a node out of service. The operator comes from the verified
 // request envelope rather than the body, so a caller cannot attribute the
 // decision to someone else.
-func (a *API) cordon(writer http.ResponseWriter, request *http.Request, envelope RequestEnvelope) {
+func (a *API) cordon(writer http.ResponseWriter, request *http.Request, envelope operatorapi.RequestEnvelope) {
 	node := request.PathValue("node")
 	reason, err := decodeReason(request)
 	if err != nil {
@@ -553,7 +570,7 @@ func (a *API) cordon(writer http.ResponseWriter, request *http.Request, envelope
 	writeJSON(writer, http.StatusOK, a.server.Evacuation(node))
 }
 
-func (a *API) uncordon(writer http.ResponseWriter, request *http.Request, envelope RequestEnvelope) {
+func (a *API) uncordon(writer http.ResponseWriter, request *http.Request, envelope operatorapi.RequestEnvelope) {
 	node := request.PathValue("node")
 	if err := a.server.Uncordon(node, envelope.IssuedBy); err != nil {
 		http.Error(writer, err.Error(), http.StatusUnprocessableEntity)
@@ -569,7 +586,7 @@ func (a *API) uncordon(writer http.ResponseWriter, request *http.Request, envelo
 // It is authenticated like every other read, and for a stronger reason than
 // most: this is the whole of the cluster's history, which is the most complete
 // description of the deployment that exists anywhere.
-func (a *API) records(writer http.ResponseWriter, request *http.Request, envelope RequestEnvelope) {
+func (a *API) records(writer http.ResponseWriter, request *http.Request, envelope operatorapi.RequestEnvelope) {
 	var after uint64
 	if raw := request.URL.Query().Get("after"); raw != "" {
 		parsed, err := strconv.ParseUint(raw, 10, 64)
@@ -605,11 +622,11 @@ func (a *API) records(writer http.ResponseWriter, request *http.Request, envelop
 }
 
 // evacuation reports what draining a node would cost, changing nothing.
-func (a *API) evacuation(writer http.ResponseWriter, request *http.Request, _ RequestEnvelope) {
+func (a *API) evacuation(writer http.ResponseWriter, request *http.Request, _ operatorapi.RequestEnvelope) {
 	writeJSON(writer, http.StatusOK, a.server.Evacuation(request.PathValue("node")))
 }
 
-func (a *API) revoke(writer http.ResponseWriter, request *http.Request, _ RequestEnvelope) {
+func (a *API) revoke(writer http.ResponseWriter, request *http.Request, _ operatorapi.RequestEnvelope) {
 	var signed control.SignedApproval
 	if err := decodeBody(request, &signed); err != nil {
 		http.Error(writer, err.Error(), http.StatusBadRequest)
