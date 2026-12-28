@@ -116,6 +116,40 @@ last one also covers a job that never succeeded. Adapt its name pattern and time
 
 a4s cannot report that its own host is down. Check your public routes from another host as well.
 
+## Read-only access
+
+A reader key lets a dashboard or an agent see what runs and why something does not, without any right to change it.
+
+```bash
+a4s keygen --out dashboard                                             # dashboard, and dashboard.pub
+sudo install -m 644 dashboard.pub /etc/a4s-server/readers/             # the file name is the name of the key
+sudo systemctl restart a4s-server                                      # workloads go on running
+```
+
+The private key belongs to the program that reads. The server serves the view on the addresses of `--metrics` and
+`--api`:
+
+| Request | Answer |
+| --- | --- |
+| `GET /v1/view` | Version and environment, nodes, all goals with their state, replicas, images, limits and jobs, and the commits that changed them |
+| `GET /v1/view/GOAL` | One goal, what stands in its way, and its last 100 events |
+
+A reader key gets nothing else. The view leaves out the content of settings files, commands, environment variables and
+the names of secrets. The reason for a failure is there, in the words of `a4s status`. Where a message quotes one of
+these settings, or an address with a login, the view has `…` instead. `a4s status` shows the whole message.
+
+Requests are signed like those of an operator. In Go, use the client:
+
+```go
+client := &operatorapi.Client{Address: "http://127.0.0.1:7481", KeyID: "dashboard", Key: key}
+overview, err := client.Overview(ctx)
+```
+
+[infra-dashboard](https://github.com/archellir/infra-dashboard) is a web page made with it.
+
+An installation from before v0.9.0 needs the directory, and `--reader-keys /etc/a4s-server/readers` in
+`a4s-server.service`. The [installer](install.md) adds both.
+
 ## Logs
 
 | Source | Location |
