@@ -18,6 +18,7 @@ import (
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/eventlog"
 	"github.com/arcbjorn/a4s/internal/secretfile"
+	"github.com/arcbjorn/a4s/operatorapi"
 )
 
 // Config describes one server instance.
@@ -143,6 +144,8 @@ type Server struct {
 	epoch string
 	// superseded is set once a node has said that it serves a later one.
 	superseded atomic.Pointer[SupersededError]
+	// viewed is the end of the history of every goal, for the view.
+	viewed *viewHistory
 }
 
 // SupersededError says that another controller took over from this one.
@@ -266,6 +269,7 @@ func Open(config Config, agents ...control.Agent) (*Server, error) {
 		fileGoals: make(map[string][]byte), operatorKeys: keys,
 		anchor: anchor, policy: policy, runs: control.NewRunHistory(),
 		retries: &control.Retries{}, changed: make(chan string, wakes),
+		viewed: newViewHistory(),
 	}
 	if config.SecretFiles != "" {
 		server.files = &secretfile.Store{Dir: config.SecretFiles}
@@ -281,6 +285,7 @@ func Open(config Config, agents ...control.Agent) (*Server, error) {
 	}
 	server.epoch = control.CurrentEpoch(events)
 	server.recoverGoals(events)
+	server.viewed.take(events)
 	return server, nil
 }
 
@@ -519,7 +524,7 @@ func (s *Server) readBatch(after uint64, limit int) ([]eventlog.Record, error) {
 	if s.log == nil {
 		return nil, fmt.Errorf("event log is closed")
 	}
-	return s.log.ReadBatch(after, limit, MaxRequestBody)
+	return s.log.ReadBatch(after, limit, operatorapi.MaxRequestBody)
 }
 
 // Events returns the recorded control events in order.
