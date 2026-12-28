@@ -57,6 +57,39 @@ func TestReaderKeys(t *testing.T) {
 	}
 }
 
+// The client of other programs reads what this program writes.
+func TestAClientReadsAKeyOfKeygen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dashboard")
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeKeypair(path, public, private); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := operatorapi.ParseKey(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if own, err := loadPrivateKey(path); err != nil || !own.Equal(key) {
+		t.Errorf("another key: %v", err)
+	}
+	padded := base64.StdEncoding.EncodeToString(key)
+	if again, err := operatorapi.ParseKey([]byte(padded)); err != nil || !again.Equal(key) {
+		t.Errorf("with padding: %v", err)
+	}
+	key[len(key)-1] ^= 1
+	for _, bad := range []string{"", "x", padded[:20], base64.StdEncoding.EncodeToString(key)} {
+		if _, err := operatorapi.ParseKey([]byte(bad)); err == nil {
+			t.Errorf("%q is taken for a key", bad)
+		}
+	}
+}
+
 func TestTheViewOfTheRepository(t *testing.T) {
 	seen := newSourceView("https://robot:TOKEN@example.com/team/servers.git", "main")
 	one, two, three := time.Unix(100, 0), time.Unix(200, 0), time.Unix(300, 0)
