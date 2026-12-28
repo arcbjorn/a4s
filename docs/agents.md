@@ -258,8 +258,8 @@ An agent can propose infrastructure changes through Git without access to a4s:
 4. The kernel validates every action. Public routes and the replacement of stateful workloads still require an
    operator's approval. In the `production` environment, removals do too.
 
-Give the agent read access to [metrics](operations.md#monitoring) and logs. Do not give it an operator key: read-only
-keys are [not supported](project-status.md).
+Give the agent read access to [metrics](operations.md#monitoring) and logs, and a [reader key](operations.md#read-only-access)
+if it should explain why a goal is not met. Do not give it an operator key.
 
 a4s uses a language model in one optional place. With `ANTHROPIC_API_KEY` set, `a4s diagnose --event-log PATH --goal
 GOAL` asks a model to explain why a goal is not met. The model cannot propose or execute actions. See [which data it
