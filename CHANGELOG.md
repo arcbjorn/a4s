@@ -3,6 +3,28 @@
 What changed in each version. There is no version 1 yet: a new minor number may change the form
 of files and options, and its section says what to do. See [releasing](docs/releasing.md).
 
+## v0.9.0 (2026-12-28)
+
+Read-only keys, for dashboards and for agents that answer questions about the servers.
+
+### Upgrade notes
+
+- Upgrading from v0.8.1 replaces no container. All versions since v0.4.0 can be upgraded directly: the notes of the
+  versions in between then apply too.
+- Nothing changes until you add a reader key. An existing installation needs a directory and one option for that, see
+  [read-only access](docs/operations.md#read-only-access).
+
+### Added
+
+- **Reader keys.** `a4s server --reader-keys DIR` names the keys that may read the new view of the control plane, on
+  `--metrics` and on `--api`, and nothing else. A key that is also an operator key is refused at startup. See
+  [ADR 0016](docs/decisions/0016-a-view-for-readers.md).
+- **The view**: `GET /v1/view` and `GET /v1/view/GOAL` return the goals with their state, the reason if one is not met,
+  replicas, images, limits, jobs and events, the nodes, and the commits that changed a goal. It leaves out settings
+  files, commands, environment variables and secret names.
+- The Go package `operatorapi` signs requests and reads the view. It uses the standard library only.
+- The metric `a4s_operator_requests_total_viewed` counts requests for the view.
+
 ## v0.8.1 (2026-12-27)
 
 Fixes for the gateway and the Git source. Nothing to prepare.
