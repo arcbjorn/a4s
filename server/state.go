@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
+	"github.com/arcbjorn/a4s/operatorapi"
 )
 
 // GoalState is one goal as somebody asks about it: what was asked for, which version of it
@@ -78,11 +79,11 @@ func (s *Server) GoalStates() []GoalState {
 	return states
 }
 
-func (a *API) goalStates(writer http.ResponseWriter, _ *http.Request, _ RequestEnvelope) {
+func (a *API) goalStates(writer http.ResponseWriter, _ *http.Request, _ operatorapi.RequestEnvelope) {
 	writeJSON(writer, http.StatusOK, a.server.GoalStates())
 }
 
-func (a *API) goalState(writer http.ResponseWriter, request *http.Request, _ RequestEnvelope) {
+func (a *API) goalState(writer http.ResponseWriter, request *http.Request, _ operatorapi.RequestEnvelope) {
 	state, known := a.server.GoalState(request.PathValue("goal"))
 	if !known {
 		http.Error(writer, "no such goal is driven", http.StatusNotFound)
