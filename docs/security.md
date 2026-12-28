@@ -30,6 +30,7 @@ a4s separates who proposes a change, who authorizes it and who executes it:
 | An escape from a container through the host kernel | The same. Containers share the kernel of the host |
 | A stolen controller signing key | Signed actions for every node that trusts the key, within the container ceiling of each node |
 | A stolen operator key | Full operator access, including approvals |
+| A stolen reader key | Everything that the [view](operations.md#read-only-access) shows |
 | A malicious image that the goal names | It runs with everything the goal grants |
 | A workload that misuses access it was given | Data can leave through every allowed destination |
 
@@ -43,6 +44,7 @@ a4s separates who proposes a change, who authorizes it and who executes it:
 | Controller signing key, event log and its anchor | Server |
 | Node identity key and age key | Each node |
 | Operator keys | Operator hosts |
+| Reader keys | Dashboards and agents |
 | Goals, workload policy and approvals | Server. Goals also in Git |
 | Secret values | Encrypted in Git, on the server and on nodes. Decrypted only on nodes that run the workload |
 | Volumes and their backups | Nodes and backup destinations |
@@ -80,6 +82,7 @@ a4s separates who proposes a change, who authorizes it and who executes it:
 | Kernel and server | Authorize, sign and record | Decrypt secret files, exceed the ceiling of a node | It can start any workload within the ceilings. Such a workload can receive the secrets of its node |
 | Node agent | Run and measure its own replicas | Act for other nodes, sign actions or approvals | It exposes the workloads and secrets of that node and can report false facts about them |
 | Operator key | Submit goals, approve, cordon nodes | | It grants full operator access |
+| Reader key | Read the [view](operations.md#read-only-access): goals, their state and history, nodes, commits | Submit, approve, change anything, or read settings, environment variables and secret names | It shows what runs, where, and what fails |
 | containerd, CNI, nftables, Caddy | Execute what the node agent configures | | Goals and proposals never reach their APIs directly |
 
 ## Controls
@@ -343,6 +346,7 @@ model. No other part of a4s calls a model.
 | Node identity key | Enrollment, evidence, node-to-node TLS, sealed secrets | `/etc/a4s/node-identity` | Create a new key, replace `NODE_ID.pub` in `--node-keys`, restart server and node agent |
 | Node age key | Decrypts secret files | `/var/lib/a4s/age-key.txt` | Create a new key, then encrypt all files again |
 | Operator key | Signs requests and approvals | `/etc/a4s/ops` | Change the `.pub` files in `--operator-keys`, restart the server |
+| Reader key | Signs requests for the view | Only public keys, in `/etc/a4s-server/readers` | Change the `.pub` files in `--reader-keys`, restart the server |
 | Image signer key | Signs attestations | Only public keys, in `/etc/a4s-server/image-signers` | Change the `.pub` files, restart the server |
 | Release key | Signs releases | Only public keys, built into `a4s` | [Releasing](releasing.md) |
 | Recovery key | Decrypts recovery archives | Not on any a4s host. Keep it offline | Change `recipients` in `/etc/a4s/recovery.json` |
@@ -382,7 +386,7 @@ model. No other part of a4s calls a model.
 | Network | A `to_host` rule opens an address. Other hosts that share it are reachable too |
 | Network | A compromised node can claim to call as any workload |
 | Gateway | Caddy does not verify who configures it. Local users can use its admin API |
-| Operators | All operator keys have full rights. There are no read-only keys, roles or second approvers |
+| Operators | All operator keys have full rights. There are no roles or second approvers. A reader key sees all goals, not some |
 | Operators | The API has no TLS and signs only replicated history |
 | Control plane | A replaced controller keeps control of nodes that only it can reach |
 | Control plane | Crash recovery is not verified for every action whose effect precedes its record, or for replies lost for longer than 5 minutes |
