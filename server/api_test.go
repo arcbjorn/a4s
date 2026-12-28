@@ -13,6 +13,7 @@ import (
 
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/obs"
+	"github.com/arcbjorn/a4s/operatorapi"
 )
 
 // operatorAPI builds a server with one enrolled operator key and its API.
@@ -36,9 +37,9 @@ func call(t *testing.T, api *API, key ed25519.PrivateKey,
 		payload = encoded
 	}
 	now := time.Now().UTC()
-	signed, err := SignRequest(RequestEnvelope{
+	signed, err := operatorapi.SignRequest(operatorapi.RequestEnvelope{
 		Nonce: fmt.Sprintf("nonce-%d", time.Now().UnixNano()), Method: method, Path: path,
-		BodyDigest: BodyDigest(payload), IssuedBy: "arc",
+		BodyDigest: operatorapi.BodyDigest(payload), IssuedBy: "arc",
 		IssuedAt: now, ExpiresAt: now.Add(time.Minute),
 	}, "operator-arc", key)
 	if err != nil {
@@ -47,7 +48,7 @@ func call(t *testing.T, api *API, key ed25519.PrivateKey,
 	return issue(t, api, signed, method, path, payload)
 }
 
-func issue(t *testing.T, api *API, signed SignedRequest,
+func issue(t *testing.T, api *API, signed operatorapi.SignedRequest,
 	method, path string, payload []byte) *httptest.ResponseRecorder {
 
 	t.Helper()
@@ -56,7 +57,7 @@ func issue(t *testing.T, api *API, signed SignedRequest,
 		t.Fatal(err)
 	}
 	request := httptest.NewRequest(method, path, bytes.NewReader(payload))
-	request.Header.Set(SignatureHeader, string(header))
+	request.Header.Set(operatorapi.SignatureHeader, string(header))
 	recorder := httptest.NewRecorder()
 	api.Handler().ServeHTTP(recorder, request)
 	return recorder
@@ -89,7 +90,7 @@ func TestAPIAcceptsSignedRead(t *testing.T) {
 func TestAPIRefusesSignatureReusedOnAnotherPath(t *testing.T) {
 	api, key := operatorAPI(t)
 	now := time.Now().UTC()
-	signed, err := SignRequest(RequestEnvelope{
+	signed, err := operatorapi.SignRequest(operatorapi.RequestEnvelope{
 		Nonce: "n1", Method: http.MethodGet, Path: "/v1/status", IssuedBy: "arc",
 		IssuedAt: now, ExpiresAt: now.Add(time.Minute),
 	}, "operator-arc", key)
@@ -107,7 +108,7 @@ func TestAPIRefusesSignatureReusedOnAnotherPath(t *testing.T) {
 func TestAPIRefusesReplayedNonce(t *testing.T) {
 	api, key := operatorAPI(t)
 	now := time.Now().UTC()
-	signed, err := SignRequest(RequestEnvelope{
+	signed, err := operatorapi.SignRequest(operatorapi.RequestEnvelope{
 		Nonce: "replay-me", Method: http.MethodGet, Path: "/v1/status", IssuedBy: "arc",
 		IssuedAt: now, ExpiresAt: now.Add(time.Minute),
 	}, "operator-arc", key)
@@ -133,9 +134,9 @@ func TestAPIRefusesTamperedBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	signed, err := SignRequest(RequestEnvelope{
+	signed, err := operatorapi.SignRequest(operatorapi.RequestEnvelope{
 		Nonce: "n2", Method: http.MethodPost, Path: "/v1/goals",
-		BodyDigest: BodyDigest(encoded), IssuedBy: "arc",
+		BodyDigest: operatorapi.BodyDigest(encoded), IssuedBy: "arc",
 		IssuedAt: now, ExpiresAt: now.Add(time.Minute),
 	}, "operator-arc", key)
 	if err != nil {
@@ -164,7 +165,7 @@ func TestAPIRefusesUnknownKey(t *testing.T) {
 func TestAPIRefusesExpiredRequest(t *testing.T) {
 	api, key := operatorAPI(t)
 	past := time.Now().UTC().Add(-10 * time.Minute)
-	signed, err := SignRequest(RequestEnvelope{
+	signed, err := operatorapi.SignRequest(operatorapi.RequestEnvelope{
 		Nonce: "old", Method: http.MethodGet, Path: "/v1/status", IssuedBy: "arc",
 		IssuedAt: past, ExpiresAt: past.Add(time.Minute),
 	}, "operator-arc", key)
@@ -253,11 +254,11 @@ func TestAPIRefusesApprovalFromUnknownSigner(t *testing.T) {
 // caller could exhaust the control plane's memory.
 func TestAPIRefusesOversizedBody(t *testing.T) {
 	api, key := operatorAPI(t)
-	huge := bytes.Repeat([]byte("a"), MaxRequestBody+1024)
+	huge := bytes.Repeat([]byte("a"), operatorapi.MaxRequestBody+1024)
 	now := time.Now().UTC()
-	signed, err := SignRequest(RequestEnvelope{
+	signed, err := operatorapi.SignRequest(operatorapi.RequestEnvelope{
 		Nonce: "big", Method: http.MethodPost, Path: "/v1/goals",
-		BodyDigest: BodyDigest(huge), IssuedBy: "arc",
+		BodyDigest: operatorapi.BodyDigest(huge), IssuedBy: "arc",
 		IssuedAt: now, ExpiresAt: now.Add(time.Minute),
 	}, "operator-arc", key)
 	if err != nil {
@@ -396,7 +397,7 @@ func signedGet(t *testing.T, api *API, key ed25519.PrivateKey,
 
 	t.Helper()
 	now := time.Now().UTC()
-	signed, err := SignRequest(RequestEnvelope{
+	signed, err := operatorapi.SignRequest(operatorapi.RequestEnvelope{
 		Nonce:  fmt.Sprintf("nonce-%d", time.Now().UnixNano()),
 		Method: http.MethodGet, Path: path, IssuedBy: "arc",
 		IssuedAt: now, ExpiresAt: now.Add(time.Minute),
@@ -424,9 +425,9 @@ func TestCapturedRequestCannotBeReplayedAfterRestart(t *testing.T) {
 	api := NewAPI(first, APIConfig{})
 	time.Sleep(2 * time.Millisecond)
 	now := time.Now().UTC()
-	cordon, err := SignRequest(RequestEnvelope{
+	cordon, err := operatorapi.SignRequest(operatorapi.RequestEnvelope{
 		Nonce: "captured", Method: http.MethodPost, Path: "/v1/nodes/base/cordon",
-		BodyDigest: BodyDigest(nil), IssuedBy: "arc",
+		BodyDigest: operatorapi.BodyDigest(nil), IssuedBy: "arc",
 		IssuedAt: now, ExpiresAt: now.Add(2 * time.Minute),
 	}, "operator-arc", key)
 	if err != nil {
@@ -466,9 +467,9 @@ func TestCapturedRequestCannotBeReplayedAfterRestart(t *testing.T) {
 func TestReadSignedBeforeStartupIsAccepted(t *testing.T) {
 	server, _, key := operatorServer(t)
 	now := time.Now().UTC()
-	signed, err := SignRequest(RequestEnvelope{
+	signed, err := operatorapi.SignRequest(operatorapi.RequestEnvelope{
 		Nonce: "early-read", Method: http.MethodGet, Path: "/v1/status",
-		BodyDigest: BodyDigest(nil), IssuedBy: "arc",
+		BodyDigest: operatorapi.BodyDigest(nil), IssuedBy: "arc",
 		IssuedAt: now, ExpiresAt: now.Add(2 * time.Minute),
 	}, "operator-arc", key)
 	if err != nil {
