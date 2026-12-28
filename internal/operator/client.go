@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/arcbjorn/a4s/server"
+	"github.com/arcbjorn/a4s/operatorapi"
 )
 
 // Client signs and issues requests against a remote control plane.
@@ -76,9 +76,9 @@ func (c *Client) send(method, path, nonce string, body any) ([]byte, http.Header
 	if index := strings.IndexByte(signedPath, '?'); index >= 0 {
 		signedPath = signedPath[:index]
 	}
-	signed, err := server.SignRequest(server.RequestEnvelope{
+	signed, err := operatorapi.SignRequest(operatorapi.RequestEnvelope{
 		Nonce: nonce, Method: method, Path: signedPath,
-		BodyDigest: server.BodyDigest(payload), IssuedBy: c.issuedBy,
+		BodyDigest: operatorapi.BodyDigest(payload), IssuedBy: c.issuedBy,
 		IssuedAt: now, ExpiresAt: now.Add(2 * time.Minute),
 	}, c.keyID, c.key)
 	if err != nil {
@@ -93,7 +93,7 @@ func (c *Client) send(method, path, nonce string, body any) ([]byte, http.Header
 	if err != nil {
 		return nil, nil, err
 	}
-	request.Header.Set(server.SignatureHeader, string(header))
+	request.Header.Set(operatorapi.SignatureHeader, string(header))
 	if payload != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
@@ -109,12 +109,12 @@ func (c *Client) send(method, path, nonce string, body any) ([]byte, http.Header
 	// past the limit is read so an oversized answer is reported as such, rather
 	// than silently truncated into JSON that then fails to decode for a reason
 	// nobody can see.
-	answer, err := io.ReadAll(io.LimitReader(response.Body, server.MaxRequestBody+1))
+	answer, err := io.ReadAll(io.LimitReader(response.Body, operatorapi.MaxRequestBody+1))
 	if err != nil {
 		return nil, nil, fmt.Errorf("read response: %w", err)
 	}
-	if len(answer) > server.MaxRequestBody {
-		return nil, nil, fmt.Errorf("server response to %s %s exceeds %d bytes", method, path, server.MaxRequestBody)
+	if len(answer) > operatorapi.MaxRequestBody {
+		return nil, nil, fmt.Errorf("server response to %s %s exceeds %d bytes", method, path, operatorapi.MaxRequestBody)
 	}
 	if response.StatusCode >= 400 {
 		return nil, nil, fmt.Errorf("server refused %s %s: %s: %s",
