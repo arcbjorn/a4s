@@ -14,6 +14,7 @@ import (
 
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/eventlog"
+	"github.com/arcbjorn/a4s/operatorapi"
 )
 
 // standbyPair builds a primary holding history and an empty follower.
@@ -395,13 +396,13 @@ func TestReplicationByteLimitAndReadErrors(t *testing.T) {
 	api, key := operatorAPI(t)
 	// HTML escaping makes each message exceed half the wire budget.
 	for range 2 {
-		if _, err := api.server.log.AppendNext(control.Event{Message: strings.Repeat("<", MaxRequestBody/10)}); err != nil {
+		if _, err := api.server.log.AppendNext(control.Event{Message: strings.Repeat("<", operatorapi.MaxRequestBody/10)}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for i, query := range []string{"after=0", "after=1"} {
 		answer := signedGet(t, api, key, "/v1/records", query)
-		if answer.Code != http.StatusOK || answer.Body.Len() > MaxRequestBody {
+		if answer.Code != http.StatusOK || answer.Body.Len() > operatorapi.MaxRequestBody {
 			t.Fatalf("status %d size %d", answer.Code, answer.Body.Len())
 		}
 		var records []eventlog.Record
@@ -409,7 +410,7 @@ func TestReplicationByteLimitAndReadErrors(t *testing.T) {
 			t.Fatalf("page %d: count %d, %v", i, len(records), err)
 		}
 	}
-	if _, err := api.server.log.AppendNext(control.Event{Message: strings.Repeat("x", MaxRequestBody)}); err != nil {
+	if _, err := api.server.log.AppendNext(control.Event{Message: strings.Repeat("x", operatorapi.MaxRequestBody)}); err != nil {
 		t.Fatal(err)
 	}
 	if answer := signedGet(t, api, key, "/v1/records", "after=2"); answer.Code != http.StatusInternalServerError {
