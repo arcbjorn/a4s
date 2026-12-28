@@ -20,6 +20,7 @@ explain why a decision exists, its cost, and when it should be revisited.
 | [0013](0013-building-blocks-of-kubernetes-in-goals.md) | Accepted | The building blocks of Kubernetes as fields of a goal, which the add-on translates to |
 | [0014](0014-internet-open-own-network-closed.md) | Accepted | New goals can reach the internet, and nothing in the own network that they do not name |
 | [0015](0015-operators-in-the-add-on.md) | Accepted | Operators in the Kubernetes add-on: tokens, webhooks, and pods that they create |
+| [0016](0016-a-view-for-readers.md) | Accepted | Reader keys, and one view that is all they can read |
 
 ## Status values
 
