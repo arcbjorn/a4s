@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/arcbjorn/a4s/operatorapi"
 )
 
 func signingPair(t *testing.T) (map[string]ed25519.PublicKey, ed25519.PrivateKey) {
@@ -18,8 +20,8 @@ func signingPair(t *testing.T) (map[string]ed25519.PublicKey, ed25519.PrivateKey
 	return map[string]ed25519.PublicKey{"operator-arc": public}, private
 }
 
-func validEnvelope(now time.Time) RequestEnvelope {
-	return RequestEnvelope{
+func validEnvelope(now time.Time) operatorapi.RequestEnvelope {
+	return operatorapi.RequestEnvelope{
 		Nonce: "n1", Method: "GET", Path: "/v1/status", IssuedBy: "arc",
 		IssuedAt: now, ExpiresAt: now.Add(time.Minute),
 	}
@@ -28,11 +30,11 @@ func validEnvelope(now time.Time) RequestEnvelope {
 func TestVerifyRequestAcceptsAGenuineRequest(t *testing.T) {
 	keys, private := signingPair(t)
 	now := time.Now().UTC()
-	signed, err := SignRequest(validEnvelope(now), "operator-arc", private)
+	signed, err := operatorapi.SignRequest(validEnvelope(now), "operator-arc", private)
 	if err != nil {
 		t.Fatal(err)
 	}
-	envelope, err := VerifyRequest(signed, keys, "GET", "/v1/status", nil, now)
+	envelope, err := operatorapi.VerifyRequest(signed, keys, "GET", "/v1/status", nil, now)
 	if err != nil {
 		t.Fatalf("verify: %v", err)
 	}
@@ -46,12 +48,12 @@ func TestVerifyRequestAcceptsAGenuineRequest(t *testing.T) {
 func TestVerifyRequestRefusesEditedEnvelope(t *testing.T) {
 	keys, private := signingPair(t)
 	now := time.Now().UTC()
-	signed, err := SignRequest(validEnvelope(now), "operator-arc", private)
+	signed, err := operatorapi.SignRequest(validEnvelope(now), "operator-arc", private)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var envelope RequestEnvelope
+	var envelope operatorapi.RequestEnvelope
 	if err := json.Unmarshal(signed.EnvelopeBytes, &envelope); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +64,7 @@ func TestVerifyRequestRefusesEditedEnvelope(t *testing.T) {
 	}
 	signed.EnvelopeBytes = edited
 
-	if _, err := VerifyRequest(signed, keys, "GET", "/v1/goals", nil, now); err == nil {
+	if _, err := operatorapi.VerifyRequest(signed, keys, "GET", "/v1/goals", nil, now); err == nil {
 		t.Fatal("expected an edited envelope to fail verification")
 	}
 }
@@ -77,11 +79,11 @@ func TestVerifyRequestRefusesUnknownFields(t *testing.T) {
 		`"issued_by":"arc","key_id":"operator-arc","issued_at":"` +
 		now.Format(time.RFC3339Nano) + `","expires_at":"` +
 		now.Add(time.Minute).Format(time.RFC3339Nano) + `","escalate":true}`)
-	signed := SignedRequest{
+	signed := operatorapi.SignedRequest{
 		EnvelopeBytes: payload, KeyID: "operator-arc",
 		Signature: signBase64(private, payload),
 	}
-	if _, err := VerifyRequest(signed, keys, "GET", "/v1/status", nil, now); err == nil {
+	if _, err := operatorapi.VerifyRequest(signed, keys, "GET", "/v1/status", nil, now); err == nil {
 		t.Fatal("expected an envelope with unknown fields to be refused")
 	}
 }
@@ -90,9 +92,9 @@ func TestVerifyRequestRefusesOverlongLifetime(t *testing.T) {
 	_, private := signingPair(t)
 	now := time.Now().UTC()
 	envelope := validEnvelope(now)
-	envelope.ExpiresAt = now.Add(MaxRequestLifetime + time.Minute)
+	envelope.ExpiresAt = now.Add(operatorapi.MaxRequestLifetime + time.Minute)
 
-	if _, err := SignRequest(envelope, "operator-arc", private); err == nil {
+	if _, err := operatorapi.SignRequest(envelope, "operator-arc", private); err == nil {
 		t.Fatal("expected an overlong request lifetime to be refused at signing")
 	}
 }
@@ -101,11 +103,11 @@ func TestVerifyRequestRefusesFutureIssueTime(t *testing.T) {
 	keys, private := signingPair(t)
 	now := time.Now().UTC()
 	future := now.Add(10 * time.Minute)
-	signed, err := SignRequest(validEnvelope(future), "operator-arc", private)
+	signed, err := operatorapi.SignRequest(validEnvelope(future), "operator-arc", private)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := VerifyRequest(signed, keys, "GET", "/v1/status", nil, now); err == nil {
+	if _, err := operatorapi.VerifyRequest(signed, keys, "GET", "/v1/status", nil, now); err == nil {
 		t.Fatal("expected a request issued in the future to be refused")
 	}
 }
@@ -116,11 +118,11 @@ func TestVerifyRequestToleratesSmallClockSkew(t *testing.T) {
 	keys, private := signingPair(t)
 	now := time.Now().UTC()
 	slightlyAhead := now.Add(10 * time.Second)
-	signed, err := SignRequest(validEnvelope(slightlyAhead), "operator-arc", private)
+	signed, err := operatorapi.SignRequest(validEnvelope(slightlyAhead), "operator-arc", private)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := VerifyRequest(signed, keys, "GET", "/v1/status", nil, now); err != nil {
+	if _, err := operatorapi.VerifyRequest(signed, keys, "GET", "/v1/status", nil, now); err != nil {
 		t.Fatalf("small skew refused: %v", err)
 	}
 }
@@ -128,11 +130,11 @@ func TestVerifyRequestToleratesSmallClockSkew(t *testing.T) {
 func TestVerifyRequestRefusesWhenNoKeysConfigured(t *testing.T) {
 	_, private := signingPair(t)
 	now := time.Now().UTC()
-	signed, err := SignRequest(validEnvelope(now), "operator-arc", private)
+	signed, err := operatorapi.SignRequest(validEnvelope(now), "operator-arc", private)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := VerifyRequest(signed, nil, "GET", "/v1/status", nil, now); err == nil {
+	if _, err := operatorapi.VerifyRequest(signed, nil, "GET", "/v1/status", nil, now); err == nil {
 		t.Fatal("expected verification to fail with no operator keys configured")
 	}
 }
