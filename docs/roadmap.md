@@ -40,7 +40,6 @@ the scope of the project.
 
 | Deliverable | Exit criterion |
 | --- | --- |
-| Read-only keys | An agent can read goals, events and diagnoses, and cannot submit |
 | External proposals | An agent submits a goal that waits for approval, and the operator sees the resulting changes |
 
 ## Later
