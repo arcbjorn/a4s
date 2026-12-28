@@ -103,6 +103,9 @@ type Result struct {
 	Release []byte
 	// Changed is false when the ref had not moved since the last sync.
 	Changed bool
+	// Commits are the newest ones that changed a goal, newest first. They are there when
+	// Changed is true.
+	Commits []Commit
 	// Rejected maps a file path to why its goal was refused. A bad file does not
 	// stop the good ones: a repository with one broken goal should still converge
 	// the rest, and the operator needs to know which one broke.
@@ -162,6 +165,7 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 	}
 	goals := make(map[string]control.Goal)
 	var pending, present []string
+	uses := make(map[string][]string)
 	unreadable := false
 	sort.Strings(files)
 	// The secret files go first: a goal is refused for one that the server lacks.
@@ -187,8 +191,13 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 			goal, err = DecodeGoal(raw)
 		}
 		if err == nil {
+			uses[file] = append(uses[file], goal.ID)
 			goal, err = goal.Inlined(func(name string) ([]byte, error) {
-				return r.readExactly(ctx, commit, path.Join(path.Dir(file), name))
+				from := path.Join(path.Dir(file), name)
+				if !slices.Contains(uses[from], goal.ID) {
+					uses[from] = append(uses[from], goal.ID)
+				}
+				return r.readExactly(ctx, commit, from)
 			})
 		}
 		if err != nil {
@@ -200,6 +209,8 @@ func (r *Repository) Sync(ctx context.Context) (Result, error) {
 		pending = append(pending, file)
 		present = append(present, goal.ID)
 	}
+	// Nobody waits for it, and nothing depends on it: without one, there is no list to show.
+	result.Commits, _ = r.commits(ctx, commit, uses)
 	// Whether a goal is accepted can depend on another one in the same commit:
 	// one gives a workload up and the other takes it over. File order must not
 	// decide that, so what was refused is tried again for as long as something
