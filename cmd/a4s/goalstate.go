@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/arcbjorn/a4s/control"
+	"github.com/arcbjorn/a4s/operatorapi"
 	"github.com/arcbjorn/a4s/server"
 )
 
@@ -48,7 +48,7 @@ func (c *cli) goalTable(client *operatorClient) error {
 	fmt.Fprintln(table, "GOAL\tSTATE\tREPLICAS\tNODE\tSERVES")
 	var why []string
 	for _, state := range states {
-		word, reason := stateWord(state)
+		word, reason := state.Word()
 		if reason != "" {
 			why = append(why, fmt.Sprintf("%s: %s", state.Goal.ID, reason))
 		}
@@ -81,7 +81,7 @@ func (c *cli) awaitGoal(ctx context.Context, client *operatorClient, goalID stri
 		if err != nil {
 			return err
 		}
-		word, why := stateWord(state)
+		word, why := state.Word()
 		if schedule := state.Goal.Workload.Schedule; schedule != nil && schedule.Once {
 			// Nothing is wrong before it has run either, and that is not what is waited for.
 			run := state.Job
@@ -95,9 +95,9 @@ func (c *cli) awaitGoal(ctx context.Context, client *operatorClient, goalID stri
 			case run.Failure(time.Now()) != "":
 				return fmt.Errorf("%s failed: %s. Output: a4s logs %s", goalID, run.Failure(time.Now()), goalID)
 			}
-			word = "working"
+			word = operatorapi.StateWorking
 		}
-		if word == "met" {
+		if word == operatorapi.StateMet {
 			met := goalID + " is met"
 			if where := servesWhat(state, time.Now()); where != "-" {
 				met += ": " + where
@@ -105,7 +105,7 @@ func (c *cli) awaitGoal(ctx context.Context, client *operatorClient, goalID stri
 			fmt.Fprintln(c.stdout, met)
 			return nil
 		}
-		if word == "suspended" {
+		if word == operatorapi.StateSuspended {
 			return fmt.Errorf("%s is suspended: %s", goalID, why)
 		}
 		if why != "" && why != said {
@@ -120,29 +120,6 @@ func (c *cli) awaitGoal(ctx context.Context, client *operatorClient, goalID stri
 			return ctx.Err()
 		case <-time.After(every):
 		}
-	}
-}
-
-// stateWord puts the conditions of a goal into one word, and says why if it is not met.
-func stateWord(state server.GoalState) (word, reason string) {
-	switch {
-	case state.Suspended != "":
-		return "suspended", state.Suspended
-	case state.Leaving:
-		if state.Status != nil {
-			reason = state.Status.Conditions[control.ConditionBlocked].Message
-		}
-		return "leaving", reason
-	case state.Status == nil || state.Status.Generation != state.Generation:
-		return "new", ""
-	}
-	switch blocked := state.Status.Conditions[control.ConditionBlocked]; {
-	case blocked.Reason == "Met":
-		return "met", ""
-	case blocked.Status:
-		return "not met", blocked.Message
-	default:
-		return "working", blocked.Message
 	}
 }
 
@@ -161,21 +138,7 @@ func servesWhat(state server.GoalState, now time.Time) string {
 		}
 		return fmt.Sprintf("%s, last good run %s ago", when, ago(now.Sub(state.Job.Completed)))
 	}
-	route := state.Goal.Route
-	if route == nil {
-		name := state.Goal.Workload.Name
-		if port := control.WorkloadPorts([]control.Goal{state.Goal})[name]; port > 0 {
-			return name + "." + control.ServiceDomain + ":" + strconv.Itoa(port) // for the other apps
-		}
-		return "-"
-	}
-	switch route.Port {
-	case 443:
-		return "https://" + route.Host + route.Path
-	case 80:
-		return "http://" + route.Host + route.Path // the one port without a certificate
-	}
-	return "https://" + route.Host + ":" + strconv.Itoa(route.Port) + route.Path
+	return cmp.Or(state.Address(), "-")
 }
 
 // ago is short, and exact enough for somebody who looks.
