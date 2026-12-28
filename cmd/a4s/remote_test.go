@@ -11,6 +11,7 @@ import (
 
 	"github.com/arcbjorn/a4s/control"
 	"github.com/arcbjorn/a4s/eventlog"
+	"github.com/arcbjorn/a4s/operatorapi"
 	"github.com/arcbjorn/a4s/server"
 )
 
@@ -271,7 +272,7 @@ func TestStandbyRequiresEventLogAndAnchor(t *testing.T) {
 // truncated into JSON that fails to decode for a reason nobody can see.
 func TestClientReportsOversizedResponse(t *testing.T) {
 	huge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(strings.Repeat("x", server.MaxRequestBody+1)))
+		_, _ = w.Write([]byte(strings.Repeat("x", operatorapi.MaxRequestBody+1)))
 	}))
 	defer huge.Close()
 	keyPath := generatedKey(t, "operator")
