@@ -105,11 +105,11 @@ func (m *Metrics) SetSeries(name string, series []Series) {
 }
 
 // CountRequest records an operator API request outcome. Outcomes are a small
-// closed set (accepted, denied, replayed) so the series cannot grow without
+// closed set (accepted, viewed, denied, replayed) so the series cannot grow without
 // bound from caller-supplied values.
 func (m *Metrics) CountRequest(outcome string) {
 	switch outcome {
-	case "accepted", "denied", "replayed":
+	case "accepted", "viewed", "denied", "replayed":
 		m.Count("a4s_operator_requests_total_" + outcome)
 	default:
 		m.Count("a4s_operator_requests_total_other")
