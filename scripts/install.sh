@@ -141,7 +141,7 @@ if [ ! -e /etc/a4s/node.json ]; then
 	done
 fi
 
-install -d -m 755 /opt/a4s/bin /opt/a4s/cni /etc/a4s /etc/a4s-server/nodes /etc/a4s-server/operators
+install -d -m 755 /opt/a4s/bin /opt/a4s/cni /etc/a4s /etc/a4s-server/nodes /etc/a4s-server/operators /etc/a4s-server/readers
 if [ -d "$parts/bin" ]; then
 	for part in "$parts"/bin/* "$parts"/cni/*; do
 		to=/opt/a4s/${part#"$parts"/}
@@ -277,6 +277,7 @@ ExecStart=/opt/a4s/bin/a4s server \\
     --signing-key /etc/a4s-server/control-1 --key-id control-1 \\
     --listen 127.0.0.1:7443 --node-keys /etc/a4s-server/nodes \\
     --api 127.0.0.1:7480 --operator-keys /etc/a4s-server/operators --metrics $METRICS \\
+    --reader-keys /etc/a4s-server/readers \\
     --environment $ENVIRONMENT $signed$policy \\
     --release-manifest /var/lib/a4s-server/releases.json --recovery-status /var/lib/a4s-recovery/status.json \\
     --update-status /var/lib/a4s-update/status.json \\
