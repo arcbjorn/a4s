@@ -39,6 +39,8 @@ func (c *cli) runServer(args []string) error {
 	signingKeyPath := flags.String("signing-key", "", "path to the base64 Ed25519 private signing key")
 	nodeKeyDir := flags.String("node-keys", "", "directory of <node-id>.pub enrolled node keys")
 	operatorKeyDir := flags.String("operator-keys", "", "directory of <key-id>.pub operator keys")
+	readerKeyDir := flags.String("reader-keys", "",
+		"directory of <key-id>.pub keys that may read the view of this control plane on --metrics and --api, and nothing else (empty allows only operators to)")
 	requireEncryption := flags.Bool("require-encryption", true,
 		"refuse nodes that do not negotiate an encrypted channel, which only ones of a very old version do not")
 	requireAttestation := flags.Bool("require-attestation", false,
@@ -75,7 +77,7 @@ func (c *cli) runServer(args []string) error {
 		"file that says which workloads may run as root, add capabilities, mount directories of the node, or have copies with data replaced (empty grants nothing)")
 	apiListen := flags.String("api", "", "address to serve the operator API on (empty disables it)")
 	metricsListen := flags.String("metrics", "",
-		"loopback, private or tailnet address to serve /metrics on without a signature, for a scraper (empty disables it)")
+		"loopback, private or tailnet address to serve /metrics on without a signature, for a scraper, and the view for reader keys (empty disables it)")
 	environmentName := flags.String("environment", "",
 		"what this control plane is for, which has to be said to serve: production refuses goals that leave their network policy, user or node open, unsigned images, and to end a goal because its file is gone; test does not")
 	repairWorkers := flags.Int("repair-workers", 4, "how many goals are repaired, measured or due at a time")
@@ -166,6 +168,13 @@ func (c *cli) runServer(args []string) error {
 	}
 	if *apiListen != "" && len(operatorKeys) == 0 {
 		return fmt.Errorf("operator-keys is required to serve the API")
+	}
+
+	var readerKeys map[string]ed25519.PublicKey
+	if *readerKeyDir != "" {
+		if readerKeys, err = loadReaderKeys(*readerKeyDir, operatorKeys); err != nil {
+			return fmt.Errorf("load reader keys: %w", err)
+		}
 	}
 
 	imageSigners := map[string]ed25519.PublicKey{}
@@ -318,9 +327,16 @@ func (c *cli) runServer(args []string) error {
 	metrics := obs.NewMetrics()
 	recordController(metrics, environment, instance.Epoch())
 	go watchController(ctx, logger, metrics, instance, *recoveryStatus, *updateStatus)
-	api := server.NewAPI(instance, server.APIConfig{
+	apiConfig := server.APIConfig{
 		Logger: logger, Metrics: metrics, Signer: &server.Signer{KeyID: *keyID, Key: signingKey}, Connected: registry.Nodes,
-	})
+		Readers: readerKeys, Version: buildVersion(), Environment: environment,
+	}
+	var seen *sourceView
+	if *gitRemote != "" {
+		seen = newSourceView(*gitRemote, *gitRef)
+		apiConfig.Source = seen.source
+	}
+	api := server.NewAPI(instance, apiConfig)
 	if *metricsListen != "" {
 		go serveMetrics(ctx, logger, api.MetricsHandler(), *metricsListen, 5*time.Second)
 	}
@@ -376,7 +392,7 @@ func (c *cli) runServer(args []string) error {
 		// Both are there from the start, so that a repository which is never read shows.
 		metrics.SetGauge("a4s_git_read_timestamp_seconds", time.Now().Unix())
 		metrics.SetGauge("a4s_git_rejected_files", 0)
-		go watchGitSource(ctx, logger, repository, *gitInterval, metrics, wanted)
+		go watchGitSource(ctx, logger, repository, *gitInterval, metrics, wanted, seen)
 	}
 
 	executor := a4snode.NewRegistryExecutor(registry, *keyID, signingKey)
@@ -462,13 +478,14 @@ func defaultSecretFiles(eventLog string) string {
 // is a network problem, and a control plane that stopped tracking its repository
 // over a blip would need manual intervention to resume.
 func watchGitSource(ctx context.Context, logger *slog.Logger,
-	repository *source.Repository, interval time.Duration, metrics *obs.Metrics, wanted *wantedRelease) {
+	repository *source.Repository, interval time.Duration, metrics *obs.Metrics, wanted *wantedRelease, seen *sourceView) {
 
 	// A commit is read again while something of it is not done, and that is told once.
 	var told string
 	_ = repository.Watch(ctx, interval, func(result source.Result, err error) {
 		wanted.take(&result)
 		recordGitSync(metrics, time.Now(), result, err)
+		seen.record(result, err, time.Now())
 		now := fmt.Sprint(result.Commit, result.Leaving, result.Held, result.Rejected, err)
 		news := now != told
 		told = now
