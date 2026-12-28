@@ -38,6 +38,11 @@ func current(goal Goal, world World, allocation *Allocation) bool {
 	return node != nil && allocation.runs(goal.Workload) && nodeAllowed(goal.Constraints, *node)
 }
 
+// Current reports whether a replica runs the version of a goal that is asked for now.
+func Current(goal Goal, world World, allocation *Allocation) bool {
+	return current(goal.Sized(world), world, allocation)
+}
+
 // theCopy returns the allocation that is the service, or nil while there is
 // none.
 func theCopy(goal Goal, world World) *Allocation {
