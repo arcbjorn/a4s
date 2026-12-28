@@ -30,6 +30,7 @@ change between minor versions. [Upgrades](upgrading.md) migrate existing data.
 | [Installation](install.md) | Supported | CI, on new machines |
 | [Upgrade, rollback](upgrading.md) | Supported | CI, on a simulated host with interruptions at every step. Manually on hosts |
 | [Recovery of the control plane](recovery.md) | Supported | CI, on a wiped machine |
+| [Read-only access](operations.md#read-only-access) for dashboards and agents | Supported | Unit tests |
 | Several nodes | Supported, limited production use | Integration tests, manually on hosts |
 | [Standby](operations.md#run-a-standby) | Supported, manual promotion | Integration tests |
 | [`kubectl`, Helm and operators](kubernetes-api.md) | Supported on one node | CI, with published charts, cert-manager and CloudNativePG |
@@ -39,7 +40,6 @@ change between minor versions. [Upgrades](upgrading.md) migrate existing data.
 
 - High availability: there is one control plane and no automatic failover
 - Moving a volume to another node
-- Read-only operator keys
 - IPv6 inside container networks
 - Rotating a secret without replacing replicas
 - Distributed tracing
