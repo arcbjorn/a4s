@@ -24,6 +24,7 @@ a **replica**.
 | `kube` | Converts between goals and Kubernetes objects | `control`, `k8s.io/api`, `k8s.io/apimachinery` |
 | `cluster` | Controller between a Kubernetes API server and the operator API | `control`, `kube`, `node`, `server`, `internal/*`, `client-go` |
 | `internal/fsutil` | Atomic replace, exclusive create, directory sync | Standard library only |
+| `operatorapi` | For programs outside of this repository: signed requests, the read-only view, a client. Standard library only |
 | `internal/operator` | Client of the operator API | `server` |
 | `internal/secretfile` | Stores sops-encrypted files by digest. It cannot decrypt them | `control`, `internal/fsutil` |
 
